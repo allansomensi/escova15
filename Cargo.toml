@@ -1,0 +1,20 @@
+[package]
+name = "escova15"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+macroquad = { version = "0.4", default-features = false }
+image = { version = "0.24", default-features = false, features = ["jpeg"] }
+
+[[bin]]
+name = "escova15"
+path = "src/main.rs"
+
+[[bin]]
+name = "escova15-gui"
+path = "src/bin/escova15-gui.rs"
+
+[profile.release]
+opt-level = 3
+strip = true
