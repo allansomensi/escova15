@@ -383,10 +383,10 @@ pub fn show_round_summary(game: &Game, lines: &[ScoreLine]) {
         tot[0] += l.points[0];
         tot[1] += l.points[1];
         let cell = |t: usize| {
-            let txt = format!("{} {}", l.detail[t], if l.points[t] > 0 { format!("+{}", l.points[t]) } else { "  ".into() });
+            let txt = format!("{} {}", l.detail_pt(t), if l.points[t] > 0 { format!("+{}", l.points[t]) } else { "  ".into() });
             txt
         };
-        out(&format!("{:<22} {:>w$}   {:>w$}", l.label, cell(0), cell(1), w = w));
+        out(&format!("{:<22} {:>w$}   {:>w$}", l.label_pt(), cell(0), cell(1), w = w));
     }
     out(&format!("{:<22} {:>w$}   {:>w$}", "Pontos na rodada", tot[0], tot[1], w = w));
     out(&paint(

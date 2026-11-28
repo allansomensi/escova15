@@ -1,5 +1,6 @@
 //! Cartas, baralho de 40 cartas e gerador de números aleatórios.
 
+use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -8,7 +9,7 @@ static SPANISH: AtomicBool = AtomicBool::new(false);
 
 /// Baralho em uso: napolitano (padrão) ou espanhol. Só muda os nomes das figuras
 /// (Fante → Sota) e a numeração impressa (8, 9, 10 → 10, 11, 12); os valores são os mesmos.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Deck {
     Napolitano,
     Espanhol,
@@ -30,7 +31,7 @@ pub fn color_enabled() -> bool {
     COLOR.load(Ordering::Relaxed)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Suit {
     Ouros,
     Copas,
@@ -63,7 +64,7 @@ impl Suit {
 
 /// Uma carta do baralho de 40 cartas (Ouros, Copas, Espadas, Paus). `rank` vai de
 /// 1 a 10 e é o valor para somar 15: Ás=1, 2..7 = número, Fante/Sota=8, Cavalo=9, Rei=10.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Card {
     pub rank: u8,
     pub suit: Suit,
@@ -149,6 +150,7 @@ pub fn new_deck() -> Vec<Card> {
 }
 
 /// Gerador xorshift64* — simples e sem dependências.
+#[derive(Clone)]
 pub struct Rng(u64);
 
 impl Rng {

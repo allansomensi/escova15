@@ -1,6 +1,7 @@
 //! Regras puras: combinações que somam 15, escova inicial e contagem de pontos.
 
 use crate::card::{Card, Suit};
+use serde::{Deserialize, Serialize};
 
 /// Uma jogada: carta da mão e, opcionalmente, as cartas da mesa a levar.
 #[derive(Clone, Debug, PartialEq)]
@@ -75,10 +76,47 @@ pub fn primeira(cards: &[Card]) -> Option<u32> {
     Some(total)
 }
 
+/// Item da contagem de pontos de uma rodada.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ScoreKind {
+    Escovas,
+    Cartas,
+    Ouros,
+    SeteBelo,
+    Setes,
+    Primeira,
+}
+
+/// Linha do placar da rodada. `values` traz o número de cada dupla
+/// (escovas, cartas, ouros, 1/0 para o sete belo, setes, pontos da primeira;
+/// -1 = não concorre na primeira).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ScoreLine {
-    pub label: &'static str,
-    pub detail: [String; 2],
+    pub kind: ScoreKind,
+    pub values: [i32; 2],
     pub points: [u32; 2],
+}
+
+impl ScoreLine {
+    pub fn label_pt(&self) -> &'static str {
+        match self.kind {
+            ScoreKind::Escovas => "Escovas",
+            ScoreKind::Cartas => "Cartas (maioria)",
+            ScoreKind::Ouros => "Ouros (maioria)",
+            ScoreKind::SeteBelo => "Sete Belo (7 Ouros)",
+            ScoreKind::Setes => "Setes (maioria)",
+            ScoreKind::Primeira => "Primeira",
+        }
+    }
+
+    pub fn detail_pt(&self, t: usize) -> String {
+        let v = self.values[t];
+        match self.kind {
+            ScoreKind::SeteBelo => if v > 0 { "sim".into() } else { "-".into() },
+            ScoreKind::Primeira if v < 0 => "sem naipe".into(),
+            _ => v.to_string(),
+        }
+    }
 }
 
 fn majority(a: usize, b: usize) -> [u32; 2] {
@@ -92,46 +130,22 @@ fn majority(a: usize, b: usize) -> [u32; 2] {
 
 pub fn score_round(captured: &[Vec<Card>; 2], escovas: [u32; 2], count_setes: bool) -> Vec<ScoreLine> {
     let mut lines = Vec::new();
+    let line = |kind, a: usize, b: usize, points| ScoreLine { kind, values: [a as i32, b as i32], points };
 
-    lines.push(ScoreLine {
-        label: "Escovas",
-        detail: [escovas[0].to_string(), escovas[1].to_string()],
-        points: escovas,
-    });
-
+    lines.push(line(ScoreKind::Escovas, escovas[0] as usize, escovas[1] as usize, escovas));
     let n = [captured[0].len(), captured[1].len()];
-    lines.push(ScoreLine {
-        label: "Cartas (maioria)",
-        detail: [n[0].to_string(), n[1].to_string()],
-        points: majority(n[0], n[1]),
-    });
-
+    lines.push(line(ScoreKind::Cartas, n[0], n[1], majority(n[0], n[1])));
     let ouros = |t: usize| captured[t].iter().filter(|c| c.suit == Suit::Ouros).count();
     let o = [ouros(0), ouros(1)];
-    lines.push(ScoreLine {
-        label: "Ouros (maioria)",
-        detail: [o[0].to_string(), o[1].to_string()],
-        points: majority(o[0], o[1]),
-    });
-
-    let belo = |t: usize| captured[t].iter().any(|c| c.is_sete_belo());
+    lines.push(line(ScoreKind::Ouros, o[0], o[1], majority(o[0], o[1])));
+    let belo = |t: usize| captured[t].iter().any(|c| c.is_sete_belo()) as usize;
     let b = [belo(0), belo(1)];
-    lines.push(ScoreLine {
-        label: "Sete Belo (7 Ouros)",
-        detail: [if b[0] { "sim" } else { "-" }.into(), if b[1] { "sim" } else { "-" }.into()],
-        points: [b[0] as u32, b[1] as u32],
-    });
-
+    lines.push(line(ScoreKind::SeteBelo, b[0], b[1], [b[0] as u32, b[1] as u32]));
     if count_setes {
         let setes = |t: usize| captured[t].iter().filter(|c| c.rank == 7).count();
         let s = [setes(0), setes(1)];
-        lines.push(ScoreLine {
-            label: "Setes (maioria)",
-            detail: [s[0].to_string(), s[1].to_string()],
-            points: majority(s[0], s[1]),
-        });
+        lines.push(line(ScoreKind::Setes, s[0], s[1], majority(s[0], s[1])));
     }
-
     let p = [primeira(&captured[0]), primeira(&captured[1])];
     let points = match (p[0], p[1]) {
         (Some(a), Some(b)) => majority(a as usize, b as usize),
@@ -139,13 +153,8 @@ pub fn score_round(captured: &[Vec<Card>; 2], escovas: [u32; 2], count_setes: bo
         (None, Some(_)) => [0, 1],
         (None, None) => [0, 0],
     };
-    let fmt = |x: Option<u32>| x.map(|v| v.to_string()).unwrap_or_else(|| "sem naipe".into());
-    lines.push(ScoreLine {
-        label: "Primeira",
-        detail: [fmt(p[0]), fmt(p[1])],
-        points,
-    });
-
+    let pv = |x: Option<u32>| x.map(|v| v as i32).unwrap_or(-1);
+    lines.push(ScoreLine { kind: ScoreKind::Primeira, values: [pv(p[0]), pv(p[1])], points });
     lines
 }
 
