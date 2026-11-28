@@ -225,12 +225,38 @@ fn start_match(st: &mut State, tid: u64) {
     }
     st.table_send_all(&t, &ServerMsg::TableSeats { seats: State::seat_infos(&t) });
     st.table_events(&t, &evs);
-    schedule_turn(st, &mut t);
+    let g = anim_ms(&evs, t.cfg.players);
+    schedule_turn_grace(st, &mut t, g);
     st.tables.insert(tid, t);
     st.lobby_dirty = true;
 }
 
+/// Tempo aproximado (ms) que o cliente leva para animar estes eventos.
+fn anim_ms(evs: &[Event], players: usize) -> u64 {
+    let mut ms = 600u64;
+    for e in evs {
+        ms += match e {
+            Event::RoundStart { .. } => 900,
+            Event::Deal { hands, table, .. } => {
+                let n: usize = hands.iter().map(|h| h.len()).sum::<usize>() + table.len();
+                let step = if n > 12 + players { 50 } else { 90 };
+                n as u64 * step + 500
+            }
+            Event::InitialEscova { .. } => 2000,
+            Event::Play { taken, escova, .. } => if *escova { 2400 } else if taken.is_empty() { 600 } else { 1700 },
+            Event::Leftovers { .. } => 1200,
+            _ => 0,
+        };
+    }
+    ms
+}
+
 fn schedule_turn(st: &State, t: &mut Table) {
+    schedule_turn_grace(st, t, 1400);
+}
+
+/// Agenda a próxima ação com uma margem (ms) para as animações do cliente.
+fn schedule_turn_grace(st: &State, t: &mut Table, grace_ms: u64) {
     let Some(m) = &t.m else { return };
     t.deadline = None;
     t.bot_at = None;
@@ -240,12 +266,12 @@ fn schedule_turn(st: &State, t: &mut Table) {
             let p = m.turn;
             let human = matches!(t.seats[p].as_ref().map(|s| &s.kind), Some(SeatKind::Human { .. }));
             // margem para as animações do cliente
-            let grace = Duration::from_millis(1200);
+            let grace = Duration::from_millis(grace_ms);
             if human {
                 t.deadline = Some(Instant::now() + Duration::from_secs(TURN_SECONDS) + grace);
                 st.table_send_all(t, &ServerMsg::Clock { player: p, ms: TURN_SECONDS * 1000 });
             } else {
-                t.bot_at = Some(Instant::now() + Duration::from_millis(1400) + grace);
+                t.bot_at = Some(Instant::now() + Duration::from_millis(900) + grace);
             }
         }
         Phase::RoundOver => {
@@ -266,7 +292,7 @@ fn apply_play(st: &mut State, t: &mut Table, player: usize, card: Card, take: &[
             if evs.iter().any(|e| matches!(e, Event::GameEnd { .. })) {
                 finish_rated(st, t);
             }
-            schedule_turn(st, t);
+            schedule_turn_grace(st, t, anim_ms(&evs, t.cfg.players));
             true
         }
         Err(_) => false,
@@ -479,7 +505,8 @@ fn tick(st: &mut State) {
                             s.ready = false;
                         }
                         st.table_events(&t, &evs);
-                        schedule_turn(st, &mut t);
+                        let g = anim_ms(&evs, t.cfg.players);
+                        schedule_turn_grace(st, &mut t, g);
                     }
                 }
             } else if m.phase == Phase::GameOver {
