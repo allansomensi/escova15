@@ -6,9 +6,8 @@ use macroquad::prelude::*;
 
 use crate::app::*;
 use crate::audio::Sfx;
-use crate::content::*;
 use crate::gfx::*;
-use crate::gfx::{BLUE, GOLD, GREEN, RED};
+use crate::gfx::{GOLD, GREEN};
 use crate::i18n::{country_name, tr, trf};
 use crate::net::{local_ip, Net, NetEvent};
 use crate::save::data_dir;
@@ -150,6 +149,7 @@ impl App {
                         tv.victory_fx = self.sf.profile.victory_fx;
                         tv.speed = if self.sf.settings.fast { 0.6 } else { 1.0 };
                         tv.fx.mult = self.sf.settings.quality.particles();
+                        tv.tutorial = !self.sf.settings.tutorial_seen;
                         tv.react_packs = self.sf.profile.owned.get("react").map(|s| s.iter().copied().collect()).unwrap_or_default();
                         self.game = Some(tv);
                         self.on.started = true;
@@ -423,18 +423,18 @@ impl App {
         let c = &mut self.on.create_cfg;
         let (lx, cx, cw) = (px + 40.0, px + 230.0, 370.0);
         let mut y = py + 90.0;
-        g.text(&tr("players"), lx, y + 28.0, 17.0, INK, F::Bold);
+        g.text_fit(&tr("players"), lx, y + 28.0, 17.0, 180.0, INK, F::Bold);
         if let Some(i) = segmented(g, ui, cx, y, cw, 44.0, &[&tr("p2"), &tr("p4")], if c.players == 2 { 0 } else { 1 }) {
             c.players = if i == 0 { 2 } else { 4 };
         }
         y += 64.0;
-        g.text(&tr("target"), lx, y + 28.0, 17.0, INK, F::Bold);
+        g.text_fit(&tr("target"), lx, y + 28.0, 17.0, 180.0, INK, F::Bold);
         let ts = [11u32, 15, 21, 31];
         if let Some(i) = segmented(g, ui, cx, y, cw, 44.0, &["11", "15", "21", "31"], ts.iter().position(|t| *t == c.target).unwrap_or(2)) {
             c.target = ts[i];
         }
         y += 64.0;
-        g.text(&tr("hand_size"), lx, y + 28.0, 17.0, INK, F::Bold);
+        g.text_fit(&tr("hand_size"), lx, y + 28.0, 17.0, 180.0, INK, F::Bold);
         if c.players == 4 {
             let hs = [3usize, 9, 10];
             if let Some(i) = segmented(g, ui, cx, y, cw, 44.0, &["3", "9", "10"], hs.iter().position(|h| *h == c.hand_size).unwrap_or(0)) {
@@ -444,7 +444,7 @@ impl App {
             g.text("3", cx + 10.0, y + 28.0, 16.0, MUTED, F::Sans);
         }
         y += 64.0;
-        g.text(&tr("fill_bots"), lx, y + 28.0, 17.0, INK, F::Bold);
+        g.text_fit(&tr("fill_bots"), lx, y + 28.0, 17.0, 180.0, INK, F::Bold);
         if let Some(i) = segmented(g, ui, cx, y, cw, 44.0, &[&tr("no"), &tr("yes")], self.on.create_bots as usize) {
             self.on.create_bots = i == 1;
         }

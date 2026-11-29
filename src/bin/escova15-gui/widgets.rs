@@ -4,7 +4,7 @@ use macroquad::prelude::*;
 
 use crate::audio::Sfx;
 use crate::gfx::*;
-use crate::gfx::{BLUE, GOLD, GREEN, RED};
+use crate::gfx::{GOLD, RED};
 
 pub struct Ui {
     pub mouse: Vec2,
@@ -242,7 +242,10 @@ pub fn segmented(g: &Gfx, ui: &mut Ui, x: f32, y: f32, w: f32, h: f32, opts: &[&
         } else if hover {
             g.rrect(bx + 3.0, y + 3.0, bw - 6.0, h - 6.0, h * 0.25, rgba(1.0, 1.0, 1.0, 0.08));
         }
-        let size = (h * 0.4).clamp(12.0, 20.0);
+        let mut size = (h * 0.4).clamp(12.0, 20.0);
+        while size > 11.0 && g.tw(o, size, F::Bold) > bw - 12.0 {
+            size -= 0.5;
+        }
         let label = g.ellipsize(o, size, F::Bold, bw - 10.0);
         g.text_c(&label, bx + bw / 2.0, y + h / 2.0, size, if i == sel { hex(0x3a2300) } else { INK }, F::Bold);
         if hover && ui.click && !ui.consumed {

@@ -6,7 +6,7 @@ use escova15::card::Rng;
 use macroquad::prelude::*;
 
 use crate::gfx::*;
-use crate::gfx::{BLUE, GOLD, GREEN, RED};
+use crate::gfx::GOLD;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum FxKind {
@@ -36,13 +36,14 @@ pub struct Fx {
     rng: Rng,
     pub mult: f32,
     spawners: Vec<(u32, f64, f64)>,
+    t: f64,
 }
 
 const COLORS: [u32; 7] = [0xffd23f, 0xff5a5a, 0x5fd37c, 0x5fb8ff, 0xffffff, 0xc58cff, 0xff9a3c];
 
 impl Fx {
     pub fn new() -> Fx {
-        Fx { ps: vec![], rng: Rng::from_time(), mult: 1.0, spawners: vec![] }
+        Fx { ps: vec![], rng: Rng::from_time(), mult: 1.0, spawners: vec![], t: 0.0 }
     }
 
     fn rnd(&mut self) -> f32 {
@@ -73,12 +74,13 @@ impl Fx {
     }
 
     /// Inicia o efeito de vitória escolhido na loja.
-    pub fn victory(&mut self, kind: u32, now: f64) {
-        self.spawners.push((kind, now, now + 3.5));
+    pub fn victory(&mut self, kind: u32, _now: f64) {
+        self.spawners.push((kind, self.t, self.t + 3.5));
     }
 
     pub fn update(&mut self, dt: f32) {
-        let now = get_time();
+        self.t += dt as f64;
+        let now = self.t;
         let spawners = self.spawners.clone();
         for (kind, _start, end) in &spawners {
             if now > *end {

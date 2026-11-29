@@ -2,7 +2,7 @@
 
 use crate::ai;
 use crate::card::{new_deck, pretty_list, Card, Rng};
-use crate::rules::{find_captures, initial_table_escovas, score_round};
+use crate::rules::{initial_table_escovas, score_round};
 use crate::ui;
 
 pub struct Config {
@@ -233,11 +233,6 @@ impl Game {
         ui::show_round_summary(self, &lines);
         self.dealer = (self.dealer + 1) % n;
     }
-}
-
-/// Usado pela interface: lista de capturas possíveis para uma carta.
-pub fn captures_for(card: Card, table: &[Card]) -> Vec<Vec<usize>> {
-    find_captures(card, table)
 }
 
 #[cfg(test)]

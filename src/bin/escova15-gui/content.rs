@@ -89,11 +89,12 @@ pub const ITEMS: &[Item] = &[
 
 /// Avatares: os 12 primeiros de cada baralho custam/precisam de nível.
 pub fn avatar_price(id: u32) -> (u32, u32) {
-    let k = id % 12;
-    if k < 6 {
-        (0, 1)
+    if id < 6 || (12..18).contains(&id) {
+        (0, 1) // grátis: 6 rostos e os 4 naipes, o sete belo e a vassoura
+    } else if id < 12 {
+        (500 + (id - 6) * 250, 2 + (id - 6) * 2)
     } else {
-        (400 + (k - 6) * 250, 2 + (k - 6) * 2)
+        (300 + (id - 18) * 150, 1 + (id - 18) / 2)
     }
 }
 
@@ -290,9 +291,9 @@ pub const ARENAS: &[Arena] = &[
     Arena { key: "arena_0", felt: 0, entry: 0, prize: 120, level: 1, bot: Level::Facil, target: 11, boss: "Seu Zé", avatar: 9 },
     Arena { key: "arena_1", felt: 7, entry: 100, prize: 320, level: 2, bot: Level::Medio, target: 15, boss: "Dona Cida", avatar: 4 },
     Arena { key: "arena_2", felt: 2, entry: 300, prize: 900, level: 4, bot: Level::Medio, target: 21, boss: "Don Gennaro", avatar: 5 },
-    Arena { key: "arena_3", felt: 1, entry: 800, prize: 2400, level: 7, bot: Level::Dificil, target: 21, boss: "Doña Carmen", avatar: 17 },
-    Arena { key: "arena_4", felt: 6, entry: 2000, prize: 6000, level: 10, bot: Level::Dificil, target: 21, boss: "Malandro", avatar: 13 },
-    Arena { key: "arena_5", felt: 4, entry: 5000, prize: 16000, level: 15, bot: Level::Mestre, target: 31, boss: "O Mestre", avatar: 20 },
+    Arena { key: "arena_3", felt: 1, entry: 800, prize: 2400, level: 7, bot: Level::Dificil, target: 21, boss: "Doña Carmen", avatar: 7 },
+    Arena { key: "arena_4", felt: 6, entry: 2000, prize: 6000, level: 10, bot: Level::Dificil, target: 21, boss: "Malandro", avatar: 23 },
+    Arena { key: "arena_5", felt: 4, entry: 5000, prize: 16000, level: 15, bot: Level::Mestre, target: 31, boss: "O Mestre", avatar: 18 },
 ];
 
 pub struct Tourn {

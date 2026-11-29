@@ -65,6 +65,7 @@ pub struct Settings {
     pub server: String,
     pub setes: bool,
     pub first_run: bool,
+    pub tutorial_seen: bool,
 }
 
 impl Default for Settings {
@@ -83,6 +84,7 @@ impl Default for Settings {
             server: "127.0.0.1:7515".into(),
             setes: true,
             first_run: true,
+            tutorial_seen: false,
         }
     }
 }

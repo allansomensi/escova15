@@ -1,8 +1,10 @@
 //! Escova 15 — versão gráfica completa.
 #![windows_subsystem = "windows"]
+#![allow(dead_code)]
 
 mod app;
 mod audio;
+mod avatars;
 mod content;
 mod fx;
 mod gfx;

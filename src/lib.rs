@@ -5,3 +5,4 @@ pub mod engine;
 pub mod rules;
 pub mod protocol;
 pub mod server;
+pub mod synth;

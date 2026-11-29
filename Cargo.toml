@@ -9,6 +9,10 @@ serde_json = "1"
 macroquad = { version = "0.4", default-features = false, features = ["audio"] }
 image = { version = "0.24", default-features = false, features = ["jpeg"] }
 
+[features]
+# ganchos de teste automatizado (não entram na versão distribuída)
+testhooks = []
+
 [[bin]]
 name = "escova15"
 path = "src/main.rs"

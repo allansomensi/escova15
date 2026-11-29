@@ -8,7 +8,7 @@ use crate::engine::{Event, MatchConfig};
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const DEFAULT_PORT: u16 = 7515;
 /// Tempo de cada jogada no online.
-pub const TURN_SECONDS: u64 = 15;
+pub const TURN_SECONDS: u64 = 20;
 pub const MAX_CHAT: usize = 200;
 
 /// Aparência do jogador (escolhida na loja/perfil do jogo).

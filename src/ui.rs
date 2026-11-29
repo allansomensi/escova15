@@ -2,8 +2,8 @@
 
 use std::io::{self, BufRead, Write};
 
-use crate::card::{color_enabled, pretty_list, Card};
-use crate::game::{captures_for, Config, Game, Move, Round};
+use crate::card::{color_enabled, pretty_list};
+use crate::game::{Config, Game, Move, Round};
 use crate::rules::{table_sum, ScoreLine};
 
 pub fn strip_ansi(s: &str) -> String {
@@ -284,20 +284,6 @@ pub fn render(game: &Game, round: &Round, viewer: Option<usize>) {
     }
 }
 
-fn describe_capture(card: Card, table: &[Card], cap: &[usize]) -> String {
-    let taken: Vec<Card> = cap.iter().map(|&i| table[i]).collect();
-    let mut s = format!("levar {}  ({} + {} = 15)", pretty_list(&taken), card.pretty(), {
-        taken.iter().map(|c| c.value().to_string()).collect::<Vec<_>>().join("+")
-    });
-    if cap.len() == table.len() {
-        s.push_str(&format!("  {}", paint("ESCOVA!", "1;32")));
-    }
-    if taken.iter().any(|c| c.is_sete_belo()) || card.is_sete_belo() {
-        s.push_str(&format!("  {}", paint("[sete belo]", "1;33")));
-    }
-    s
-}
-
 pub fn ask_move(game: &Game, round: &Round, player: usize) -> Move {
     let cfg = &game.config;
     let human_count = cfg.humans.iter().filter(|&&h| h).count();
@@ -334,31 +320,43 @@ pub fn ask_move(game: &Game, round: &Round, player: usize) -> Move {
             _ => continue,
         };
         let card = hand[idx];
-        let caps = captures_for(card, &round.table);
-        if caps.is_empty() {
+        if round.table.is_empty() {
             return Move { hand_idx: idx, capture: None };
         }
-
+        // sem sugestões: o jogador escolhe as cartas da mesa e a conta é dele
         println!();
-        out(&format!("Com {} você pode:", card.pretty()));
-        for (i, cap) in caps.iter().enumerate() {
-            out(&format!("  {}) {}", i + 1, describe_capture(card, &round.table, cap)));
-        }
-        out("  0) não levar nada — deixar a carta na mesa");
-        out("  v) voltar e escolher outra carta");
+        let nums: Vec<String> = round.table.iter().enumerate().map(|(i, c)| format!("{}) {}", i + 1, c.pretty())).collect();
+        out(&format!("Mesa:  {}", nums.join("   ")));
         loop {
-            let r = prompt("Opção [1]: ");
+            let r = prompt(&format!(
+                "Com {}: números das cartas da mesa para juntar (ex.: 1 3), Enter = baixar na mesa, 'v' = voltar: ",
+                card.pretty()
+            ));
             if r.eq_ignore_ascii_case("v") {
                 break;
             }
             if r.is_empty() {
-                return Move { hand_idx: idx, capture: Some(caps[0].clone()) };
+                return Move { hand_idx: idx, capture: None };
             }
-            match r.parse::<usize>() {
-                Ok(0) => return Move { hand_idx: idx, capture: None },
-                Ok(i) if i <= caps.len() => return Move { hand_idx: idx, capture: Some(caps[i - 1].clone()) },
-                _ => {}
+            let mut picks: Vec<usize> = Vec::new();
+            let mut ok = true;
+            for tok in r.split(|c: char| c == ' ' || c == ',').filter(|t| !t.is_empty()) {
+                match tok.parse::<usize>() {
+                    Ok(i) if i >= 1 && i <= round.table.len() && !picks.contains(&(i - 1)) => picks.push(i - 1),
+                    _ => ok = false,
+                }
             }
+            if !ok || picks.is_empty() {
+                out("Digite números válidos da mesa, sem repetir.");
+                continue;
+            }
+            let sum: u32 = picks.iter().map(|&i| round.table[i].value() as u32).sum::<u32>() + card.value() as u32;
+            if sum != 15 {
+                out(&paint("A soma precisa dar exatamente 15.", "1;31"));
+                continue;
+            }
+            picks.sort_unstable();
+            return Move { hand_idx: idx, capture: Some(picks) };
         }
     }
 }

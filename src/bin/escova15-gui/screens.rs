@@ -11,7 +11,7 @@ use crate::app::*;
 use crate::audio::Sfx;
 use crate::content::*;
 use crate::gfx::*;
-use crate::gfx::{BLUE, GOLD, GREEN, RED};
+use crate::gfx::{GOLD, GREEN, RED};
 use crate::i18n::{country_name, rules_text, tr, trf};
 use crate::save::*;
 use crate::widgets::*;
@@ -142,7 +142,7 @@ impl App {
             }
             flag(g, &self.sf.profile.country, px + 236.0, py + 236.0, 28.0, 18.0);
             g.text(&tr("avatar"), px + 50.0, py + 320.0, 18.0, MUTED, F::Bold);
-            for (k, id) in [0u32, 1, 2, 3, 4, 5, 12, 13].iter().enumerate() {
+            for (k, id) in [2u32, 0, 4, 12, 13, 14, 16, 17].iter().enumerate() {
                 let x = px + 250.0 + k as f32 * 46.0;
                 let y = py + 314.0;
                 let sel = self.sf.profile.avatar == *id;
@@ -257,7 +257,7 @@ impl App {
             let cx = px + 300.0;
             let cw = pw - 350.0;
             let mut y = py + 40.0;
-            let row = |y: f32, k: &str| g.text(&tr(k), lx, y + 30.0, 19.0, INK, F::Bold);
+            let row = |y: f32, k: &str| g.text_fit(&tr(k), lx, y + 30.0, 19.0, 235.0, INK, F::Bold);
             row(y, "players");
             if let Some(i) = segmented(g, ui, cx, y, cw, 46.0, &[&tr("p2"), &tr("p4")], if self.quick.players == 2 { 0 } else { 1 }) {
                 self.quick.players = if i == 0 { 2 } else { 4 };
@@ -288,8 +288,8 @@ impl App {
             }
             y += 76.0;
             row(y, "turn_timer");
-            let tt = [0u32, 15, 30];
-            if let Some(i) = segmented(g, ui, cx, y, cw, 46.0, &[&tr("off"), "15 s", "30 s"], tt.iter().position(|t| *t == self.quick.timer).unwrap_or(0)) {
+            let tt = [0u32, 20, 40];
+            if let Some(i) = segmented(g, ui, cx, y, cw, 46.0, &[&tr("off"), "20 s", "40 s"], tt.iter().position(|t| *t == self.quick.timer).unwrap_or(0)) {
                 self.quick.timer = tt[i];
             }
             y += 76.0;
@@ -349,9 +349,13 @@ impl App {
                     g.icon(Icon::Crown, x + cw - 40.0, y + 36.0, 34.0, GOLD);
                 }
                 if locked {
-                    g.rrect(x, y, cw, chh, 20.0, rgba(0.02, 0.02, 0.03, 0.86));
-                    g.icon(Icon::Lock, x + cw / 2.0, y + chh / 2.0 - 20.0, 54.0, INK);
-                    g.text_c(&trf("need_level", &[&a.level.to_string()]), x + cw / 2.0, y + chh / 2.0 + 30.0, 18.0, INK, F::Bold);
+                    g.rrect(x, y, cw, chh, 20.0, rgba(0.02, 0.02, 0.03, 0.6));
+                    g.rrect(x + 22.0, y + chh - 62.0, cw - 44.0, 46.0, 12.0, rgba(0.0, 0.0, 0.0, 0.75));
+                    g.rrect_line(x + 22.0, y + chh - 62.0, cw - 44.0, 46.0, 12.0, 1.0, rgba(1.0, 1.0, 1.0, 0.15));
+                    let t = trf("need_level", &[&a.level.to_string()]);
+                    let tw = g.tw(&t, 17.0, F::Bold);
+                    g.icon(Icon::Lock, x + cw / 2.0 - tw / 2.0 - 16.0, y + chh - 39.0, 22.0, INK);
+                    g.text(&t, x + cw / 2.0 - tw / 2.0 + 6.0, y + chh - 33.0, 17.0, INK, F::Bold);
                 } else if button(g, ui, x + 22.0, y + chh - 62.0, cw - 44.0, 46.0, &tr("btn_challenge"), Style::Primary, true) {
                     play = Some(i);
                 }
@@ -550,7 +554,7 @@ impl App {
             g.text(&tr("avatars"), ax + 30.0, ay + 44.0, 22.0, GOLD, F::Bold);
             for id in 0..AVATAR_COUNT {
                 let x = ax + 70.0 + (id % 12) as f32 * 76.0;
-                let y = ay + 120.0 + (id / 12) as f32 * 120.0;
+                let y = ay + 104.0 + (id / 12) as f32 * 86.0;
                 let owned = p.owns("avatar", id);
                 let sel = p.avatar == id;
                 g.avatar(id, x, y, 32.0, if sel { GOLD } else if owned { rgba(1.0, 1.0, 1.0, 0.3) } else { rgba(0.3, 0.3, 0.3, 1.0) });
@@ -646,7 +650,7 @@ impl App {
             let mut list: Vec<(u32, String, u32, u32)> = if cat == Cat::Avatar {
                 (0..AVATAR_COUNT).map(|id| {
                     let (price, lv) = avatar_price(id);
-                    (id, trf("avatar_n", &[&(id + 1).to_string()]), price, lv)
+                    (id, crate::i18n::avatar_name(id), price, lv)
                 }).collect()
             } else {
                 items_of(cat).iter().map(|i| (i.id, tr(i.name), i.price, i.level)).collect()
@@ -661,13 +665,22 @@ impl App {
             let rows = list.len().div_ceil(cols);
             let content_h = rows as f32 * (chh + gap);
             let view_h = H - 190.0;
+            // rola uma fileira inteira por vez (nada fica cortado sob as abas)
+            let step = chh + gap;
+            let max_rows = ((content_h - view_h) / step).ceil().max(0.0);
             if ui.wheel != 0.0 {
-                self.scroll = (self.scroll - ui.wheel.signum() * 80.0).clamp(0.0, (content_h - view_h).max(0.0));
+                self.scroll = (self.scroll - ui.wheel.signum()).clamp(0.0, max_rows);
+            }
+            self.scroll = self.scroll.round().clamp(0.0, max_rows);
+            if max_rows > 0.0 {
+                let frac = self.scroll / max_rows;
+                g.rrect(W - 40.0, 180.0, 6.0, view_h - 20.0, 3.0, rgba(1.0, 1.0, 1.0, 0.08));
+                g.rrect(W - 40.0, 180.0 + (view_h - 140.0) * frac, 6.0, 120.0, 3.0, alpha(GOLD, 0.7));
             }
             for (k, (id, name, price, lv)) in list.iter().enumerate() {
                 let x = x0 + (k % cols) as f32 * (cw + gap);
-                let y = 180.0 + (k / cols) as f32 * (chh + gap) - self.scroll;
-                if y > H || y + chh < 170.0 {
+                let y = 180.0 + (k / cols) as f32 * step - self.scroll * step;
+                if y > H || y < 170.0 {
                     continue;
                 }
                 let owned = p.owns(cat.key(), *id);
@@ -719,7 +732,7 @@ impl App {
                         g.icon(Icon::Trophy, pcx, pcy, 54.0, GOLD);
                     }
                     Cat::Avatar => {
-                        g.avatar(*id, pcx, pcy + 10.0, 58.0, if equipped { GOLD } else { WHITE });
+                        g.avatar(*id, pcx, pcy - 12.0, 54.0, if equipped { GOLD } else { WHITE });
                     }
                 }
                 g.text_c(&g.ellipsize(name, 19.0, F::Bold, cw - 20.0), pcx, y + chh - 96.0, 19.0, INK, F::Bold);
@@ -778,8 +791,16 @@ impl App {
             let rows = ACHIEVEMENTS.len().div_ceil(2);
             let content = rows as f32 * (chh + gap);
             let view = H - 170.0;
+            let step = chh + gap;
+            let max_rows = ((content - view) / step).ceil().max(0.0);
             if ui.wheel != 0.0 {
-                self.scroll = (self.scroll - ui.wheel.signum() * 80.0).clamp(0.0, (content - view).max(0.0));
+                self.scroll = (self.scroll - ui.wheel.signum()).clamp(0.0, max_rows);
+            }
+            self.scroll = self.scroll.round().clamp(0.0, max_rows);
+            if max_rows > 0.0 {
+                let frac = self.scroll / max_rows;
+                g.rrect(W - 60.0, 150.0, 6.0, view - 20.0, 3.0, rgba(1.0, 1.0, 1.0, 0.08));
+                g.rrect(W - 60.0, 150.0 + (view - 140.0) * frac, 6.0, 120.0, 3.0, alpha(GOLD, 0.7));
             }
             // conquistas a resgatar primeiro
             let mut order: Vec<usize> = (0..ACHIEVEMENTS.len()).collect();
@@ -792,8 +813,8 @@ impl App {
             for (k, &i) in order.iter().enumerate() {
                 let a = &ACHIEVEMENTS[i];
                 let x = x0 + (k % 2) as f32 * (cw + gap);
-                let y = 150.0 + (k / 2) as f32 * (chh + gap) - self.scroll;
-                if y > H || y + chh < 140.0 {
+                let y = 150.0 + (k / 2) as f32 * step - self.scroll * step;
+                if y > H || y < 140.0 {
                     continue;
                 }
                 let v = metric_value(a.metric, p);
@@ -1050,7 +1071,7 @@ impl App {
             let ctl = [px + 260.0, px + 870.0];
             let cw = 330.0;
             let mut y = [py + 40.0, py + 40.0];
-            let label = |c: usize, y: f32, k: &str| g.text(&tr(k), col[c], y + 29.0, 18.0, INK, F::Bold);
+            let label = |c: usize, y: f32, k: &str| g.text_fit(&tr(k), col[c], y + 29.0, 18.0, 205.0, INK, F::Bold);
             // coluna 1: vídeo
             g.text(&tr("video"), col[0], y[0] + 6.0, 15.0, GOLD, F::Bold);
             y[0] += 22.0;

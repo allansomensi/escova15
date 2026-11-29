@@ -62,7 +62,7 @@ const AVATAR_CROPS: [(f32, f32); 24] = [
     (133.0, 104.0), (180.0, 104.0), (172.0, 106.0), (157.0, 103.0), (162.0, 103.0), (162.0, 108.0),
     (152.0, 103.0), (155.0, 103.0), (145.0, 108.0), (148.0, 103.0), (150.0, 103.0), (152.0, 108.0),
 ];
-pub const AVATAR_COUNT: u32 = 24;
+pub use crate::avatars::AVATAR_COUNT;
 
 pub struct Gfx {
     pub s: f32,
@@ -247,6 +247,15 @@ impl Gfx {
     pub fn text(&self, t: &str, x: f32, y: f32, size: f32, c: Color, f: F) {
         draw_text_ex(t, self.tx(x), self.ty(y), TextParams { font: Some(self.font(f)), font_size: self.fs(size), color: c, ..Default::default() });
     }
+    /// Texto que encolhe a fonte (até 70%) para caber em `max_w`.
+    pub fn text_fit(&self, t: &str, x: f32, y: f32, size: f32, max_w: f32, c: Color, f: F) {
+        let mut s = size;
+        while s > size * 0.7 && self.tw(t, s, f) > max_w {
+            s -= 0.5;
+        }
+        let t = self.ellipsize(t, s, f, max_w);
+        self.text(&t, x, y, s, c, f);
+    }
     pub fn text_r(&self, t: &str, xr: f32, y: f32, size: f32, c: Color, f: F) {
         let w = self.tw(t, size, f);
         self.text(t, xr - w, y, size, c, f);
@@ -430,8 +439,8 @@ impl Gfx {
     // ───── avatares ─────
 
     /// Avatar circular recortado do rosto de uma figura do baralho.
-    pub fn avatar(&self, id: u32, x: f32, y: f32, r: f32, ring: Color) {
-        let id = (id % AVATAR_COUNT) as usize;
+    pub fn avatar_face(&self, id: u32, x: f32, y: f32, r: f32, ring: Color) {
+        let id = (id % 12) as usize;
         let deck = id / 12;
         let k = id % 12;
         let suit = k / 3;

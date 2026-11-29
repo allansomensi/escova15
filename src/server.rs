@@ -201,7 +201,7 @@ impl State {
             Level::Dificil => 1100,
             _ => 1250,
         } + self.rng.below(80) as i32;
-        let cos = Cosmetics { avatar: self.rng.below(24) as u32, name_color: 0, level: 5 + self.rng.below(30) as u32, felt: 0, frame: 0 };
+        let cos = Cosmetics { avatar: self.rng.below(36) as u32, name_color: 0, level: 5 + self.rng.below(30) as u32, felt: 0, frame: 0 };
         Seat {
             kind: SeatKind::Bot { level },
             info: SeatInfo { name, country: "BR".into(), cos, rating, bot: true, connected: true },
@@ -278,7 +278,7 @@ fn schedule_turn_grace(st: &State, t: &mut Table, grace_ms: u64) {
             t.next_round_at = Some(Instant::now() + Duration::from_secs(12));
         }
         Phase::GameOver => {
-            t.close_at = Some(Instant::now() + Duration::from_secs(40));
+            t.close_at = Some(Instant::now() + Duration::from_secs(120));
         }
         Phase::WaitingStart => {}
     }
@@ -926,99 +926,85 @@ pub fn spawn(addr: &str, data_path: PathBuf) -> std::io::Result<std::net::Socket
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Write};
+    use std::sync::mpsc;
 
-    struct Bot {
-        w: TcpStream,
-        r: BufReader<TcpStream>,
+    /// Cliente de teste: joga sozinho o próprio lugar (captura quando dá,
+    /// senão baixa a primeira carta) até a partida terminar.
+    fn bot(addr: std::net::SocketAddr, name: &str, create: bool, tid_tx: mpsc::Sender<u64>, tid_rx: Option<mpsc::Receiver<u64>>) -> thread::JoinHandle<[u32; 2]> {
+        let name = name.to_string();
+        thread::spawn(move || {
+            let mut w = TcpStream::connect(addr).unwrap();
+            w.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+            let mut r = BufReader::new(w.try_clone().unwrap());
+            let mut send = |m: &ClientMsg| w.write_all(encode(m).as_bytes()).unwrap();
+            send(&ClientMsg::Hello { version: PROTOCOL_VERSION, token: None, name, country: "BR".into(), cos: Cosmetics::default() });
+            if create {
+                send(&ClientMsg::CreateTable { cfg: MatchConfig { players: 2, target: 5, setes: true, hand_size: 3 }, bots: false });
+            } else {
+                let id = tid_rx.unwrap().recv().unwrap();
+                send(&ClientMsg::JoinTable { id });
+            }
+            let (mut seat, mut hand, mut table): (usize, Vec<Card>, Vec<Card>) = (0, vec![], vec![]);
+            loop {
+                let mut l = String::new();
+                // sem jogada pendente por mais de 15 s = o servidor travou a vez
+                r.read_line(&mut l).expect("servidor demorou demais");
+                let Ok(msg) = serde_json::from_str::<ServerMsg>(l.trim()) else { continue };
+                match msg {
+                    ServerMsg::TableJoined { id, seat: s, .. } => {
+                        seat = s;
+                        let _ = tid_tx.send(id);
+                    }
+                    ServerMsg::Error { code } => panic!("erro do servidor: {}", code),
+                    ServerMsg::Game { ev } => match ev {
+                        Event::RoundStart { .. } => {
+                            hand.clear();
+                            table.clear();
+                        }
+                        Event::Deal { hands, table: t, .. } => {
+                            hand.extend(hands[seat].iter().flatten().copied());
+                            table.extend(t);
+                        }
+                        Event::InitialEscova { .. } | Event::Leftovers { .. } => table.clear(),
+                        Event::Play { card, taken, .. } => {
+                            hand.retain(|c| *c != card);
+                            if taken.is_empty() {
+                                table.push(card);
+                            } else {
+                                table.retain(|c| !taken.contains(c));
+                            }
+                        }
+                        Event::RoundEnd { .. } => send(&ClientMsg::Ready),
+                        Event::GameEnd { scores, .. } => return scores,
+                        Event::Turn { player } if player == seat => {
+                            let card = hand[0];
+                            let caps = crate::rules::find_captures(card, &table);
+                            let take: Vec<Card> = caps.first().map(|c| c.iter().map(|&i| table[i]).collect()).unwrap_or_default();
+                            send(&ClientMsg::Play { card, take });
+                        }
+                        _ => {}
+                    },
+                    _ => {}
+                }
+            }
+        })
     }
 
-    impl Bot {
-        fn connect(addr: std::net::SocketAddr, name: &str) -> Bot {
-            let s = TcpStream::connect(addr).unwrap();
-            s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
-            let r = BufReader::new(s.try_clone().unwrap());
-            let mut b = Bot { w: s, r };
-            b.send(&ClientMsg::Hello { version: PROTOCOL_VERSION, token: None, name: name.into(), country: "BR".into(), cos: Cosmetics::default() });
-            b
-        }
-        fn send(&mut self, m: &ClientMsg) {
-            self.w.write_all(encode(m).as_bytes()).unwrap();
-        }
-        fn recv(&mut self) -> ServerMsg {
-            let mut l = String::new();
-            self.r.read_line(&mut l).unwrap();
-            serde_json::from_str(l.trim()).unwrap()
-        }
-    }
-
-    /// Dois clientes jogam uma partida inteira pelo servidor (jogando sempre
-    /// a primeira carta da mão na mesa ou capturando quando possível).
+    /// Dois clientes jogam uma partida inteira pelo servidor, sem nenhuma
+    /// jogada recusada e sem esperar o relógio.
     #[test]
     fn full_online_match() {
         let dir = std::env::temp_dir().join(format!("escova15-test-{}", std::process::id()));
         let addr = spawn("127.0.0.1:0", dir).unwrap();
-        let mut a = Bot::connect(addr, "Ana");
-        let mut b = Bot::connect(addr, "Bia");
-        a.send(&ClientMsg::CreateTable { cfg: MatchConfig { players: 2, target: 5, setes: true, hand_size: 3 }, bots: false });
-        // espera a mesa aparecer e entra com b
-        let tid = loop {
-            if let ServerMsg::TableJoined { id, .. } = a.recv() {
-                break id;
-            }
-        };
-        b.send(&ClientMsg::JoinTable { id: tid });
-        // cada cliente mantém sua mão e a mesa; quem está na vez joga
-        let mut players = [(a, 0usize), (b, 1usize)];
-        let mut hands: [Vec<Card>; 2] = [vec![], vec![]];
-        let mut table: Vec<Card> = vec![];
-        let mut done = false;
-        let mut steps = 0;
-        // loop alternado lendo dos dois sockets (o servidor envia a todos)
-        while !done {
-            steps += 1;
-            assert!(steps < 20000);
-            for k in 0..2 {
-                let msg = players[k].0.recv();
-                if let ServerMsg::Game { ev } = msg {
-                    match &ev {
-                        Event::Deal { hands: h, table: t, .. } => {
-                            hands[k].extend(h[players[k].1].iter().flatten().copied());
-                            if k == 0 {
-                                table.extend(t.iter().copied());
-                            }
-                        }
-                        Event::InitialEscova { .. } if k == 0 => table.clear(),
-                        Event::Play { card, taken, .. } => {
-                            hands[k].retain(|c| c != card);
-                            if k == 0 {
-                                if taken.is_empty() {
-                                    table.push(*card);
-                                } else {
-                                    table.retain(|c| !taken.contains(c));
-                                }
-                            }
-                        }
-                        Event::Leftovers { .. } if k == 0 => table.clear(),
-                        Event::RoundEnd { .. } => {
-                            players[k].0.send(&ClientMsg::Ready);
-                            if k == 0 {
-                                table.clear();
-                            }
-                        }
-                        Event::GameEnd { .. } => done = true,
-                        Event::Turn { player } if *player == players[k].1 => {
-                            let card = hands[k][0];
-                            let caps = crate::rules::find_captures(card, &table);
-                            let take: Vec<Card> = caps.first().map(|c| c.iter().map(|&i| table[i]).collect()).unwrap_or_default();
-                            players[k].0.send(&ClientMsg::Play { card, take });
-                        }
-                        _ => {}
-                    }
-                }
-                if done {
-                    break;
-                }
-            }
-        }
+        let (tx, rx) = mpsc::channel();
+        let (tx2, _rx2) = mpsc::channel();
+        let t0 = Instant::now();
+        let a = bot(addr, "Ana", true, tx, None);
+        let b = bot(addr, "Bia", false, tx2, Some(rx));
+        let sa = a.join().unwrap();
+        let sb = b.join().unwrap();
+        assert_eq!(sa, sb);
+        assert!(sa[0] >= 5 || sa[1] >= 5);
+        assert!(t0.elapsed() < Duration::from_secs(10), "partida de teste lenta demais: {:?}", t0.elapsed());
     }
 }

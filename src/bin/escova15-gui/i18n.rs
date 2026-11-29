@@ -78,6 +78,16 @@ pub fn card_name(c: Card) -> String {
     }
 }
 
+/// Nome do avatar: a figura do baralho (rostos) ou o emblema.
+pub fn avatar_name(id: u32) -> String {
+    if id < 12 {
+        let suit = [Suit::Ouros, Suit::Copas, Suit::Espadas, Suit::Paus][(id / 3) as usize % 4];
+        card_name(Card::new(8 + (id % 3) as u8, suit))
+    } else {
+        tr(&format!("av_{}", id))
+    }
+}
+
 pub fn country_name(code: &str) -> String {
     match crate::content::country(code) {
         Some(c) => [c.1, c.2, c.3][lang()].to_string(),

@@ -13,9 +13,9 @@ use macroquad::prelude::*;
 
 use crate::audio::Sfx;
 use crate::content::{reaction, REACTIONS};
-use crate::fx::{Fx, FxKind};
+use crate::fx::Fx;
 use crate::gfx::*;
-use crate::gfx::{BLUE, GOLD, GREEN, RED};
+use crate::gfx::{GOLD, GREEN, RED};
 use crate::i18n::{card_name, tr, trf};
 use crate::widgets::*;
 
@@ -162,6 +162,7 @@ pub enum Out {
     Continue,
     Rules,
     Sound(Sfx),
+    TutorialDone,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -237,6 +238,25 @@ pub struct TableView {
     pub speed: f64,
     pub can_play_again: bool,
     pub react_packs: Vec<u32>,
+    /// Relógio próprio da mesa: para quando o jogo offline está em pausa.
+    t: f64,
+    drag: Option<Drag>,
+    mouse: Vec2,
+    tips: u32,
+    /// Mostra o "como jogar" antes da primeira partida.
+    pub tutorial: bool,
+    rng: Rng,
+}
+
+struct Drag {
+    card: Card,
+    offset: Vec2,
+    start: Vec2,
+    moved: bool,
+}
+
+fn autoplay() -> bool {
+    cfg!(feature = "testhooks") && std::env::var_os("ESCOVA_AUTOPLAY").is_some()
 }
 
 impl TableView {
@@ -307,6 +327,12 @@ impl TableView {
             speed: 1.0,
             can_play_again: true,
             react_packs: vec![],
+            t: 0.0,
+            drag: None,
+            mouse: Vec2::ZERO,
+            tips: 2,
+            tutorial: false,
+            rng: Rng::from_time(),
         }
     }
 
@@ -320,7 +346,7 @@ impl TableView {
 
     pub fn server_error(&mut self, msg: String) {
         self.waiting_server = false;
-        self.error_msg = Some((msg, get_time()));
+        self.error_msg = Some((msg, self.t));
         self.out.push(Out::Sound(Sfx::Error));
     }
 
@@ -333,7 +359,7 @@ impl TableView {
     }
 
     pub fn add_reaction(&mut self, seat: usize, id: u32) {
-        self.reactions.push((seat, id, get_time()));
+        self.reactions.push((seat, id, self.t));
         self.out.push(Out::Sound(Sfx::Pop));
     }
 
@@ -364,29 +390,39 @@ impl TableView {
         let den = (len.max(2) - 1) as f32;
         match self.seat_side(seat) {
             0 => {
-                let sp = (640.0 / den).min(118.0);
+                // leque: mais aberto com poucas cartas, quase reto com muitas
+                let sp = (560.0 / den).min(118.0);
+                let k = if len > 5 { 0.35 } else { 1.0 };
                 let x = CX + off * sp;
-                let rot = off * 0.045;
-                let y = 794.0 + (off * off) * 2.2;
-                (vec2(x, y), rot, 1.05)
+                let rot = off * 0.045 * k;
+                let y = 782.0 + (off * off) * 2.0 * k;
+                (vec2(x, y), rot, 1.0)
             }
-            2 => (vec2(CX + off * (400.0 / den).min(44.0), 108.0), off * -0.03, 0.6),
-            1 => (vec2(1132.0, 440.0 + off * (250.0 / den).min(36.0)), PI / 2.0, 0.58),
-            _ => (vec2(108.0, 440.0 + off * (250.0 / den).min(36.0)), -PI / 2.0, 0.58),
+            2 => (vec2(CX + off * (300.0 / den).min(44.0), 108.0), off * -0.03 * if len > 5 { 0.3 } else { 1.0 }, 0.6),
+            1 => (vec2(1132.0, 420.0 + off * (220.0 / den).min(36.0)), PI / 2.0, 0.58),
+            _ => (vec2(108.0, 420.0 + off * (220.0 / den).min(36.0)), -PI / 2.0, 0.58),
         }
     }
 
     fn plate_pos(&self, seat: usize) -> Vec2 {
         match self.seat_side(seat) {
             0 => vec2(150.0, 812.0),
-            2 => vec2(870.0, 100.0),
-            1 => vec2(1132.0, 230.0),
-            _ => vec2(108.0, 230.0),
+            2 => vec2(905.0, 100.0),
+            1 => vec2(1132.0, 640.0),
+            _ => vec2(108.0, 640.0),
         }
     }
 
     fn pile_pos(&self, team: usize) -> Vec2 {
         if team == self.my_team() { vec2(1090.0, 790.0) } else { vec2(150.0, 112.0) }
+    }
+
+    /// Posição da carta que marca uma escova: atravessada e metade para fora,
+    /// por baixo do monte (do lado que dá para o centro da mesa).
+    fn escova_slot(&self, team: usize, k: usize) -> Vec2 {
+        let p = self.pile_pos(team);
+        let side = if team == self.my_team() { -1.0 } else { 1.0 };
+        vec2(p.x + side * 27.0, p.y - 32.0 + (k % 6) as f32 * 13.0)
     }
 
     fn table_slot(&self, i: usize, len: usize) -> Vec2 {
@@ -494,6 +530,9 @@ impl TableView {
             Event::Turn { player } => {
                 self.turn = Some(player);
                 self.waiting_server = false;
+                if player == self.me && self.n > 0 {
+                    self.out.push(Out::Sound(Sfx::Turn));
+                }
                 if self.mode == Mode::Online {
                     let t = escova15::protocol::TURN_SECONDS as f64;
                     self.clock = Some((player, now + t, t));
@@ -527,7 +566,12 @@ impl TableView {
                         self.vis.insert(VKey::C(card), v);
                     }
                 }
-                self.out.push(Out::Sound(Sfx::Flip));
+                if player != self.me {
+                    self.out.push(Out::Sound(Sfx::Flip));
+                } else {
+                    self.tips = self.tips.saturating_sub(1);
+                    self.drag = None;
+                }
                 if taken.is_empty() {
                     self.table.push(card);
                     self.at(now + 0.28 * sp, Timed::Sound(Sfx::Place));
@@ -626,17 +670,18 @@ impl TableView {
                         self.in_play = None;
                     }
                     let is_esc = escova == Some(*c);
+                    let slot = self.escova_slot(team, self.pile_escovas[team].len());
                     self.flying.push(Flying {
                         key: VKey::C(*c),
                         card: *c,
-                        to: to + if is_esc { vec2(0.0, -6.0) } else { vec2(0.0, 0.0) },
+                        to: if is_esc { slot } else { to },
                         rot: if is_esc { PI / 2.0 } else { (k as f32 * 0.37).sin() * 0.06 },
                         face_up: is_esc,
-                        z: 200 + k as i32 + if is_esc { 50 } else { 0 },
+                        z: if is_esc { 190 } else { 200 + k as i32 },
                     });
                 }
                 self.in_play = None;
-                self.out.push(Out::Sound(Sfx::Deal));
+                self.out.push(Out::Sound(Sfx::Slide));
             }
             Timed::Land { cards, team, escova } => {
                 for c in &cards {
@@ -662,7 +707,16 @@ impl TableView {
 
     // ───────────────────────── atualização ─────────────────────────
 
-    pub fn update(&mut self, now: f64, dt: f32) {
+    pub fn update(&mut self, _real_now: f64, dt: f32) {
+        // em partidas offline, a pausa (e o tutorial) congelam o jogo de verdade
+        if autoplay() {
+            self.tutorial = false;
+        }
+        let frozen = self.tutorial || (self.pause && self.local.is_some());
+        if !frozen {
+            self.t += dt as f64;
+        }
+        let now = self.t;
         // ações agendadas
         let mut due: Vec<(f64, Timed)> = vec![];
         let mut i = 0;
@@ -690,7 +744,7 @@ impl TableView {
             if let Some(lg) = self.local.as_mut() {
                 if lg.m.phase == Phase::Playing {
                     let p = lg.m.turn;
-                    let auto_me = p == self.me && std::env::var_os("ESCOVA_AUTOPLAY").is_some();
+                    let auto_me = p == self.me && autoplay();
                     if auto_me && now >= lg.think_until {
                         let (c, take) = lg.m.ai_move(Level::Mestre, &mut lg.rng);
                         if let Ok(evs) = lg.m.play(p, c, &take, false) {
@@ -715,6 +769,12 @@ impl TableView {
                 }
             }
         }
+        if self.local.is_none() && autoplay() && self.my_turn(now) && self.sel_card.is_none() {
+            let mv = escova15::ai::choose(&self.hand, &self.table, Level::Mestre, None, &mut self.rng);
+            let card = self.hand[mv.hand_idx];
+            let take: Vec<Card> = mv.capture.map(|c| c.iter().map(|&i| self.table[i]).collect()).unwrap_or_default();
+            self.submit(card, take);
+        }
         // relógio: tique nos últimos 5 s da minha vez
         if let Some((p, deadline, _)) = self.clock {
             let left = (deadline - now).ceil() as i64;
@@ -726,10 +786,14 @@ impl TableView {
         self.compute_targets(now);
         let k = 1.0 - (-dt * 10.0 / self.speed as f32).exp();
         let kf = 1.0 - (-dt * 9.0 / self.speed as f32).exp();
+        let dragged = self.drag.as_ref().filter(|d| d.moved).map(|d| VKey::C(d.card));
         for t in &self.targets {
             let v = self.vis.entry(t.key).or_insert(Vis { pos: t.pos, rot: t.rot, scale: t.scale, face: if t.face_up { 1.0 } else { 0.0 }, start: 0.0 });
             if now < v.start {
                 continue;
+            }
+            if dragged == Some(t.key) {
+                v.pos = t.pos; // a carta arrastada acompanha o mouse sem atraso
             }
             v.pos += (t.pos - v.pos) * k;
             v.rot += (t.rot - v.rot) * k;
@@ -769,6 +833,9 @@ impl TableView {
             } else if self.hover_table == Some(i) && self.my_turn(now) {
                 pos.y -= 6.0;
                 lift = 0.3;
+                if self.drag.as_ref().map(|d| d.moved).unwrap_or(false) {
+                    glow = Some(alpha(WHITE, 0.8));
+                }
             }
             out.push(Target { key: VKey::C(c), card: Some(c), pos, rot: ((i as f32 * 1.7).sin()) * 0.025, scale: 0.95, face_up: true, z: 10, glow, lift });
         }
@@ -777,7 +844,16 @@ impl TableView {
             let (mut pos, rot, scale) = self.hand_slot(self.me, i, hl);
             let mut glow = None;
             let mut lift = 0.0;
-            if self.sel_card == Some(c) {
+            let mut rot = rot;
+            let mut scale = scale;
+            let mut z = 100 + i as i32;
+            if let Some(d) = self.drag.as_ref().filter(|d| d.moved && d.card == c) {
+                pos = self.mouse + d.offset;
+                rot = 0.0;
+                scale = 1.08;
+                z = 300;
+                lift = 2.0;
+            } else if self.sel_card == Some(c) {
                 pos.y -= 40.0;
                 glow = Some(GOLD);
                 lift = 1.0;
@@ -785,7 +861,7 @@ impl TableView {
                 pos.y -= 24.0;
                 lift = 0.6;
             }
-            out.push(Target { key: VKey::C(c), card: Some(c), pos, rot, scale, face_up: true, z: 100 + i as i32, glow, lift });
+            out.push(Target { key: VKey::C(c), card: Some(c), pos, rot, scale, face_up: true, z, glow, lift });
         }
         for seat in 0..self.n {
             if seat == self.me {
@@ -813,8 +889,8 @@ impl TableView {
         let Some(card) = self.sel_card else { return };
         let sum: u32 = self.sel_table.iter().map(|c| c.value() as u32).sum::<u32>() + card.value() as u32;
         if self.sel_table.is_empty() || sum != 15 {
-            self.shake_t = get_time();
-            self.error_msg = Some((tr("err_sum"), get_time()));
+            self.shake_t = self.t;
+            self.error_msg = Some((tr("err_sum"), self.t));
             self.out.push(Out::Sound(Sfx::Error));
             return;
         }
@@ -825,8 +901,8 @@ impl TableView {
     fn drop_card(&mut self) {
         let Some(card) = self.sel_card else { return };
         if !self.sel_table.is_empty() {
-            self.shake_t = get_time();
-            self.error_msg = Some((tr("err_drop"), get_time()));
+            self.shake_t = self.t;
+            self.error_msg = Some((tr("err_drop"), self.t));
             self.out.push(Out::Sound(Sfx::Error));
             return;
         }
@@ -847,27 +923,73 @@ impl TableView {
         }
     }
 
-    fn input(&mut self, g: &Gfx, ui: &mut Ui, now: f64) {
+    fn toggle_hand(&mut self, c: Card) {
+        if self.sel_card == Some(c) {
+            self.sel_card = None;
+            self.sel_table.clear();
+        } else {
+            self.sel_card = Some(c);
+        }
+        self.out.push(Out::Sound(Sfx::Select));
+    }
+
+    fn on_felt(m: Vec2) -> bool {
+        m.x > 40.0 && m.x < TABLE_W - 40.0 && m.y > 170.0 && m.y < 660.0
+    }
+
+    /// Soltou uma carta arrastada: sobre uma carta da mesa junta com ela; no
+    /// pano, baixa (ou junta com as cartas já marcadas); fora, volta para a mão.
+    fn finish_drag(&mut self, card: Card, m: Vec2) {
+        if !Self::on_felt(m) {
+            self.out.push(Out::Sound(Sfx::Flip));
+            return;
+        }
+        self.sel_card = Some(card);
+        if let Some(i) = self.hover_table {
+            let tc = self.table[i];
+            if !self.sel_table.contains(&tc) {
+                self.sel_table.push(tc);
+            }
+            let sum: u32 = self.sel_table.iter().map(|c| c.value() as u32).sum::<u32>() + card.value() as u32;
+            if sum == 15 {
+                let take = self.sel_table.clone();
+                self.submit(card, take);
+            } else {
+                self.out.push(Out::Sound(Sfx::Select));
+            }
+        } else if self.sel_table.is_empty() {
+            self.drop_card();
+        } else {
+            self.try_capture();
+        }
+    }
+
+    fn input(&mut self, ui: &mut Ui, now: f64) {
         self.hover_hand = None;
         self.hover_table = None;
+        self.mouse = ui.mouse;
         if !ui.active() {
+            self.drag = None;
             return;
         }
         let m = ui.mouse;
         let my = self.my_turn(now);
+        let dragging = self.drag.as_ref().map(|d| d.moved).unwrap_or(false);
         // mão (de cima para baixo na ordem de desenho)
         let hl = self.hand.len();
-        for i in (0..hl).rev() {
-            let (pos, rot, scale) = self.hand_slot(self.me, i, hl);
-            let w = CARD_W * scale;
-            let h = CARD_H * scale;
-            let lift = if self.sel_card == Some(self.hand[i]) { 40.0 } else { 24.0 };
-            let d = m - pos;
-            let (sn, cs) = (-rot).sin_cos();
-            let local = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
-            if local.x.abs() <= w / 2.0 && local.y >= -h / 2.0 - lift && local.y <= h / 2.0 {
-                self.hover_hand = Some(i);
-                break;
+        if !dragging {
+            for i in (0..hl).rev() {
+                let (pos, rot, scale) = self.hand_slot(self.me, i, hl);
+                let w = CARD_W * scale;
+                let h = CARD_H * scale;
+                let lift = if self.sel_card == Some(self.hand[i]) { 40.0 } else { 24.0 };
+                let d = m - pos;
+                let (sn, cs) = (-rot).sin_cos();
+                let local = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
+                if local.x.abs() <= w / 2.0 && local.y >= -h / 2.0 - lift && local.y <= h / 2.0 {
+                    self.hover_hand = Some(i);
+                    break;
+                }
             }
         }
         let tl = self.table.len();
@@ -878,21 +1000,17 @@ impl TableView {
                 break;
             }
         }
-        let _ = g;
         if !my {
+            self.drag = None;
             return;
         }
         if ui.click && !ui.consumed {
             if let Some(i) = self.hover_hand {
                 ui.consumed = true;
                 let c = self.hand[i];
-                if self.sel_card == Some(c) {
-                    self.sel_card = None;
-                    self.sel_table.clear();
-                } else {
-                    self.sel_card = Some(c);
-                }
-                self.out.push(Out::Sound(Sfx::Select));
+                let pos = self.vis.get(&VKey::C(c)).map(|v| v.pos).unwrap_or(m);
+                self.drag = Some(Drag { card: c, offset: pos - m, start: m, moved: false });
+                self.out.push(Out::Sound(Sfx::Pick));
             } else if let Some(i) = self.hover_table {
                 ui.consumed = true;
                 let c = self.table[i];
@@ -904,7 +1022,21 @@ impl TableView {
                 self.out.push(Out::Sound(Sfx::Select));
             }
         }
-        // clique duplo / botão direito numa carta da mão = baixar
+        if let Some(d) = self.drag.as_mut() {
+            if !d.moved && (m - d.start).length() > 10.0 {
+                d.moved = true;
+            }
+        }
+        if !ui.down {
+            if let Some(d) = self.drag.take() {
+                if d.moved {
+                    self.finish_drag(d.card, m);
+                } else {
+                    self.toggle_hand(d.card);
+                }
+            }
+        }
+        // botão direito numa carta da mão = jogar direto
         if is_mouse_button_pressed(MouseButton::Right) {
             if let Some(i) = self.hover_hand {
                 self.sel_card = Some(self.hand[i]);
@@ -919,8 +1051,7 @@ impl TableView {
         for (k, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9, KeyCode::Key0].iter().enumerate() {
             if is_key_pressed(*key) && ui.focus == 0 && k < self.hand.len() {
                 let c = self.hand[k];
-                self.sel_card = if self.sel_card == Some(c) { None } else { Some(c) };
-                self.out.push(Out::Sound(Sfx::Select));
+                self.toggle_hand(c);
             }
         }
         if ui.enter && ui.focus == 0 && self.sel_card.is_some() {
@@ -934,14 +1065,26 @@ impl TableView {
 
     // ───────────────────────── desenho ─────────────────────────
 
-    pub fn draw(&mut self, g: &mut Gfx, ui: &mut Ui, now: f64) {
-        let modal = self.pause || self.summary.as_ref().map(|s| now >= s.t0 && !s.done).unwrap_or(false) || (self.game_over.is_some() && now - self.game_over.unwrap().2 > 1.2);
+    pub fn draw(&mut self, g: &mut Gfx, ui: &mut Ui, _real_now: f64) {
+        let now = self.t;
+        let modal = self.tutorial || self.pause || self.summary.as_ref().map(|s| now >= s.t0 && !s.done).unwrap_or(false) || (self.game_over.is_some() && now - self.game_over.unwrap().2 > 1.2);
         ui.input_layer = if modal { 1 } else { 0 };
         ui.layer = 0;
         let felt = g.felt_tex(self.felt);
         self.draw_table_bg(g, &felt);
-        self.input(g, ui, now);
+        self.input(ui, now);
         let g: &Gfx = g;
+        // vaga onde a carta arrastada vai cair
+        if let Some(d) = self.drag.as_ref().filter(|d| d.moved) {
+            if Self::on_felt(self.mouse) && self.hover_table.is_none() && self.sel_table.is_empty() {
+                let q = self.table_slot(self.table.len(), self.table.len() + 1);
+                let (w, h) = (CARD_W * 0.95, CARD_H * 0.95);
+                let a = 0.35 + 0.2 * (now as f32 * 5.0).sin();
+                g.rrect(q.x - w / 2.0, q.y - h / 2.0, w, h, 8.0, rgba(1.0, 1.0, 1.0, 0.05));
+                g.rrect_line(q.x - w / 2.0, q.y - h / 2.0, w, h, 8.0, 2.0, rgba(1.0, 1.0, 1.0, a));
+            }
+            let _ = d;
+        }
         // baralho
         if self.deck_left > 0 || self.vis.values().any(|v| now < v.start) {
             let pending = self.vis.values().filter(|v| now < v.start).count();
@@ -1006,8 +1149,8 @@ impl TableView {
             let e = (now - b.t0) as f32;
             let a = if e < 0.15 { e / 0.15 } else if e > 1.8 { (2.2 - e) / 0.4 } else { 1.0 };
             let pop = 1.0 + 0.45 * (-e * 9.0).exp();
-            g.rect_grad_h(0.0, 376.0, TABLE_W / 2.0, 128.0, rgba(0.0, 0.0, 0.0, 0.0), rgba(0.0, 0.0, 0.0, 0.62 * a));
-            g.rect_grad_h(TABLE_W / 2.0, 376.0, TABLE_W / 2.0, 128.0, rgba(0.0, 0.0, 0.0, 0.62 * a), rgba(0.0, 0.0, 0.0, 0.0));
+            g.rect_grad_h(0.0, 376.0, TABLE_W / 2.0, 128.0, rgba(0.0, 0.0, 0.0, 0.25 * a), rgba(0.0, 0.0, 0.0, 0.82 * a));
+            g.rect_grad_h(TABLE_W / 2.0, 376.0, TABLE_W / 2.0, 128.0, rgba(0.0, 0.0, 0.0, 0.82 * a), rgba(0.0, 0.0, 0.0, 0.25 * a));
             g.rect_grad_h(0.0, 376.0, TABLE_W / 2.0, 2.0, alpha(GOLD, 0.0), alpha(GOLD, a));
             g.rect_grad_h(TABLE_W / 2.0, 376.0, TABLE_W / 2.0, 2.0, alpha(GOLD, a), alpha(GOLD, 0.0));
             g.rect_grad_h(0.0, 502.0, TABLE_W / 2.0, 2.0, alpha(GOLD, 0.0), alpha(GOLD, a));
@@ -1036,6 +1179,9 @@ impl TableView {
         }
         if self.pause {
             self.draw_pause(g, ui);
+        }
+        if self.tutorial {
+            self.draw_tutorial(g, ui);
         }
         if ui.esc && !self.pause && !modal {
             if self.sel_card.is_some() {
@@ -1086,20 +1232,18 @@ impl TableView {
         if n == 0 {
             g.rrect_line(p.x - 28.0, p.y - 45.0, 56.0, 90.0, 6.0, 1.5, rgba(1.0, 1.0, 1.0, 0.12));
         }
+        // cartas das escovas: viradas para cima e atravessadas, só metade aparece
+        for (k, c) in self.pile_escovas[team].iter().enumerate() {
+            let q = self.escova_slot(team, k);
+            g.card(Some(*c), q.x, q.y, 0.55, PI / 2.0, 1.0, self.back, None, 0.0);
+        }
         let layers = n.div_ceil(3).min(12);
         for i in 0..layers {
             let o = i as f32 * 1.2;
             g.card(None, p.x - o * 0.3, p.y - o, 0.55, ((i as f32) * 1.3).sin() * 0.05, 1.0, self.back, None, 0.0);
         }
-        // cartas da escova: viradas para cima, atravessadas
-        for (k, c) in self.pile_escovas[team].iter().enumerate() {
-            let o = k as f32 * 9.0;
-            g.card(Some(*c), p.x + 6.0 + o * 0.3, p.y - 6.0 - layers as f32 * 1.2 - o, 0.55, PI / 2.0 + ((k as f32) * 0.9).sin() * 0.08, 1.0, self.back, None, 0.2);
-        }
-        let label = if n > 0 { trf("cards_n", &[&n.to_string()]) } else { String::new() };
-        let ly = if team == self.my_team() { p.y + 64.0 } else { p.y + 66.0 };
-        if !label.is_empty() {
-            g.text_c(&label, p.x, ly, 14.0, alpha(INK, 0.85), F::Bold);
+        if n > 0 {
+            g.text_c(&trf("cards_n", &[&n.to_string()]), p.x, p.y + 66.0, 14.0, alpha(INK, 0.85), F::Bold);
         }
     }
 
@@ -1152,42 +1296,35 @@ impl TableView {
     }
 
     fn draw_action_bar(&mut self, g: &Gfx, ui: &mut Ui, now: f64) {
-        if !self.my_turn(now) {
+        if !self.my_turn(now) || self.drag.as_ref().map(|d| d.moved).unwrap_or(false) {
             return;
         }
         let y = 606.0;
         let Some(card) = self.sel_card else {
-            let msg = tr("hint_select");
+            let msg = if self.tips > 0 { tr("hint_select") } else { tr("hint_turn") };
             let w = g.tw(&msg, 17.0, F::Bold) + 36.0;
             g.rrect(CX - w / 2.0, y, w, 38.0, 19.0, rgba(0.0, 0.0, 0.0, 0.55));
             g.text_c(&msg, CX, y + 19.0, 17.0, hex(0xfff2cc), F::Bold);
             return;
         };
-        let sum_t: u32 = self.sel_table.iter().map(|c| c.value() as u32).sum();
-        let total = sum_t + card.value() as u32;
-        let ok = !self.sel_table.is_empty() && total == 15;
-        let parts: Vec<String> = self.sel_table.iter().map(|c| c.value().to_string()).collect();
-        let expr = if self.sel_table.is_empty() {
-            format!("{}: {}", tr("your_card"), card.value())
-        } else {
-            format!("{} + {} = {}", card.value(), parts.join(" + "), total)
-        };
-        let w = 560.0;
+        // sem contas nem dicas: só o que está marcado e os botões
+        let mut label = card_name(card);
+        if !self.sel_table.is_empty() {
+            label = format!("{}  {}", label, trf("bar_plus_n", &[&self.sel_table.len().to_string()]));
+        }
+        let w = 600.0;
         let x = CX - w / 2.0;
         g.shadow(x, y, w, 50.0, 25.0, 1.0);
-        g.rrect(x, y, w, 50.0, 25.0, rgba(0.02, 0.03, 0.03, 0.82));
-        g.rrect_line(x, y, w, 50.0, 25.0, 1.5, if ok { GREEN } else { alpha(GOLD, 0.5) });
-        let col = if ok { GREEN } else if total > 15 { RED } else { INK };
-        g.text(&expr, x + 22.0, y + 32.0, 22.0, col, F::Bold);
-        if ok {
-            g.icon(Icon::Check, x + 34.0 + g.tw(&expr, 22.0, F::Bold), y + 25.0, 22.0, GREEN);
-        }
+        g.rrect(x, y, w, 50.0, 25.0, rgba(0.02, 0.03, 0.03, 0.85));
+        g.rrect_line(x, y, w, 50.0, 25.0, 1.5, alpha(GOLD, 0.5));
+        let label = g.ellipsize(&label, 18.0, F::Bold, w - 330.0);
+        g.text(&label, x + 24.0, y + 31.0, 18.0, INK, F::Bold);
         let bx = x + w - 300.0;
         if self.sel_table.is_empty() {
-            if button(g, ui, bx + 150.0, y + 7.0, 140.0, 36.0, &tr("btn_drop"), Style::Secondary, true) {
+            if button(g, ui, bx + 150.0, y + 7.0, 140.0, 36.0, &tr("btn_drop"), Style::Primary, true) {
                 self.drop_card();
             }
-        } else if button(g, ui, bx + 150.0, y + 7.0, 140.0, 36.0, &tr("btn_take"), if ok { Style::Green } else { Style::Secondary }, true) {
+        } else if button(g, ui, bx + 150.0, y + 7.0, 140.0, 36.0, &tr("btn_take"), Style::Primary, true) {
             self.try_capture();
         }
         if button(g, ui, bx + 4.0, y + 7.0, 140.0, 36.0, &tr("btn_cancel"), Style::Ghost, true) {
@@ -1230,8 +1367,9 @@ impl TableView {
             let y = 58.0 + k as f32 * 102.0;
             let (c1, c2) = if k == 0 { (hex(0x1d4a32), hex(0x10281b)) } else { (hex(0x4a1d1d), hex(0x281010)) };
             g.rrect_grad(x0 + 16.0, y, W - x0 - 32.0, 94.0, 14.0, c1, c2);
-            let lbl = g.ellipsize(&self.team_label(*team), 17.0, F::Bold, 220.0);
+            let lbl = g.ellipsize(&self.team_label(*team), 17.0, F::Bold, 200.0);
             g.text(&lbl, x0 + 30.0, y + 28.0, 17.0, INK, F::Bold);
+            let lbl_w = g.tw(&lbl, 17.0, F::Bold);
             let sc = self.scores[*team].to_string();
             g.text_r(&sc, W - 30.0, y + 50.0, 44.0, GOLD, F::Serif);
             progress(g, x0 + 30.0, y + 76.0, W - x0 - 60.0, 8.0, self.scores[*team] as f32 / self.cfg.target as f32, GOLD, GOLD_D);
@@ -1240,9 +1378,14 @@ impl TableView {
             let setes = seen.iter().filter(|c| c.rank == 7).count();
             let belo = seen.iter().any(|c| c.is_sete_belo());
             let st = trf("team_stats", &[&self.pile[*team].to_string(), &ouros.to_string(), &setes.to_string(), &self.escovas[*team].to_string()]);
-            g.text(&st, x0 + 30.0, y + 58.0, 13.0, alpha(INK, 0.75), F::Sans);
+            let mut fs = 13.0;
+            while fs > 10.0 && g.tw(&st, fs, F::Sans) > 232.0 {
+                fs -= 0.5;
+            }
+            g.text(&st, x0 + 30.0, y + 58.0, fs, alpha(INK, 0.75), F::Sans);
             if belo {
-                g.icon(Icon::Star, x0 + 30.0 + g.tw(&st, 13.0, F::Sans) + 14.0, y + 53.0, 16.0, GOLD);
+                // quem já levou o Sete Belo ganha a estrela ao lado do nome
+                g.icon(Icon::Star, x0 + 30.0 + lbl_w + 16.0, y + 22.0, 17.0, GOLD);
             }
         }
         // abas
@@ -1472,13 +1615,23 @@ impl TableView {
             g.text_c(&s.scores[t].to_string(), *c, y - 9.0, 36.0, GOLD, F::Serif);
         }
         let by = py + ph - 72.0;
-        if self.mode == Mode::Online {
+        let auto = autoplay() && now - s.t0 > 3.0;
+        let game_ended = matches!(self.queue.front(), Some(Event::GameEnd { .. }));
+        if game_ended {
+            // última rodada: segue direto para o resultado da partida
+            if button(g, ui, W / 2.0 - 150.0, by, 300.0, 52.0, &tr("btn_see_result"), Style::Primary, true) || ui.enter || auto {
+                if let Some(s) = self.summary.as_mut() {
+                    s.done = true;
+                }
+                self.busy_until = now;
+            }
+        } else if self.mode == Mode::Online {
             let label = if self.online_ready_sent { tr("waiting_players") } else { tr("btn_ready") };
-            if button(g, ui, W / 2.0 - 150.0, by, 300.0, 52.0, &label, Style::Primary, !self.online_ready_sent) || (ui.enter && !self.online_ready_sent) {
+            if button(g, ui, W / 2.0 - 150.0, by, 300.0, 52.0, &label, Style::Primary, !self.online_ready_sent) || ((ui.enter || auto) && !self.online_ready_sent) {
                 self.online_ready_sent = true;
                 self.out.push(Out::Ready);
             }
-        } else if button(g, ui, W / 2.0 - 150.0, by, 300.0, 52.0, &tr("btn_next_round"), Style::Primary, true) || ui.enter || (std::env::var_os("ESCOVA_AUTOPLAY").is_some() && now - s.t0 > 3.0) {
+        } else if button(g, ui, W / 2.0 - 150.0, by, 300.0, 52.0, &tr("btn_next_round"), Style::Primary, true) || ui.enter || auto {
             if let Some(s) = self.summary.as_mut() {
                 s.done = true;
             }
@@ -1497,7 +1650,7 @@ impl TableView {
         if let Some(s) = self.summary.as_mut() {
             s.done = true;
         }
-        self.busy_until = get_time();
+        self.busy_until = self.t;
     }
 
     fn draw_game_over(&mut self, g: &Gfx, ui: &mut Ui, winner: usize, scores: [u32; 2], now: f64) {
@@ -1568,6 +1721,28 @@ impl TableView {
                     self.out.push(Out::ToMenu);
                 }
             }
+        }
+    }
+
+    fn draw_tutorial(&mut self, g: &Gfx, ui: &mut Ui) {
+        g.rect(0.0, 0.0, W, H, rgba(0.0, 0.0, 0.0, 0.65));
+        let (pw, ph) = (820.0, 560.0);
+        let (px, py) = (W / 2.0 - pw / 2.0, H / 2.0 - ph / 2.0);
+        g.panel(px, py, pw, ph, 24.0);
+        g.text_shadow_c(&tr("tut_title"), W / 2.0, py + 54.0, 34.0, GOLD, F::Serif);
+        let icons = [Icon::Cards, Icon::Target, Icon::Star, Icon::Clock];
+        let mut y = py + 110.0;
+        for (i, ic) in icons.iter().enumerate() {
+            g.circle(px + 70.0, y + 28.0, 28.0, alpha(GOLD, 0.18));
+            g.icon(*ic, px + 70.0, y + 28.0, 30.0, GOLD);
+            for (k, l) in g.wrap(&tr(&format!("tut_{}", i + 1)), 18.0, F::Sans, pw - 170.0).iter().enumerate() {
+                g.text(l, px + 120.0, y + 22.0 + k as f32 * 25.0, 18.0, INK, F::Sans);
+            }
+            y += 88.0;
+        }
+        if button(g, ui, W / 2.0 - 150.0, py + ph - 80.0, 300.0, 54.0, &tr("tut_ok"), Style::Primary, true) || ui.enter {
+            self.tutorial = false;
+            self.out.push(Out::TutorialDone);
         }
     }
 

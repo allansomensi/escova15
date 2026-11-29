@@ -9,7 +9,7 @@ use macroquad::prelude::*;
 use crate::audio::{Audio, Sfx};
 use crate::content::*;
 use crate::gfx::*;
-use crate::gfx::{BLUE, GOLD, GREEN, RED};
+use crate::gfx::GOLD;
 use crate::i18n::{set_lang, tr, trf};
 use crate::net::Net;
 use crate::save::*;
@@ -126,6 +126,9 @@ pub struct App {
     pub last_level: Option<Level>,
     pub my_wall: Vec<WallPost>,
     pub wall_request_self: bool,
+    /// Instante da última troca de tela (para a transição suave).
+    pub fade_t: f64,
+    last_screen: Screen,
 }
 
 impl App {
@@ -194,6 +197,8 @@ impl App {
             last_level: None,
             my_wall: vec![],
             wall_request_self: false,
+            fade_t: 0.0,
+            last_screen: Screen::Welcome,
         };
         app.name_edit = app.sf.profile.name.clone();
         app.quick.timer = app.sf.settings.offline_timer;
@@ -471,7 +476,7 @@ impl App {
         seats.truncate(n);
         levels.truncate(n);
         let seed = self.rng.next_u64();
-        let timer = if mode == Mode::Online { 0 } else { self.quick.timer };
+        let timer = if mode == Mode::Quick { self.quick.timer } else { 0 };
         let local = LocalGame::new(cfg, levels, timer, seed);
         let mut tv = TableView::new(cfg, 0, seats, felt, self.sf.profile.back, mode, Some(local));
         tv.title = title;
@@ -479,6 +484,7 @@ impl App {
         tv.speed = if self.sf.settings.fast { 0.6 } else { 1.0 };
         tv.fx.mult = self.sf.settings.quality.particles();
         tv.can_play_again = matches!(mode, Mode::Quick);
+        tv.tutorial = !self.sf.settings.tutorial_seen;
         tv.start_local();
         self.game = Some(tv);
         self.game_mode = mode;
@@ -649,12 +655,22 @@ impl App {
             Screen::Game | Screen::OnlineTable => self.game_frame(now, dt),
             _ => self.menu_frame(now, dt),
         }
+        // transição suave entre telas
+        if self.screen != self.last_screen {
+            self.last_screen = self.screen;
+            self.fade_t = now;
+        }
+        let f = 1.0 - ((now - self.fade_t) / 0.22).clamp(0.0, 1.0) as f32;
+        if f > 0.0 {
+            self.g.rect(0.0, 0.0, W, H, rgba(0.0, 0.0, 0.0, f * f * 0.85));
+        }
         self.draw_toasts(now);
         self.ui.end();
         for s in std::mem::take(&mut self.ui.sounds) {
             self.audio.play(s);
         }
-        self.audio.update_music();
+        self.audio.duck = matches!(self.screen, Screen::Game | Screen::OnlineTable);
+        self.audio.update_music(dt);
         self.save_timer += dt as f64;
         if self.dirty && self.save_timer > 2.0 {
             self.save_timer = 0.0;
@@ -686,6 +702,10 @@ impl App {
     fn handle_out(&mut self, o: Out) {
         match o {
             Out::Sound(s) => self.audio.play(s),
+            Out::TutorialDone => {
+                self.sf.settings.tutorial_seen = true;
+                self.dirty = true;
+            }
             Out::Play(card, take) => self.net_send(ClientMsg::Play { card, take }),
             Out::Ready => self.net_send(ClientMsg::Ready),
             Out::Chat(t) => self.net_send(ClientMsg::TableChat { text: t }),
