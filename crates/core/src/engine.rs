@@ -1,28 +1,28 @@
-//! Motor autoritativo de uma partida de Escova. Usado pelo jogo offline e pelo
-//! servidor online. Cada ação gera uma lista de [`Event`]s que a interface anima;
-//! [`Event::for_viewer`] esconde as cartas que um jogador não pode ver.
+//! Authoritative match engine, shared by the offline game and the online server.
+//! Every action yields a list of [`Event`]s for the client to animate;
+//! [`Event::for_viewer`] hides the cards a player is not allowed to see.
 
 use serde::{Deserialize, Serialize};
 
 use crate::ai::{self, Knowledge, Level};
 use crate::card::{new_deck, Card, Rng};
-use crate::rules::{initial_table_escovas, score_round, team_of, ScoreLine};
+use crate::rules::{initial_table_escovas, score_round, team_of, total_points, ScoreLine};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MatchConfig {
-    /// 2 ou 4 jogadores.
+    /// 2 or 4 players.
     pub players: usize,
-    /// Pontos para vencer.
+    /// Points needed to win.
     pub target: u32,
-    /// Contar o ponto da maioria dos setes.
-    pub setes: bool,
-    /// Cartas por jogador em cada distribuição (3; com 4 jogadores também 9 ou 10).
+    /// Count the "most sevens" point.
+    pub sevens: bool,
+    /// Cards per player on each deal (3; with 4 players also 9 or 10).
     pub hand_size: usize,
 }
 
 impl Default for MatchConfig {
     fn default() -> Self {
-        MatchConfig { players: 2, target: 21, setes: true, hand_size: 3 }
+        MatchConfig { players: 2, target: 21, sevens: true, hand_size: 3 }
     }
 }
 
@@ -37,26 +37,31 @@ impl MatchConfig {
         self.target = self.target.clamp(1, 99);
         self
     }
+
+    /// Whether the round starts with 4 cards on the table.
+    pub fn has_table_cards(&self) -> bool {
+        self.hand_size * self.players < 40
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     RoundStart { round: u32, dealer: usize, scores: [u32; 2] },
-    /// Cartas distribuídas nesta mão (na ordem de distribuição de cada jogador)
-    /// e cartas abertas na mesa. `None` = carta escondida.
+    /// Cards dealt in this hand (in each player's dealing order) and the face-up table
+    /// cards. `None` = hidden card.
     Deal { hands: Vec<Vec<Option<Card>>>, table: Vec<Card>, deck_left: usize },
-    /// As cartas iniciais da mesa somaram 15 (ou 30): escova do distribuidor.
+    /// The initial table cards added up to 15 (or 30): the dealer's escova.
     InitialEscova { dealer: usize, count: u32, cards: Vec<Card> },
     Turn { player: usize },
     Play { player: usize, card: Card, taken: Vec<Card>, escova: bool, auto: bool },
-    /// Sobras da mesa para quem capturou por último.
+    /// Table leftovers go to whoever captured last.
     Leftovers { player: usize, cards: Vec<Card> },
     RoundEnd { lines: Vec<ScoreLine>, scores: [u32; 2] },
     GameEnd { winner: usize, scores: [u32; 2] },
 }
 
 impl Event {
-    /// Versão do evento que o jogador `viewer` pode ver (`None` = espectador).
+    /// The version of this event that player `viewer` may see (`None` = spectator).
     pub fn for_viewer(&self, viewer: Option<usize>) -> Event {
         match self {
             Event::Deal { hands, table, deck_left } => Event::Deal {
@@ -91,16 +96,36 @@ pub enum Phase {
     GameOver,
 }
 
-/// Estatísticas de um jogador numa partida (para conquistas e missões).
+/// Per-player statistics of one match (for achievements and quests).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerStats {
     pub escovas: u32,
     pub captures: u32,
     pub cards: u32,
-    pub belos: u32,
-    pub setes: u32,
+    pub settebello: u32,
+    pub sevens: u32,
+    pub coins: u32,
     pub max_escovas_round: u32,
     pub round_escovas: u32,
+}
+
+/// Everything a player can see of a match in progress. Used to resume after a reconnect.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub cfg: MatchConfig,
+    pub phase: Phase,
+    pub scores: [u32; 2],
+    pub round: u32,
+    pub dealer: usize,
+    pub turn: usize,
+    pub deck_left: usize,
+    pub table: Vec<Card>,
+    /// The viewer's own hand (empty for spectators).
+    pub hand: Vec<Card>,
+    pub hand_counts: Vec<usize>,
+    pub captured_counts: [usize; 2],
+    pub escovas: [u32; 2],
+    pub escova_cards: [Vec<Card>; 2],
 }
 
 #[derive(Clone)]
@@ -116,11 +141,11 @@ pub struct Match {
     pub hands: Vec<Vec<Card>>,
     pub captured: [Vec<Card>; 2],
     pub escovas: [u32; 2],
-    /// Cartas que fizeram escova (ficam viradas para cima no monte).
+    /// Cards that made an escova (they stay face up, sideways under the pile).
     pub escova_cards: [Vec<Card>; 2],
     pub last_capturer: Option<usize>,
     pub stats: Vec<PlayerStats>,
-    /// Pontos feitos pela dupla em cada rodada (para conquistas).
+    /// Points each team made in each round (for achievements).
     pub round_history: Vec<[u32; 2]>,
 }
 
@@ -151,7 +176,15 @@ impl Match {
         self.cfg.players
     }
 
-    /// Começa a próxima rodada (a primeira ou depois de `RoundOver`).
+    fn note_cards(&mut self, player: usize, cards: &[Card]) {
+        let st = &mut self.stats[player];
+        st.cards += cards.len() as u32;
+        st.settebello += cards.iter().filter(|c| c.is_settebello()).count() as u32;
+        st.sevens += cards.iter().filter(|c| c.rank == 7).count() as u32;
+        st.coins += cards.iter().filter(|c| c.suit == crate::card::Suit::Coins).count() as u32;
+    }
+
+    /// Starts the next round (the first one or after `RoundOver`).
     pub fn start_round(&mut self, rng: &mut Rng) -> Vec<Event> {
         let mut ev = Vec::new();
         if self.phase == Phase::GameOver {
@@ -179,9 +212,9 @@ impl Match {
         ev.push(Event::RoundStart { round: self.round, dealer: self.dealer, scores: self.scores });
 
         let hands = self.deal();
-        let table_cards = if self.cfg.hand_size * n >= 40 { 0 } else { 4 };
+        let table_cards = if self.cfg.has_table_cards() { 4 } else { 0 };
         for _ in 0..table_cards {
-            let c = self.deck.pop().expect("baralho");
+            let c = self.deck.pop().expect("deck");
             self.table.push(c);
         }
         ev.push(Event::Deal { hands, table: self.table.clone(), deck_left: self.deck.len() });
@@ -196,13 +229,11 @@ impl Match {
             }
             self.captured[team].extend(cards.iter().copied());
             self.last_capturer = Some(self.dealer);
+            self.note_cards(self.dealer, &cards);
             let st = &mut self.stats[self.dealer];
             st.escovas += e;
             st.round_escovas += e;
             st.max_escovas_round = st.max_escovas_round.max(st.round_escovas);
-            st.cards += cards.len() as u32;
-            st.belos += cards.iter().filter(|c| c.is_sete_belo()).count() as u32;
-            st.setes += cards.iter().filter(|c| c.rank == 7).count() as u32;
             ev.push(Event::InitialEscova { dealer: self.dealer, count: e, cards });
         }
         ev.push(Event::Turn { player: self.turn });
@@ -224,7 +255,7 @@ impl Match {
         dealt
     }
 
-    /// Valida uma jogada sem aplicá-la.
+    /// Validates a move without applying it.
     pub fn validate(&self, player: usize, card: Card, take: &[Card]) -> Result<(), PlayError> {
         if self.phase != Phase::Playing {
             return Err(PlayError::NotPlaying);
@@ -252,7 +283,7 @@ impl Match {
         Ok(())
     }
 
-    /// Joga `card` levando `take` da mesa (vazio = deixar a carta na mesa).
+    /// Plays `card` capturing `take` from the table (empty = lay the card on the table).
     pub fn play(&mut self, player: usize, card: Card, take: &[Card], auto: bool) -> Result<Vec<Event>, PlayError> {
         self.validate(player, card, take)?;
         let mut ev = Vec::new();
@@ -265,12 +296,10 @@ impl Match {
             self.table.retain(|c| !take.contains(c));
             let team = team_of(player);
             escova = self.table.is_empty();
+            let all: Vec<Card> = take.iter().copied().chain(std::iter::once(card)).collect();
+            self.note_cards(player, &all);
             let st = &mut self.stats[player];
             st.captures += 1;
-            st.cards += take.len() as u32 + 1;
-            let all: Vec<Card> = take.iter().copied().chain(std::iter::once(card)).collect();
-            st.belos += all.iter().filter(|c| c.is_sete_belo()).count() as u32;
-            st.setes += all.iter().filter(|c| c.rank == 7).count() as u32;
             if escova {
                 self.escovas[team] += 1;
                 self.escova_cards[team].push(card);
@@ -303,18 +332,12 @@ impl Match {
         if !self.table.is_empty() {
             let who = self.last_capturer.unwrap_or(self.dealer);
             let cards = std::mem::take(&mut self.table);
-            self.stats[who].cards += cards.len() as u32;
-            self.stats[who].belos += cards.iter().filter(|c| c.is_sete_belo()).count() as u32;
-            self.stats[who].setes += cards.iter().filter(|c| c.rank == 7).count() as u32;
+            self.note_cards(who, &cards);
             self.captured[team_of(who)].extend(cards.iter().copied());
             ev.push(Event::Leftovers { player: who, cards });
         }
-        let lines = score_round(&self.captured, self.escovas, self.cfg.setes);
-        let mut pts = [0, 0];
-        for l in &lines {
-            pts[0] += l.points[0];
-            pts[1] += l.points[1];
-        }
+        let lines = score_round(&self.captured, self.escovas, self.cfg.sevens);
+        let pts = total_points(&lines);
         self.scores[0] += pts[0];
         self.scores[1] += pts[1];
         self.round_history.push(pts);
@@ -329,7 +352,7 @@ impl Match {
         }
     }
 
-    /// Cartas que `player` não pode ver (mãos alheias + baralho).
+    /// Cards `player` cannot see (other hands + deck).
     pub fn unseen_for(&self, player: usize) -> Vec<Card> {
         let mut v: Vec<Card> = self.deck.clone();
         for (p, h) in self.hands.iter().enumerate() {
@@ -340,7 +363,7 @@ impl Match {
         v
     }
 
-    /// Jogada escolhida pela IA para o jogador da vez: (carta, cartas a levar).
+    /// The AI's move for the player whose turn it is: (card, cards to take).
     pub fn ai_move(&self, level: Level, rng: &mut Rng) -> (Card, Vec<Card>) {
         let p = self.turn;
         let unseen = self.unseen_for(p);
@@ -352,10 +375,36 @@ impl Match {
         (card, take)
     }
 
-    /// Jogada automática quando o tempo acaba: a melhor captura simples ou a
-    /// carta de menor valor na mesa.
+    /// Automatic move when a player runs out of time.
     pub fn timeout_move(&self, rng: &mut Rng) -> (Card, Vec<Card>) {
-        self.ai_move(Level::Medio, rng)
+        self.ai_move(Level::Medium, rng)
+    }
+
+    /// What `viewer` can see of the match.
+    pub fn snapshot(&self, viewer: Option<usize>) -> Snapshot {
+        Snapshot {
+            cfg: self.cfg,
+            phase: self.phase,
+            scores: self.scores,
+            round: self.round,
+            dealer: self.dealer,
+            turn: self.turn,
+            deck_left: self.deck.len(),
+            table: self.table.clone(),
+            hand: viewer.map(|v| self.hands[v].clone()).unwrap_or_default(),
+            hand_counts: self.hands.iter().map(|h| h.len()).collect(),
+            captured_counts: [self.captured[0].len(), self.captured[1].len()],
+            escovas: self.escovas,
+            escova_cards: self.escova_cards.clone(),
+        }
+    }
+
+    /// Winning team once the game is over.
+    pub fn winner(&self) -> Option<usize> {
+        if self.phase != Phase::GameOver {
+            return None;
+        }
+        Some(if self.scores[0] > self.scores[1] { 0 } else { 1 })
     }
 }
 
@@ -374,12 +423,12 @@ mod tests {
                 let lvl = levels[m.turn % levels.len()];
                 let (c, t) = m.ai_move(lvl, &mut rng);
                 let p = m.turn;
-                m.play(p, c, &t, false).expect("jogada válida");
+                m.play(p, c, &t, false).expect("valid move");
                 guard += 1;
                 assert!(guard < 100_000);
             }
             let total: usize = m.captured[0].len() + m.captured[1].len();
-            assert_eq!(total, 40, "conservação de cartas");
+            assert_eq!(total, 40, "card conservation");
             if m.phase == Phase::GameOver {
                 return m;
             }
@@ -390,9 +439,10 @@ mod tests {
     fn games_finish() {
         for seed in 0..30 {
             for (players, hs) in [(2, 3), (4, 3), (4, 9), (4, 10)] {
-                let cfg = MatchConfig { players, target: 21, setes: seed % 2 == 0, hand_size: hs };
+                let cfg = MatchConfig { players, target: 21, sevens: seed % 2 == 0, hand_size: hs };
                 let m = run_game(cfg, seed, &Level::ALL);
                 assert!(m.scores[0] >= 21 || m.scores[1] >= 21);
+                assert!(m.winner().is_some());
             }
         }
     }
@@ -409,7 +459,6 @@ mod tests {
         let foreign = m.hands[other][0];
         assert_eq!(m.play(p, foreign, &[], false), Err(PlayError::NotInHand));
         if !m.table.is_empty() {
-            // soma errada quase sempre — procura um subconjunto que não dá 15
             let t = m.table[0];
             if t.value() + c.value() != 15 {
                 assert_eq!(m.play(p, c, &[t], false), Err(PlayError::BadSum));
@@ -418,13 +467,26 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_hides_other_hands() {
+        let mut rng = Rng::new(11);
+        let mut m = Match::new(MatchConfig { players: 4, ..Default::default() }, 0);
+        m.start_round(&mut rng);
+        let s = m.snapshot(Some(2));
+        assert_eq!(s.hand, m.hands[2]);
+        assert_eq!(s.hand_counts, vec![3, 3, 3, 3]);
+        assert!(m.snapshot(None).hand.is_empty());
+        let json = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<Snapshot>(&json).unwrap(), s);
+    }
+
+    #[test]
     fn stronger_ai_beats_weaker() {
         let mut wins = [0, 0];
         for seed in 0..120 {
-            let cfg = MatchConfig { players: 2, target: 11, setes: true, hand_size: 3 };
-            let m = run_game(cfg, 1000 + seed, &[Level::Mestre, Level::Facil]);
+            let cfg = MatchConfig { players: 2, target: 11, sevens: true, hand_size: 3 };
+            let m = run_game(cfg, 1000 + seed, &[Level::Master, Level::Easy]);
             wins[if m.scores[0] > m.scores[1] { 0 } else { 1 }] += 1;
         }
-        assert!(wins[0] > wins[1] * 2, "mestre {:?}", wins);
+        assert!(wins[0] > wins[1] * 2, "master {:?}", wins);
     }
 }

@@ -1,2 +1,4 @@
 target/
 dist/
+*.msix
+/packaging/windows/out/

@@ -1,0 +1,6 @@
+[package]
+name = "escova15"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

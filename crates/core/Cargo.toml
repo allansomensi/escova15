@@ -1,0 +1,10 @@
+[package]
+name = "escova-core"
+description = "Escova 15 rules, match engine, AI and online protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

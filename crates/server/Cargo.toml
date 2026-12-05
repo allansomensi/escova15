@@ -1,0 +1,6 @@
+[package]
+name = "escova-server"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

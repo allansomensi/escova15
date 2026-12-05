@@ -1,0 +1,282 @@
+//! Messages exchanged between the game client and the online server.
+//!
+//! Transport: WebSocket text frames, one JSON message per frame. Every message is an
+//! internally tagged enum (`{"t": "Variant", ...fields}`).
+
+use serde::{Deserialize, Serialize};
+
+use crate::card::Card;
+use crate::engine::{Event, MatchConfig, Snapshot};
+
+pub const PROTOCOL_VERSION: u32 = 2;
+/// Seconds per move in online matches.
+pub const TURN_SECONDS: u32 = 20;
+/// Seconds in the ranked queue before the server offers a bot opponent.
+pub const QUEUE_BOT_SECONDS: u32 = 15;
+/// Largest accepted client frame, in bytes.
+pub const MAX_FRAME: usize = 4096;
+pub const NAME_MIN: usize = 3;
+pub const NAME_MAX: usize = 16;
+/// Alphabet of private room codes (no 0/O/1/I to avoid confusion).
+pub const ROOM_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+pub const ROOM_CODE_LEN: usize = 5;
+
+/// Cosmetics other players can see.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    pub avatar: u16,
+    pub frame: u16,
+    pub card_back: u16,
+    /// Account level (shown in the level badge).
+    pub level: u16,
+}
+
+/// A player's public profile.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PublicProfile {
+    pub name: String,
+    /// ISO 3166-1 alpha-2 code, upper case; may be empty.
+    pub country: String,
+    pub look: Look,
+    pub trophies: i32,
+    pub best_trophies: i32,
+    pub wins: u32,
+    pub losses: u32,
+    pub escovas: u32,
+    pub streak: u32,
+    pub best_streak: u32,
+    /// Account creation time (unix seconds).
+    pub since: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum QueueMode {
+    /// 1v1, changes trophies.
+    Ranked,
+    /// 2v2 with random partners, casual.
+    Duo,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MatchKind {
+    Ranked,
+    Duo,
+    Friendly,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeatInfo {
+    pub name: String,
+    pub country: String,
+    pub look: Look,
+    pub trophies: i32,
+    pub bot: bool,
+    pub connected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Scope {
+    Global,
+    /// ISO 3166-1 alpha-2 country code.
+    Country(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RankRow {
+    pub pos: u32,
+    pub name: String,
+    pub country: String,
+    pub look: Look,
+    pub trophies: i32,
+    pub wins: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MatchResult {
+    pub winner_team: usize,
+    pub scores: [u32; 2],
+    /// Trophy change for the receiving player (0 outside ranked).
+    pub trophy_delta: i32,
+    /// Trophies after the match.
+    pub trophies: i32,
+    /// The match ended because a player forfeited or left.
+    pub forfeit: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomInfo {
+    pub code: String,
+    pub cfg: MatchConfig,
+    pub seats: Vec<Option<SeatInfo>>,
+    /// Seat of the host (the only one who can add bots and start).
+    pub host: usize,
+    /// Seat of the receiving player.
+    pub you: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Clock {
+    pub player: usize,
+    pub ms: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ErrorCode {
+    Version,
+    NotLogged,
+    BadName,
+    NameTaken,
+    RoomNotFound,
+    RoomFull,
+    RoomPlaying,
+    NotHost,
+    BadMove,
+    NotInMatch,
+    Busy,
+    RateLimited,
+    /// The same account connected from somewhere else.
+    Replaced,
+    ServerFull,
+    Internal,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t")]
+pub enum ClientMsg {
+    /// First message. `token` = None creates a new account.
+    Hello { version: u32, token: Option<String>, name: String, country: String, look: Look },
+    SetProfile { name: String, country: String, look: Look },
+    Queue { mode: QueueMode },
+    CancelQueue,
+    CreateRoom { cfg: MatchConfig },
+    JoinRoom { code: String },
+    /// Host only: fill the next empty seat with a bot.
+    RoomAddBot,
+    /// Host only: start the match (empty seats are filled with bots).
+    RoomStart,
+    LeaveRoom,
+    Play { card: Card, take: Vec<Card> },
+    Emote { id: u16 },
+    /// Ready for the next round, or for a rematch in a friendly room.
+    Ready,
+    /// Leave the current match (counts as a loss in ranked).
+    Forfeit,
+    Leaderboard { scope: Scope },
+    GetProfile { name: String },
+    Ping { stamp: u64 },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t")]
+pub enum ServerMsg {
+    Welcome { token: String, me: PublicProfile, online: u32 },
+    Error { code: ErrorCode },
+    /// Players connected right now (sent periodically).
+    Online { count: u32 },
+    Me { me: PublicProfile },
+    Queued { mode: QueueMode },
+    QueueLeft,
+    Room { room: RoomInfo },
+    RoomLeft,
+    MatchStart { kind: MatchKind, cfg: MatchConfig, seat: usize, seats: Vec<SeatInfo> },
+    /// Sent instead of `MatchStart` when reconnecting into a match in progress.
+    Resume { kind: MatchKind, cfg: MatchConfig, seat: usize, seats: Vec<SeatInfo>, snap: Snapshot, clock: Option<Clock> },
+    Game { ev: Event },
+    /// Move timer: whose turn it is and how many ms are left.
+    Clock { player: usize, ms: u32 },
+    Emote { seat: usize, id: u16 },
+    /// Seat changes (connection lost/back, bot took over).
+    Seats { seats: Vec<SeatInfo> },
+    MatchOver { result: MatchResult },
+    Leaderboard { scope: Scope, rows: Vec<RankRow>, me: Option<RankRow>, total: u32 },
+    Profile { profile: PublicProfile },
+    Pong { stamp: u64 },
+}
+
+pub fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Cleans a player name. Returns `None` when it is too short, too long once trimmed,
+/// or contains forbidden words.
+pub fn sanitize_name(raw: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut last_space = true;
+    for ch in raw.chars() {
+        if ch.is_whitespace() {
+            if !last_space {
+                out.push(' ');
+            }
+            last_space = true;
+        } else if ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.') {
+            out.push(ch);
+            last_space = false;
+        }
+    }
+    let out = out.trim().to_string();
+    let n = out.chars().count();
+    if !(NAME_MIN..=NAME_MAX).contains(&n) || is_offensive(&out) {
+        return None;
+    }
+    Some(out)
+}
+
+/// Very small multilingual blocklist for names (EN / PT / ES).
+pub fn is_offensive(s: &str) -> bool {
+    const BAD: &[&str] = &[
+        "fuck", "shit", "bitch", "cunt", "nigg", "fag", "whore", "slut", "rape", "nazi", "hitler", "porra", "caralh", "buceta",
+        "puta", "viado", "cuzao", "merda", "foda", "pinto", "piroca", "xoxota", "coño", "cono", "joder", "polla", "mierda",
+        "pendej", "cabron", "maricon", "verga", "chinga", "admin", "moderator",
+    ];
+    let low: String = s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+    BAD.iter().any(|b| low.contains(b))
+}
+
+/// Upper-cases and validates a room code.
+pub fn clean_room_code(raw: &str) -> Option<String> {
+    let code: String = raw.trim().to_uppercase().chars().filter(|c| !c.is_whitespace()).collect();
+    if code.len() == ROOM_CODE_LEN && code.bytes().all(|b| ROOM_ALPHABET.contains(&b)) { Some(code) } else { None }
+}
+
+pub fn clean_country(raw: &str) -> String {
+    let c: String = raw.trim().to_uppercase().chars().filter(|c| c.is_ascii_uppercase()).take(2).collect();
+    if c.len() == 2 { c } else { String::new() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        assert_eq!(sanitize_name("  João   Silva "), Some("João Silva".into()));
+        assert_eq!(sanitize_name("ab"), None);
+        assert_eq!(sanitize_name("x".repeat(17).as_str()), None);
+        assert_eq!(sanitize_name("<b>Ana</b>"), Some("bAnab".into()));
+        assert_eq!(sanitize_name("Puta Madre"), None);
+    }
+
+    #[test]
+    fn codes() {
+        assert_eq!(clean_room_code(" ab2cd "), Some("AB2CD".into()));
+        assert_eq!(clean_room_code("AB0CD"), None);
+        assert_eq!(clean_country("br"), "BR");
+        assert_eq!(clean_country("B"), "");
+    }
+
+    #[test]
+    fn wire_format() {
+        let m = ClientMsg::Play { card: Card::new(7, crate::card::Suit::Coins), take: vec![] };
+        let s = serde_json::to_string(&m).unwrap();
+        assert_eq!(s, r#"{"t":"Play","card":6,"take":[]}"#);
+        let back: ClientMsg = serde_json::from_str(&s).unwrap();
+        assert_eq!(back, m);
+        let lb = ClientMsg::Leaderboard { scope: Scope::Country("BR".into()) };
+        let s = serde_json::to_string(&lb).unwrap();
+        assert_eq!(serde_json::from_str::<ClientMsg>(&s).unwrap(), lb);
+        let q: ClientMsg = serde_json::from_str(r#"{"t":"CancelQueue"}"#).unwrap();
+        assert_eq!(q, ClientMsg::CancelQueue);
+    }
+}
