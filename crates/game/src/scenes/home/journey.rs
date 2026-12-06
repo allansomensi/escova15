@@ -393,7 +393,8 @@ impl JourneyPage {
             let cleared = c.save.journey.cleared[i];
             let unlocked = i <= next || done;
             let current = i == next && !done && marker >= route(i) - 0.001;
-            let base = if boss { 36.0 } else { 30.0 };
+            // sized for a 16:9 window, growing with the map on wider ones
+            let base = if boss { 36.0 } else { 30.0 } * (k * REGION_W / 1600.0).clamp(0.85, 1.35);
             let id = hid(&("journey-stop", i));
             let hover = c.ui.smooth(id ^ 1, 0.0, 10.0);
             let r = base + if current { 6.0 + 2.0 * (self.t * 2.6).sin() } else { 0.0 } + hover * 3.0;
