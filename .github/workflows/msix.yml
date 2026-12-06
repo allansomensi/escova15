@@ -1,0 +1,87 @@
+# Builds the Microsoft Store package (packaging/windows/build-msix.ps1) on Windows and keeps
+# it as a download of the run: open the run in the Actions tab, "Artifacts", Escova15-msix.
+#
+# The package identity comes from Partner Center > the product > Product management >
+# Product identity. Save it once as repository variables (Settings > Secrets and variables >
+# Actions > Variables; they are not secret):
+#
+#   MSIX_IDENTITY_NAME            Package/Identity/Name                  e.g. 12345YourName.Escova15
+#   MSIX_PUBLISHER                Package/Identity/Publisher             e.g. CN=01234567-89AB-...
+#   MSIX_PUBLISHER_DISPLAY_NAME   Package/Properties/PublisherDisplayName
+#
+# Without them the package gets the development identity, which Partner Center rejects.
+# The package version is the workspace version in Cargo.toml plus ".0" (0.1.0 -> 0.1.0.0);
+# every Store submission needs a higher one.
+
+name: MSIX
+
+on:
+  # Actions tab > MSIX > Run workflow
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "crates/**"
+      - "assets/**"
+      - "packaging/windows/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/msix.yml"
+
+concurrency:
+  group: msix-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the package
+        shell: pwsh
+        env:
+          IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          $params = @{ OutDir = "out" }
+          if ($env:IDENTITY_NAME -and $env:PUBLISHER -and $env:PUBLISHER_DISPLAY_NAME) {
+            $params.IdentityName = $env:IDENTITY_NAME.Trim()
+            $params.Publisher = $env:PUBLISHER.Trim()
+            $params.PublisherDisplayName = $env:PUBLISHER_DISPLAY_NAME.Trim()
+            $kind = "Store"
+          } else {
+            Write-Host "::warning::MSIX_IDENTITY_NAME, MSIX_PUBLISHER and MSIX_PUBLISHER_DISPLAY_NAME are not all set: this package has the development identity and Partner Center will reject it."
+            $kind = "development (not for the Store)"
+          }
+          ./packaging/windows/build-msix.ps1 @params
+          $msix = Get-ChildItem out -Filter *.msix | Select-Object -First 1
+          $size = [math]::Round($msix.Length / 1MB, 1)
+          @(
+            "### $($msix.Name)",
+            "",
+            "| | |",
+            "|---|---|",
+            "| Identity | $kind |",
+            "| Size | $size MB |",
+            "",
+            "Download it from **Artifacts** below and upload it, unsigned, in Partner Center > Packages."
+          ) -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Escova15-msix
+          path: out/*.msix
+          if-no-files-found: error
