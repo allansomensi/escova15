@@ -1,7 +1,7 @@
 //! Renders contact sheets of the vector art to PNG files for visual review.
 //!
 //! Usage: cargo run -p escova-art --example preview -- <group> <out_dir> [cell_px]
-//! Groups: icons, icons_small, coin, flags, leagues, venues, frames, backs, logo, appicon, all.
+//! Groups: icons, icons_small, coin, flags, leagues, venues, frames, avatars, backs, logo, appicon, all.
 //! Every item is drawn on a dark felt panel (the game's typical background).
 
 use resvg::{tiny_skia, usvg};
@@ -117,6 +117,10 @@ fn main() {
             })
             .collect();
         sheet("frames", items, &out, cell, &opt, 1.0);
+    }
+    if all || group == "avatars" {
+        let items = (0..AVATAR_COUNT).map(|i| (avatars::NAMES[i as usize].to_string(), avatar(i))).collect();
+        sheet("avatars", items, &out, cell, &opt, 1.0);
     }
     if all || group == "backs" {
         let items = (0..BACK_COUNT).map(|i| (i.to_string(), card_back(i))).collect();

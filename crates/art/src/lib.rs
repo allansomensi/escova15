@@ -17,6 +17,7 @@
 //! * Transparent background unless stated otherwise.
 
 pub mod appicon;
+pub mod avatars;
 pub mod backs;
 pub mod coin;
 pub mod flags;
@@ -249,6 +250,20 @@ pub const FRAME_COUNT: u16 = 10;
 /// (100,100) MUST stay fully transparent (the avatar is drawn below it). viewBox 200×200.
 pub fn frame(id: u16) -> String {
     frames::svg(id % FRAME_COUNT)
+}
+
+// ───────────────────────── avatars (avatars.rs) ─────────────────────────
+
+pub const AVATAR_COUNT: u16 = 16;
+
+/// Player avatar `id`: one object from the card room on an enamel field. 0 Broom, 1 Fan of
+/// Cards, 2 Settebello, 3 Gold Coin, 4 Cup, 5 Sword, 6 Club, 7 Crown, 8 Knight, 9 Plumed Cap,
+/// 10 Score Pad, 11 Pocket Watch, 12 Wine Glass, 13 Card-Room Lamp, 14 Card Case,
+/// 15 Candlestick (English names in `avatars::NAMES`). A full opaque disc of radius 100 around
+/// (100,100), transparent corners; the object stays inside radius 64 so a frame (radius 78 to
+/// 97) can be drawn on top. viewBox 200×200.
+pub fn avatar(id: u16) -> String {
+    avatars::svg(id % AVATAR_COUNT)
 }
 
 // ───────────────────────── card backs (backs.rs) ─────────────────────────
