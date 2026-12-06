@@ -139,7 +139,7 @@ impl Item {
         match self.kind {
             Kind::Back => BACKS.get(self.id as usize).map(|b| b.1).unwrap_or(Rarity::Common),
             Kind::Table => TABLES.get(self.id as usize).map(|t| t.rarity).unwrap_or(Rarity::Common),
-            Kind::Avatar => avatar_rarity(self.id),
+            Kind::Avatar => AVATARS.get(self.id as usize).map(|a| a.1).unwrap_or(Rarity::Common),
             Kind::Frame => FRAMES.get(self.id as usize).map(|f| f.1).unwrap_or(Rarity::Common),
             Kind::Fx => FXS.get(self.id as usize).map(|f| f.1).unwrap_or(Rarity::Common),
         }
@@ -149,7 +149,7 @@ impl Item {
         match self.kind {
             Kind::Back => tr(BACKS.get(self.id as usize).map(|b| b.0).unwrap_or("back_0")).to_string(),
             Kind::Table => tr(TABLES.get(self.id as usize).map(|t| t.name).unwrap_or("venue_0")).to_string(),
-            Kind::Avatar => avatar_name(self.id),
+            Kind::Avatar => tr(AVATARS.get(self.id as usize).map(|a| a.0).unwrap_or("avatar_0")).to_string(),
             Kind::Frame => tr(FRAMES.get(self.id as usize).map(|f| f.0).unwrap_or("frame_0")).to_string(),
             Kind::Fx => tr(FXS.get(self.id as usize).map(|f| f.0).unwrap_or("fx_0")).to_string(),
         }
@@ -168,10 +168,7 @@ impl Item {
                 Some(v) => Source::Venue(v),
                 None => Source::Shop,
             },
-            Kind::Avatar => match self.id {
-                0 | 3 | 6 | 9 => Source::Start,
-                _ => Source::Shop,
-            },
+            Kind::Avatar => AVATARS.get(self.id as usize).map(|a| a.2).unwrap_or(Source::Start),
             Kind::Frame => FRAMES.get(self.id as usize).map(|f| f.2).unwrap_or(Source::Start),
             Kind::Fx => {
                 if self.id == 0 {
@@ -271,74 +268,31 @@ pub const CHAT: [&str; 8] = ["chat_hello", "chat_luck", "chat_nice", "chat_thank
 
 // ───────────────────────── avatars ─────────────────────────
 
-/// 0..12 court-card portraits (suit × jack/knight/king), 12..16 suit emblems.
-pub const AVATAR_COUNT: u16 = 16;
-
-/// Face crop of a court card: (card id, center u, center v) with a square of 0.34 × width.
-const PORTRAITS: [(u8, f32, f32); 12] = [
-    (7, 0.60, 0.215),
-    (8, 0.56, 0.18),
-    (9, 0.46, 0.21),
-    (17, 0.50, 0.22),
-    (18, 0.42, 0.185),
-    (19, 0.50, 0.19),
-    (27, 0.47, 0.20),
-    (28, 0.45, 0.19),
-    (29, 0.47, 0.21),
-    (37, 0.59, 0.22),
-    (38, 0.56, 0.195),
-    (39, 0.53, 0.20),
+/// Avatars, one per object of `escova_art::avatar` (same ids): (name, rarity, how to get it).
+pub const AVATARS: [(&str, Rarity, Source); 16] = [
+    ("avatar_0", Rarity::Common, Source::Start),
+    ("avatar_1", Rarity::Common, Source::Start),
+    ("avatar_2", Rarity::Legendary, Source::League(6)),
+    ("avatar_3", Rarity::Common, Source::Start),
+    ("avatar_4", Rarity::Common, Source::Start),
+    ("avatar_5", Rarity::Common, Source::Shop),
+    ("avatar_6", Rarity::Common, Source::Shop),
+    ("avatar_7", Rarity::Legendary, Source::Venue(9)),
+    ("avatar_8", Rarity::Rare, Source::Shop),
+    ("avatar_9", Rarity::Rare, Source::Shop),
+    ("avatar_10", Rarity::Rare, Source::Level(10)),
+    ("avatar_11", Rarity::Epic, Source::Shop),
+    ("avatar_12", Rarity::Common, Source::Shop),
+    ("avatar_13", Rarity::Epic, Source::Shop),
+    ("avatar_14", Rarity::Rare, Source::Shop),
+    ("avatar_15", Rarity::Epic, Source::Level(30)),
 ];
 
-/// Suit emblem avatars: (icon, ink color, paper color).
-const SUIT_AVATARS: [(Icon, u32, u32); 4] = [
-    (Icon::SuitCoins, 0xb8862a, 0xf6eedb),
-    (Icon::SuitCups, 0x9a2a30, 0xf6eedb),
-    (Icon::SuitSwords, 0x2e4a7a, 0xf6eedb),
-    (Icon::SuitClubs, 0x2e6a3a, 0xf6eedb),
-];
-
-fn avatar_rarity(id: u16) -> Rarity {
-    let id = id % AVATAR_COUNT;
-    if id < 12 {
-        match id % 3 {
-            0 => Rarity::Common,
-            1 => Rarity::Rare,
-            _ => Rarity::Epic,
-        }
-    } else {
-        Rarity::Rare
-    }
-}
-
-fn avatar_name(id: u16) -> String {
-    let id = id % AVATAR_COUNT;
-    let suit = ["suit_coins", "suit_cups", "suit_swords", "suit_clubs"];
-    if id < 12 {
-        let who = ["court_jack", "court_knight", "court_king"][(id % 3) as usize];
-        trf(who, &[&tr(suit[(id / 3) as usize])])
-    } else {
-        trf("emblem_of", &[&tr(suit[(id - 12) as usize])])
-    }
-}
+pub const AVATAR_COUNT: u16 = AVATARS.len() as u16;
 
 /// Draws avatar `id` as a disc of diameter `d` centered at (cx, cy).
 pub fn draw_avatar(c: &mut Ctx, id: u16, cx: f32, cy: f32, d: f32) {
-    let id = id % AVATAR_COUNT;
-    if id < 12 {
-        let (card, u, v) = PORTRAITS[id as usize];
-        c.g.circle(cx, cy, d * 0.5, Fill::v(hex(0xf6eedb), hex(0xe2d4b4)));
-        if let Some(t) = c.cards.faces[card as usize].clone() {
-            let s = 0.34;
-            let hv = s * 0.5 * crate::assets::CARD_TEX_W / crate::assets::CARD_TEX_H;
-            c.g.masked(&t, [u - s * 0.5, v - hv, u + s * 0.5, v + hv], cx, cy, d, d, 1.0, WHITE);
-        }
-    } else {
-        let (icon, ink, paper) = SUIT_AVATARS[(id - 12) as usize];
-        c.g.circle(cx, cy, d * 0.5, Fill::v(hex(paper), mix(hex(paper), hex(0xc8b48a), 0.5)));
-        c.g.ring(cx, cy, d * 0.42, d * 0.012, alpha(hex(ink), 0.35));
-        c.art.draw(&mut c.g, Art::Icon(icon), cx, cy, d * 0.56, hex(ink));
-    }
+    c.art.draw(&mut c.g, Art::Avatar(id % AVATAR_COUNT), cx, cy, d, WHITE);
 }
 
 // ───────────────────────── frames ─────────────────────────

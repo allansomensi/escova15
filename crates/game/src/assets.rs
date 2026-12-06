@@ -12,10 +12,6 @@ use resvg::{tiny_skia, usvg};
 
 use crate::gfx::Gfx;
 
-/// Card texture size (pixels).
-pub const CARD_TEX_W: f32 = 640.0;
-pub const CARD_TEX_H: f32 = 1000.0;
-
 const CARD_FILES: [&[u8]; 40] = [
     include_bytes!("../../../assets/cards/coins_01.jpg"),
     include_bytes!("../../../assets/cards/coins_02.jpg"),
@@ -162,15 +158,18 @@ const INDEXED_ART: f32 = 0.9;
 fn print_indexed(img: &image::RgbaImage, value: u8, opt: &usvg::Options) -> image::RgbaImage {
     let (w, h) = img.dimensions();
     let mut out = indexed_art(img);
-    if let Some((iw, ih, ink)) = rasterize(&index_svg(w, h, value), opt, w.max(h))
-        && iw == w
-        && ih == h
-    {
-        for (px, src) in out.pixels_mut().zip(ink.chunks_exact(4)) {
+    if let Some((bw, _, ink)) = index_ink(w, h, value, opt) {
+        for (i, src) in ink.chunks_exact(4).enumerate() {
+            if src[3] == 0 {
+                continue;
+            }
             let a = src[3] as f32 / 255.0;
-            if a > 0.0 {
+            let (x, y) = (i as u32 % bw, i as u32 / bw);
+            // the same corner turned half a turn about the card's center
+            for (px, py) in [(x, y), (w - 1 - x, h - 1 - y)] {
+                let p = out.get_pixel_mut(px, py);
                 for k in 0..3 {
-                    px[k] = (src[k] as f32 * a + px[k] as f32 * (1.0 - a)).round() as u8;
+                    p[k] = (src[k] as f32 * a + p[k] as f32 * (1.0 - a)).round() as u8;
                 }
             }
         }
@@ -189,19 +188,21 @@ fn indexed_art(img: &image::RgbaImage) -> image::RgbaImage {
     out
 }
 
-/// The two corner numbers of a `w`×`h` face, as an SVG of the same size.
-fn index_svg(w: u32, h: u32, value: u8) -> String {
+/// Size of the top-left corner box that holds the index, as a fraction of the face.
+const INDEX_BOX: (f32, f32) = (0.2, 0.16);
+
+/// The top-left index of a `w`×`h` face rendered in its corner box: (box width, box height,
+/// straight-alpha RGBA). The bottom-right index is the same box turned half a turn.
+fn index_ink(w: u32, h: u32, value: u8, opt: &usvg::Options) -> Option<(u32, u32, Vec<u8>)> {
+    let bw = (w as f32 * INDEX_BOX.0).round() as u32;
+    let bh = (h as f32 * INDEX_BOX.1).round() as u32;
     let (wf, hf) = (w as f32, h as f32);
     let size = hf * 0.099;
     let (x, y) = (wf * 0.092, hf * 0.072 + size * 0.36);
-    let num = format!(
-        r##"<text transform="translate({x} {y}) scale(0.86 1)" font-family="&apos;Source Sans 3&apos;" font-weight="700" font-size="{size}" text-anchor="middle" fill="#1d1916" fill-opacity="0.94">{value}</text>"##
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{bw}" height="{bh}" viewBox="0 0 {bw} {bh}"><text transform="translate({x} {y}) scale(0.86 1)" font-family="&apos;Source Sans 3&apos;" font-weight="700" font-size="{size}" text-anchor="middle" fill="#1d1916" fill-opacity="0.94">{value}</text></svg>"##
     );
-    format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{num}<g transform="rotate(180 {cx} {cy})">{num}</g></svg>"#,
-        cx = wf * 0.5,
-        cy = hf * 0.5
-    )
+    rasterize(&svg, opt, bw.max(bh)).filter(|&(iw, ih, _)| iw == bw && ih == bh)
 }
 
 // ───────────────────────── vector art ─────────────────────────
@@ -215,6 +216,7 @@ pub enum Art {
     League(u8),
     Venue(u8),
     Frame(u16),
+    Avatar(u16),
     Back(u16),
     Logo,
 }
@@ -233,6 +235,7 @@ impl Art {
             Art::League(t) => escova_art::league(t),
             Art::Venue(n) => escova_art::venue(n),
             Art::Frame(f) => escova_art::frame(f),
+            Art::Avatar(a) => escova_art::avatar(a),
             Art::Back(b) => escova_art::card_back(b),
             Art::Logo => escova_art::logo(),
         })
@@ -241,7 +244,7 @@ impl Art {
     /// Width / height of the art's viewBox.
     pub fn aspect(self) -> f32 {
         match self {
-            Art::Icon(_) | Art::Coin | Art::League(_) | Art::Venue(_) | Art::Frame(_) => 1.0,
+            Art::Icon(_) | Art::Coin | Art::League(_) | Art::Venue(_) | Art::Frame(_) | Art::Avatar(_) => 1.0,
             Art::Flag(_) => 1.5,
             Art::Back(_) => 0.64,
             Art::Logo => 1000.0 / 360.0,
@@ -413,20 +416,28 @@ mod tests {
             let card = escova_core::card::Card::from_id(slot as u8).unwrap();
             let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).unwrap().to_rgba8();
             let (w, h) = img.dimensions();
-            let (_, _, ink) = rasterize(&index_svg(w, h, card.value()), &opt, w.max(h)).unwrap();
+            let (bw, bh, ink) = index_ink(w, h, card.value(), &opt).expect("index box");
             let inked = ink.chunks_exact(4).filter(|p| p[3] > 128).count();
-            assert!(inked > 400, "card {slot}: the index did not render ({inked} px)");
+            assert!(inked > 200, "card {slot}: the index did not render ({inked} px)");
+            // the ink stays inside its box: its edges are blank
+            for (i, p) in ink.chunks_exact(4).enumerate() {
+                let (x, y) = (i as u32 % bw, i as u32 / bw);
+                if x == 0 || y == 0 || x == bw - 1 || y == bh - 1 {
+                    assert!(p[3] < 8, "card {slot}: the index is cut by its box at ({x}, {y})");
+                }
+            }
             let art = indexed_art(&img);
             let pad = 6i32;
-            for y in 0..h as i32 {
-                for x in 0..w as i32 {
-                    if ink[((y as u32 * w + x as u32) * 4 + 3) as usize] < 40 {
-                        continue;
-                    }
+            for (i, p) in ink.chunks_exact(4).enumerate() {
+                if p[3] < 40 {
+                    continue;
+                }
+                let (bx, by) = ((i as u32 % bw) as i32, (i as u32 / bw) as i32);
+                for (x, y) in [(bx, by), (w as i32 - 1 - bx, h as i32 - 1 - by)] {
                     for (dx, dy) in [(-pad, 0), (pad, 0), (0, -pad), (0, pad), (0, 0)] {
                         let (px, py) = ((x + dx).clamp(0, w as i32 - 1) as u32, (y + dy).clamp(0, h as i32 - 1) as u32);
-                        let p = art.get_pixel(px, py);
-                        let lum = (p[0] as u32 + p[1] as u32 + p[2] as u32) / 3;
+                        let q = art.get_pixel(px, py);
+                        let lum = (q[0] as u32 + q[1] as u32 + q[2] as u32) / 3;
                         assert!(lum > 200, "card {slot}: the index at ({x}, {y}) touches the picture");
                     }
                 }

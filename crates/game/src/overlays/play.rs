@@ -21,8 +21,8 @@ pub fn level_name(l: Level) -> &'static str {
     tr(["level_easy", "level_medium", "level_hard", "level_master"][l.index()])
 }
 
-/// Portrait shown for each difficulty.
-const LEVEL_AVATARS: [u16; 4] = [0, 4, 8, 11];
+/// Avatar shown for each difficulty: gold coin, pocket watch, sword, crown.
+const LEVEL_AVATARS: [u16; 4] = [3, 11, 5, 7];
 const TARGETS: [u32; 4] = [11, 16, 21, 31];
 
 /// Small brass diamonds showing a strength from 1 to `of`.
