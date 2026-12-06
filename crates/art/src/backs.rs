@@ -323,7 +323,7 @@ fn royal() -> String {
     let (tw, th) = (150.0f32, 216.0f32);
     // main medallion, one quadrant (x >= 0, y <= 0) around its centre
     let mut m = String::new();
-    m += &format!("M0 -30C12 -30 18 -16 18 0L0 0Z");
+    m += "M0 -30C12 -30 18 -16 18 0L0 0Z";
     m += &leaf((0.0, -26.0), (0.0, -62.0), 8.0, 0.0);
     m += &leaf((3.0, -26.0), (20.0, -54.0), 6.0, -2.0);
     m += &leaf((14.0, -12.0), (56.0, -34.0), 10.0, -9.0);
@@ -422,7 +422,7 @@ fn crimson() -> String {
     s += &format!(r#"<path d="{}" stroke="{iv}" stroke-width="2.6" stroke-linecap="round" stroke-opacity=".9"/>"#, dots(&circle_pts(C, 223.0, 90, 0.0)));
     // satellite rosettes, top and bottom
     let rc = (320.0, 170.0);
-    let mut sat = format!(r#"<circle cx="320" cy="170" r="70" fill="url(#cg)"/>"#);
+    let mut sat = String::from(r#"<circle cx="320" cy="170" r="70" fill="url(#cg)"/>"#);
     sat += &guil("c4", rc, &wring(rc, 52.0, 9.0, 12.0, 0.0, 144), 5, 6.0, &line(0.7, 0.85));
     sat += &guil("c5", rc, &troch(rc, 18.0, 14.0, -7.0, 160), 3, 15.0, &line(0.7, 0.9));
     for (r, w) in [(64.0, 1.0), (68.0, 0.6), (37.0, 0.8)] {
@@ -938,7 +938,7 @@ fn compass() -> String {
     s += &rr(38.0, 18.0, &ln(2.0));
     s += &rr(46.0, 12.0, &ln(0.9));
     s += &rr(54.0, 9.0, &ln(0.9));
-    let unit = |m: &dyn Fn(Pt) -> Pt, j: usize, _k: usize| if j % 2 == 0 { poly_d(&[m((0.0, 0.0)), m((20.0, 0.0)), m((20.0, 8.0)), m((0.0, 8.0))]) } else { String::new() };
+    let unit = |m: &dyn Fn(Pt) -> Pt, j: usize, _k: usize| if j.is_multiple_of(2) { poly_d(&[m((0.0, 0.0)), m((20.0, 0.0)), m((20.0, 8.0)), m((0.0, 8.0))]) } else { String::new() };
     let _ = write!(s, r#"<path d="{}" fill="{gold}"/>"#, band(46.0, 8.0, 20.0, &unit));
     s += &quad("kq", &format!(r#"<rect x="46" y="46" width="8" height="8" fill="{gold}"/>"#));
     s
@@ -1001,7 +1001,7 @@ fn olive_branch(id: &str, c: [Pt; 4], leaves: usize, size: f32, fruit: &[f32]) -
 /// Engraved olive branches in sage green on cream, forming a two-way wreath.
 fn olive() -> String {
     let (cream, sage, deep, tint) = ("#efe8d2", "#76875a", "#34401f", "#dfe0c4");
-    let mut s = format!(r#"<defs><clipPath id="oc"><ellipse cx="320" cy="500" rx="106" ry="176"/></clipPath></defs>"#);
+    let mut s = String::from(r#"<defs><clipPath id="oc"><ellipse cx="320" cy="500" rx="106" ry="176"/></clipPath></defs>"#);
     s += &bg(cream);
     let ln = |w: f32| format!(r#"fill="none" stroke="{deep}" stroke-width="{}""#, n(w));
     s += &rr(38.0, 18.0, &format!(r#"fill="{tint}" stroke="{deep}" stroke-width="2.4""#));
