@@ -405,6 +405,7 @@ dependencies = [
 name = "escova-art"
 version = "0.1.0"
 dependencies = [
+ "image 0.25.10",
  "png 0.17.16",
  "resvg",
 ]

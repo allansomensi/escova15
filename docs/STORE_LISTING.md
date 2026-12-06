@@ -1,0 +1,286 @@
+# Microsoft Store listing
+
+Text and images for Partner Center > the product > **Store listings**, one listing per
+language the package declares (`pt-BR`, `en-US`, `es-ES`). Paste each block into the field of
+the same name. Limits are Partner Center's: description up to 10,000 characters, short
+description 270 or fewer recommended, up to 20 features of 200 characters, up to 7 keywords of
+40 characters and 21 words in all.
+
+Images are in `docs/store/` (see [Images](#images) at the end): the screenshots of each language
+and the Store logos, which are the same in every language.
+
+Leave **What's new in this version** empty on the first submission. **Short title**, **Sort
+title** and **Voice title** can stay empty (the product name is used).
+
+---
+
+## Português (Brasil)
+
+### Nome do produto
+
+Escova 15
+
+### Descrição
+
+```text
+Escova 15 é o clássico jogo de cartas da soma 15, num salão de cartas à moda antiga: feltro verde, madeira escura, latão e papel marfim.
+
+Jogue uma carta da mão e capture as cartas da mesa que, somadas a ela, dão exatamente 15. Leve todas as cartas da mesa de uma vez e faça uma ESCOVA! Trazido pelos imigrantes italianos para o Sul do Brasil e o Rio da Prata, o jogo usa o baralho napolitano de 40 cartas e continua vivo nas mesas de família até hoje.
+
+JORNADA
+Suba um mapa ilustrado pela história do jogo, em dez lugares: de um café de esquina em Nápoles nos anos 1880, passando pelo porto de Gênova, pelos vinhedos da Serra Gaúcha, pelo carnaval do Rio e pela Buenos Aires dos anos 20, até a Riviera, um refúgio na neve em Gramado, um trem noturno, a ópera de Milão e, no topo, o palácio real de Caserta. São 40 adversários, cada um com três estrelas para ganhar, e cada lugar conta um pedaço da história da escova.
+
+PARTIDA RÁPIDA
+Jogue contra o computador em quatro níveis (Fácil, Médio, Difícil e Mestre), 1 contra 1 ou 2 contra 2, até 11, 16, 21 ou 31 pontos.
+
+ONLINE
+• Ranqueada 1 contra 1, com sete ligas com nomes do baralho: de Paus até o Sete Belo.
+• 2 contra 2 com parceiros aleatórios.
+• Salas privadas com código para jogar com os amigos; o computador completa as cadeiras vazias.
+• Conversa só com frases rápidas, sem chat livre.
+
+COLEÇÃO E PROGRESSO
+Uma única moeda, ganha jogando: partidas, desafios diários, estrelas da Jornada, conquistas e ligas. Com ela você monta a sua coleção de versos de cartas, mesas, avatares, molduras e efeitos de escova. Nada é sorteado e nada é vendido por dinheiro.
+
+FEITO PARA APRENDER E PARA JOGAR SÉRIO
+Uma mão guiada ensina tudo na primeira vez, e as regras completas ficam sempre à mão: escovas, mais cartas, mais ouros, sete belo, mais setes e a primeira.
+
+Gratuito, sem anúncios e sem compras. Jogue offline quando quiser; a internet só é usada no modo online. Em português, inglês e espanhol.
+```
+
+### Recursos do produto
+
+```text
+Jornada por dez lugares da história da escova, de Nápoles ao palácio real de Caserta
+40 adversários, cada um com três estrelas para conquistar
+Partida rápida contra o computador em quatro níveis, de Fácil a Mestre
+1 contra 1 ou 2 contra 2, até 11, 16, 21 ou 31 pontos
+Online ranqueado com sete ligas, de Paus ao Sete Belo
+2 contra 2 online com parceiros aleatórios
+Salas privadas com código para jogar com os amigos
+Coleção de versos de cartas, mesas, avatares, molduras e efeitos de escova
+Desafios diários, conquistas e níveis
+Tutorial guiado e regras completas sempre à mão
+Baralho napolitano de 40 cartas
+Joga offline; internet só para o modo online
+Gratuito, sem anúncios e sem compras
+Em português, inglês e espanhol
+```
+
+### Descrição resumida
+
+```text
+O clássico jogo de cartas da soma 15. Capture as cartas da mesa, faça escovas e suba uma Jornada ilustrada de Nápoles ao palácio real de Caserta. Jogue contra o computador, online ranqueado ou com amigos. Gratuito, sem anúncios e sem compras.
+```
+
+### Palavras-chave
+
+```text
+escova
+escova 15
+jogo de cartas
+baralho
+escopa
+cartas italianas
+jogo de cartas online
+```
+
+### Informações de copyright e marca registrada
+
+```text
+© 2026 Escova 15
+```
+
+---
+
+## English (United States)
+
+### Product name
+
+Escova 15
+
+### Description
+
+```text
+Escova 15 is the classic card game of fifteen, set in an old-fashioned card room: green baize, dark walnut, antique brass and ivory paper.
+
+Play a card from your hand and capture the table cards that add up to exactly 15 with it. Take every card on the table at once and score an ESCOVA! Brought by Italian immigrants to southern Brazil and the River Plate, the game is played with the 40-card Neapolitan deck and is still a family favourite there.
+
+JOURNEY
+Climb an illustrated map through the history of the game, in ten venues: from a corner café in 1880s Naples, through the harbour of Genoa, the vineyards of southern Brazil, Rio's carnival and Buenos Aires in the twenties, to the Riviera, a snowy mountain lodge, a night train, the opera in Milan and, at the summit, the royal palace of Caserta. Forty opponents, three stars to win against each, and a page of the game's history in every venue.
+
+QUICK MATCH
+Play the computer at four levels (Easy, Medium, Hard and Master), 1 vs 1 or 2 vs 2, to 11, 16, 21 or 31 points.
+
+ONLINE
+• Ranked 1 vs 1, with seven leagues named after the deck: from Clubs to the Settebello.
+• 2 vs 2 with random partners.
+• Private rooms with a code to play with friends; the computer fills the empty seats.
+• Quick-chat phrases only, no free-text chat.
+
+COLLECTION AND PROGRESSION
+One currency, earned by playing: matches, daily challenges, Journey stars, achievements and leagues. Spend it on card backs, tables, avatars, frames and escova effects. Nothing is random and nothing is sold for money.
+
+EASY TO LEARN, DEEP TO MASTER
+A guided hand teaches everything the first time, and the full rules are always one tap away: escovas, most cards, most coins, the settebello, most sevens and the primiera.
+
+Free, no ads, no purchases. Play offline whenever you like; the internet is only used for online play. In English, Portuguese and Spanish.
+```
+
+### Product features
+
+```text
+A Journey through ten venues of the game's history, from Naples to the royal palace of Caserta
+40 opponents, each with three stars to win
+Quick matches against the computer at four levels, from Easy to Master
+1 vs 1 or 2 vs 2, to 11, 16, 21 or 31 points
+Ranked online play with seven leagues, from Clubs to the Settebello
+Online 2 vs 2 with random partners
+Private rooms with a code to play with friends
+Collect card backs, tables, avatars, frames and escova effects
+Daily challenges, achievements and levels
+Guided tutorial and the full rules always at hand
+The 40-card Neapolitan deck
+Plays offline; internet only for online play
+Free, no ads, no purchases
+In English, Portuguese and Spanish
+```
+
+### Short description
+
+```text
+The classic card game of fifteen. Capture the table cards, score escovas and climb an illustrated Journey from Naples to the royal palace of Caserta. Play the computer, ranked online or with friends. Free, no ads, no purchases.
+```
+
+### Keywords
+
+```text
+escova
+scopa
+card game
+italian cards
+neapolitan cards
+fifteen
+online card game
+```
+
+### Copyright and trademark info
+
+```text
+© 2026 Escova 15
+```
+
+---
+
+## Español (España)
+
+### Nombre del producto
+
+Escova 15
+
+### Descripción
+
+```text
+Escova 15 es el clásico juego de cartas de sumar 15, en un salón de cartas a la antigua: paño verde, madera oscura, latón y papel marfil.
+
+Juega una carta de tu mano y llévate las cartas de la mesa que, sumadas a ella, dan exactamente 15. ¡Llévate todas las cartas de la mesa de una vez y haz una ESCOBA! Llevado por los inmigrantes italianos al sur de Brasil y al Río de la Plata, se juega con la baraja napolitana de 40 cartas y sigue presente en las mesas familiares.
+
+JORNADA
+Sube por un mapa ilustrado a través de la historia del juego, en diez lugares: desde un café de esquina en el Nápoles de 1880, pasando por el puerto de Génova, los viñedos del sur de Brasil, el carnaval de Río y el Buenos Aires de los años veinte, hasta la Riviera, un refugio nevado en la montaña, un tren nocturno, la ópera de Milán y, en la cima, el palacio real de Caserta. Cuarenta rivales, tres estrellas para ganar contra cada uno y una página de la historia del juego en cada lugar.
+
+PARTIDA RÁPIDA
+Juega contra la computadora en cuatro niveles (Fácil, Medio, Difícil y Maestro), 1 contra 1 o 2 contra 2, a 11, 16, 21 o 31 puntos.
+
+EN LÍNEA
+• Clasificatoria 1 contra 1, con siete ligas con nombres de la baraja: de Bastos al Siete de Oros.
+• 2 contra 2 con compañeros al azar.
+• Salas privadas con código para jugar con amigos; la computadora ocupa los asientos libres.
+• Solo frases rápidas, sin chat libre.
+
+COLECCIÓN Y PROGRESO
+Una sola moneda, ganada jugando: partidas, desafíos diarios, estrellas de la Jornada, logros y ligas. Con ella reúnes reversos de cartas, mesas, avatares, marcos y efectos de escoba. Nada es al azar y nada se vende por dinero.
+
+FÁCIL DE APRENDER, PROFUNDO PARA DOMINAR
+Una mano guiada lo enseña todo la primera vez, y las reglas completas están siempre a mano: escobas, más cartas, más oros, el siete de oros, más sietes y la primera.
+
+Gratis, sin anuncios y sin compras. Juega sin conexión cuando quieras; internet solo se usa en el modo en línea. En español, portugués e inglés.
+```
+
+### Características del producto
+
+```text
+Una Jornada por diez lugares de la historia del juego, de Nápoles al palacio real de Caserta
+40 rivales, cada uno con tres estrellas para conquistar
+Partidas rápidas contra la computadora en cuatro niveles, de Fácil a Maestro
+1 contra 1 o 2 contra 2, a 11, 16, 21 o 31 puntos
+Juego clasificatorio en línea con siete ligas, de Bastos al Siete de Oros
+2 contra 2 en línea con compañeros al azar
+Salas privadas con código para jugar con amigos
+Colecciona reversos de cartas, mesas, avatares, marcos y efectos de escoba
+Desafíos diarios, logros y niveles
+Tutorial guiado y reglas completas siempre a mano
+La baraja napolitana de 40 cartas
+Se juega sin conexión; internet solo para el modo en línea
+Gratis, sin anuncios y sin compras
+En español, portugués e inglés
+```
+
+### Descripción breve
+
+```text
+El clásico juego de cartas de sumar 15. Llévate las cartas de la mesa, haz escobas y sube una Jornada ilustrada de Nápoles al palacio real de Caserta. Juega contra la computadora, en línea clasificatoria o con amigos. Gratis, sin anuncios y sin compras.
+```
+
+### Palabras clave
+
+```text
+escoba
+escoba de 15
+juego de cartas
+baraja española
+cartas italianas
+escopa
+juego de cartas online
+```
+
+### Información de copyright y marca comercial
+
+```text
+© 2026 Escova 15
+```
+
+---
+
+## Images
+
+Everything below is PNG and under 50 MB, as Partner Center asks.
+
+| Partner Center field | File | Size |
+| --- | --- | --- |
+| Screenshots (Desktop), per language | `docs/store/<lang>/01-…png` … | 3840×2160 |
+| Store logos > 9:16 poster art | `docs/store/poster-1440x2160.png` | 1440×2160 |
+| Store logos > 1:1 box art | `docs/store/box-2160x2160.png` | 2160×2160 |
+| Store display images > 1:1 app tile icon | `docs/store/tile-300x300.png` | 300×300 |
+| Store display images > 1:1 | `docs/store/tile-150x150.png` | 150×150 |
+| Store display images > 1:1 | `docs/store/tile-71x71.png` | 71×71 |
+| Windows and Xbox image > 16:9 super hero art | `docs/store/hero-3840x2160.png` | 3840×2160 |
+
+The screenshots, in this order (the first one is the one the Store shows first):
+
+| # | pt-BR | en-US | es-ES | What it shows |
+| --- | --- | --- | --- | --- |
+| 1 | `01-partida.png` | `01-match.png` | `01-partida.png` | A match, the player's escova |
+| 2 | `02-jornada.png` | `02-journey.png` | `02-jornada.png` | The Journey's map |
+| 3 | `03-dupla.png` | `03-teams.png` | `03-parejas.png` | A 2 vs 2 match |
+| 4 | `04-resumo.png` | `04-summary.png` | `04-resumen.png` | The round summary |
+| 5 | `05-inicio.png` | `05-home.png` | `05-inicio.png` | The home screen |
+| 6 | `06-colecao.png` | `06-collection.png` | `06-coleccion.png` | The collection |
+| 7 | `07-ligas.png` | `07-leagues.png` | `07-ligas.png` | The seven leagues |
+
+Each screenshot can take a caption of up to 200 characters in Partner Center; they are optional.
+
+The Xbox images are not needed: the game is published for Windows desktop only.
+
+The screenshots come from the game itself at 3840×2160 (`ESCOVA_WINDOW`, `ESCOVA_DEMO`,
+`ESCOVA_AUTOPLAY` and `ESCOVA_SEED` in `crates/game/src/debug.rs`); the logos from
+`cargo run -p escova-art --example store_listing --release`.

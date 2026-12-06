@@ -11,3 +11,5 @@ license.workspace = true
 resvg = { version = "0.45", default-features = false, features = ["text"] }
 # store_assets example: smaller PNGs than tiny-skia's default encoder (same png crate it uses)
 png = "0.17"
+# store_listing example: the card faces are JPEG
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
