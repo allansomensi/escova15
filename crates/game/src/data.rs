@@ -159,8 +159,8 @@ impl Item {
         match self.kind {
             Kind::Back => match self.id {
                 0 | 1 => Source::Start,
-                12 => Source::Level(20),
-                15 => Source::League(5),
+                11 => Source::Level(20),
+                14 => Source::League(5),
                 _ => Source::Shop,
             },
             Kind::Table => match TABLES.get(self.id as usize).and_then(|t| t.venue) {
@@ -195,7 +195,7 @@ impl Item {
 
 // ───────────────────────── card backs ─────────────────────────
 
-/// Card backs: id 0 = the classic printed back, 1.. = designed backs (art id = id - 1).
+/// Card backs, one per design of `escova_art::card_back` (same ids).
 pub const BACKS: &[(&str, Rarity)] = &[
     ("back_0", Rarity::Common),
     ("back_1", Rarity::Common),
@@ -209,15 +209,14 @@ pub const BACKS: &[(&str, Rarity)] = &[
     ("back_9", Rarity::Epic),
     ("back_10", Rarity::Epic),
     ("back_11", Rarity::Epic),
-    ("back_12", Rarity::Epic),
+    ("back_12", Rarity::Legendary),
     ("back_13", Rarity::Legendary),
     ("back_14", Rarity::Legendary),
-    ("back_15", Rarity::Legendary),
 ];
 
-/// Art for a card back id (None = classic photographed back).
+/// Art for a card back id.
 pub fn back_art(id: u16) -> Option<Art> {
-    if id == 0 || id as usize >= BACKS.len() { None } else { Some(Art::Back(id - 1)) }
+    Some(Art::Back(id % escova_art::BACK_COUNT))
 }
 
 // ───────────────────────── tables and venues ─────────────────────────

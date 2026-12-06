@@ -202,6 +202,8 @@ pub struct Table {
     pub(super) mute_chat: bool,
     /// Volumes to restore when sound is switched back on from the pause menu (music, sfx).
     pub(super) vol_restore: [f32; 2],
+    /// Card back of the draw pile: the local player's equipped back (seat 0's online).
+    pub(super) deck_back: u16,
     pub(super) mouse_cache: Vec2,
     pub(super) play_from: usize,
     pub(super) clock_pending: Option<(usize, f32)>,
@@ -266,6 +268,7 @@ impl Table {
             intro: 0.0,
             mute_chat: false,
             vol_restore: [0.6, 0.85],
+            deck_back: 0,
             mouse_cache: Vec2::ZERO,
             play_from: 0,
             clock_pending: None,
@@ -273,11 +276,12 @@ impl Table {
         let opp: Vec<String> = (0..n).filter(|&p| team_of(p) != team_of(t.me)).map(|p| t.seats.get(p).map(|s| s.name.clone()).unwrap_or_default()).collect();
         t.out.opponent = opp.join(" & ");
         t.out.opp_country = (0..n).filter(|&p| team_of(p) != team_of(t.me) && !t.seats.get(p).is_some_and(|s| s.bot)).map(|p| t.seats[p].country.clone()).collect();
+        t.deck_back = if t.is_online() { t.seats.first().map(|s| s.look.card_back).unwrap_or(0) } else { c.save.profile.back };
         // 40 sprites, all in the deck
         let w = c.g.w;
         for i in 0..40 {
             let p = t.deck_pose(w, i);
-            t.spr.push(Spr { card: None, zone: Zone::Deck, cur: p, from: p, to: p, t: 1.0, dur: 0.3, delay: 0.0, arc: 0.0, face: 0.0, face_to: 0.0, z: 0.0, glow: 0.0, glow_to: 0.0, back: 0, shake: 0.0 });
+            t.spr.push(Spr { card: None, zone: Zone::Deck, cur: p, from: p, to: p, t: 1.0, dur: 0.3, delay: 0.0, arc: 0.0, face: 0.0, face_to: 0.0, z: 0.0, glow: 0.0, glow_to: 0.0, back: t.deck_back, shake: 0.0 });
             t.deck.push(i);
         }
         if t.mode == Mode::Tutorial {
@@ -678,7 +682,7 @@ impl Table {
                     match seat {
                         Some(p) => {
                             s.zone = Zone::Hand(p);
-                            s.back = self.seats.get(p).map(|x| x.look.card_back).unwrap_or(0);
+                            s.back = self.seats.get(p).map(|x| x.look.card_back).unwrap_or(self.deck_back);
                             self.hands[p].push(id);
                         }
                         None => {
@@ -782,6 +786,7 @@ impl Table {
                 for (k, i) in all.iter().enumerate() {
                     let s = &mut self.spr[*i];
                     s.zone = Zone::Deck;
+                    s.back = self.deck_back;
                     s.delay = (k as f32 * 0.008).min(0.3);
                     s.glow_to = 0.0;
                     s.arc = 20.0;
@@ -937,6 +942,12 @@ impl Table {
         while next < 40 {
             let i = take(&mut next, Zone::Deck, None, &mut self.spr);
             self.deck.insert(0, i);
+        }
+        for s in &mut self.spr {
+            s.back = match s.zone {
+                Zone::Hand(p) => self.seats.get(p).map(|x| x.look.card_back).unwrap_or(self.deck_back),
+                _ => self.deck_back,
+            };
         }
         self.relayout(w);
         c.toast(tr("reconnected"), ToastKind::Good);

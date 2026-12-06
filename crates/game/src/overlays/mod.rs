@@ -86,13 +86,8 @@ pub fn draw_item(c: &mut Ctx, it: Item, cx: f32, cy: f32, size: f32) {
         Kind::Back => {
             let h = size * 0.9;
             let w = h * 0.64;
-            let tex = match data::back_art(it.id) {
-                None => c.cards.classic_back.clone(),
-                Some(a) => {
-                    let px = c.g.len(h) * c.g.dpi;
-                    c.art.get(a, px).cloned()
-                }
-            };
+            let px = c.g.len(h) * c.g.dpi;
+            let tex = data::back_art(it.id).and_then(|a| c.art.get(a, px).cloned());
             c.g.soft_rect_rot(cx + 3.0, cy + 6.0, w, h, w * 0.08, 0.0, 10.0, hexa(0x000000, 0.45));
             if let Some(t) = tex {
                 c.g.card_quad(&t, cx, cy, w, h, 0.0, 1.0, WHITE);

@@ -29,16 +29,21 @@ pub(super) fn score_label(k: ScoreKind) -> (&'static str, Icon) {
 
 /// Dark translucent band across the table, fading out at both ends, with brass hairlines.
 fn band(g: &mut Gfx, cx: f32, cy: f32, w: f32, h: f32, a: f32) {
-    let half = w * 0.5;
-    let dark = hexa(0x0b0806, 0.66 * a);
+    // pixel-aligned segments so the solid middle and the fading ends meet without seams
+    let left = (cx - w * 0.5).round();
+    let top = (cy - h * 0.5).round();
+    let (w, h) = (w.round(), h.round());
+    let fade = (w * 0.24).round();
+    let dark = hexa(0x0b0806, 0.84 * a);
     let clear = hexa(0x0b0806, 0.0);
-    let top = cy - h * 0.5;
-    g.rrect(cx - half, top, half, h, 0.0, Fill::h(clear, dark));
-    g.rrect(cx, top, half, h, 0.0, Fill::h(dark, clear));
+    g.rrect(left, top, fade, h, 0.0, Fill::h(clear, dark));
+    g.rrect(left + fade, top, w - fade * 2.0, h, 0.0, dark);
+    g.rrect(left + w - fade, top, fade, h, 0.0, Fill::h(dark, clear));
     let line = alpha(BRASS, 0.6 * a);
+    let half = (w * 0.5).round();
     for y in [top, top + h - 1.0] {
-        g.rrect(cx - half, y, half, 1.0, 0.0, Fill::h(alpha(line, 0.0), line));
-        g.rrect(cx, y, half, 1.0, 0.0, Fill::h(line, alpha(line, 0.0)));
+        g.rrect(left, y, half, 1.0, 0.0, Fill::h(alpha(line, 0.0), line));
+        g.rrect(left + half, y, w - half, 1.0, 0.0, Fill::h(line, alpha(line, 0.0)));
     }
 }
 
@@ -90,7 +95,7 @@ impl Table {
                     c.g.text(&label, cx, cy - 18.0 + dy, TextOpts::title(50.0).track(track));
                     widgets::ornament(&mut c.g, cx, cy + 20.0 + dy, 240.0, alpha(BRASS, 0.85));
                     let goal = crate::i18n::up(&trf("to_points", &[&self.cfg.target]));
-                    c.g.text(&goal, cx, cy + 44.0 + dy, TextOpts::caps(13.0, TEXT_DIM).track(0.2));
+                    c.g.text(&goal, cx, cy + 44.0 + dy, TextOpts::caps(13.0, mix(TEXT, BRASS_HI, 0.35)).track(0.2));
                     c.g.pop();
                 }
                 BannerKind::Escova(team) | BannerKind::InitialEscova(team) => {
@@ -112,7 +117,7 @@ impl Table {
                     c.g.text(text, cx, cy - 18.0, o);
                     widgets::ornament(&mut c.g, cx, cy + 40.0, 420.0, alpha(if mine { BRASS_HI } else { BRASS }, 0.85));
                     let who = if mine && self.n() == 2 { tr("you").to_string() } else { self.team_name(team) };
-                    c.g.text(&who, cx, cy + 72.0, TextOpts::body(26.0, TEXT_DIM).style(Style::Italic).center());
+                    c.g.text(&who, cx, cy + 72.0, TextOpts::body(26.0, alpha(TEXT, 0.9)).style(Style::Italic).center());
                     c.g.pop();
                     c.g.pop();
                 }
@@ -180,7 +185,8 @@ impl Table {
         let bh = 42.0;
         // (left, top, tail under the bubble, tail x)
         let (x, y, below) = match self.rel(seat) {
-            0 => (p.x + rad * 0.62, p.y - rad - 4.0 - bh, true),
+            // mine sits over the name plaque, clear of the chat button
+            0 => (p.x + rad + 6.0, p.y - 30.0 - bh, true),
             3 => (p.x + rad * 0.5, p.y - rad - 10.0 - bh, true),
             1 => (p.x - rad * 0.5 - bw, p.y + rad + 22.0, false),
             _ => (p.x + rad * 0.5, p.y + rad + 22.0, false),

@@ -370,14 +370,11 @@ impl Table {
         }
     }
 
+    /// The back's rasterized art, or None while it isn't ready (drawn as a plain back).
     fn back_tex(c: &mut Ctx, back: u16, h: f32) -> Option<Texture2D> {
-        match crate::data::back_art(back) {
-            None => c.cards.classic_back.clone(),
-            Some(art) => {
-                let px = c.g.len(h) * c.g.dpi;
-                c.art.get(art, px).cloned().or_else(|| c.cards.classic_back.clone())
-            }
-        }
+        let art = crate::data::back_art(back)?;
+        let px = c.g.len(h) * c.g.dpi;
+        c.art.get(art, px).cloned()
     }
 
     pub(super) fn draw_cards(&mut self, c: &mut Ctx) {
