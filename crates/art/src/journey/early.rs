@@ -38,18 +38,8 @@ pub(super) fn region(n: u8) -> String {
         1 => genoa(),
         2 => vineyard(),
         3 => rio(),
-        4 => buenos_aires(),
-        _ => placeholder(n),
+        _ => buenos_aires(),
     }
-}
-
-fn placeholder(n: u8) -> String {
-    let body = format!(
-        r##"<rect width="{W}" height="{H}" fill="{g}"/><path d="{d}" fill="none" stroke="#8a7458" stroke-width="90"/>"##,
-        g = GROUND[n as usize],
-        d = path_d(n)
-    );
-    doc(W as u32, H as u32, &body)
 }
 
 // ───────────────────────── numbers, randomness, path data ─────────────────────────
@@ -966,8 +956,8 @@ fn house(sc: &mut Scene, b: &House) -> String {
             window(sc, &mut s, cx - ww / 2.0, top + fh * 0.22, ww, wh, b.trim, b.shutter, balcony);
         }
     }
-    // washing hung across the front between two upper windows
-    if b.floors > 1 && b.bays > 1 && sc.rng.chance(0.35) {
+    // washing hung across the front between two upper windows (brought in by dusk)
+    if sc.light.lamps < 0.7 && b.floors > 1 && b.bays > 1 && sc.rng.chance(0.35) {
         let fl = 1 + sc.rng.i(b.floors as usize - 1) as u32;
         let y = yb - fl as f32 * fh + 2.0;
         let k = sc.rng.i(b.bays as usize - 1) as f32;
@@ -3369,7 +3359,7 @@ fn farmhouse(sc: &mut Scene) {
     sc.put(744.0, s);
     cart(sc, 1060.0, 700.0);
     // the harvest feast: bunting from the balcony to the pergola and on to a pole by the track
-    let mut s = line(&format!("M1180 760V610"), "#5a4028", 5.0);
+    let mut s = line("M1180 760V610", "#5a4028", 5.0);
     s += &bunting(&mut sc.rng, (x0 - 10.0, gf - 40.0), (730.0, 650.0), 40.0);
     s += &bunting(&mut sc.rng, (1020.0, 650.0), (1180.0, 612.0), 26.0);
     sc.put(760.0, s);
@@ -3860,10 +3850,8 @@ fn calcada(sc: &mut Scene, square: &[P]) {
     // the landings: rosettes of a black rim, a wavy ring and a centre star
     for st in stops {
         let mut d = String::new();
-        for (r0, r1) in [(LAND - 10.0, LAND - 4.0)] {
-            d += &poly_d(&ring_pts(st, r1, 60), true);
-            d += &poly_d(&ring_pts(st, r0, 60).into_iter().rev().collect::<Vec<P>>(), true);
-        }
+        d += &poly_d(&ring_pts(st, LAND - 4.0, 60), true);
+        d += &poly_d(&ring_pts(st, LAND - 10.0, 60).into_iter().rev().collect::<Vec<P>>(), true);
         let wavy = |r: f32| (0..=96).map(|i| i as f32 / 96.0 * TAU).map(|a| { let rr = r + 5.0 * (a * 8.0).sin(); (st.0 + rr * a.cos(), st.1 + rr * a.sin()) }).collect::<Vec<P>>();
         d += &poly_d(&wavy(42.0), true);
         d += &poly_d(&wavy(34.0).into_iter().rev().collect::<Vec<P>>(), true);
@@ -3935,11 +3923,10 @@ fn ballroom(sc: &mut Scene) {
         }
         let _ = write!(bal, "M{} {}h{}", n(cx - 24.0), n(gf - 24.0), n(48.0));
     }
-    s = s.replace(&format!("fill=\"{glow}\"/>"), &format!("fill=\"{glow}\"/>"));
     s += &line_a(&panes, "#8a5a2a", 1.6, 0.8);
     s += &format!(r##"<path d="{frames}" fill="none" stroke="{}" stroke-width="4"/>"##, b.trim);
     s += &dash(&bal, "#2a2826", 14.0, 1.6, 3.4);
-    s += &line(&bal.replace("h48", "h48").to_string(), "#2a2826", 1.6);
+    s += &line(&bal, "#2a2826", 1.6);
     // the masks over the upper windows
     for i in [1, 7] {
         let cx = x0 + (i as f32 + 0.5) * bw;
@@ -3959,7 +3946,7 @@ fn ballroom(sc: &mut Scene) {
     sc.taken.push(b.foot());
     sc.put(yb, s);
     // the central pavilion: portico, pediment, dome
-    portico(sc, x0 + w / 2.0, yb + 14.0, bw * 3.0 + 30.0, h + 30.0);
+    portico(sc, x0 + w / 2.0, yb + 14.0, bw * 3.0 + 30.0);
     // lantern strings from the cornice to the plaza's palms and poles
     let mut s = String::new();
     for (a, b, sag) in [((x0, yt + 30.0), (900.0, 790.0), 50.0), ((x0 + 200.0, gf), (1180.0, 930.0), 30.0), ((x1 - 200.0, gf), (1600.0, 940.0), 30.0), ((x1, yt + 30.0), (1840.0, 880.0), 40.0)] {
@@ -3974,7 +3961,7 @@ fn ballroom(sc: &mut Scene) {
 
 /// The portico at the centre of the ballroom: steps, columns, the pediment with its mask and
 /// garlands, and the green copper dome with a flag.
-fn portico(sc: &mut Scene, cx: f32, yb: f32, w: f32, h: f32) {
+fn portico(sc: &mut Scene, cx: f32, yb: f32, w: f32) {
     let mut s = String::new();
     let l = sc.light;
     let cream = "#f4e6cc";
@@ -4003,7 +3990,7 @@ fn portico(sc: &mut Scene, cx: f32, yb: f32, w: f32, h: f32) {
     }
     s += &line(&cols, cream, 16.0);
     s += &line_a(&shade, &mix(cream, l.shade, 0.4), 6.0, 0.8);
-    s += &dash(&cols.replace('V', "V"), "#ffffff", 3.0, 3.0, 9.0);
+    s += &dash(&cols, "#ffffff", 3.0, 3.0, 9.0);
     // entablature and pediment
     let top = base - 180.0;
     s += &rect(x0 - 10.0, top - 26.0, w + 20.0, 26.0, cream);
@@ -4039,10 +4026,11 @@ fn portico(sc: &mut Scene, cx: f32, yb: f32, w: f32, h: f32) {
 /// A carnival domino mask with a plume, as an ornament.
 fn carnival_mask(c: P, k: f32, color: &str) -> String {
     let (x, y) = c;
-    let mut s = el(&format!("M{} {}q{} {} {} {}q{} {} {} {}q{} {} {} {}q{} {} {} {}Z", n(x), n(y - 2.0 * k), n(10.0 * k), n(-10.0 * k), n(22.0 * k), n(-2.0 * k), n(-2.0 * k), n(12.0 * k), n(-12.0 * k), n(12.0 * k), n(-6.0 * k), n(-1.0 * k), n(-10.0 * k), n(-6.0 * k), n(-4.0 * k), n(5.0 * k), n(-10.0 * k), n(6.0 * k)), color);
-    s = s.replace("Z\"", "Z\"");
-    let mirror = format!("M{} {}q{} {} {} {}q{} {} {} {}q{} {} {} {}Z", n(x), n(y - 2.0 * k), n(-10.0 * k), n(-10.0 * k), n(-22.0 * k), n(-2.0 * k), n(2.0 * k), n(12.0 * k), n(12.0 * k), n(12.0 * k), n(6.0 * k), n(-1.0 * k), n(10.0 * k), n(-6.0 * k));
-    s += &el(&mirror, color);
+    let mut d = format!("M{} {}", n(x), n(y - 2.0 * k));
+    for (a, b, e, f) in [(10.0, -10.0, 22.0, -2.0), (-2.0, 12.0, -12.0, 12.0), (-6.0, -1.0, -10.0, -6.0), (-4.0, 5.0, -10.0, 6.0), (-10.0, 0.0, -12.0, -12.0), (12.0, -8.0, 22.0, 2.0)] {
+        let _ = write!(d, "q{} {} {} {}", n(a * k), n(b * k), n(e * k), n(f * k));
+    }
+    let mut s = el(&(d + "Z"), color);
     s += &ell((x - 10.0 * k, y + 1.0 * k), 4.0 * k, 2.4 * k, "#2a1e24");
     s += &ell((x + 10.0 * k, y + 1.0 * k), 4.0 * k, 2.4 * k, "#2a1e24");
     s += &line(&format!("M{} {}q{} {} {} {}", n(x + 18.0 * k), n(y - 4.0 * k), n(6.0 * k), n(-14.0 * k), n(-2.0 * k), n(-26.0 * k)), "#f2d23a", 2.6 * k);
@@ -4125,7 +4113,6 @@ fn imperial_palm(sc: &mut Scene, x: f32, y: f32, h: f32) {
     let (shx, shy) = sc.light.shadow;
     sc.blot((x + shx * h * 0.5, y + shy * h * 0.5), h * 0.3, h * 0.06);
     let id = sc.sym("imperial", |sc| {
-        let h = 260.0;
         let mut s = el("M-8 0Q-6 -120 -5 -210H5Q6 -120 8 0Z", "#cfc6bc");
         s += &el("M-8 0Q-6 -120 -5 -210H-1Q-2 -120 -3 0Z", "#f2ebe0");
         s += &dash("M0 -4V-206", "#a89e94", 12.0, 1.0, 9.0);
@@ -4195,7 +4182,7 @@ fn rio_town(sc: &mut Scene, water: &[P]) {
     for (x0, x1, y) in rows {
         terrace(sc, &town, x0, x1, y);
     }
-    bandstand(sc, 1050.0, 1262.0);
+    bandstand(sc, 930.0, 1300.0);
     let low = Town { floors: (1, 2), width: (60.0, 96.0), depth: (70.0, 100.0), ..town };
     for (x0, x1, y) in [(640.0, 1110.0, 764.0), (560.0, 1110.0, 520.0), (560.0, 1110.0, 640.0), (820.0, 1300.0, 1380.0), (1100.0, 1400.0, 1250.0)] {
         terrace(sc, &low, x0, x1, y);
@@ -4296,62 +4283,55 @@ fn bandstand(sc: &mut Scene, x: f32, y: f32) {
         s += &ell((x + k, y - 100.0), 4.0, 5.5, "#ffd98a");
     }
     sc.taken.push([x - 70.0, y - 30.0, x + 70.0, y + 10.0]);
+    sc.keep.push(([x - 80.0, y - 180.0, x + 80.0, y], y + 10.0));
     sc.put(y, s);
 }
 
 // ───────────────────────── region 4: Buenos Aires ─────────────────────────
 
-/// Grand Hotel, Buenos Aires, 1922, dusk: a granite-paved avenue between plane trees and
-/// cast-iron candelabra, Beaux-Arts blocks with lit windows and slate mansards, the domed
-/// palace of the Congress, and the Grand Hotel itself with its cupolas, flags, glass canopy,
-/// red carpet and a motor car at the door.
+/// The hotel's forecourt, opening onto the avenue beside the corner block.
+const BA_COURT: [P; 6] = [(110.0, 736.0), (850.0, 736.0), (850.0, 664.0), (1300.0, 664.0), (1300.0, 884.0), (110.0, 884.0)];
+
+/// Grand Hotel, Buenos Aires, 1922, dusk: granite adoquines between brass rails climb past
+/// plazas of jacarandas, cast-iron candelabra and Beaux-Arts blocks with lit windows under
+/// slate mansards, the green dome of the Congress, and the Grand Hotel itself with its domes
+/// and flags, its glass canopy, the red carpet and a motor car at the door.
 fn buenos_aires() -> String {
     let light = Light { shadow: (0.25, -0.06), shade: "#1e1a3a", shade_a: 0.22, sun: "#b8b0e0", front: 0.12, side: -1.0, lamps: 0.85 };
-    let mut sc = Scene::new(4, light, "#8a8494");
+    let mut sc = Scene::new(4, light, "#868090");
     ba_ground(&mut sc);
-    let square = ba_square(&mut sc);
-    adoquines(&mut sc, &square);
+    adoquines(&mut sc);
     hotel(&mut sc);
-    congress(&mut sc, 1660.0, 600.0);
-    ba_boulevard(&mut sc);
+    ba_corner(&mut sc);
+    congress(&mut sc, 1660.0, 620.0);
+    ba_plazas(&mut sc);
+    ba_avenue(&mut sc);
     ba_town(&mut sc);
+    ba_trees(&mut sc);
     ba_light(&mut sc);
     sc.finish()
 }
 
-/// Pavements in the blue of dusk, lawns of the squares.
+/// Pavements in the blue of dusk.
 fn ba_ground(sc: &mut Scene) {
-    let tones = ["#948e9c", "#7e7a8a", "#9a94a2", "#86808e"];
+    let tones = ["#948e9c", "#7c7888", "#9a94a2", "#847e8e"];
     for i in 0..16 {
         let c = (sc.rng.r(-50.0, W + 50.0), sc.rng.r(-50.0, H + 50.0));
         let (rx, ry) = (sc.rng.r(120.0, 260.0), sc.rng.r(60.0, 130.0));
         sc.patch(c, rx, ry, tones[i % tones.len()], 0.5);
     }
-    sc.flagstones(4.0, H, 24.0, 44.0, "#5e5a6a", 0.35);
-    // the lawns and flower beds of the Congress square
-    let lawn = [(1400.0, 640.0), (1940.0, 640.0), (1940.0, 860.0), (1440.0, 860.0)];
-    sc.ground += &format!(r##"<path d="{}" fill="#4e6a4e" stroke="#b8b2c0" stroke-width="8"/>"##, poly_d(&lawn, true));
-    sc.ground += &line("M1440 750H1940M1690 650V860", "#b8b2c0", 14.0);
-    for c in [(1560.0, 700.0), (1820.0, 700.0), (1560.0, 805.0), (1820.0, 805.0)] {
-        flower_bed(sc, c, 70.0, 26.0);
-    }
+    sc.flagstones(4.0, H, 24.0, 44.0, "#5a5666", 0.3);
 }
 
-/// The hotel's forecourt, joining the avenue.
-fn ba_square(sc: &mut Scene) -> Vec<P> {
-    sc.keep.push(([100.0, 150.0, 880.0, 736.0], 736.0));
-    sc.taken.push([120.0, 700.0, 1340.0, 900.0]);
-    vec![(120.0, 736.0), (900.0, 736.0), (1250.0, 640.0), (1320.0, 700.0), (1310.0, 840.0), (900.0, 880.0), (120.0, 860.0)]
-}
-
-/// Granite adoquines laid in rows between granite kerbs, the forecourt in large slabs, the
+/// Granite adoquines laid in rows between granite kerbs, the forecourt in pale slabs, the
 /// landings in rings of setts with a brass rim.
-fn adoquines(sc: &mut Scene, square: &[P]) {
+fn adoquines(sc: &mut Scene) {
     let edging = Edging { kerb: 12.0, stone: "#b4b0aa", joint: "#6e6a66", every: 36.0, bed: "#2e2c34", lip: "#e6e2f0" };
     let full = [sc.track.full()];
-    let squares = [square.to_vec()];
+    let squares = [BA_COURT.to_vec()];
     sc.pave_base(&edging, &squares, &full);
-    flag_fill(sc, square, &["#a8a2ae", "#9a94a2", "#b4aeba", "#8e8896"], 26.0, (44.0, 72.0));
+    sc.ground += &el(&poly_d(&BA_COURT, true), "#8a8492");
+    flag_fill(sc, &BA_COURT, &["#a29cab", "#9c96a4", "#a8a2b0", "#9e98a7"], 30.0, (40.0, 64.0));
     let tones = ["#5a5866", "#4e4c5a", "#64626e", "#46444f", "#6c6a74"];
     setts(sc, full[0], &tones, "#c8c4dc");
     for st in sc.stops {
@@ -4362,148 +4342,261 @@ fn adoquines(sc: &mut Scene, square: &[P]) {
     // the lamplight pooling on the stones
     let d = sc.track.stroke_d();
     sc.ground += &line_a(&d, "#ffd8a0", HW * 1.2, 0.06);
+    sc.taken.push([110.0, 664.0, 1300.0, 884.0]);
+    sc.keep.push(([110.0, 130.0, 860.0, 1000.0], 1000.0));
 }
 
-/// The Grand Hotel: rusticated base, four floors of lit windows behind iron balconies, a
-/// heavy cornice, slate mansard with dormers, a cupola at each corner, flags, the glass
-/// canopy with its brass lamps over the red carpet, and a motor car waiting.
-fn hotel(sc: &mut Scene) {
-    let b = House { x: 160.0, y: 736.0, w: 640.0, h: 340.0, d: 240.0, wall: "#e2d4bc", trim: "#f4ecdc", roof: Roof::Hip(96.0), tile: "#3e4256", floors: 5, bays: 11, shutter: "" };
+/// The stone body of a Beaux-Arts building: the shaded side with its lit windows, a
+/// rusticated ground floor of lit arches (but for the bays `door`, left for an entrance),
+/// pilasters, tall windows with continuous iron balconies on the floors `balc`, a heavy
+/// cornice and a balustrade. Registers the cast shadow and the footprint.
+fn beaux_arts(sc: &mut Scene, b: &House, door: (u32, u32), balc: &[u32]) -> String {
     let (dx, dy) = b.depth();
     let (x0, x1, yb, yt) = (b.x, b.x + b.w, b.y, b.y - b.h);
-    sc.cast(&[(x0, yb), (x1, yb), (x1 + dx, yb + dy), (x0 + dx, yb + dy)], b.h + 80.0);
+    sc.cast(&[(x0, yb), (x1, yb), (x1 + dx, yb + dy), (x0 + dx, yb + dy)], b.h + 50.0);
+    sc.taken.push(b.foot());
     let l = sc.light;
+    let glow = sc.glow.clone();
+    let gf = yb - b.h * 0.24;
+    let fh = (gf - 8.0 - yt - 36.0) / (b.floors - 1) as f32;
     let mut s = String::new();
-    // the right side, in the blue shade, its windows lit
-    s += &el(&poly_d(&[(x1, yb), (x1 + dx, yb + dy), (x1 + dx, yt + dy), (x1, yt)], true), &mix(b.wall, l.shade, 0.35));
-    let mut side = String::new();
-    for fl in 0..5 {
-        for k in [0.25, 0.5, 0.75] {
-            let (wx, wy) = (x1 + dx * k, yb - 70.0 - fl as f32 * 56.0 + dy * k);
-            let _ = write!(side, "M{} {}l12 -7v30l-12 7Z", n(wx - 6.0), n(wy - 20.0));
+    // the side in the blue shade
+    let sx = if dx > 0.0 { x1 } else { x0 };
+    s += &el(&poly_d(&[(sx, yb), (sx + dx, yb + dy), (sx + dx, yt + dy), (sx, yt)], true), &mix(b.wall, l.shade, 0.35));
+    let mut lit = String::new();
+    let mut dark = String::new();
+    for fl in 0..b.floors {
+        let (top, wh) = if fl == 0 { (gf + 12.0, yb - gf - 24.0) } else { (gf - 8.0 - fl as f32 * fh + 10.0, fh - 24.0) };
+        for k in [0.3, 0.64] {
+            let (wx, wy) = (sx + dx * k, top + dy * k);
+            let to = if sc.rng.chance(l.lamps) { &mut lit } else { &mut dark };
+            let _ = write!(to, "M{} {}l{} {}v{}l{} {}Z", n(wx), n(wy), n(dx * 0.12), n(dy * 0.12), n(wh), n(-dx * 0.12), n(-dy * 0.12));
         }
     }
-    s += &el(&side, &sc.glow.clone());
-    let fw = sc.linb((0.0, 0.0), (1.0, 0.0), &[(0.0, &mix(b.wall, "#ffd8a8", 0.12), 1.0), (1.0, &mix(b.wall, l.shade, 0.12), 1.0)]);
+    s += &el(&lit, &glow);
+    s += &el(&dark, &dk(&mix(b.wall, l.shade, 0.35), 0.5));
+    // the front, lit warmer near the entrance lamps
+    let fw = sc.linb((0.0, 0.0), (1.0, 0.0), &[(0.0, &mix(b.wall, "#ffd8a8", 0.1), 1.0), (1.0, &mix(b.wall, l.shade, 0.1), 1.0)]);
     s += &rect(x0, yt, b.w, b.h, &fw);
-    // rusticated ground floor with arches
-    let gf = yb - 90.0;
+    // rusticated ground floor with lit arches
     let mut rust = String::new();
-    for k in 1..6 {
-        let _ = write!(rust, "M{} {}H{}", n(x0), n(gf + k as f32 * 15.0), n(x1));
+    let mut y = gf + 15.0;
+    while y < yb - 4.0 {
+        let _ = write!(rust, "M{} {}H{}", n(x0), n(y), n(x1));
+        y += 15.0;
     }
-    s += &line_a(&rust, "#a8987e", 1.4, 0.7);
+    s += &line_a(&rust, &dk(b.wall, 0.25), 1.4, 0.7);
     let bw = b.w / b.bays as f32;
-    let glow = sc.glow.clone();
+    let aw = (bw * 0.56).min(36.0);
+    let ah = (yb - gf) * 0.7;
     let mut arches = String::new();
+    let mut keys = String::new();
+    for i in 0..b.bays {
+        if (door.0..=door.1).contains(&i) {
+            continue;
+        }
+        let cx = x0 + (i as f32 + 0.5) * bw;
+        let _ = write!(arches, "M{} {}V{}a{} {} 0 0 1 {} 0V{}Z", n(cx - aw / 2.0), n(yb - 6.0), n(yb - 6.0 - ah + aw / 2.0), n(aw / 2.0), n(aw / 2.0), n(aw), n(yb - 6.0));
+        let _ = write!(keys, "M{} {}h8l-1 9h-6Z", n(cx - 4.0), n(yb - 9.0 - ah));
+    }
+    s += &rect(x0, yb - 8.0, b.w, 8.0, &dk(b.wall, 0.3));
+    s += &el(&arches, &glow);
+    s += &el(&keys, b.trim);
+    s += &rect(x0 - 6.0, gf - 8.0, b.w + 12.0, 10.0, b.trim);
+    // pilasters between the bays
+    let mut pil = String::new();
+    for i in 0..=b.bays {
+        let _ = write!(pil, "M{} {}V{}", n(x0 + i as f32 * bw), n(yt + 36.0), n(gf - 8.0));
+    }
+    s += &line(&pil, &lt(b.wall, 0.4), 5.0);
+    // the upper floors
+    let ww = (bw * 0.46).min(28.0);
+    let iron = "#24222a";
+    for fl in 1..b.floors {
+        let top = gf - 8.0 - fl as f32 * fh;
+        for i in 0..b.bays {
+            let cx = x0 + (i as f32 + 0.5) * bw;
+            window(sc, &mut s, cx - ww / 2.0, top + 10.0, ww, fh - 24.0, b.trim, "", false);
+        }
+        if balc.contains(&fl) {
+            let y = top + fh - 10.0;
+            s += &rect(x0 + 3.0, y, b.w - 6.0, 5.0, &dk(b.trim, 0.2));
+            s += &dash(&format!("M{} {}H{}", n(x0 + 6.0), n(y - 6.0), n(x1 - 6.0)), iron, 12.0, 1.2, 3.0);
+            s += &line(&format!("M{} {}H{}", n(x0 + 4.0), n(y - 12.0), n(x1 - 4.0)), iron, 1.8);
+            for i in (1..b.bays).step_by(3) {
+                pot_plant(sc, &mut s, x0 + i as f32 * bw, y, 0.8, "#c8323a");
+            }
+        }
+    }
+    s += &rect(x0, yt + 36.0, b.w, gf - yt - 36.0, &sc.ao.clone());
+    // cornice, dentils and balustrade
+    s += &rect(x0 - 12.0, yt + 18.0, b.w + 24.0, 14.0, b.trim);
+    s += &dash(&format!("M{} {}H{}", n(x0 - 10.0), n(yt + 34.0), n(x1 + 10.0)), &dk(b.trim, 0.25), 4.0, 3.0, 4.0);
+    s += &dash(&format!("M{} {}H{}", n(x0 - 8.0), n(yt + 10.0), n(x1 + 8.0)), b.trim, 13.0, 3.0, 5.0);
+    s += &rect(x0 - 12.0, yt, b.w + 24.0, 5.0, b.trim);
+    s
+}
+
+/// A slate mansard over `b`: the steep lower slope `h` high, the zinc deck above, the side
+/// slope in shade, iron cresting along the top.
+fn mansard(sc: &mut Scene, b: &House, h: f32) -> String {
+    let (dx, dy) = b.depth();
+    let (x0, x1, yt) = (b.x, b.x + b.w, b.y - b.h);
+    let l = sc.light;
+    let (a, e) = ((x0 - 4.0, yt), (x1 + 4.0, yt));
+    let (c, d) = ((x1 - 16.0, yt - h), (x0 + 16.0, yt - h));
+    let back = |p: P| (p.0 + dx * 0.86, p.1 + dy * 0.86);
+    let mut s = el(&poly_d(&[d, c, back(c), back(d)], true), &mix(b.tile, "#9aa0b4", 0.35));
+    let (e0, e1) = if dx > 0.0 { (e, c) } else { (a, d) };
+    s += &el(&poly_d(&[e0, (e0.0 + dx, e0.1 + dy), back(e1), e1], true), &mix(b.tile, l.shade, 0.3));
+    let front = [a, e, c, d];
+    s += &el(&poly_d(&front, true), &mix(b.tile, l.sun, l.front));
+    s += &line_a(&quad_lines(front, (b.w / 12.0) as usize, 0), &dk(b.tile, 0.45), 1.0, 0.45);
+    s += &line(&poly_d(&[d, c], false), &lt(b.tile, 0.3), 2.0);
+    s += &dash(&format!("M{} {}H{}", n(d.0), n(d.1 - 5.0), n(c.0)), "#1e1e24", 10.0, 1.2, 4.0);
+    s += &line(&format!("M{} {}H{}", n(d.0), n(d.1 - 10.0), n(c.0)), "#1e1e24", 1.4);
+    s
+}
+
+/// A dome on a drum of lit windows, with a lantern and a finial: base at (`x`, `y`), `k`
+/// its scale, `dome` the colour of its slates or copper.
+fn cupola(sc: &mut Scene, x: f32, y: f32, k: f32, dome: &'static str) -> String {
+    let key = format!("dome{dome}");
+    let dg = match sc.syms.get(&key) {
+        Some(g) => g.clone(),
+        None => {
+            let g = sc.linb((0.0, 0.0), (1.0, 0.0), &[(0.0, &lt(dome, 0.25), 1.0), (0.4, dome, 1.0), (1.0, &dk(dome, 0.5), 1.0)]);
+            sc.syms.insert(key, g.clone());
+            g
+        }
+    };
+    let drum = "#e8dcc4";
+    let mut s = format!(r#"<g transform="translate({} {}) scale({})">"#, n(x), n(y), f(k));
+    s += &rect(-40.0, -56.0, 80.0, 56.0, drum);
+    s += &rect(12.0, -56.0, 28.0, 56.0, &mix(drum, sc.light.shade, 0.3));
+    s += &el("M-31 -10v-28a6 6 0 0 1 12 0v28ZM-6 -10v-28a6 6 0 0 1 12 0v28ZM19 -10v-28a6 6 0 0 1 12 0v28Z", &sc.glow.clone());
+    s += &rect(-46.0, -64.0, 92.0, 9.0, "#f4ecdc");
+    s += &el("M-42 -64C-42 -116 -10 -128 0 -130C10 -128 42 -116 42 -64Z", &dg);
+    s += &line_a("M-20 -64Q-17 -116 0 -130M20 -64Q17 -116 0 -130M0 -64V-130", "#c9a24a", 1.6, 0.7);
+    s += &rect(-6.0, -150.0, 12.0, 20.0, &sc.glow.clone());
+    s += &el("M-9 -150q9 -11 18 0Z", "#c9a24a");
+    s += &line("M0 -158v-12", "#c9a24a", 2.4);
+    s += "</g>";
+    s
+}
+
+/// A flag on its staff, rising from (`x`, `y`): the sky-blue and white of Argentina with
+/// its golden sun, or the hotel's own burgundy and gold.
+fn ba_flag(x: f32, y: f32, hotel: bool) -> String {
+    let mut s = line(&format!("M{} {}v-58", n(x), n(y)), "#2a2826", 2.0);
+    let fy = y - 56.0;
+    let wave = |top: f32, h: f32| format!("M{} {}q12 -5 24 0t24 0v{}q-12 -5 -24 0t-24 0Z", n(x), n(fy + top), n(h));
+    if hotel {
+        s += &el(&wave(0.0, 28.0), "#7a1e2c");
+        s += &el(&wave(11.0, 6.0), "#d8b048");
+    } else {
+        s += &el(&wave(0.0, 28.0), "#75aadb");
+        s += &el(&wave(9.5, 9.0), "#f4f0e4");
+        s += &circ((x + 24.0, fy + 14.0), 3.0, "#e8b830");
+    }
+    s
+}
+
+/// The Grand Hotel: a Beaux-Arts palace of five floors under a slate mansard with dormers
+/// and oculi, a dome over the centre and a cupola at each corner flying flags, a pediment
+/// with a gilded crest, banners on the facade, and the entrance.
+fn hotel(sc: &mut Scene) {
+    let b = House { x: 160.0, y: 736.0, w: 640.0, h: 320.0, d: 240.0, wall: "#e2d4bc", trim: "#f4ecdc", roof: Roof::Flat, tile: "#3e4256", floors: 5, bays: 11, shutter: "" };
+    let (x0, yb, yt) = (b.x, b.y, b.y - b.h);
+    let cx = x0 + b.w / 2.0;
+    let bw = b.w / b.bays as f32;
+    let mut s = beaux_arts(sc, &b, (4, 6), &[1, 4]);
+    let mh = 72.0;
+    s += &mansard(sc, &b, mh);
+    // round-headed dormers on the lower slope, oculi between them
+    let mut dorm = String::new();
+    let mut lights = String::new();
     for i in 0..b.bays {
         if (4..=6).contains(&i) {
             continue;
         }
-        let cx = x0 + (i as f32 + 0.5) * bw;
-        let _ = write!(arches, "M{} {}V{}a17 17 0 0 1 34 0V{}Z", n(cx - 17.0), n(yb - 4.0), n(yb - 56.0), n(yb - 4.0));
-    }
-    s += &el(&arches, &glow);
-    s += &rect(x0 - 6.0, gf - 8.0, b.w + 12.0, 10.0, b.trim);
-    // upper floors: pilasters, lit windows, iron balconies on the first and the fourth floor
-    let mut pil = String::new();
-    for i in (0..=b.bays).step_by(2) {
-        let _ = write!(pil, "M{} {}V{}", n(x0 + i as f32 * bw), n(yt + 30.0), n(gf - 8.0));
-    }
-    s += &line(&pil, &lt(b.wall, 0.45), 8.0);
-    let fh = (gf - 8.0 - yt - 30.0) / 4.0;
-    for fl in 0..4 {
-        let top = gf - 8.0 - (fl + 1) as f32 * fh;
-        for i in 0..b.bays {
-            let cx = x0 + (i as f32 + 0.5) * bw;
-            window(sc, &mut s, cx - 13.0, top + 10.0, 26.0, fh - 22.0, b.trim, "", fl == 0 || fl == 3);
-        }
-    }
-    // cornice and balustrade
-    s += &rect(x0 - 12.0, yt + 18.0, b.w + 24.0, 14.0, b.trim);
-    s += &rect(x0 - 12.0, yt + 32.0, b.w + 24.0, 4.0, &dk(b.wall, 0.3));
-    s += &dash(&format!("M{} {}H{}", n(x0 - 8.0), n(yt + 10.0), n(x1 + 8.0)), b.trim, 16.0, 3.0, 5.0);
-    s += &rect(x0 - 12.0, yt, b.w + 24.0, 5.0, b.trim);
-    s += &rect(x0, yt + 36.0, b.w, gf - yt - 36.0, &sc.ao.clone());
-    // mansard with round dormers
-    s += &roof(sc, &House { y: yt + 2.0 + b.h, ..b });
-    let r = b.roof_h();
-    let mut dorm = String::new();
-    let mut lights = String::new();
-    for i in 0..b.bays {
-        if i % 2 == 1 {
-            continue;
-        }
         let ex = x0 + (i as f32 + 0.5) * bw;
-        let (x, y) = (ex + dx * 0.25, yt + dy * 0.25 - r * 0.3);
-        let _ = write!(dorm, "M{} {}v-20a14 14 0 0 1 28 0v20Z", n(x - 14.0), n(y + 4.0));
-        let _ = write!(lights, "M{} {}v-16a9 9 0 0 1 18 0v16Z", n(x - 9.0), n(y + 2.0));
+        if i % 2 == 0 {
+            let _ = write!(dorm, "M{} {}v-30a16 16 0 0 1 32 0v30Z", n(ex - 16.0), n(yt - 4.0));
+            let _ = write!(lights, "M{} {}v-24a10 10 0 0 1 20 0v24Z", n(ex - 10.0), n(yt - 8.0));
+        } else {
+            let _ = write!(dorm, "M{} {}a10 10 0 1 1 0.1 0Z", n(ex), n(yt - 58.0));
+            let _ = write!(lights, "M{} {}a6 6 0 1 1 0.1 0Z", n(ex), n(yt - 54.0));
+        }
     }
     s += &el(&dorm, b.trim);
-    s += &el(&lights, &glow);
-    sc.taken.push(b.foot());
+    s += &el(&lights, &sc.glow.clone());
+    // the central dome behind a segmental pediment
+    s += &cupola(sc, cx + 10.0, yt - mh + 22.0, 1.0, "#4a4e66");
+    let pw = bw * 3.0 + 30.0;
+    s += &el(&format!("M{} {}a{} 44 0 0 1 {} 0Z", n(cx - pw / 2.0), n(yt + 4.0), n(pw / 2.0), n(pw)), b.trim);
+    s += &el(&format!("M{} {}a{} 32 0 0 1 {} 0Z", n(cx - pw / 2.0 + 14.0), n(yt), n(pw / 2.0 - 14.0), n(pw - 28.0)), &dk(b.wall, 0.06));
+    s += &ell((cx, yt - 14.0), 13.0, 15.0, "#c9a24a");
+    s += &ell((cx, yt - 14.0), 8.0, 10.0, "#7a1e2c");
+    s += &line_a(&format!("M{} {}q-14 4 -22 -8M{} {}q14 4 22 -8", n(cx - 12.0), n(yt - 6.0), n(cx + 12.0), n(yt - 6.0)), "#c9a24a", 3.0, 0.9);
+    // the corner cupolas with their flags
+    for (k, x) in [x0 + 44.0, x0 + b.w - 44.0].into_iter().enumerate() {
+        s += &cupola(sc, x, yt - mh + 6.0, 0.72, "#4a4e66");
+        s += &ba_flag(x, yt - mh + 6.0 - 168.0 * 0.72, k == 1);
+    }
+    // long banners on the pilasters beside the middle bays
+    let gf = yb - b.h * 0.24;
+    for x in [x0 + 4.0 * bw, x0 + 7.0 * bw] {
+        let (y0, y1) = (gf - 150.0, gf - 40.0);
+        s += &el(&format!("M{} {}H{}V{}l-11 -10l-11 10Z", n(x - 11.0), n(y0), n(x + 11.0), n(y1), ), "#7a1e2c");
+        s += &line_a(&format!("M{} {}V{}M{} {}V{}", n(x - 7.0), n(y0 + 2.0), n(y1 - 6.0), n(x + 7.0), n(y0 + 2.0), n(y1 - 6.0)), "#d8b048", 1.4, 0.9);
+        s += &circ((x, y0 + 30.0), 5.5, "#d8b048");
+        s += &rect(x - 14.0, y0 - 3.0, 28.0, 4.0, "#c9a24a");
+    }
     sc.put(b.y, s);
-    // a cupola on each corner, with a flag
-    for (k, cx) in [x0 + 30.0, x1 - 30.0].iter().enumerate() {
-        cupola(sc, *cx + dx * 0.1, yt + dy * 0.1, if k == 0 { "#75aadb" } else { "#f4f0e4" });
-    }
-    hotel_entrance(sc, x0 + b.w / 2.0, yb);
+    hotel_entrance(sc, cx, yb);
 }
 
-/// A corner cupola: a drum with lit windows, a ribbed slate dome, a lantern and a flagstaff.
-fn cupola(sc: &mut Scene, cx: f32, base: f32, flag: &str) {
-    let mut s = String::new();
-    s += &rect(cx - 44.0, base - 70.0, 88.0, 70.0, "#e8dcc4");
-    s += &rect(cx + 10.0, base - 70.0, 34.0, 70.0, &mix("#e8dcc4", sc.light.shade, 0.3));
-    let mut win = String::new();
-    for k in 0..3 {
-        let _ = write!(win, "M{} {}v-30a7 7 0 0 1 14 0v30Z", n(cx - 33.0 + k as f32 * 26.0), n(base - 16.0));
-    }
-    s += &el(&win, &sc.glow.clone());
-    s += &rect(cx - 50.0, base - 78.0, 100.0, 9.0, "#f4ecdc");
-    let dg = sc.linb((0.0, 0.0), (1.0, 0.0), &[(0.0, "#6a6e86", 1.0), (0.4, "#4a4e64", 1.0), (1.0, "#2a2c3a", 1.0)]);
-    s += &el(&format!("M{} {}C{} {} {} {} {} {}C{} {} {} {} {} {}Z", n(cx - 46.0), n(base - 78.0), n(cx - 46.0), n(base - 140.0), n(cx - 10.0), n(base - 152.0), n(cx), n(base - 154.0), n(cx + 10.0), n(base - 152.0), n(cx + 46.0), n(base - 140.0), n(cx + 46.0), n(base - 78.0)), &dg);
-    s += &line_a(&format!("M{} {}Q{} {} {} {}M{} {}Q{} {} {} {}", n(cx - 22.0), n(base - 78.0), n(cx - 18.0), n(base - 136.0), n(cx), n(base - 154.0), n(cx + 22.0), n(base - 78.0), n(cx + 18.0), n(base - 136.0), n(cx), n(base - 154.0)), "#c9a24a", 1.6, 0.8);
-    s += &rect(cx - 7.0, base - 176.0, 14.0, 22.0, &sc.glow.clone());
-    s += &el(&format!("M{} {}q9 -12 18 0Z", n(cx - 9.0), n(base - 176.0)), "#c9a24a");
-    s += &line(&format!("M{} {}v-60", n(cx), n(base - 182.0)), "#2a2826", 2.0);
-    let fy = base - 240.0;
-    s += &el(&format!("M{} {}q14 -5 28 0t28 0v30q-14 -5 -28 0t-28 0Z", n(cx), n(fy)), flag);
-    if flag != "#f4f0e4" {
-        s += &el(&format!("M{} {}q14 -5 28 0t28 0v10q-14 -5 -28 0t-28 0Z", n(cx), n(fy + 10.0)), "#f4f0e4");
-        s += &circ((cx + 28.0, fy + 14.0), 3.5, "#e8b830");
-    }
-    sc.put(base + 400.0, s);
-}
-
-/// The entrance: steps with the red carpet, brass stanchions and ropes, the glass-and-iron
-/// canopy with its brass lamps, the revolving door and a motor car at the kerb.
+/// The entrance: the steps with the red carpet, brass stanchions and red ropes, stone urns
+/// of flowers, the glass-and-iron canopy with its brass lamps over the lit doors, and a motor
+/// car waiting.
 fn hotel_entrance(sc: &mut Scene, cx: f32, yb: f32) {
     let mut s = String::new();
+    // the doors, ablaze
+    s += &halo(sc, (cx, yb - 40.0), 190.0, 0.55);
+    s += &rect(cx - 72.0, yb - 76.0, 144.0, 76.0, "#4a3424");
+    s += &rect(cx - 64.0, yb - 70.0, 128.0, 70.0, &sc.glow.clone());
+    s += &line_a(&format!("M{} {}V{}M{} {}V{}M{} {}V{}M{} {}H{}", n(cx - 32.0), n(yb), n(yb - 70.0), n(cx), n(yb), n(yb - 70.0), n(cx + 32.0), n(yb), n(yb - 70.0), n(cx - 64.0), n(yb - 50.0), n(cx + 64.0)), "#8a5a2a", 2.2, 0.9);
     // steps
     for k in 0..4 {
-        let (sw, sy) = (220.0 - k as f32 * 14.0, yb + 22.0 - k as f32 * 6.0);
-        s += &rect(cx - sw / 2.0, sy - 6.0, sw, 6.0, if k % 2 == 0 { "#e8e0d0" } else { "#c8bca8" });
+        let (sw, y) = (180.0 + k as f32 * 16.0, yb + k as f32 * 6.0);
+        s += &rect(cx - sw / 2.0, y, sw, 2.5, "#ece4d4");
+        s += &rect(cx - sw / 2.0, y + 2.5, sw, 3.5, "#b8ac9c");
     }
-    // the doors, ablaze, and the canopy over them
-    s += &rect(cx - 70.0, yb - 86.0, 140.0, 86.0, "#5a4030");
-    s += &rect(cx - 62.0, yb - 80.0, 124.0, 80.0, &sc.glow.clone());
-    s += &line_a(&format!("M{} {}V{}M{} {}V{}M{} {}V{}", n(cx - 30.0), n(yb), n(yb - 80.0), n(cx), n(yb), n(yb - 80.0), n(cx + 30.0), n(yb), n(yb - 80.0)), "#8a5a2a", 2.2, 0.9);
-    s += &halo(sc, (cx, yb - 30.0), 170.0, 0.55);
     // the red carpet down the steps and across the forecourt
-    s += &el(&format!("M{} {}h60l10 120h-80Z", n(cx - 30.0), n(yb)), "#a8202a");
-    s += &line_a(&format!("M{} {}l-10 120M{} {}l10 120", n(cx - 30.0), n(yb), n(cx + 30.0), n(yb)), "#e8b84a", 2.0, 0.9);
-    // the canopy
-    let ct = yb - 110.0;
-    s += &el(&fine_d(&[(cx - 100.0, ct), (cx + 100.0, ct), (cx + 110.0, ct + 70.0), (cx - 110.0, ct + 70.0)]), "#5a6a7e");
-    s += &line_a(&quad_lines([(cx - 110.0, ct + 70.0), (cx + 110.0, ct + 70.0), (cx + 100.0, ct), (cx - 100.0, ct)], 10, 3), "#2a2c3a", 1.4, 0.8);
-    s += &rect(cx - 112.0, ct + 66.0, 224.0, 8.0, "#2a2826");
-    s += &dash(&format!("M{} {}h224", n(cx - 112.0), n(ct + 78.0)), "#2a2826", 6.0, 2.0, 6.0);
-    s += &line(&format!("M{} {}V{}M{} {}V{}", n(cx - 106.0), n(ct + 74.0), n(yb + 120.0), n(cx + 106.0), n(ct + 74.0), n(yb + 120.0)), "#2a2826", 4.0);
+    s += &el(&format!("M{} {}h56l8 122h-72Z", n(cx - 28.0), n(yb)), "#a8202a");
+    s += &line_a(&format!("M{} {}l-8 122M{} {}l8 122", n(cx - 28.0), n(yb), n(cx + 28.0), n(yb)), "#e8b84a", 2.0, 0.9);
+    // the canopy: a glass roof on iron ribs, its fringe lit with bulbs, on two iron columns
+    let (back, front) = (yb - 98.0, yb - 54.0);
+    let roof = [(cx - 112.0, front), (cx + 112.0, front), (cx + 98.0, back), (cx - 98.0, back)];
+    s += &el(&poly_d(&roof, true), "#7c86a6");
+    s += &line_a(&quad_lines(roof, 9, 0), "#24222a", 1.6, 0.85);
+    s += &line_a(&format!("M{} {}H{}", n(cx - 104.0), n(back + 22.0), n(cx + 104.0)), "#24222a", 1.2, 0.6);
+    s += &line(&format!("M{} {}V{}M{} {}V{}", n(cx - 106.0), n(front + 6.0), n(yb + 44.0), n(cx + 106.0), n(front + 6.0), n(yb + 44.0)), "#24222a", 4.0);
+    s += &rect(cx - 114.0, front - 2.0, 228.0, 9.0, "#2a2830");
+    s += &rect(cx - 114.0, front - 2.0, 228.0, 2.5, "#c9a24a");
+    s += &dash(&format!("M{} {}H{}", n(cx - 110.0), n(front + 11.0), n(cx + 110.0)), "#2a2830", 8.0, 2.0, 5.0);
+    let mut bulbs = String::new();
+    let mut x = cx - 104.0;
+    while x < cx + 106.0 {
+        let _ = write!(bulbs, "M{} {}h0", n(x), n(front + 3.0));
+        x += 13.0;
+    }
+    s += &line(&bulbs, "#ffe8b0", 3.2);
     for x in [cx - 106.0, cx + 106.0] {
-        s += &halo(sc, (x, ct + 96.0), 40.0, 0.8);
-        s += &el(&format!("M{} {}h12l-2 16h-8Z", n(x - 6.0), n(ct + 88.0)), "#ffe2a0");
-        s += &rect(x - 7.0, ct + 86.0, 14.0, 3.0, "#c9a24a");
+        s += &halo(sc, (x, front + 26.0), 42.0, 0.8);
+        s += &el(&format!("M{} {}h14l-3 18h-8Z", n(x - 7.0), n(front + 14.0)), "#ffe2a0");
+        s += &rect(x - 8.0, front + 12.0, 16.0, 3.0, "#c9a24a");
     }
     // brass stanchions and red ropes along the carpet
     let mut posts = String::new();
@@ -4511,130 +4604,305 @@ fn hotel_entrance(sc: &mut Scene, cx: f32, yb: f32) {
     for side in [-1.0, 1.0] {
         let mut prev: Option<P> = None;
         for k in 0..4 {
-            let p = (cx + side * (50.0 + k as f32 * 4.0), yb + 36.0 + k as f32 * 28.0);
-            let _ = write!(posts, "M{} {}v-26", n(p.0), n(p.1));
+            let p = (cx + side * (46.0 + k as f32 * 3.0), yb + 36.0 + k as f32 * 27.0);
+            let _ = write!(posts, "M{} {}v-24", n(p.0), n(p.1));
             if let Some(q) = prev {
-                let _ = write!(ropes, "M{} {}Q{} {} {} {}", n(q.0), n(q.1 - 22.0), n((q.0 + p.0) / 2.0), n((q.1 + p.1) / 2.0 - 12.0), n(p.0), n(p.1 - 22.0));
+                let _ = write!(ropes, "M{} {}Q{} {} {} {}", n(q.0), n(q.1 - 20.0), n((q.0 + p.0) / 2.0), n((q.1 + p.1) / 2.0 - 10.0), n(p.0), n(p.1 - 20.0));
             }
             prev = Some(p);
         }
     }
     s += &line(&posts, "#c9a24a", 3.4);
     s += &line(&ropes, "#a8202a", 2.4);
-    sc.put(yb + 150.0, s);
-    automobile(sc, cx + 250.0, yb + 120.0, -1.0);
+    // stone urns of geraniums either side of the steps
+    for x in [cx - 150.0, cx + 150.0] {
+        let y = yb + 30.0;
+        s += &rect(x - 12.0, y - 24.0, 24.0, 24.0, "#d8d0c4");
+        s += &el(&format!("M{} {}h36l-8 20h-20Z", n(x - 18.0), n(y - 44.0)), "#ece6dc");
+        s += &ell((x, y - 48.0), 22.0, 12.0, "#3e5a34");
+        s += &line(&format!("M{} {}h0M{} {}h0M{} {}h0M{} {}h0M{} {}h0", n(x - 12.0), n(y - 50.0), n(x - 4.0), n(y - 56.0), n(x + 6.0), n(y - 52.0), n(x + 13.0), n(y - 48.0), n(x), n(y - 46.0)), "#d8323a", 6.0);
+    }
+    sc.put(yb + 1.0, s);
+    automobile(sc, cx + 262.0, yb + 126.0, -1.0);
+    automobile(sc, cx + 640.0, yb + 64.0, -1.0);
 }
 
-/// A 1920s motor car seen from the side: long black bonnet, upright windscreen and cabin,
-/// running boards, spoked wheels, lamps lit. `dir` is the way it faces.
+/// A 1920s town car: maroon coachwork under a black roof, a long bonnet behind a brass
+/// radiator, sweeping black wings over spoked wheels, a spare wheel at the back, its lamps
+/// lit. `dir` is the way it faces.
 fn automobile(sc: &mut Scene, x: f32, y: f32, dir: f32) {
-    sc.blot((x + 20.0, y - 2.0), 110.0, 14.0);
+    sc.blot((x + 16.0, y - 2.0), 118.0, 14.0);
+    sc.soft += &ell_a((x + 170.0 * dir, y + 4.0), 74.0, 13.0, "#ffe0a0", 0.2);
     let u = |k: f32| x + k * dir;
-    let body = "#1e1e26";
-    let mut s = String::new();
-    // body: bonnet, cabin, boot
-    s += &el(&format!("M{} {}L{} {}L{} {}L{} {}L{} {}L{} {}L{} {}L{} {}Z", n(u(-96.0)), n(y - 26.0), n(u(-96.0)), n(y - 48.0), n(u(-70.0)), n(y - 52.0), n(u(-60.0)), n(y - 96.0), n(u(30.0)), n(y - 96.0), n(u(36.0)), n(y - 56.0), n(u(98.0)), n(y - 52.0), n(u(100.0)), n(y - 26.0)), body);
-    s += &el(&format!("M{} {}h{}v{}h{}Z", n(u(-52.0)), n(y - 90.0), n(32.0 * dir), n(30.0), n(-32.0 * dir)), "#ffd890");
-    s += &el(&format!("M{} {}h{}v{}h{}Z", n(u(-14.0)), n(y - 90.0), n(38.0 * dir), n(30.0), n(-38.0 * dir)), "#ffd890");
-    s += &line_a(&format!("M{} {}H{}", n(u(-96.0)), n(y - 46.0), n(u(98.0))), "#c9a24a", 1.6, 0.9);
-    s += &line_a(&format!("M{} {}L{} {}", n(u(36.0)), n(y - 56.0), n(u(44.0)), n(y - 84.0)), "#9ab0c8", 2.4, 0.8);
-    // running board, mudguards, wheels
-    s += &line(&format!("M{} {}H{}", n(u(-70.0)), n(y - 22.0), n(u(60.0))), "#3a3a44", 4.0);
-    for k in [-70.0, 68.0] {
-        let (wx, wy) = (u(k), y - 20.0);
-        s += &el(&format!("M{} {}a24 18 0 0 1 48 0Z", n(wx - 24.0), n(wy - 4.0)), body);
-        s += &circ((wx, wy), 19.0, "#141418");
-        s += &circ((wx, wy), 12.0, "#d8d0c0");
-        let mut sp = String::new();
-        for i in 0..10 {
-            let a = i as f32 / 10.0 * TAU;
-            let _ = write!(sp, "M{} {}l{} {}", n(wx), n(wy), n(a.cos() * 11.0), n(a.sin() * 11.0));
-        }
-        s += &line(&sp, "#6a6460", 1.2);
-        s += &circ((wx, wy), 3.5, "#c9a24a");
+    let shape = |pts: &[(f32, f32)]| poly_d(&pts.iter().map(|&(k, h)| (u(k), y + h)).collect::<Vec<P>>(), true);
+    let black = "#18161c";
+    let body = "#6a1e2a";
+    // cabin, body and bonnet
+    let mut s = el(&shape(&[(-92.0, -34.0), (-97.0, -58.0), (-86.0, -63.0), (-84.0, -100.0), (-76.0, -106.0), (22.0, -106.0), (28.0, -100.0), (32.0, -63.0), (88.0, -60.0), (93.0, -54.0), (93.0, -36.0), (34.0, -32.0)]), body);
+    s += &el(&shape(&[(-85.0, -99.0), (-76.0, -108.0), (22.0, -108.0), (29.0, -99.0)]), black);
+    let glass = shape(&[(-77.0, -96.0), (-56.0, -96.0), (-56.0, -70.0), (-77.0, -70.0)]) + &shape(&[(-50.0, -96.0), (-8.0, -96.0), (-8.0, -70.0), (-50.0, -70.0)]) + &shape(&[(-2.0, -96.0), (23.0, -96.0), (26.0, -70.0), (-2.0, -70.0)]);
+    s += &el(&glass, "#2e3448");
+    s += &line_a(&format!("M{} {}L{} {}M{} {}L{} {}", n(u(-44.0)), n(y - 72.0), n(u(-28.0)), n(y - 94.0), n(u(2.0)), n(y - 72.0), n(u(16.0)), n(y - 94.0)), "#9aa8c8", 2.0, 0.5);
+    s += &line_a(&format!("M{} {}V{}M{} {}V{}", n(u(-52.0)), n(y - 64.0), n(y - 36.0), n(u(-5.0)), n(y - 64.0), n(y - 36.0)), black, 1.2, 0.6);
+    s += &line_a(&format!("M{} {}H{}", n(u(-97.0)), n(y - 63.0), n(u(90.0))), "#c9a24a", 1.6, 0.9);
+    let mut louvres = String::new();
+    for k in 0..7 {
+        let _ = write!(louvres, "M{} {}v12", n(u(42.0 + k as f32 * 6.0)), n(y - 56.0));
     }
-    // the lamps lit, a radiator of brass
-    s += &rect(u(98.0) - if dir > 0.0 { 0.0 } else { 6.0 }, y - 56.0, 6.0, 28.0, "#c9a24a");
-    let lamp = (u(104.0), y - 46.0);
-    s += &halo(sc, lamp, 60.0, 0.8);
-    s += &circ(lamp, 6.0, "#fff4d0");
-    sc.taken.push([x - 110.0, y - 20.0, x + 110.0, y + 4.0]);
+    s += &line_a(&louvres, black, 1.3, 0.6);
+    s += &ell((u(-101.0), y - 48.0), 5.0, 18.0, black);
+    // wheels under sweeping wings, the running board between
+    for k in [-60.0, 62.0] {
+        let c = (u(k), y - 20.0);
+        s += &circ(c, 20.0, "#141418");
+        s += &circ(c, 14.0, "#cdbf9c");
+        let mut sp = String::new();
+        for i in 0..12 {
+            let a = i as f32 / 12.0 * TAU;
+            let _ = write!(sp, "M{} {}l{} {}", n(c.0), n(c.1), n(a.cos() * 13.0), n(a.sin() * 13.0));
+        }
+        s += &line(&sp, "#6a5440", 1.2);
+        s += &circ(c, 3.5, "#c9a24a");
+    }
+    let wing = |a: f32, b: f32| {
+        let m = (a + b) / 2.0;
+        format!("M{} {}C{} {} {} {} {} {}C{} {} {} {} {} {}Z", n(u(a)), n(y - 27.0), n(u(a + 2.0)), n(y - 46.0), n(u(m - 14.0)), n(y - 49.0), n(u(m)), n(y - 49.0), n(u(m + 16.0)), n(y - 49.0), n(u(b - 2.0)), n(y - 42.0), n(u(b)), n(y - 27.0))
+    };
+    s += &el(&(wing(-90.0, -30.0) + &wing(34.0, 98.0)), black);
+    s += &line(&format!("M{} {}H{}", n(u(-34.0)), n(y - 28.0), n(u(38.0))), black, 4.5);
+    // radiator and lamps
+    s += &rect(u(88.0).min(u(96.0)), y - 66.0, 8.0, 32.0, "#c9a24a");
+    s += &circ((u(-97.0), y - 40.0), 2.5, "#e04030");
+    let lamp = (u(100.0), y - 52.0);
+    s += &halo(sc, lamp, 56.0, 0.8);
+    s += &circ(lamp, 7.5, "#2a2830");
+    s += &circ(lamp, 5.5, "#fff4d0");
+    sc.taken.push([x - 112.0, y - 20.0, x + 112.0, y + 4.0]);
+    sc.keep.push(([x - 100.0, y - 108.0, x + 100.0, y - 24.0], y));
     sc.put(y, s);
 }
 
-/// The Palace of the Congress: wings of grey stone with columns and a great green dome on a
-/// drum of columns, a quadriga's silhouette at the top of the portico.
+/// The block between the hotel and the avenue, with a dome on its corner.
+fn ba_corner(sc: &mut Scene) {
+    let b = House { x: 870.0, y: 650.0, w: 130.0, h: 188.0, d: 130.0, wall: "#d8c8b2", trim: "#f2eadc", roof: Roof::Hip(28.0), tile: "#3e4256", floors: 4, bays: 3, shutter: "" };
+    if !sc.fits(b.vis(), b.foot(), 0.0) {
+        return;
+    }
+    let mut s = house(sc, &b);
+    sc.taken.push(b.foot());
+    s += &cupola(sc, b.x + 28.0, b.y - b.h - 2.0, 0.55, "#4a4e66");
+    sc.put(b.y, s);
+}
+
+/// The Palace of the Congress: a long Beaux-Arts front with a columned portico up a flight
+/// of steps, and the great green dome on its drum of columns.
 fn congress(sc: &mut Scene, cx: f32, yb: f32) {
     let wall = "#d0c8bc";
-    let b = House { x: cx - 230.0, y: yb, w: 460.0, h: 170.0, d: 220.0, wall, trim: "#ece4d8", roof: Roof::Flat, tile: "#a8a094", floors: 3, bays: 9, shutter: "" };
-    let mut s = house(sc, &b);
-    // portico
+    let trim = "#ece4d8";
+    let b = House { x: cx - 230.0, y: yb, w: 460.0, h: 180.0, d: 220.0, wall, trim, roof: Roof::Flat, tile: "#767c8c", floors: 3, bays: 13, shutter: "" };
+    let (dx, dy) = b.depth();
+    let yt = yb - b.h;
+    let mut s = beaux_arts(sc, &b, (5, 7), &[1]);
+    let roof = [(b.x, yt), (b.x + b.w, yt), (b.x + b.w + dx, yt + dy), (b.x + dx, yt + dy)];
+    s += &el(&poly_d(&roof, true), b.tile);
+    s += &line_a(&quad_lines(roof, 18, 0), &dk(b.tile, 0.3), 1.0, 0.4);
+    // a small copper dome over each end of the front
+    for x in [b.x + 36.0, b.x + b.w - 36.0] {
+        s += &cupola(sc, x + dx * 0.1, yt + dy * 0.1 + 4.0, 0.6, "#4e8a78");
+    }
+    // the dome on its drum of columns, at the middle of the roof
+    let (mx, base) = (cx + dx * 0.5, yt + dy * 0.5 + 10.0);
+    s += &rect(mx - 100.0, base - 12.0, 200.0, 12.0, trim);
+    s += &rect(mx - 92.0, base - 72.0, 184.0, 60.0, wall);
+    s += &rect(mx - 86.0, base - 68.0, 172.0, 54.0, &sc.glow.clone());
     let mut cols = String::new();
-    for i in 0..6 {
-        let _ = write!(cols, "M{} {}V{}", n(cx - 75.0 + i as f32 * 30.0), n(yb), n(yb - 150.0));
-    }
-    s += &rect(cx - 90.0, yb - 150.0, 180.0, 150.0, &mix(wall, sc.light.shade, 0.35));
-    s += &rect(cx - 70.0, yb - 110.0, 140.0, 110.0, &sc.glow.clone());
-    s += &line(&cols, "#ece4d8", 12.0);
-    s += &el(&fine_d(&[(cx - 100.0, yb - 150.0), (cx, yb - 200.0), (cx + 100.0, yb - 150.0)]), "#ece4d8");
-    s += &el(&format!("M{} {}h24l6 -14h-8l-4 -18-6 10-6 -10-4 18h-8Z", n(cx - 12.0), n(yb - 200.0)), "#3a4a48");
-    // the dome on its drum of columns
-    let base = yb - 170.0 - 60.0;
-    s += &rect(cx - 96.0, base - 80.0, 192.0, 80.0, wall);
-    let mut dc = String::new();
     for i in 0..9 {
-        let _ = write!(dc, "M{} {}v-70", n(cx - 84.0 + i as f32 * 21.0), n(base - 4.0));
+        let _ = write!(cols, "M{} {}v-58", n(mx - 84.0 + i as f32 * 21.0), n(base - 12.0));
     }
-    s += &rect(cx - 90.0, base - 74.0, 180.0, 66.0, &sc.glow.clone());
-    s += &line(&dc, "#ece4d8", 8.0);
-    s += &rect(cx - 104.0, base - 90.0, 208.0, 12.0, "#ece4d8");
+    s += &line(&cols, trim, 8.0);
+    s += &rect(mx - 100.0, base - 84.0, 200.0, 12.0, trim);
     let dg = sc.linb((0.0, 0.0), (1.0, 0.0), &[(0.0, "#7ab4a0", 1.0), (0.45, "#4e8a78", 1.0), (1.0, "#24483e", 1.0)]);
-    s += &el(&format!("M{} {}C{} {} {} {} {} {}C{} {} {} {} {} {}Z", n(cx - 100.0), n(base - 90.0), n(cx - 100.0), n(base - 220.0), n(cx - 30.0), n(base - 246.0), n(cx), n(base - 248.0), n(cx + 30.0), n(base - 246.0), n(cx + 100.0), n(base - 220.0), n(cx + 100.0), n(base - 90.0)), &dg);
+    s += &el(&format!("M{} {}C{} {} {} {} {} {}C{} {} {} {} {} {}Z", n(mx - 96.0), n(base - 84.0), n(mx - 96.0), n(base - 190.0), n(mx - 28.0), n(base - 212.0), n(mx), n(base - 214.0), n(mx + 28.0), n(base - 212.0), n(mx + 96.0), n(base - 190.0), n(mx + 96.0), n(base - 84.0)), &dg);
     let mut ribs = String::new();
     for k in 1..8 {
-        let xr = cx - 100.0 + 200.0 * k as f32 / 8.0;
-        let _ = write!(ribs, "M{} {}Q{} {} {} {}", n(xr), n(base - 90.0), n(cx + (xr - cx) * 0.95), n(base - 220.0), n(cx), n(base - 248.0));
+        let xr = mx - 96.0 + 192.0 * k as f32 / 8.0;
+        let _ = write!(ribs, "M{} {}Q{} {} {} {}", n(xr), n(base - 84.0), n(mx + (xr - mx) * 0.95), n(base - 190.0), n(mx), n(base - 214.0));
     }
     s += &line_a(&ribs, "#d8e8e0", 2.0, 0.5);
-    s += &rect(cx - 16.0, base - 290.0, 32.0, 44.0, &sc.glow.clone());
-    s += &line(&format!("M{} {}v-44M{} {}v-44", n(cx - 16.0), n(base - 246.0), n(cx + 16.0), n(base - 246.0)), "#ece4d8", 4.0);
-    s += &el(&format!("M{} {}q20 -26 40 0Z", n(cx - 20.0), n(base - 290.0)), "#4e8a78");
-    s += &line(&format!("M{} {}v-26", n(cx), n(base - 302.0)), "#c9a24a", 3.0);
-    s += &halo(sc, (cx, base - 280.0), 60.0, 0.5);
-    sc.taken.push(b.foot());
-    sc.keep.push(([cx - 240.0, base - 340.0, cx + 240.0, yb], yb));
+    s += &rect(mx - 14.0, base - 250.0, 28.0, 38.0, &sc.glow.clone());
+    s += &line(&format!("M{} {}v-38M{} {}v-38", n(mx - 14.0), n(base - 212.0), n(mx + 14.0), n(base - 212.0)), trim, 4.0);
+    s += &el(&format!("M{} {}q18 -24 36 0Z", n(mx - 18.0), n(base - 250.0)), "#4e8a78");
+    s += &line(&format!("M{} {}v-22", n(mx), n(base - 262.0)), "#c9a24a", 3.0);
+    s += &halo(sc, (mx, base - 240.0), 56.0, 0.5);
+    // the portico: steps, columns, a pediment with a gilded crest
+    let (pw, ph) = (190.0, 150.0);
+    s += &rect(cx - pw / 2.0, yb - ph, pw, ph, &mix(wall, sc.light.shade, 0.35));
+    s += &rect(cx - pw / 2.0 + 16.0, yb - ph + 34.0, pw - 32.0, ph - 34.0, &sc.glow.clone());
+    for k in 0..4 {
+        let w = pw + 30.0 + k as f32 * 18.0;
+        s += &rect(cx - w / 2.0, yb + k as f32 * 6.0, w, 2.5, "#e4dcd0");
+        s += &rect(cx - w / 2.0, yb + 2.5 + k as f32 * 6.0, w, 3.5, "#aca498");
+    }
+    let mut cols = String::new();
+    for i in 0..6 {
+        let _ = write!(cols, "M{} {}V{}", n(cx - 80.0 + i as f32 * 32.0), n(yb), n(yb - ph + 22.0));
+    }
+    s += &line(&cols, trim, 13.0);
+    s += &line_a(&cols, &mix(wall, sc.light.shade, 0.2), 4.0, 0.6);
+    s += &rect(cx - pw / 2.0 - 6.0, yb - ph, pw + 12.0, 22.0, trim);
+    s += &el(&poly_d(&[(cx - pw / 2.0 - 10.0, yb - ph), (cx, yb - ph - 48.0), (cx + pw / 2.0 + 10.0, yb - ph)], true), trim);
+    s += &el(&poly_d(&[(cx - pw / 2.0 + 14.0, yb - ph - 6.0), (cx, yb - ph - 38.0), (cx + pw / 2.0 - 14.0, yb - ph - 6.0)], true), &dk(trim, 0.08));
+    s += &ell((cx, yb - ph - 18.0), 10.0, 9.0, "#c9a24a");
+    s += &el(&format!("M{} {}h16l-3 -10h-10Z", n(cx - 8.0), n(yb - ph - 48.0)), "#c9a24a");
+    s += &halo(sc, (cx, yb - 60.0), 150.0, 0.5);
+    sc.keep.push(([cx - 240.0, base - 280.0, cx + 240.0, yb], yb));
     sc.put(yb, s);
 }
 
-/// The avenue: plane trees and cast-iron candelabra along both sides, a kiosk, a second car.
-fn ba_boulevard(sc: &mut Scene) {
-    let len = sc.track.len;
-    let mut s = 30.0;
-    let mut k = 0;
-    while s < len - 10.0 {
-        for side in [-1.0, 1.0] {
-            let o = side * (HW + 44.0);
-            let p = sc.track.map(s, o);
-            let near_stop = sc.stops.iter().any(|st| dist(*st, p) < LAND + 40.0);
-            if near_stop || p.1 > H - 30.0 || p.1 < 20.0 {
-                continue;
-            }
-            let foot = [p.0 - 10.0, p.1 - 6.0, p.0 + 10.0, p.1];
-            if sc.taken.iter().any(|t| overlap(foot, *t)) {
-                continue;
-            }
-            if k % 2 == 0 {
-                candelabra(sc, p.0, p.1);
-            } else if sc.track.box_dist([p.0 - 30.0, p.1 - 70.0, p.0 + 30.0, p.1]) > HW + 20.0 {
-                small_tree(sc, p.0, p.1, 34.0, ["#24302e", "#364a40", "#58705a"], "");
-            }
-            sc.taken.push(foot);
-        }
-        s += 90.0;
-        k += 1;
+/// The hotel garden, the plaza of the Congress and the plaza of the May pyramid.
+fn ba_plazas(sc: &mut Scene) {
+    // the hotel garden below the forecourt
+    let lawn = [(130.0, 904.0), (720.0, 904.0), (668.0, 1046.0), (130.0, 1060.0)];
+    sc.ground += &format!(r##"<path d="{}" fill="#4a6448" stroke="#c4bece" stroke-width="8"/>"##, poly_d(&lawn, true));
+    sc.ground += &line("M136 980H696M410 908V1054", "#aaa4b0", 18.0);
+    sc.ground += &ell((410.0, 982.0), 122.0, 46.0, "#aaa4b0");
+    for c in [(250.0, 940.0), (580.0, 940.0), (250.0, 1024.0), (565.0, 1018.0)] {
+        flower_bed(sc, c, 64.0, 20.0);
     }
-    kiosk(sc, 1500.0, 1060.0);
-    automobile(sc, 1560.0, 1230.0, 1.0);
+    fountain_big(sc, 410.0, 996.0);
+    palm(sc, 146.0, 1052.0, 170.0);
+    jacaranda(sc, 650.0, 1032.0, 44.0);
+    sc.taken.push([110.0, 884.0, 720.0, 1064.0]);
+    // the Congress plaza: lawns quartered by walks, a fountain, flowers
+    let (x0, x1, y0, y1, mx, my) = (1450.0, 1940.0, 644.0, 904.0, 1660.0, 778.0);
+    sc.ground += &format!(r##"<path d="{}" fill="#4a6448" stroke="#c4bece" stroke-width="8"/>"##, poly_d(&[(x0, y0), (x1, y0), (x1, y1), (x0 + 16.0, y1)], true));
+    sc.ground += &line(&format!("M{} {my}H{x1}M{mx} {y0}V{y1}", n(x0 + 6.0)), "#aaa4b0", 20.0);
+    sc.ground += &ell((mx, my), 120.0, 46.0, "#aaa4b0");
+    for c in [(1555.0, 708.0), (1800.0, 708.0), (1555.0, 846.0), (1800.0, 846.0)] {
+        flower_bed(sc, c, 70.0, 22.0);
+    }
+    fountain_big(sc, mx, my + 14.0);
+    for (x, y) in [(1470.0, 690.0), (1470.0, 860.0), (1900.0, 860.0)] {
+        jacaranda(sc, x, y, 40.0);
+    }
+    kiosk(sc, 1510.0, 900.0);
+    for (x, y) in [(1090.0, 580.0), (330.0, 1120.0), (1240.0, 1120.0)] {
+        poster_column(sc, x, y);
+    }
+    sc.taken.push([x0, y0, x1, y1]);
+    sc.keep.push(([x0, 600.0, x1, 860.0], y1));
+    may_plaza(sc, (950.0, 1300.0));
+}
+
+/// The plaza of the May pyramid: a round lawn quartered by gravel walks, flowers round the
+/// white obelisk, candelabra at the walks' ends and jacarandas about it.
+fn may_plaza(sc: &mut Scene, c: P) {
+    let gravel = "#aaa4b0";
+    sc.ground += &ell(c, 216.0, 120.0, "#c4bece");
+    sc.ground += &ell(c, 208.0, 114.0, gravel);
+    sc.ground += &ell(c, 186.0, 98.0, "#4a6448");
+    sc.ground += &line(&format!("M{} {}H{}M{} {}V{}", n(c.0 - 196.0), n(c.1), n(c.0 + 196.0), n(c.0), n(c.1 - 104.0), n(c.1 + 104.0)), gravel, 22.0);
+    sc.ground += &ell(c, 80.0, 44.0, gravel);
+    flower_bed(sc, c, 58.0, 30.0);
+    obelisk(sc, c.0, c.1 + 4.0);
+    for (x, y) in [(c.0 - 206.0, c.1 + 2.0), (c.0 + 206.0, c.1 + 2.0)] {
+        if sc.fits([x - 26.0, y - 132.0, x + 26.0, y], [x - 8.0, y - 6.0, x + 8.0, y], -12.0) {
+            candelabra(sc, x, y);
+        }
+    }
+    for k in 0..10 {
+        let a = (k as f32 + 0.5) / 10.0 * TAU;
+        let (x, y) = (c.0 + a.cos() * 250.0, c.1 + a.sin() * 140.0 + 10.0);
+        let s = 42.0;
+        if sc.fits([x - s, y - s * 1.9, x + s, y], [x - 10.0, y - 6.0, x + 10.0, y], -6.0) {
+            jacaranda(sc, x, y, s);
+            sc.taken.push([x - 24.0, y - 10.0, x + 24.0, y]);
+        }
+    }
+    sc.taken.push([c.0 - 216.0, c.1 - 120.0, c.0 + 216.0, c.1 + 120.0]);
+}
+
+/// The May pyramid: a white obelisk on a stepped pedestal, crowned with a gilded orb.
+fn obelisk(sc: &mut Scene, x: f32, y: f32) {
+    let stone = "#f2ece4";
+    let shade = mix(stone, sc.light.shade, 0.35);
+    sc.cast(&[(x - 30.0, y), (x + 30.0, y), (x + 30.0, y - 24.0), (x - 30.0, y - 24.0)], 140.0);
+    let mut s = String::new();
+    for (k, w) in [64.0, 52.0, 40.0].into_iter().enumerate() {
+        let yb = y - k as f32 * 7.0;
+        s += &rect(x - w / 2.0, yb - 7.0, w, 2.5, "#e8e2d8");
+        s += &rect(x - w / 2.0, yb - 4.5, w, 4.5, "#bcb4aa");
+    }
+    s += &rect(x - 15.0, y - 54.0, 30.0, 33.0, stone);
+    s += &rect(x + 4.0, y - 54.0, 11.0, 33.0, &shade);
+    s += &circ((x - 5.0, y - 38.0), 5.5, "#c9a24a");
+    s += &rect(x - 18.0, y - 58.0, 36.0, 5.0, "#faf6ee");
+    s += &el(&poly_d(&[(x - 11.0, y - 58.0), (x - 7.0, y - 146.0), (x + 7.0, y - 146.0), (x + 11.0, y - 58.0)], true), stone);
+    s += &el(&poly_d(&[(x + 2.0, y - 58.0), (x + 1.0, y - 146.0), (x + 7.0, y - 146.0), (x + 11.0, y - 58.0)], true), &shade);
+    s += &el(&poly_d(&[(x - 7.0, y - 146.0), (x, y - 158.0), (x + 7.0, y - 146.0)], true), "#e4dcd0");
+    s += &circ((x, y - 163.0), 5.0, "#d8b048");
+    sc.put(y, s);
+}
+
+/// A jacaranda in its lilac bloom, with fallen blossom on the ground beneath.
+fn jacaranda(sc: &mut Scene, x: f32, y: f32, s: f32) {
+    sc.ground += &ell_a((x + 6.0, y + 4.0), s * 1.1, s * 0.36, "#9a84c8", 0.22);
+    small_tree(sc, x, y, s, ["#3e3264", "#6c58a0", "#a890d4"], "");
+}
+
+/// Brass rails along both kerbs of the avenue near the hotel, broken at the landings and
+/// where the forecourt opens.
+fn brass_rails(sc: &mut Scene) {
+    let mut rails = String::new();
+    let mut posts = String::new();
+    let start = sc.track.s_at(sc.stops[2]);
+    for side in [-1.0, 1.0] {
+        let mut run: Vec<P> = Vec::new();
+        let mut s = start;
+        while s < sc.track.len + 12.0 {
+            let p = sc.track.map(s, side * (HW + 9.0));
+            let open = (p.1 > 640.0 && p.1 < 900.0 && p.0 < 1330.0) || p.1 < 120.0 || sc.stops.iter().any(|st| dist(*st, p) < LAND + 16.0);
+            if !open {
+                run.push(p);
+            }
+            if (open || s + 12.0 >= sc.track.len + 12.0) && run.len() > 1 {
+                let top: Vec<P> = run.iter().map(|p| (p.0, p.1 - 15.0)).collect();
+                rails += &poly_d(&top, false);
+                for p in run.iter().step_by(2) {
+                    let _ = write!(posts, "M{} {}v-15", n(p.0), n(p.1));
+                }
+            }
+            if open {
+                run.clear();
+            }
+            s += 12.0;
+        }
+    }
+    sc.ground += &line(&posts, "#a88838", 2.2);
+    sc.ground += &line(&rails, "#d8b458", 2.4);
+}
+
+/// The avenue: brass rails, cast-iron candelabra along both kerbs and round the forecourt.
+fn ba_avenue(sc: &mut Scene) {
+    brass_rails(sc);
+    let len = sc.track.len;
+    let mut s = 40.0;
+    while s < len {
+        for side in [-1.0, 1.0] {
+            let p = sc.track.map(s, side * (HW + 40.0));
+            let foot = [p.0 - 10.0, p.1 - 6.0, p.0 + 10.0, p.1];
+            if p.1 > 60.0 && p.1 < H - 40.0 && sc.fits([p.0 - 26.0, p.1 - 132.0, p.0 + 26.0, p.1], foot, -12.0) {
+                candelabra(sc, p.0, p.1);
+                sc.taken.push(foot);
+            }
+        }
+        s += 120.0;
+    }
+    for x in [150.0, 300.0] {
+        candelabra(sc, x, 892.0);
+    }
+    // the strip between the forecourt and the avenue stays clear for the cars and the lamps
+    sc.taken.push([700.0, 884.0, 1300.0, 1000.0]);
 }
 
 /// A cast-iron candelabrum with three lit globes.
@@ -4657,11 +4925,8 @@ fn candelabra(sc: &mut Scene, x: f32, y: f32) {
     sc.put(y, s);
 }
 
-/// A newspaper kiosk: an octagonal booth with a little dome.
+/// A newspaper kiosk: a green booth with a lit window and a little dome.
 fn kiosk(sc: &mut Scene, x: f32, y: f32) {
-    if !sc.fits([x - 40.0, y - 120.0, x + 40.0, y], [x - 34.0, y - 20.0, x + 34.0, y], 0.0) {
-        return;
-    }
     sc.blot((x + 20.0, y - 2.0), 46.0, 10.0);
     let mut s = String::new();
     box3(&mut s, x - 32.0, y, 64.0, 70.0, (8.0, -10.0), "#2f5a46", "#244636", "#3a6a52");
@@ -4671,6 +4936,26 @@ fn kiosk(sc: &mut Scene, x: f32, y: f32) {
     s += &rect(x - 40.0, y - 74.0, 80.0, 6.0, "#c9a24a");
     s += &line(&format!("M{} {}v-14", n(x), n(y - 95.0)), "#c9a24a", 2.0);
     sc.taken.push([x - 34.0, y - 20.0, x + 34.0, y]);
+    sc.put(y, s);
+}
+
+/// An advertising column: a green drum pasted with bright bills under a little dome.
+fn poster_column(sc: &mut Scene, x: f32, y: f32) {
+    if !sc.fits([x - 22.0, y - 110.0, x + 22.0, y], [x - 16.0, y - 8.0, x + 16.0, y], 0.0) {
+        return;
+    }
+    sc.blot((x + 12.0, y - 2.0), 30.0, 8.0);
+    let mut s = rect(x - 18.0, y - 8.0, 36.0, 8.0, "#24402f");
+    s += &rect(x - 15.0, y - 84.0, 30.0, 76.0, "#2f5a46");
+    let bills = [("#e8d8a8", -14.0, -78.0, 13.0, 30.0), ("#c8502e", 0.0, -80.0, 13.0, 24.0), ("#f2ecd8", -13.0, -44.0, 12.0, 28.0), ("#3e6a9a", 0.0, -52.0, 13.0, 18.0), ("#e8b840", 1.0, -30.0, 12.0, 18.0)];
+    for (c, dx, dy, w, h) in bills {
+        s += &rect(x + dx, y + dy, w, h, c);
+    }
+    s += &rect(x + 5.0, y - 84.0, 10.0, 76.0, &mix("#2f5a46", sc.light.shade, 0.4));
+    s += &rect(x - 19.0, y - 90.0, 38.0, 6.0, "#24402f");
+    s += &el(&format!("M{} {}q19 -26 38 0Z", n(x - 19.0), n(y - 90.0)), "#2f5a46");
+    s += &circ((x, y - 106.0), 3.5, "#c9a24a");
+    sc.taken.push([x - 16.0, y - 8.0, x + 16.0, y]);
     sc.put(y, s);
 }
 
@@ -4686,49 +4971,78 @@ fn ba_town(sc: &mut Scene) {
         floors: (4, 5),
         width: (110.0, 190.0),
         depth: (110.0, 160.0),
-        flat: 0.1,
+        flat: 0.0,
         hip: 0.9,
         alley: 0.2,
     };
-    let rows: [(f32, f32, f32); 16] = [
-        (-40.0, 1940.0, 100.0),
-        (-40.0, 1100.0, 200.0),
-        (1300.0, 1940.0, 230.0),
-        (1300.0, 1940.0, 370.0),
-        (900.0, 1940.0, 960.0),
-        (1000.0, 1940.0, 1100.0),
-        (1050.0, 1940.0, 1240.0),
-        (1100.0, 1940.0, 1380.0),
-        (1100.0, 1940.0, 1520.0),
-        (1100.0, 1940.0, 1660.0),
-        (-40.0, 820.0, 1000.0),
-        (-40.0, 560.0, 1130.0),
-        (-40.0, 480.0, 1260.0),
-        (-40.0, 480.0, 1400.0),
-        (-40.0, 600.0, 1540.0),
-        (-40.0, 700.0, 1680.0),
+    let rows: [(f32, f32, f32); 18] = [
+        (-40.0, 1940.0, 96.0),
+        (-40.0, 1120.0, 214.0),
+        (1240.0, 1940.0, 250.0),
+        (1240.0, 1940.0, 400.0),
+        (-40.0, 150.0, 480.0),
+        (-40.0, 150.0, 650.0),
+        (-40.0, 105.0, 900.0),
+        (1040.0, 1380.0, 1150.0),
+        (1380.0, 1940.0, 1120.0),
+        (1180.0, 1940.0, 1260.0),
+        (1180.0, 1940.0, 1400.0),
+        (1120.0, 1940.0, 1540.0),
+        (1080.0, 1940.0, 1680.0),
+        (-40.0, 440.0, 1190.0),
+        (-40.0, 470.0, 1320.0),
+        (-40.0, 540.0, 1460.0),
+        (-40.0, 660.0, 1600.0),
+        (-40.0, 780.0, 1740.0),
     ];
     for (x0, x1, y) in rows {
         terrace(sc, &town, x0, x1, y);
     }
-    let low = Town { floors: (2, 3), width: (70.0, 110.0), ..town };
-    for (x0, x1, y) in [(860.0, 1300.0, 560.0), (860.0, 1250.0, 420.0), (-40.0, 1100.0, 320.0), (-40.0, 140.0, 900.0)] {
-        terrace(sc, &low, x0, x1, y);
-    }
-    for _ in 0..60 {
-        let (x, y) = (sc.rng.r(0.0, 1920.0), sc.rng.r(150.0, 1640.0));
-        let foot = [x - 8.0, y - 6.0, x + 8.0, y];
-        if sc.fits([x - 40.0, y - 80.0, x + 40.0, y], foot, 0.0) {
-            small_tree(sc, x, y, 32.0, ["#24302e", "#364a40", "#58705a"], "");
-            sc.taken.push(foot);
+}
+
+/// Plane trees and jacarandas wherever the city leaves room.
+fn ba_trees(sc: &mut Scene) {
+    for _ in 0..160 {
+        let (x, y) = (sc.rng.r(0.0, W), sc.rng.r(170.0, 1600.0));
+        let s = sc.rng.r(36.0, 48.0);
+        if sc.fits([x - s, y - s * 1.9, x + s, y], [x - 10.0, y - 6.0, x + 10.0, y], -6.0) {
+            if sc.rng.chance(0.45) {
+                jacaranda(sc, x, y, s);
+            } else {
+                small_tree(sc, x, y, s, ["#1f2e2a", "#30463a", "#526c56"], "");
+            }
+            sc.taken.push([x - s * 0.6, y - 10.0, x + s * 0.6, y]);
         }
     }
 }
 
-/// Dusk: the deep blue of evening above, the city's glow below.
+/// Dusk: the deep blue of evening above, the glow of the hotel and the avenue below.
 fn ba_light(sc: &mut Scene) {
-    let dusk = sc.lin((0.0, 0.0), (0.0, 900.0), &[(0.0, "#1e1a40", 0.4), (1.0, "#1e1a40", 0.0)]);
+    let dusk = sc.lin((0.0, 0.0), (0.0, 900.0), &[(0.0, "#1e1a40", 0.45), (1.0, "#1e1a40", 0.0)]);
     sc.air += &rect(0.0, 0.0, W, 900.0, &dusk);
     let glow = sc.radb((0.5, 0.5), 0.5, &[(0.0, "#ffb070", 0.2), (1.0, "#ffb070", 0.0)]);
     sc.air += &ell((480.0, 760.0), 700.0, 360.0, &glow);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testkit::{check, render};
+
+    #[test]
+    fn every_lower_region_is_valid_opaque_in_the_middle_and_faded_at_the_edges() {
+        for n in 0..5u8 {
+            let name = format!("journey region {n}");
+            let svg = region(n);
+            check(&name, &svg, 400_000);
+            assert_eq!(svg, region(n), "{name} is not deterministic");
+            let (w, h) = (192, 160);
+            let pm = render(&svg, w, h);
+            let alpha = |x: u32, y: u32| pm.pixel(x, y).map_or(0, |p| p.alpha());
+            assert!((0..w).all(|x| alpha(x, h / 2) == 255), "{name}: the middle row is not opaque");
+            for y in [0, h - 1] {
+                assert!(alpha(0, y) < 16, "{name}: corner at row {y} is not faded");
+            }
+        }
+    }
 }

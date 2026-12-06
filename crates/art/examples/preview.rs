@@ -55,8 +55,7 @@ fn sheet(name: &str, items: Vec<(String, String)>, out: &Path, cell: u32, opt: &
         tiny_skia::Transform::identity(),
     )
     .unwrap();
-    let mut paint = tiny_skia::Paint::default();
-    paint.shader = bg;
+    let paint = tiny_skia::Paint { shader: bg, ..Default::default() };
     let rect = tiny_skia::Rect::from_xywh(0.0, 0.0, pm.width() as f32, pm.height() as f32).unwrap();
     pm.fill_rect(rect, &paint, tiny_skia::Transform::identity(), None);
     for (i, (_label, svg)) in items.iter().enumerate() {
