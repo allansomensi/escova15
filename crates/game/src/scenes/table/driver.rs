@@ -219,7 +219,7 @@ impl Local {
         match self.m.phase {
             Phase::Playing => {
                 let p = self.m.turn;
-                if p == self.me {
+                if p == self.me && !crate::debug::autoplay() {
                     if self.timer {
                         let left = self.clock.get_or_insert(escova_core::protocol::TURN_SECONDS as f32);
                         *left -= dt;

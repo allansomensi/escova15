@@ -284,6 +284,9 @@ impl Art {
     }
 }
 
+/// Texture pixels [`ArtCache::poll`] uploads in one frame before leaving the rest for the next.
+const UPLOAD_PIXELS: u32 = 1 << 20;
+
 /// Rasterizes SVG art on worker threads and keeps the textures.
 pub struct ArtCache {
     map: HashMap<Art, Entry>,
@@ -372,15 +375,22 @@ impl ArtCache {
         self.map.get(&art).and_then(|e| e.tex.as_ref())
     }
 
-    /// Uploads finished rasters.
+    /// Uploads finished rasters: at most `budget` of them, and past the first, no more than
+    /// [`UPLOAD_PIXELS`] in one frame (uploading and mipmapping a large texture costs the frame
+    /// it happens in; on a big screen the art is rasterized bigger).
     pub fn poll(&mut self, budget: usize) {
         self.frame += 1;
         if self.frame.is_multiple_of(30) {
             let now = self.frame;
             self.map.retain(|art, e| !art.expires() || now - e.used < 90 || e.pending > 0);
         }
+        let mut pixels = 0;
         for _ in 0..budget {
+            if pixels >= UPLOAD_PIXELS {
+                break;
+            }
             let Ok(r) = self.rx.try_recv() else { break };
+            pixels += r.w * r.h;
             self.in_flight = self.in_flight.saturating_sub(1);
             let used = self.frame;
             let e = self.map.entry(r.art).or_insert(Entry { tex: None, px: 0, pending: 0, used });

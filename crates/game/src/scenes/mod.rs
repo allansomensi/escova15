@@ -78,7 +78,7 @@ fn me_seat(c: &Ctx) -> SeatInfo {
 }
 
 fn seed(c: &mut Ctx) -> u64 {
-    c.fx.rng.next_u64() ^ c.now
+    crate::debug::seed().unwrap_or_else(|| c.fx.rng.next_u64() ^ c.now)
 }
 
 /// Table theme for offline matches: the player's choice or the venue's own.
@@ -161,6 +161,10 @@ pub fn build(c: &mut Ctx, go: Go) -> Scene {
 fn practice(c: &mut Ctx, level: Level, cfg: MatchConfig) -> Scene {
     let cfg = cfg.sanitized();
     let n = cfg.players;
+    if let Some(s) = crate::debug::seed() {
+        // the opponents and the dealer too, not only the deal
+        c.fx.rng = escova_core::card::Rng::new(s);
+    }
     let mut seats = vec![me_seat(c)];
     let mut names: Vec<&str> = BOT_NAMES.to_vec();
     c.fx.rng.shuffle(&mut names);

@@ -28,10 +28,11 @@ use gfx::{Fonts, Gfx};
 use scenes::Scene;
 
 fn conf() -> Conf {
+    let (w, h) = debug::window_size().unwrap_or((1600, 900));
     Conf {
         window_title: "Escova 15".into(),
-        window_width: 1600,
-        window_height: 900,
+        window_width: w,
+        window_height: h,
         high_dpi: true,
         sample_count: 4,
         window_resizable: true,
@@ -62,9 +63,9 @@ async fn main() {
     let mut scene = Scene::Boot(Box::new(scenes::boot::Boot::new(&mut c)));
     let mut fade = Fade::new();
     loop {
-        let dt = get_frame_time().clamp(0.0, 0.05);
+        let dt = debug::frame_time().clamp(0.0, 0.05);
         c.now = progress::now();
-        c.cards.poll(6);
+        c.cards.poll(2);
         c.art.poll(6);
         c.audio.pump().await;
         c.g.shake = c.fx.shake_offset(c.g.t);

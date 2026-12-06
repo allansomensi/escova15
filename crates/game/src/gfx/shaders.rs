@@ -104,7 +104,13 @@ uniform vec4 Bottom;
 uniform vec4 Accent;
 uniform float Time;
 uniform vec2 Size;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// arithmetic hash (no sin: GPUs compute sin of large arguments coarsely, which shows as
+// blocky squares in the noise)
+float hash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
 float noise(vec2 p) {
     vec2 i = floor(p); vec2 f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
@@ -144,7 +150,13 @@ uniform vec2 Size;
 uniform float Kind;
 uniform float Radius;
 uniform float Aa;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// arithmetic hash (no sin: GPUs compute sin of large arguments coarsely, which shows as
+// blocky squares in the noise)
+float hash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
 float noise(vec2 p) {
     vec2 i = floor(p); vec2 f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);

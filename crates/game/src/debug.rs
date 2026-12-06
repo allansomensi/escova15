@@ -1,7 +1,9 @@
 //! Automation hooks for screenshots and QA, driven by environment variables (all optional):
 //!
 //! * `ESCOVA_SHOT=path.png` — save a screenshot and quit after `ESCOVA_SHOT_FRAMES` frames
-//!   (default 150) in the target screen.
+//!   (default 150) in the target screen. With `ESCOVA_SHOT_EVERY=n`, also one every `n`
+//!   frames before that, as `path_<frame>.png`. Time then advances 1/20 s every frame, however
+//!   long the frame takes, so a frame number shows the same moment at any window size.
 //! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team` — screen to open after loading.
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
 //! * `ESCOVA_OVERLAY=settings|profile|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues`
@@ -10,6 +12,11 @@
 //!   `ESCOVA_CLEARED=n` sets how many Journey stages it has won, `ESCOVA_SEEN=n` the stage
 //!   the Journey's map last showed (the portrait walks from there).
 //!   Use it with `ESCOVA_DATA_DIR` pointing to a scratch folder.
+//! * `ESCOVA_WINDOW=1920x1080` — window size at start (Store screenshots).
+//! * `ESCOVA_AUTOPLAY=1` — the computer plays the player's cards in local matches.
+//! * `ESCOVA_SEED=n` — the deal, the opponents and the dealer of local matches (the same
+//!   match every run).
+//! * `ESCOVA_PERF=1` — print frame times (average, worst, frames over 20 ms) every 120 frames.
 
 use escova_core::ai::Level;
 use escova_core::engine::MatchConfig;
@@ -24,12 +31,64 @@ use crate::scenes::{Go, Scene};
 pub struct Debug {
     shot: Option<String>,
     frames: u32,
+    every: Option<u32>,
     go: Option<Go>,
     page: Option<Page>,
     overlay: Option<String>,
     counting: bool,
     count: u32,
+    perf: Option<Perf>,
     pub done: bool,
+}
+
+/// Frame time statistics for `ESCOVA_PERF`.
+struct Perf {
+    last: std::time::Instant,
+    frames: u32,
+    sum: f32,
+    worst: f32,
+    slow: u32,
+}
+
+impl Perf {
+    fn tick(&mut self) {
+        let now = std::time::Instant::now();
+        let ms = (now - self.last).as_secs_f32() * 1000.0;
+        self.last = now;
+        self.frames += 1;
+        self.sum += ms;
+        self.worst = self.worst.max(ms);
+        self.slow += u32::from(ms > 20.0);
+        if self.frames == 120 {
+            let (w, h) = (macroquad::prelude::screen_width(), macroquad::prelude::screen_height());
+            eprintln!("perf {w}x{h}: avg {:.1} ms, worst {:.1} ms, {} over 20 ms", self.sum / 120.0, self.worst, self.slow);
+            *self = Perf { last: now, frames: 0, sum: 0.0, worst: 0.0, slow: 0 };
+        }
+    }
+}
+
+/// Whether `ESCOVA_AUTOPLAY` hands the player's turns in local matches to the computer.
+pub fn autoplay() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| var("ESCOVA_AUTOPLAY").is_some())
+}
+
+/// Seconds since the last frame: macroquad's, or a fixed step while taking screenshots.
+pub fn frame_time() -> f32 {
+    static FIXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *FIXED.get_or_init(|| var("ESCOVA_SHOT").is_some()) { 0.05 } else { macroquad::prelude::get_frame_time() }
+}
+
+/// The seed `ESCOVA_SEED` fixes for local matches, if any.
+pub fn seed() -> Option<u64> {
+    var("ESCOVA_SEED").and_then(|v| v.trim().parse().ok())
+}
+
+/// The window size `ESCOVA_WINDOW` asks for, if any.
+pub fn window_size() -> Option<(i32, i32)> {
+    let v = var("ESCOVA_WINDOW")?;
+    let (w, h) = v.split_once('x')?;
+    Some((w.trim().parse().ok()?, h.trim().parse().ok()?)).filter(|&(w, h)| w >= 320 && h >= 240)
 }
 
 fn var(k: &str) -> Option<String> {
@@ -55,6 +114,7 @@ impl Debug {
         let shot = var("ESCOVA_SHOT");
         Debug {
             frames: var("ESCOVA_SHOT_FRAMES").and_then(|v| v.parse().ok()).unwrap_or(150),
+            every: var("ESCOVA_SHOT_EVERY").and_then(|v| v.parse().ok()).filter(|&n: &u32| n > 0),
             counting: shot.is_some() && go.is_none(),
             shot,
             go,
@@ -66,18 +126,29 @@ impl Debug {
             }),
             overlay: var("ESCOVA_OVERLAY"),
             count: 0,
+            perf: var("ESCOVA_PERF").map(|_| Perf { last: std::time::Instant::now(), frames: 0, sum: 0.0, worst: 0.0, slow: 0 }),
             done: false,
         }
     }
 
     /// Called every frame (after drawing, before the transition).
     pub fn frame(&mut self, c: &mut Ctx, scene: &mut Scene) {
+        if let Some(p) = &mut self.perf {
+            p.tick();
+        }
         if matches!(scene, Scene::Boot(_)) && c.next.is_some()
             && let Some(go) = self.go.take() {
                 c.next = Some(go);
             }
         if self.counting {
             self.count += 1;
+            if let (Some(n), Some(p)) = (self.every, &self.shot)
+                && self.count.is_multiple_of(n)
+                && self.count < self.frames
+            {
+                let stem = p.strip_suffix(".png").unwrap_or(p);
+                macroquad::prelude::get_screen_data().export_png(&format!("{stem}_{:05}.png", self.count));
+            }
             if self.count == self.frames {
                 if let Some(p) = &self.shot {
                     macroquad::prelude::get_screen_data().export_png(p);

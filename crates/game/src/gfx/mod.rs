@@ -191,7 +191,7 @@ impl Gfx {
         self.w = sw / self.s;
         self.h = sh / self.s;
         self.dpi = screen_dpi_scale();
-        self.dt = get_frame_time().min(0.1);
+        self.dt = crate::debug::frame_time().min(0.1);
         self.t += self.dt;
         self.stack.clear();
         self.fonts.begin_frame();
@@ -297,6 +297,14 @@ impl Gfx {
     /// Generic SDF quad. Center (cx, cy), half size (hw, hh), all in design units.
     #[allow(clippy::too_many_arguments)]
     fn sdf_quad(&mut self, mat: Mat, cx: f32, cy: f32, hw: f32, hh: f32, rot: f32, margin: f32, p2: f32, p3: f32, fill: Fill) {
+        self.sdf_frame(mat, cx, cy, hw, hh, rot, margin, p2, p3, fill, 0.0);
+    }
+
+    /// [`Self::sdf_quad`] for a shape that is empty more than `hole` design units inside its
+    /// edge (an outline): only the band along the edge is drawn, as a frame of four strips,
+    /// so a large outline does not shade every pixel it encloses.
+    #[allow(clippy::too_many_arguments)]
+    fn sdf_frame(&mut self, mat: Mat, cx: f32, cy: f32, hw: f32, hh: f32, rot: f32, margin: f32, p2: f32, p3: f32, fill: Fill, hole: f32) {
         if self.cur.alpha <= 0.002 {
             return;
         }
@@ -305,16 +313,44 @@ impl Gfx {
         let m = margin * k;
         let c = self.pt(cx, cy);
         let (sn, cs) = rot.sin_cos();
-        let corners = [(-phw - m, -phh - m), (phw + m, -phh - m), (phw + m, phh + m), (-phw - m, phh + m)];
         let prm = vec4(phw, phh, p2 * k, p3 * k);
-        let mut v = [Vertex::new(0.0, 0.0, 0.0, 0.0, 0.0, WHITE); 4];
-        for i in 0..4 {
-            let (lx, ly) = corners[i];
-            let x = c.x + lx * cs - ly * sn;
-            let y = c.y + lx * sn + ly * cs;
-            v[i] = Vertex { position: vec3(x, y, 0.0), uv: vec2(lx, ly), color: self.col(fill.0[i]), normal: prm };
+        let (ow, oh) = (phw + m, phh + m);
+        // the fill's corner colors, blended for any point of the quad
+        let at = |lx: f32, ly: f32| {
+            let (u, v) = ((lx / ow + 1.0) * 0.5, (ly / oh + 1.0) * 0.5);
+            let [c0, c1, c2, c3] = fill.0;
+            let top = Color::new(c0.r + (c1.r - c0.r) * u, c0.g + (c1.g - c0.g) * u, c0.b + (c1.b - c0.b) * u, c0.a + (c1.a - c0.a) * u);
+            let bot = Color::new(c3.r + (c2.r - c3.r) * u, c3.g + (c2.g - c3.g) * u, c3.b + (c2.b - c3.b) * u, c3.a + (c2.a - c3.a) * u);
+            Color::new(top.r + (bot.r - top.r) * v, top.g + (bot.g - top.g) * v, top.b + (bot.b - top.b) * v, top.a + (bot.a - top.a) * v)
+        };
+        let vert = |g: &Self, lx: f32, ly: f32, col: Color| Vertex {
+            position: vec3(c.x + lx * cs - ly * sn, c.y + lx * sn + ly * cs, 0.0),
+            uv: vec2(lx, ly),
+            color: g.col(col),
+            normal: prm,
+        };
+        let outer = [(-ow, -oh), (ow, -oh), (ow, oh), (-ow, oh)];
+        let (iw, ih) = (phw - hole * k, phh - hole * k);
+        // a hole only pays off when it is large
+        if hole <= 0.0 || iw * ih < 0.25 * phw * phh || iw < 8.0 || ih < 8.0 {
+            let v = std::array::from_fn(|i| vert(self, outer[i].0, outer[i].1, fill.0[i]));
+            self.emit(mat, None, &v);
+            return;
         }
-        self.emit(mat, None, &v);
+        let inner = [(-iw, -ih), (iw, -ih), (iw, ih), (-iw, ih)];
+        let v: [Vertex; 8] = std::array::from_fn(|i| {
+            if i < 4 { vert(self, outer[i].0, outer[i].1, fill.0[i]) } else { vert(self, inner[i - 4].0, inner[i - 4].1, at(inner[i - 4].0, inner[i - 4].1)) }
+        });
+        let mut idx = [0u16; 24];
+        for e in 0..4u16 {
+            let (a, b) = (e, (e + 1) % 4);
+            idx[e as usize * 6..e as usize * 6 + 6].copy_from_slice(&[a, b, 4 + b, a, 4 + b, 4 + a]);
+        }
+        self.use_mat(mat);
+        let gl = unsafe { get_internal_gl() }.quad_gl;
+        gl.texture(None);
+        gl.draw_mode(DrawMode::Triangles);
+        gl.geometry(&v, &idx);
     }
 
     // ───────────── shapes ─────────────
@@ -352,7 +388,7 @@ impl Gfx {
     pub fn stroke(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, thick: f32, c: impl Into<Fill>) {
         let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
         let aa = 1.0 / (self.dpi * self.s * self.cur.a);
-        self.sdf_quad(Mat::Stroke, x + w * 0.5, y + h * 0.5, w * 0.5, h * 0.5, 0.0, aa * 2.0, r, thick, c.into());
+        self.sdf_frame(Mat::Stroke, x + w * 0.5, y + h * 0.5, w * 0.5, h * 0.5, 0.0, aa * 2.0, r, thick, c.into(), r.max(thick) + aa * 2.0);
     }
 
     /// Rotated outline centered at (cx, cy).
@@ -360,7 +396,7 @@ impl Gfx {
     pub fn stroke_rot(&mut self, cx: f32, cy: f32, w: f32, h: f32, r: f32, rot: f32, thick: f32, c: Color) {
         let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
         let aa = 1.0 / (self.dpi * self.s * self.cur.a);
-        self.sdf_quad(Mat::Stroke, cx, cy, w * 0.5, h * 0.5, rot, aa * 2.0, r, thick, Fill::solid(c));
+        self.sdf_frame(Mat::Stroke, cx, cy, w * 0.5, h * 0.5, rot, aa * 2.0, r, thick, Fill::solid(c), r.max(thick) + aa * 2.0);
     }
 
     pub fn circle(&mut self, cx: f32, cy: f32, r: f32, fill: impl Into<Fill>) {
