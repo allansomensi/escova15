@@ -1,6 +1,9 @@
 //! Text rendering with the game fonts: Playfair Display for titles and numbers that matter,
 //! Source Sans 3 for the interface. Optional soft shadow and letter spacing.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+
 use macroquad::prelude::*;
 
 use super::Gfx;
@@ -16,6 +19,10 @@ pub struct Fonts {
     pub bold: Font,
     /// Source Sans 3 Regular.
     pub regular: Font,
+    /// Glyphs each font has been asked for: (style, char, pixel size).
+    seen: RefCell<HashSet<(u8, char, u16)>>,
+    /// Fonts whose glyph atlas may have grown since they last drew (one bit per style).
+    stale: Cell<u8>,
 }
 
 impl Fonts {
@@ -31,6 +38,35 @@ impl Fonts {
             black: f(include_bytes!("../../../../assets/fonts/SourceSans3_700Bold.ttf")),
             bold: f(include_bytes!("../../../../assets/fonts/SourceSans3_600SemiBold.ttf")),
             regular: f(include_bytes!("../../../../assets/fonts/SourceSans3_400Regular.ttf")),
+            seen: RefCell::new(HashSet::new()),
+            stale: Cell::new(0),
+        }
+    }
+
+    /// Records the glyphs `s` needs at font size `fs`. A glyph the font hasn't drawn yet goes
+    /// into its atlas, which may then grow.
+    fn note(&self, style: Style, s: &str, fs: u16) {
+        // the size macroquad caches glyphs at
+        let px = (fs as f32 * macroquad::miniquad::window::dpi_scale()).ceil() as u16;
+        let mut seen = self.seen.borrow_mut();
+        let mut new = false;
+        for ch in s.chars() {
+            new |= seen.insert((style as u8, ch, px));
+        }
+        if new {
+            self.stale.set(self.stale.get() | 1 << style as u8);
+        }
+    }
+
+    /// Call before drawing text in `style`. When macroquad grows a font's atlas it deletes the
+    /// old texture at once, while text drawn earlier in the frame still waits in the batch to
+    /// be drawn with it: for one frame that text shows garbage, or whatever texture the driver
+    /// left bound (pieces of a card). So the batch is drawn first.
+    fn settle(&self, style: Style) {
+        let bit = 1 << style as u8;
+        if self.stale.get() & bit != 0 {
+            unsafe { get_internal_gl() }.flush();
+            self.stale.set(self.stale.get() & !bit);
         }
     }
 
@@ -186,6 +222,7 @@ pub fn measure(g: &Gfx, s: &str, size: f32, style: Style) -> f32 {
     }
     let pts = size * g.s;
     let (fs, sc) = quantize(pts);
+    g.fonts.note(style, s, fs);
     let d = measure_text(s, Some(g.fonts.get(style)), fs, sc);
     d.width / g.s
 }
@@ -226,6 +263,8 @@ pub fn draw(g: &mut Gfx, s: &str, x: f32, y: f32, o: &TextOpts) -> f32 {
     let pts = o.size * zoom * g.s;
     let (fs, sc) = quantize(pts);
     let font = g.fonts.get(o.style);
+    g.fonts.note(o.style, s, fs);
+    g.fonts.settle(o.style);
     let dims = measure_text(s, Some(font), fs, sc);
     let tracking = if o.rot == 0.0 { o.track * pts } else { 0.0 };
     let w = dims.width + tracking * s.chars().count().saturating_sub(1) as f32;

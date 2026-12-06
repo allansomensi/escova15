@@ -40,6 +40,10 @@ fn conf() -> Conf {
     }
 }
 
+/// Input layers a scene may stack itself (a dialog with a confirmation on top); overlays go
+/// above them.
+const SCENE_LAYERS: usize = 4;
+
 #[macroquad::main(conf)]
 async fn main() {
     // TLS for the online server (wss). `ring` keeps the Windows build free of a C/asm
@@ -77,10 +81,10 @@ async fn main() {
         clear_background(Color::new(0.07, 0.055, 0.045, 1.0));
         // the transition blocks input underneath it
         if fade.t.is_some() {
-            for _ in 0..c.overlays.len() + 2 {
+            for _ in 0..c.overlays.len() + SCENE_LAYERS + 2 {
                 c.ui.push_layer();
             }
-            for _ in 0..c.overlays.len() + 2 {
+            for _ in 0..c.overlays.len() + SCENE_LAYERS + 2 {
                 c.ui.pop_layer();
             }
         }
@@ -89,6 +93,12 @@ async fn main() {
         // overlays: each one is a modal layer above the previous
         let list = std::mem::take(&mut c.overlays);
         let n = list.len();
+        // above the scene's own dialogs (the match's pause menu), which would otherwise share
+        // the overlay's layer and take clicks through it
+        let base = if n > 0 { SCENE_LAYERS } else { 0 };
+        for _ in 0..base {
+            c.ui.push_layer();
+        }
         let mut keep = Vec::with_capacity(n);
         for mut o in list {
             c.ui.push_layer();
@@ -96,7 +106,7 @@ async fn main() {
                 keep.push(o);
             }
         }
-        for _ in 0..n {
+        for _ in 0..n + base {
             c.ui.pop_layer();
         }
         keep.append(&mut c.overlays);
