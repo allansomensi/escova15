@@ -34,11 +34,9 @@ fn region_top(n: usize) -> f32 {
     SKY + (N - 1 - n) as f32 * BAND
 }
 
-/// Ground below the first region, so the first opponent is not at the very bottom.
-const FOOT: f32 = 300.0;
-
+/// The map ends with the first region, whose bottom edge is solid.
 fn map_h() -> f32 {
-    SKY + (N - 1) as f32 * BAND + REGION_H + FOOT
+    SKY + (N - 1) as f32 * BAND + REGION_H
 }
 
 fn ground(n: usize) -> Color {
@@ -88,6 +86,8 @@ pub struct JourneyPage {
     shown: [f32; N],
     /// The portrait walking from the last stage seen to the next: (from, to, start time).
     walk: Option<(f32, f32, f32)>,
+    /// The camera follows the walking portrait until the player scrolls.
+    follow: bool,
 }
 
 impl JourneyPage {
@@ -104,7 +104,7 @@ impl JourneyPage {
                 }
             }
         }
-        JourneyPage { t: 0.0, scroll: Scroll::new(), placed: false, glide: None, dots, shown: [0.0; N], walk: None }
+        JourneyPage { t: 0.0, scroll: Scroll::new(), placed: false, glide: None, dots, shown: [0.0; N], walk: None, follow: false }
     }
 
     /// Glides to the next opponent next time the page is drawn.
@@ -112,6 +112,7 @@ impl JourneyPage {
         self.placed = false;
         self.t = 0.0;
         self.shown = [0.0; N];
+        self.follow = false;
     }
 
     /// Where the player stands on the route (their next opponent, or the summit).
@@ -147,13 +148,39 @@ impl JourneyPage {
             if seen < target {
                 let from = route(seen.max(target.saturating_sub(3)));
                 self.walk = Some((from, here, 1.0));
+                self.follow = true;
+                self.scroll.off = self.focus(c, from);
                 c.save.journey.seen_stage = target as u16;
                 c.mark();
+            } else {
+                let to = self.focus(c, here);
+                let max = (map_h() * k - h).max(0.0);
+                self.scroll.off = to;
+                self.glide_to(c, here, Some((to + 520.0).min(max)));
             }
-            let to = self.focus(c, here);
-            let max = (map_h() * k - h).max(0.0);
-            self.scroll.off = to;
-            self.glide_to(c, here, Some((to + 520.0).min(max)));
+        }
+        // the portrait's walk, which the camera follows until the player takes over
+        let mut arrived = None;
+        let marker = match self.walk {
+            Some((from, to, t0)) => {
+                let dur = 0.9 + (to - from).min(2.0) * 0.6;
+                let p = ((self.t - t0) / dur).clamp(0.0, 1.0);
+                if p >= 1.0 {
+                    self.walk = None;
+                    self.follow = false;
+                    arrived = Some(to);
+                }
+                lerp(from, to, in_out_cubic(p))
+            }
+            None => here,
+        };
+        if self.follow {
+            if c.ui.inp.pressed || c.ui.inp.wheel != 0.0 {
+                self.follow = false;
+            } else {
+                self.scroll.off = self.focus(c, marker);
+                self.scroll.vel = 0.0;
+            }
         }
         // the page glides on its own until the player takes over
         if let Some(g) = &self.glide {
@@ -172,21 +199,12 @@ impl JourneyPage {
         let view = Rect::new(0.0, 0.0, w, h);
         self.scroll.update(&mut c.ui, view, map_h() * k, true);
         let off = self.scroll.off;
-        let marker = match self.walk {
-            Some((from, to, t0)) => {
-                let dur = 0.9 + (to - from).min(2.0) * 0.6;
-                let p = ((self.t - t0) / dur).clamp(0.0, 1.0);
-                if p >= 1.0 {
-                    // arrived: a burst of gold at the next opponent
-                    self.walk = None;
-                    let (x, y) = route_point(to);
-                    c.fx.sparks(x * k, y * k - off, 18, BRASS_HI, 0.8);
-                    c.sfx(escova_sound::Sfx::Claim);
-                }
-                lerp(from, to, in_out_cubic(p))
-            }
-            None => here,
-        };
+        if let Some(to) = arrived {
+            // arrived: a burst of gold at the next opponent
+            let (x, y) = route_point(to);
+            c.fx.sparks(x * k, y * k - off, 18, BRASS_HI, 0.8);
+            c.sfx(escova_sound::Sfx::Claim);
+        }
 
         c.g.push_alpha(a);
         self.ground(c, k, off);
@@ -201,7 +219,7 @@ impl JourneyPage {
 
         // fixed: the venue in view, the way back to the portrait, the bar and the stars
         self.venue_card(c, k, off);
-        self.jump_button(c, k, off, here);
+        self.jump_button(c, k, off, here, marker);
         let back = page_bar(c, tr("journey"));
         let total = c.save.journey.total_stars();
         let s = format!("{} / {}", total, JOURNEY.len() * 3);
@@ -398,7 +416,10 @@ impl JourneyPage {
             let id = hid(&("journey-stop", i));
             let hover = c.ui.smooth(id ^ 1, 0.0, 10.0);
             let r = base + if current { 6.0 + 2.0 * (self.t * 2.6).sin() } else { 0.0 } + hover * 3.0;
-            let resp = c.ui.interact(id, Rect::new(sx - r, sy - r, r * 2.0, r * 2.0 + 40.0), true);
+            // the name plate sits under the medallion (and its stars), the Play chip under that
+            let plate = sy + r + 16.0 + if cleared { 14.0 } else { 0.0 };
+            let bottom = if current { plate + 58.0 } else { plate + 12.0 };
+            let resp = c.ui.interact(id, Rect::new(sx - r.max(56.0), sy - r, r.max(56.0) * 2.0, bottom - (sy - r)), true);
             c.ui.smooth(id ^ 1, resp.hover_t, 10.0);
             // light and shadow on the landing
             c.g.soft_rect(sx - r * 1.1, sy + r * 0.55, r * 2.2, r * 0.7, r * 0.35, 10.0, hexa(0x000000, 0.45));
@@ -420,14 +441,13 @@ impl JourneyPage {
                 c.art.draw_fit(&mut c.g, Art::Icon(Icon::Crown), sx, sy - r - 10.0, 26.0, if unlocked { BRASS_HI } else { hex(0x6a5e50) });
             }
             // stars won, then the name on a small plate
-            let mut ly = sy + r + 16.0;
+            let ly = plate;
             if cleared {
                 let stars = c.save.journey.stars[i];
                 for s in 0..3 {
                     let dx = (s as f32 - 1.0) * 20.0;
                     widgets::star(c, sx + dx, sy + r + 4.0 - if s == 1 { 3.0 } else { 0.0 }, 20.0, (s as u8) < stars);
                 }
-                ly += 14.0;
             }
             if unlocked {
                 let fs = 15.0;
@@ -523,7 +543,7 @@ impl JourneyPage {
         c.g.text(data::venue_place(v), r.x + 24.0, r.y + 90.0, TextOpts::body(16.0, TEXT_DIM).style(Style::Italic).left());
         // the story of this stop of the game's history
         if widgets::button(c, ("journey-story", v), Rect::new(r.x + r.w - 76.0, r.y + 20.0, 56.0, 56.0), Btn::new("").icon(Icon::Book).size(20.0)) {
-            c.push(Overlay::info(&name, data::venue_lore(v)));
+            c.push(Overlay::info(&name, &format!("# {}\n\n{}", data::venue_place(v), data::venue_lore(v))));
         }
         let my = r.y + r.h - 40.0;
         widgets::separator(&mut c.g, r.x + 20.0, my - 30.0, r.w - 40.0);
@@ -567,9 +587,11 @@ impl JourneyPage {
     }
 
     /// When the portrait is out of view, a button brings it back.
-    fn jump_button(&mut self, c: &mut Ctx, k: f32, off: f32, here: f32) {
+    /// Brings the portrait back into view when it is off-screen. `marker` is where the
+    /// portrait stands now (it may still be walking to `here`).
+    fn jump_button(&mut self, c: &mut Ctx, k: f32, off: f32, here: f32, marker: f32) {
         let (w, h) = (c.g.w, c.g.h);
-        let y = route_point(here).1 * k - off;
+        let y = route_point(marker).1 * k - off;
         let below = y > h - 40.0;
         if (TOP..h - 40.0).contains(&y) || self.glide.is_some() {
             return;

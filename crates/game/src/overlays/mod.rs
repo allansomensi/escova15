@@ -330,11 +330,7 @@ impl InfoView {
     fn update(&mut self, c: &mut Ctx) -> bool {
         self.t += c.g.dt;
         let w = 860.0;
-        let h = (c.g.h - 120.0).min(760.0);
-        let (r, close) = widgets::modal(c, "info", w, h, &self.title, self.t);
-        widgets::modal_begin(c, self.t);
-        let view = Rect::new(r.x, r.y + 4.0, r.w, r.h - 6.0);
-        widgets::sheet(&mut c.g, view, 10.0);
+        // the sheet inside the modal is `w - 64` wide; the text keeps 35 on each side
         let mut lines: Vec<String> = vec![];
         for para in self.text.split('\n') {
             if para.trim().is_empty() {
@@ -342,11 +338,17 @@ impl InfoView {
             } else if para.starts_with('#') {
                 lines.push(para.to_string());
             } else {
-                lines.extend(c.g.wrap(para, 20.0, Style::Regular, view.w - 70.0));
+                lines.extend(c.g.wrap(para, 20.0, Style::Regular, w - 64.0 - 70.0));
             }
         }
         let lh = 29.0;
         let content = lines.len() as f32 * lh + 50.0;
+        // as tall as the text needs (a short note gets a short sheet), up to the screen
+        let h = (content + 130.0).clamp(320.0, (c.g.h - 120.0).min(760.0));
+        let (r, close) = widgets::modal(c, "info", w, h, &self.title, self.t);
+        widgets::modal_begin(c, self.t);
+        let view = Rect::new(r.x, r.y + 4.0, r.w, r.h - 6.0);
+        widgets::sheet(&mut c.g, view, 10.0);
         self.scroll.update(&mut c.ui, view, content, true);
         c.g.push_clip(view.x, view.y + 8.0, view.w, view.h - 16.0);
         for (i, l) in lines.iter().enumerate() {

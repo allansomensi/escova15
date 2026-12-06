@@ -746,12 +746,14 @@ impl Scene {
     }
 
     /// The finished document: defs, the faded mask, layers in order, the edge drift towards
-    /// the region's ground colour.
+    /// the region's ground colour. The first region is the foot of the map: nothing lies
+    /// below it, so its bottom edge stays solid.
     fn finish(mut self) -> String {
         let g = GROUND[self.n as usize];
         let e = OVERLAP;
+        let foot = self.n == 0;
         let fade_top = self.lin((0.0, 0.0), (0.0, e), &[(0.0, "#000", 1.0), (1.0, "#fff", 1.0)]);
-        let fade_bot = self.lin((0.0, H - e), (0.0, H), &[(0.0, "#fff", 1.0), (1.0, "#000", 1.0)]);
+        let fade_bot = if foot { "#fff".to_string() } else { self.lin((0.0, H - e), (0.0, H), &[(0.0, "#fff", 1.0), (1.0, "#000", 1.0)]) };
         let band = e * 2.0;
         let drift_top = self.lin((0.0, 0.0), (0.0, band), &[(0.0, g, 0.92), (0.45, g, 0.45), (1.0, g, 0.0)]);
         let drift_bot = self.lin((0.0, H - band), (0.0, H), &[(0.0, g, 0.0), (0.55, g, 0.45), (1.0, g, 0.92)]);
@@ -775,7 +777,9 @@ impl Scene {
         }
         body += &self.air;
         body += &rect(0.0, 0.0, W, band, &drift_top);
-        body += &rect(0.0, H - band, W, band, &drift_bot);
+        if !foot {
+            body += &rect(0.0, H - band, W, band, &drift_bot);
+        }
         body += "</g>";
         doc(W as u32, H as u32, &body)
     }
@@ -5040,8 +5044,11 @@ mod tests {
             let pm = render(&svg, w, h);
             let alpha = |x: u32, y: u32| pm.pixel(x, y).map_or(0, |p| p.alpha());
             assert!((0..w).all(|x| alpha(x, h / 2) == 255), "{name}: the middle row is not opaque");
-            for y in [0, h - 1] {
-                assert!(alpha(0, y) < 16, "{name}: corner at row {y} is not faded");
+            assert!(alpha(0, 0) < 16, "{name}: the top corner is not faded");
+            if n == 0 {
+                assert!((0..w).all(|x| alpha(x, h - 1) == 255), "{name}: the foot of the map is not solid");
+            } else {
+                assert!(alpha(0, h - 1) < 16, "{name}: the bottom corner is not faded");
             }
         }
     }
