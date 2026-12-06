@@ -217,3 +217,18 @@ void main() {
     gl_FragColor = vec4(tex.rgb * v_color.rgb, tex.a * v_color.a * a);
 }
 "#;
+
+/// Texture tinted by the vertex color and drained of its colour by prm.x (0 = as is, 1 = grey):
+/// the Journey's venues that are not open yet.
+pub const TINTED: &str = r#"#version 100
+precision mediump float;
+varying lowp vec4 v_color;
+varying highp vec2 v_uv;
+varying highp vec4 v_prm;
+uniform sampler2D Texture;
+void main() {
+    vec4 tex = texture2D(Texture, v_uv);
+    float l = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
+    gl_FragColor = vec4(mix(tex.rgb, vec3(l), v_prm.x) * v_color.rgb, tex.a * v_color.a);
+}
+"#;

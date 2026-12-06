@@ -130,6 +130,10 @@ fn main() {
     if all || group == "logo" {
         sheet("logo", vec![("logo".into(), logo())], &out, cell.max(800), &opt, 0.36);
     }
+    if group == "clouds" {
+        let clouds = (0..escova_art::journey::CLOUDS).flat_map(|i| [(format!("cloud {i}"), escova_art::journey::cloud(i, false)), (format!("soft {i}"), escova_art::journey::cloud(i, true))]).collect();
+        sheet("journey_clouds", clouds, &out, 320, &opt, escova_art::journey::CLOUD_H / escova_art::journey::CLOUD_W);
+    }
     if all || group == "journey" {
         journey(&out, &opt);
     }

@@ -1,10 +1,12 @@
 //! The Journey: a map that climbs through the ten venues, from a corner café in Naples in the
 //! morning light to the royal palace of Caserta under the night sky. Every venue is an
 //! illustrated region of the map; its four opponents wait along the path, and the player's
-//! portrait stands at the next one. Venues not yet open lie under the fog, and fireworks
-//! burst above the summit.
+//! portrait stands at the next one. Between two venues the road climbs through a mist of
+//! cloud, from one era into the next; the venues not yet open sink into a cold night behind a
+//! bank of cloud that parts when they open. Out-of-focus clouds drift in front of the map and
+//! pass faster than it as it scrolls, and fireworks burst above the summit.
 
-use escova_art::journey::{self as map, GROUND, OVERLAP, REGION_H, REGION_W, STOP_T};
+use escova_art::journey::{self as map, CLOUDS, CLOUD_H, CLOUD_W, GROUND, OVERLAP, REGION_H, REGION_W, STOP_T};
 use escova_art::Icon;
 use escova_core::protocol::Look;
 use macroquad::prelude::*;
@@ -42,6 +44,35 @@ fn map_h() -> f32 {
 fn ground(n: usize) -> Color {
     hex(u32::from_str_radix(GROUND[n.min(N - 1)].trim_start_matches('#'), 16).unwrap_or(0x120d0a))
 }
+
+/// The light of each venue's hour on the clouds over it (multiplies the white cloud art).
+const LIGHT: [u32; N] = [0xfff6ea, 0xf4f8ff, 0xffeed2, 0xffd6cc, 0xcfc4ea, 0xa6bcde, 0xb0bad9, 0x8290bc, 0x8c85b2, 0x7c7090];
+
+fn light(n: usize) -> Color {
+    hex(LIGHT[n.min(N - 1)])
+}
+
+/// Map height of the seam between venue `n` and the one above it: the middle of their overlap.
+fn seam_y(n: usize) -> f32 {
+    region_top(n) + OVERLAP * 0.5
+}
+
+/// `c` in the light `t` (multiplied).
+fn dim(c: Color, t: Color) -> Color {
+    Color::new(c.r * t.r, c.g * t.g, c.b * t.b, c.a)
+}
+
+/// The clouds on each side of the road at a seam, back to front: height above the seam (map
+/// units, up is negative), width, how far the near edge keeps from the road, shape.
+const PUFFS: [(f32, f32, f32, u8); 3] = [(-70.0, 430.0, 330.0, 0), (5.0, 480.0, 140.0, 1), (90.0, 380.0, 290.0, 2)];
+
+/// The bank of cloud closing the road at the edge of the open venues: offset from the road,
+/// height above the seam, width, shape.
+const BANK: [(f32, f32, f32, u8); 3] = [(-180.0, -35.0, 460.0, 1), (190.0, -50.0, 440.0, 3), (0.0, 35.0, 520.0, 0)];
+
+/// How much nearer than the map the out-of-focus clouds in front are: they move this much
+/// faster as it scrolls.
+const NEAR: f32 = 1.35;
 
 const SKY_TOP: u32 = 0x05040b;
 const SKY_LOW: u32 = 0x0f0c14;
@@ -88,6 +119,9 @@ pub struct JourneyPage {
     walk: Option<(f32, f32, f32)>,
     /// The camera follows the walking portrait until the player scrolls.
     follow: bool,
+    /// Map height of the edge of the open venues (eased as it moves up); above it the map
+    /// sinks into the dark.
+    frontier: f32,
 }
 
 impl JourneyPage {
@@ -104,7 +138,7 @@ impl JourneyPage {
                 }
             }
         }
-        JourneyPage { t: 0.0, scroll: Scroll::new(), placed: false, glide: None, dots, shown: [0.0; N], walk: None, follow: false }
+        JourneyPage { t: 0.0, scroll: Scroll::new(), placed: false, glide: None, dots, shown: [0.0; N], walk: None, follow: false, frontier: -1e4 }
     }
 
     /// Glides to the next opponent next time the page is drawn.
@@ -206,15 +240,23 @@ impl JourneyPage {
             c.sfx(escova_sound::Sfx::Claim);
         }
 
+        // the edge of the open venues: it lifts as the walking portrait enters a venue that
+        // just opened
+        let cur = (c.save.journey.venue() as usize).min(marker.max(0.0) as usize);
+        let edge = if cur + 1 >= N { region_top(N - 1) - SKY } else { seam_y(cur) };
+        self.frontier = c.ui.smooth(hid("journey-frontier"), edge, 1.6);
+
         c.g.push_alpha(a);
         self.ground(c, k, off);
         self.regions(c, k, off);
         self.sky(c, k, off);
-        self.fog(c, k, off, marker);
+        self.mist(c, k, off);
         self.trail(c, k, off, marker);
         let open = self.stops(c, k, off, marker);
         self.crest(c, k, off);
         self.portrait(c, k, off, marker);
+        self.near_clouds(c, k, off);
+        vignette(c);
         c.g.pop();
 
         // fixed: the venue in view, the way back to the portrait, the bar and the stars
@@ -235,26 +277,57 @@ impl JourneyPage {
         None
     }
 
-    /// The base colours behind the art: each region's own, blending across the overlaps.
+    /// The base colours behind the art: each region's own, blending across the overlaps, in
+    /// the light of [`JourneyPage::shade`].
     fn ground(&self, c: &mut Ctx, k: f32, off: f32) {
         let w = c.g.w;
         let h = c.g.h;
+        let lit = |y: f32, col: Color| dim(col, self.shade(y).0);
         for n in 0..N {
-            let top = region_top(n) * k - off;
-            if top > h || top + REGION_H * k < 0.0 {
+            let top = region_top(n);
+            let st = top * k - off;
+            if st > h || st + REGION_H * k < 0.0 {
                 continue;
             }
-            let solid_top = if n == N - 1 { top + OVERLAP * k } else { top };
-            c.g.rrect(-2.0, solid_top, w + 4.0, top + BAND * k - solid_top, 0.0, ground(n));
+            let solid = if n == N - 1 { top + OVERLAP } else { top };
+            let (y0, y1) = (solid * k - off, (top + BAND) * k - off);
+            c.g.rrect(-2.0, y0, w + 4.0, y1 - y0, 0.0, Fill::v(lit(solid, ground(n)), lit(top + BAND, ground(n))));
             let below = if n == 0 { ground(0) } else { ground(n - 1) };
-            c.g.rrect(-2.0, top + BAND * k, w + 4.0, OVERLAP * k + if n == 0 { h } else { 0.0 }, 0.0, Fill::v(ground(n), below));
+            let foot = if n == 0 { h } else { 0.0 };
+            c.g.rrect(-2.0, y1, w + 4.0, OVERLAP * k + foot, 0.0, Fill::v(lit(top + BAND, ground(n)), lit(top + REGION_H, below)));
         }
         // the sky above the summit
         let top9 = region_top(N - 1) * k - off;
         if top9 > 0.0 {
             c.g.rrect(-2.0, -off - 2.0, w + 4.0, top9 + off + 2.0, 0.0, Fill::v(hex(SKY_TOP), hex(SKY_LOW)));
-            c.g.rrect(-2.0, top9, w + 4.0, OVERLAP * k, 0.0, Fill::v(hex(SKY_LOW), ground(N - 1)));
+            c.g.rrect(-2.0, top9, w + 4.0, OVERLAP * k, 0.0, Fill::v(hex(SKY_LOW), lit(region_top(N - 1) + OVERLAP, ground(N - 1))));
         }
+    }
+
+    /// How deep map height `y` lies in the dark of the venues not yet open: 0 on this side of
+    /// the frontier, 1 a little past it.
+    fn dark(&self, y: f32) -> f32 {
+        smooth((self.frontier + 40.0 - y) / 400.0)
+    }
+
+    /// The light at map height `y`, as a tint and how much colour it drains (0..1): the open
+    /// venues as they are, the closed ones in a cold night that deepens toward the summit.
+    fn shade(&self, y: f32) -> (Color, f32) {
+        let d = self.dark(y);
+        let deep = smooth((self.frontier - 440.0 - y) / 2600.0);
+        let b = 1.0 - 0.72 * d - 0.1 * deep;
+        (Color::new(b * (1.0 - 0.14 * d), b * (1.0 - 0.08 * d), b, 1.0), 0.82 * d)
+    }
+
+    /// Where the road crosses map height `y` (x in map units).
+    fn road_x(&self, y: f32) -> f32 {
+        self.dots.iter().min_by(|a, b| (a.1 - y).abs().total_cmp(&(b.1 - y).abs())).map(|d| d.0).unwrap_or(REGION_W * 0.5)
+    }
+
+    /// How closed the road is at seam `s`: 1 while it is the edge of the open venues, easing
+    /// to 0 as that edge moves on.
+    fn bank(&self, s: usize) -> f32 {
+        smooth(1.0 - (seam_y(s) - self.frontier).abs() / 300.0)
     }
 
     /// The illustrated regions in view, with their neighbours readied.
@@ -279,7 +352,11 @@ impl JourneyPage {
                 self.shown[n] = self.t.max(0.001);
             }
             let fade = smooth((self.t - self.shown[n]) / 0.45);
-            c.g.image_rot(&tex, w * 0.5, top + rh * 0.5, w, rh, 0.0, alpha(WHITE, fade));
+            let me = &*self;
+            c.g.image_shaded(&tex, 0.0, top, w, rh, 24, |v| {
+                let (tint, drain) = me.shade(region_top(n) + v * REGION_H);
+                (alpha(tint, fade), drain)
+            });
         }
     }
 
@@ -335,58 +412,97 @@ impl JourneyPage {
         }
     }
 
-    /// Fog over the venues that are not open yet: a bank of cloud at the edge of what the
-    /// player has reached, and a veil above it.
-    fn fog(&self, c: &mut Ctx, k: f32, off: f32, marker: f32) {
-        // while the portrait walks into a venue that just opened, the fog lifts ahead of it
-        let cur = (c.save.journey.venue() as usize).min(marker.max(0.0) as usize);
-        let edge_map = c.ui.smooth(hid("journey-fog"), region_top(cur) + OVERLAP * 0.5, 2.5);
-        if cur + 1 >= N && edge_map <= region_top(N - 1) + OVERLAP {
-            return;
-        }
+    /// The mist between two venues: a haze across the map and clouds on both sides of the
+    /// road, which climbs through it from one era into the next. At the edge of the open
+    /// venues a bank of cloud closes the road; it parts when the next venue opens.
+    fn mist(&self, c: &mut Ctx, k: f32, off: f32) {
         let (w, h) = (c.g.w, c.g.h);
-        // the edge: the overlap between the current venue and the next
-        let edge = edge_map * k - off;
-        if edge > h + 120.0 {
-            // everything in view is still closed
-            c.g.rrect(-2.0, -2.0, w + 4.0, h + 4.0, 0.0, hexa(0x0a0806, 0.42));
-        } else if edge > -200.0 {
-            c.g.rrect(-2.0, -2.0, w + 4.0, (edge - 120.0).max(0.0) + 2.0, 0.0, hexa(0x0a0806, 0.42));
-            c.g.rrect(-2.0, edge - 120.0, w + 4.0, 240.0, 0.0, Fill::v(hexa(0x0a0806, 0.42), hexa(0x0a0806, 0.0)));
-            // the cloud bank, drifting
-            for i in 0..14u64 {
-                let drift = (self.t * (6.0 + 5.0 * hash01(i + 40)) + hash01(i) * w * 1.3) % (w * 1.3) - w * 0.15;
-                let y = edge + (hash01(i + 90) - 0.5) * 120.0;
-                let s = 220.0 + 200.0 * hash01(i + 60);
-                c.g.soft_rect(drift - s * 0.5, y - s * 0.22, s, s * 0.44, s * 0.22, s * 0.2, hexa(0xe6ddd0, 0.10 + 0.06 * hash01(i + 7)));
-            }
-        }
-        // mist drifting over the locked venues in view
-        for n in cur + 1..N {
-            let top = region_top(n) * k - off;
-            if top > h || top + REGION_H * k < 0.0 {
+        for s in 0..N - 1 {
+            let ys = seam_y(s);
+            let sy = ys * k - off;
+            if sy < -420.0 || sy > h + 420.0 {
                 continue;
             }
-            for i in 0..5u64 {
-                let seed = n as u64 * 17 + i;
-                let x = (self.t * (4.0 + 4.0 * hash01(seed + 3)) + hash01(seed) * w * 1.4) % (w * 1.4) - w * 0.2;
-                let y = top + (0.15 + 0.7 * hash01(seed + 1)) * REGION_H * k;
-                let s = 380.0 + 260.0 * hash01(seed + 2);
-                c.g.soft_rect(x - s * 0.5, y - s * 0.2, s, s * 0.4, s * 0.2, s * 0.25, hexa(0xd8d0c4, 0.07));
+            let sky = mix(light(s), light(s + 1), 0.5);
+            let lit = |y: f32| dim(sky, self.shade(y).0);
+            // the haze across the map, thickest over the road, where one era's paving gives way
+            // to the next
+            let hz = 220.0 * k;
+            let (above, below) = (lit(ys - 110.0), lit(ys + 110.0));
+            c.g.rrect(-2.0, sy - hz, w + 4.0, hz, 0.0, Fill::v(alpha(above, 0.0), alpha(above, 0.3)));
+            c.g.rrect(-2.0, sy, w + 4.0, hz, 0.0, Fill::v(alpha(below, 0.3), alpha(below, 0.0)));
+            let rx = self.road_x(ys) * k;
+            c.g.soft_rect(rx - 260.0 * k, sy - 60.0 * k, 520.0 * k, 120.0 * k, 60.0 * k, 110.0 * k, alpha(lit(ys), 0.55));
+            // the clouds, clear of the road
+            let ch = |cw: f32| cw * CLOUD_H / CLOUD_W;
+            for (i, &(dy, cw, clear, art)) in PUFFS.iter().enumerate() {
+                for (j, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+                    let seed = (s * 8 + i * 2 + j) as u64;
+                    let dy = dy + (hash01(seed) - 0.5) * 40.0;
+                    let cw = cw * (0.9 + 0.2 * hash01(seed + 7));
+                    let clear = clear + hash01(seed + 3) * 50.0;
+                    let sway = (self.t * 0.05 + hash01(seed + 5) * 6.0).sin() * 22.0;
+                    let x = self.road_x(ys + dy) + side * (clear + cw * 0.5) + sway;
+                    let shape = (art + s as u8 + j as u8) % CLOUDS;
+                    let depth = 0.88 + 0.12 * i as f32 / (PUFFS.len() - 1) as f32;
+                    c.art.draw(&mut c.g, Art::Cloud(shape, false), x * k, sy + dy * k, ch(cw) * k, alpha(dim(lit(ys + dy), Color::new(depth, depth, depth, 1.0)), 0.92));
+                }
+            }
+            // the bank over the road, lit from below by the open venue against the dark of the
+            // next; it parts to both sides as that venue opens
+            let shut = self.bank(s);
+            if shut > 0.0 {
+                let glow = lighten(light(s), 0.25);
+                c.g.glow(rx, sy + 40.0 * k, 820.0 * k, alpha(glow, 0.09 * shut));
+                for (i, &(dx, dy, cw, art)) in BANK.iter().enumerate() {
+                    let away = if dx == 0.0 { 0.0 } else { dx.signum() * (1.0 - shut) * 700.0 };
+                    let fade = if dx == 0.0 { shut * shut } else { shut };
+                    let sway = (self.t * 0.07 + i as f32 * 1.7).sin() * 16.0;
+                    let x = self.road_x(ys + dy) + dx + away + sway;
+                    c.art.draw(&mut c.g, Art::Cloud((art + s as u8) % CLOUDS, false), x * k, sy + dy * k, ch(cw) * k, alpha(lighten(light(s), 0.2), fade));
+                }
             }
         }
     }
 
-    /// The route walked so far: gilded dots along the path up to the portrait.
+    /// Out-of-focus clouds in front of the map at the sides of the view, by every seam: they
+    /// are nearer than the map, so they pass faster as it scrolls.
+    fn near_clouds(&self, c: &mut Ctx, k: f32, off: f32) {
+        let (w, h) = (c.g.w, c.g.h);
+        for s in 0..N - 1 {
+            let sy = seam_y(s) * k - off;
+            let py = h * 0.5 + (sy - h * 0.5) * NEAR;
+            if py < -500.0 || py > h + 500.0 {
+                continue;
+            }
+            let sky = dim(mix(light(s), light(s + 1), 0.5), self.shade(seam_y(s)).0);
+            for (j, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+                let seed = (s * 2 + j) as u64 + 900;
+                let cw = (900.0 + 200.0 * hash01(seed)) * k;
+                let sway = (self.t * 0.04 + hash01(seed + 1) * 6.0).sin() * 30.0 * k;
+                let x = if side < 0.0 { -cw * 0.16 } else { w + cw * 0.16 } + sway;
+                let y = py + (hash01(seed + 2) - 0.5) * 220.0 * k;
+                c.art.draw(&mut c.g, Art::Cloud(((s + j) % CLOUDS as usize) as u8, true), x, y, cw * CLOUD_H / CLOUD_W, alpha(sky, 0.5));
+            }
+        }
+    }
+
+    /// The route walked so far, gilded dots along the path up to the portrait, then the road
+    /// ahead in faint ones, up to the bank of cloud at the edge of the open venues.
     fn trail(&self, c: &mut Ctx, k: f32, off: f32, marker: f32) {
         let h = c.g.h;
         let r = (4.2 * k).clamp(2.6, 5.0);
         for (i, &(x, y, u)) in self.dots.iter().enumerate() {
-            if u > marker {
-                break;
-            }
             let (sx, sy) = (x * k, y * k - off);
             if sy < -10.0 || sy > h + 10.0 {
+                continue;
+            }
+            if u > marker {
+                let fade = 1.0 - smooth((self.frontier + 260.0 - y) / 180.0);
+                if fade > 0.01 {
+                    c.g.circle(sx, sy + 1.0, r * 0.7 + 1.2, hexa(0x1a120a, 0.3 * fade));
+                    c.g.circle(sx, sy, r * 0.7, hexa(0xfff4dc, 0.55 * fade));
+                }
                 continue;
             }
             let shimmer = 0.75 + 0.25 * (self.t * 3.0 - i as f32 * 0.35).sin();
@@ -407,6 +523,8 @@ impl JourneyPage {
             if sy < -120.0 || sy > h + 120.0 {
                 continue;
             }
+            // the stops of closed venues are only glimpsed in the dark
+            c.g.push_alpha(1.0 - 0.7 * self.dark(y));
             let boss = i % STAGES_PER_VENUE == STAGES_PER_VENUE - 1;
             let cleared = c.save.journey.cleared[i];
             let unlocked = i <= next || done;
@@ -472,6 +590,7 @@ impl JourneyPage {
                     c.toast(&msg, crate::ui::ToastKind::Info);
                 }
             }
+            c.g.pop();
         }
         open
     }
@@ -622,4 +741,15 @@ impl JourneyPage {
             c.g.pop();
         }
     }
+}
+
+/// A soft darkening at the sides and the foot of the view, which draws the eye to the road.
+fn vignette(c: &mut Ctx) {
+    let (w, h) = (c.g.w, c.g.h);
+    let dark = hexa(0x06040a, 0.34);
+    let clear = alpha(dark, 0.0);
+    let side = 230.0;
+    c.g.rrect(-2.0, -2.0, side, h + 4.0, 0.0, Fill::h(dark, clear));
+    c.g.rrect(w - side + 2.0, -2.0, side, h + 4.0, 0.0, Fill::h(clear, dark));
+    c.g.rrect(-2.0, h - 170.0, w + 4.0, 172.0, 0.0, Fill::v(clear, hexa(0x06040a, 0.3)));
 }

@@ -23,6 +23,13 @@ pub const REGION_H: f32 = 1600.0;
 /// by this much.
 pub const OVERLAP: f32 = 160.0;
 
+/// Whether an upright object standing (its base) at height `y` of a region would reach into a
+/// faded band, where it would show through the neighbouring region. Such objects are left
+/// out. At the top the band is wider: what stands there rises into it.
+pub(crate) fn in_seam(y: f32) -> bool {
+    !(OVERLAP + 90.0..=REGION_H - OVERLAP).contains(&y)
+}
+
 /// Where on the path (0 = bottom edge, 1 = top edge) the four stage stops sit.
 pub const STOP_T: [f32; 4] = [0.16, 0.38, 0.58, 0.78];
 
@@ -96,6 +103,57 @@ pub fn point(n: u8, t: f32) -> (f32, f32) {
 /// Where the venue's building stands in region `n`: (x, y, w, h), beside the path's last bend.
 pub fn venue_area(n: u8) -> (f32, f32, f32, f32) {
     if n.is_multiple_of(2) { (120.0, 170.0, 740.0, 620.0) } else { (REGION_W - 120.0 - 740.0, 170.0, 740.0, 620.0) }
+}
+
+/// Cloud art size (viewBox).
+pub const CLOUD_W: f32 = 640.0;
+pub const CLOUD_H: f32 = 280.0;
+/// Cloud shapes the game draws (see [`cloud`]).
+pub const CLOUDS: u8 = 4;
+
+/// A cumulus for the mist between two venues on the map, variant `i` of [`CLOUDS`]: billows
+/// over a flat base, lit from above in two tones, white and cool grey so the game can tint
+/// it with the light of each venue's hour. `soft` blurs it, for the out-of-focus clouds that
+/// pass in front of the map.
+pub fn cloud(i: u8, soft: bool) -> String {
+    use crate::kit::f;
+    let mut seed = 0x9e37_79b9u32.wrapping_mul(u32::from(i % CLOUDS) * 2 + 5) | 1;
+    let mut rnd = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        (seed >> 8) as f32 / 16_777_216.0
+    };
+    let base = 230.0;
+    // billows of mixed sizes, tallest around an off-centre crown, smaller ones on the flanks
+    let k = 8 + (i % 3) as usize;
+    let crown = 0.36 + 0.28 * rnd();
+    let bumps: Vec<(f32, f32, f32)> = (0..k)
+        .map(|j| {
+            let t = (j as f32 + 0.5 + (rnd() - 0.5) * 0.5) / k as f32;
+            let arch = (1.0 - ((t - crown) / 0.66).powi(2)).max(0.0);
+            let r = 26.0 + 78.0 * arch * (0.55 + 0.6 * rnd());
+            (70.0 + t * 500.0, base - r * 0.55 - 34.0 * arch * arch, r)
+        })
+        .collect();
+    let circles = |s: f32, dx: f32, dy: f32| -> String {
+        bumps.iter().map(|(x, y, r)| format!(r#"<circle cx="{}" cy="{}" r="{}"/>"#, f(x + dx * r), f(y + dy * r), f(r * s))).collect()
+    };
+    let x0 = bumps.iter().map(|b| b.0 - b.2 * 0.8).fold(f32::MAX, f32::min);
+    let x1 = bumps.iter().map(|b| b.0 + b.2 * 0.8).fold(f32::MIN, f32::max);
+    let blur = if soft { 14.0 } else { 2.2 };
+    let body = format!(
+        r##"<defs><linearGradient id="cs" gradientUnits="userSpaceOnUse" x1="0" y1="40" x2="0" y2="{base}"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#f3f4f8"/><stop offset=".82" stop-color="#d7dae7"/><stop offset="1" stop-color="#b4bad0"/></linearGradient><linearGradient id="cl" gradientUnits="userSpaceOnUse" x1="0" y1="30" x2="0" y2="{lit}"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient><filter id="cb" x="-15%" y="-30%" width="130%" height="160%"><feGaussianBlur stdDeviation="{blur}"/></filter></defs><g filter="url(#cb)"><g fill="url(#cs)">{body}<rect x="{rx}" y="{ry}" width="{rw}" height="56" rx="28"/></g><g fill="url(#cl)" opacity=".55">{lit_bumps}</g></g>"##,
+        base = f(base),
+        lit = f(base - 50.0),
+        blur = f(blur),
+        body = circles(1.0, 0.0, 0.0),
+        rx = f(x0),
+        ry = f(base - 56.0),
+        rw = f(x1 - x0),
+        lit_bumps = circles(0.8, -0.12, -0.18),
+    );
+    crate::doc(CLOUD_W as u32, CLOUD_H as u32, &body)
 }
 
 /// The illustrated region of venue `n` (0..10).

@@ -43,6 +43,7 @@ enum Mat {
     Backdrop,
     Felt,
     Masked,
+    Tinted,
 }
 
 /// Corner colors of a gradient fill: top-left, top-right, bottom-right, bottom-left.
@@ -97,6 +98,7 @@ pub struct Gfx {
     m_backdrop: Material,
     m_felt: Material,
     m_masked: Material,
+    m_tinted: Material,
     pub fonts: Fonts,
     clips: Vec<(f32, f32, f32, f32)>,
     /// Screen shake offset applied on top of everything (design units).
@@ -169,6 +171,7 @@ impl Gfx {
                 ],
             ),
             m_masked: load(shaders::MASKED, alpha_blend(), &[("Aa", UniformType::Float1), ("Round", UniformType::Float1)]),
+            m_tinted: load(shaders::TINTED, alpha_blend(), &[]),
             fonts,
             clips: vec![],
             shake: Vec2::ZERO,
@@ -279,6 +282,7 @@ impl Gfx {
             Mat::Backdrop => gl_use_material(&self.m_backdrop),
             Mat::Felt => gl_use_material(&self.m_felt),
             Mat::Masked => gl_use_material(&self.m_masked),
+            Mat::Tinted => gl_use_material(&self.m_tinted),
         }
     }
 
@@ -427,6 +431,35 @@ impl Gfx {
             alpha(tint, self.cur.alpha),
             DrawTextureParams { dest_size: Some(vec2(pw, ph)), rotation: rot, ..Default::default() },
         );
+    }
+
+    /// A texture filling the box at (x, y), `w` × `h`, cut into `rows` horizontal strips shaded
+    /// one by one: `shade(v)` gives the tint and how much colour to drain (0..1) at height `v`
+    /// of the texture (0 = top, 1 = bottom), blended smoothly between strips.
+    #[allow(clippy::too_many_arguments)]
+    pub fn image_shaded(&mut self, tex: &Texture2D, x: f32, y: f32, w: f32, h: f32, rows: usize, shade: impl Fn(f32) -> (Color, f32)) {
+        if self.cur.alpha <= 0.002 {
+            return;
+        }
+        let (a, b) = (self.pt(x, y), self.pt(x + w, y + h));
+        let rows = rows.max(1);
+        let mut top = shade(0.0);
+        for i in 0..rows {
+            let (v0, v1) = (i as f32 / rows as f32, (i + 1) as f32 / rows as f32);
+            let bottom = shade(v1);
+            let (y0, y1) = (a.y + (b.y - a.y) * v0, a.y + (b.y - a.y) * v1);
+            let (ct, cb) = (self.col(top.0), self.col(bottom.0));
+            let (nt, nb) = (vec4(top.1, 0.0, 0.0, 0.0), vec4(bottom.1, 0.0, 0.0, 0.0));
+            let v = [
+                Vertex { position: vec3(a.x, y0, 0.0), uv: vec2(0.0, v0), color: ct, normal: nt },
+                Vertex { position: vec3(b.x, y0, 0.0), uv: vec2(1.0, v0), color: ct, normal: nt },
+                Vertex { position: vec3(b.x, y1, 0.0), uv: vec2(1.0, v1), color: cb, normal: nb },
+                Vertex { position: vec3(a.x, y1, 0.0), uv: vec2(0.0, v1), color: cb, normal: nb },
+            ];
+            self.emit(Mat::Tinted, Some(tex), &v);
+            top = bottom;
+        }
+        self.use_mat(Mat::Default);
     }
 
     /// A card-shaped textured quad: rounded corners, border, edge shading.

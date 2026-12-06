@@ -16,7 +16,7 @@
 use std::f32::consts::TAU;
 use std::fmt::Write;
 
-use super::{bezier, path, path_d, point, venue_area, GROUND, OVERLAP, REGION_H, REGION_W, STOP_T};
+use super::{bezier, in_seam, path, path_d, point, venue_area, GROUND, OVERLAP, REGION_H, REGION_W, STOP_T};
 use crate::doc;
 use crate::kit::f;
 use crate::leagues::mix;
@@ -671,13 +671,20 @@ impl Scene {
         id
     }
 
-    /// Adds an upright object whose base sits at `y`.
+    /// Adds an upright object whose base sits at `y` (left out in the faded bands, see
+    /// [`in_seam`]).
     fn put(&mut self, y: f32, s: String) {
-        self.items.push((y, s));
+        if !in_seam(y) {
+            self.items.push((y, s));
+        }
     }
 
-    /// Hard shadow cast on the ground by a footprint raised to height `h`.
+    /// Hard shadow cast on the ground by a footprint raised to height `h` (none for an object
+    /// left out of the faded bands).
     fn cast(&mut self, foot: &[P], h: f32) {
+        if in_seam(foot.iter().map(|p| p.1).fold(f32::MIN, f32::max)) {
+            return;
+        }
         let (sx, sy) = self.light.shadow;
         let mut pts = foot.to_vec();
         pts.extend(foot.iter().map(|p| (p.0 + sx * h, p.1 + sy * h)));
@@ -686,6 +693,9 @@ impl Scene {
 
     /// Soft round shadow on the ground (trees, lamps, small props).
     fn blot(&mut self, c: P, rx: f32, ry: f32) {
+        if in_seam(c.1) {
+            return;
+        }
         let g = self.soft_shadow.clone();
         self.soft += &ell(c, rx, ry, &g);
     }

@@ -217,6 +217,8 @@ pub enum Art {
     Venue(u8),
     /// A venue's illustrated region of the Journey map.
     Region(u8),
+    /// A cloud of the mist between the Journey's venues, crisp or out of focus.
+    Cloud(u8, bool),
     Frame(u16),
     Avatar(u16),
     Back(u16),
@@ -237,6 +239,7 @@ impl Art {
             Art::League(t) => escova_art::league(t),
             Art::Venue(n) => escova_art::venue(n),
             Art::Region(n) => escova_art::journey_region(n),
+            Art::Cloud(i, soft) => escova_art::journey::cloud(i, soft),
             Art::Frame(f) => escova_art::frame(f),
             Art::Avatar(a) => escova_art::avatar(a),
             Art::Back(b) => escova_art::card_back(b),
@@ -250,6 +253,7 @@ impl Art {
             Art::Icon(_) | Art::Coin | Art::League(_) | Art::Venue(_) | Art::Frame(_) | Art::Avatar(_) => 1.0,
             Art::Flag(_) => 1.5,
             Art::Region(_) => escova_art::journey::REGION_W / escova_art::journey::REGION_H,
+            Art::Cloud(..) => escova_art::journey::CLOUD_W / escova_art::journey::CLOUD_H,
             Art::Back(_) => 0.64,
             Art::Logo => 1000.0 / 360.0,
         }

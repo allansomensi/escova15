@@ -8,7 +8,7 @@
 //! then every upright object (buildings, trees, lamps) sorted from the back to the front in a
 //! [`Layer`], and finally the faded top and bottom edges.
 
-use super::{path, path_d, GROUND, OVERLAP, REGION_H, REGION_W, STOP_T};
+use super::{in_seam, path, path_d, GROUND, OVERLAP, REGION_H, REGION_W, STOP_T};
 use crate::doc;
 use crate::kit::{f, poly, star};
 use crate::leagues::{crown_detail, crown_paths, crown_velvet, cubic, mix, GOLD};
@@ -296,8 +296,11 @@ impl Track {
 struct Layer(Vec<(f32, String)>);
 
 impl Layer {
+    /// Adds an object standing at `y` (left out in the faded bands, see [`in_seam`]).
     fn put(&mut self, y: f32, s: String) {
-        self.0.push((y, s));
+        if !in_seam(y) {
+            self.0.push((y, s));
+        }
     }
 
     fn draw(mut self) -> String {
