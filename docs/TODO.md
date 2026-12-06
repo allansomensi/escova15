@@ -17,3 +17,8 @@ Planned work, in no particular order.
 
 ## Look and feel
 - **Full UI/UX audit of the whole game**: make every screen livelier and animated (transitions, idle motion, parallax, the Journey and the home screen first). The game must be really beautiful.
+
+## Audits
+- **Security audit of the whole project**: server (WebSocket input, rate limits, accounts and tokens, room codes, persistence), client (save files, network handling), dependencies (`cargo audit`), CI and release secrets.
+- **Optimization and performance audit**: CPU and GPU cost per frame on every screen, texture and art cache use, memory, load times, server tick and match cost, with measurements before and after.
+- **Bug-hunting audit of every kind**: rules and scoring (2, 3 and 4 players), online edge cases (disconnects, reconnects, forfeits, timeouts), UI states, saves and progress, localization, window sizes and DPI.
