@@ -52,8 +52,7 @@ struct Page {
 
 impl Page {
     fn new() -> Page {
-        let tex = Texture2D::from_rgba8(PAGE, PAGE, &vec![0; PAGE as usize * PAGE as usize * 4]);
-        tex.set_filter(FilterMode::Linear);
+        let tex = crate::assets::texture_plain(PAGE, PAGE, &vec![0; PAGE as usize * PAGE as usize * 4]);
         Page { tex, shelves: vec![], bottom: 0 }
     }
 
@@ -113,7 +112,9 @@ impl Fonts {
     pub fn begin_frame(&mut self) {
         let a = self.atlas.get_mut();
         if a.pages.len() > MAX_PAGES {
-            a.pages.truncate(1);
+            for p in a.pages.drain(1..) {
+                crate::assets::release_texture(p.tex);
+            }
             a.pages[0].shelves.clear();
             a.pages[0].bottom = 0;
             for g in a.glyphs.values_mut() {

@@ -55,9 +55,50 @@ const CARD_FILES: [&[u8]; 40] = [
     include_bytes!("../../../assets/cards/clubs_10.jpg"),
 ];
 
+/// Textures the game is done with, shrunk to one texel and kept for reuse: no texture is ever
+/// deleted. miniquad remembers which texture each slot has bound and does not forget a deleted
+/// one; drivers hand the deleted name to the next texture created, which miniquad then takes
+/// for already bound. Its pixels went into the wrong texture and it drew from another for a
+/// frame: the screen flickered whenever art was redrawn at a new size (full screen at another
+/// resolution, a dialog zooming in).
+mod pool {
+    use std::cell::RefCell;
+
+    use macroquad::miniquad::{FilterMode as MqFilter, MipmapFilterMode};
+    use macroquad::prelude::*;
+
+    thread_local! {
+        static FREE: RefCell<Vec<Texture2D>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// A `w`×`h` texture holding `rgba`, linear-filtered without mipmaps.
+    pub fn take(w: u16, h: u16, rgba: &[u8]) -> Texture2D {
+        let Some(t) = FREE.with(|f| f.borrow_mut().pop()) else {
+            let t = Texture2D::from_rgba8(w, h, rgba);
+            t.set_filter(FilterMode::Linear);
+            return t;
+        };
+        let id = t.raw_miniquad_id();
+        let ctx = unsafe { get_internal_gl() }.quad_context;
+        ctx.texture_resize(id, u32::from(w), u32::from(h), Some(rgba));
+        ctx.texture_set_min_filter(id, MqFilter::Linear, MipmapFilterMode::None);
+        ctx.texture_set_mag_filter(id, MqFilter::Linear);
+        t
+    }
+
+    /// Hands a texture back. Call it only at the start of a frame, before it may be drawn.
+    pub fn give(t: Texture2D) {
+        let ctx = unsafe { get_internal_gl() }.quad_context;
+        ctx.texture_resize(t.raw_miniquad_id(), 1, 1, Some(&[0; 4]));
+        FREE.with(|f| f.borrow_mut().push(t));
+    }
+}
+
+pub use pool::{give as release_texture, take as texture_plain};
+
 /// Creates a mipmapped, trilinear-filtered texture from RGBA pixels.
 pub fn texture_rgba(w: u32, h: u32, rgba: &[u8]) -> Texture2D {
-    let t = Texture2D::from_rgba8(w as u16, h as u16, rgba);
+    let t = pool::take(w as u16, h as u16, rgba);
     let id = t.raw_miniquad_id();
     let ctx = unsafe { get_internal_gl() }.quad_context;
     ctx.texture_generate_mipmaps(id);
@@ -129,7 +170,9 @@ impl CardTextures {
     pub fn poll(&mut self, budget: usize) {
         for _ in 0..budget {
             let Ok(d) = self.rx.try_recv() else { break };
-            self.faces[d.slot] = Some(texture_rgba(d.w, d.h, &d.rgba));
+            if let Some(old) = self.faces[d.slot].replace(texture_rgba(d.w, d.h, &d.rgba)) {
+                pool::give(old);
+            }
             self.loaded += 1;
         }
     }
@@ -382,7 +425,13 @@ impl ArtCache {
         self.frame += 1;
         if self.frame.is_multiple_of(30) {
             let now = self.frame;
-            self.map.retain(|art, e| !art.expires() || now - e.used < 90 || e.pending > 0);
+            self.map.retain(|art, e| {
+                let keep = !art.expires() || now - e.used < 90 || e.pending > 0;
+                if !keep && let Some(t) = e.tex.take() {
+                    pool::give(t);
+                }
+                keep
+            });
         }
         let mut pixels = 0;
         for _ in 0..budget {
@@ -395,7 +444,9 @@ impl ArtCache {
             let used = self.frame;
             let e = self.map.entry(r.art).or_insert(Entry { tex: None, px: 0, pending: 0, used });
             if r.px >= e.px {
-                e.tex = Some(texture_rgba(r.w, r.h, &r.rgba));
+                if let Some(old) = e.tex.replace(texture_rgba(r.w, r.h, &r.rgba)) {
+                    pool::give(old);
+                }
                 e.px = r.px;
             }
             if e.pending <= r.px {
