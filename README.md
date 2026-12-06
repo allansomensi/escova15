@@ -9,14 +9,17 @@ runs on Linux and macOS.
 
 ## The game
 
-- **Journey**: ten venues, from the Corner Café to the Hall of Masters, with four opponents
-  each. Every match has three objectives (win, a number of escovas, a winning margin), and
-  each objective is worth a star. Stars pay coin milestones in every venue, and finishing a
-  venue opens the next one, with its own table.
+- **Journey**: an illustrated map that climbs through ten venues and the history of the game,
+  from a corner café in 1880s Naples, through the emigrants' ports, the vineyards of southern
+  Brazil, Rio, Buenos Aires and the great salons, up to the royal palace of Caserta. Each venue
+  has four opponents along the path. Every match has three objectives (win, a number of
+  escovas, a winning margin), and each objective is worth a star. Stars pay coin milestones in
+  every venue, and finishing a venue opens the next one, with its own table.
 - **Quick match**: play the computer at four levels (Easy, Medium, Hard, Master), 1 vs 1 or
   2 vs 2, to 11, 16, 21 or 31 points, with or without the point for most sevens.
 - **Online**: Ranked 1 vs 1 with a rating and seven leagues named after the deck (Clubs,
-  Cups, Swords, Coins, Knight, King, Settebello); 2 vs 2 with a partner; private rooms with a
+  Cups, Swords, Coins, Knight, King, Settebello), laid out as a staircase with what each one
+  pays and unlocks; 2 vs 2 with a partner; private rooms with a
   five-letter code, where the computer can fill empty seats. Players talk with quick-chat
   phrases only.
 - **Tutorial**: a short guided first hand teaches the rules.
@@ -42,7 +45,7 @@ The interface is in English, Brazilian Portuguese and Spanish.
 | Crate | What it is |
 |---|---|
 | `crates/core` (`escova-core`) | Cards, rules, scoring, the authoritative match engine, the four-level AI, the online protocol and the rating system. |
-| `crates/art` (`escova-art`) | All vector art as SVG generated in Rust: line icons, coin, logo, app icon, league medallions, venue emblems, avatars, avatar frames, card backs, flags. |
+| `crates/art` (`escova-art`) | All vector art as SVG generated in Rust: line icons, coin, logo, app icon, league medallions, venue emblems, the Journey's illustrated map, avatars, avatar frames, card backs, flags. |
 | `crates/sound` (`escova-sound`) | Synthesized sound effects and music. |
 | `crates/game` (`escova15`) | The game client (macroquad): rendering kit, UI kit, scenes, saves, online client. |
 | `crates/server` (`escova-server`) | The online server (axum + WebSocket): accounts, matchmaking, rooms, ranking, Postgres or file persistence. |
