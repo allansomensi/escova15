@@ -215,10 +215,8 @@ pub enum Art {
     Flag([u8; 2]),
     League(u8),
     Venue(u8),
-    /// A venue's building on the Journey map.
-    Scene(u8),
-    /// The landscape behind a venue on the Journey map.
-    Land(u8),
+    /// A venue's illustrated region of the Journey map.
+    Region(u8),
     Frame(u16),
     Avatar(u16),
     Back(u16),
@@ -238,8 +236,7 @@ impl Art {
             Art::Flag(c) => escova_art::flag(std::str::from_utf8(&c).ok()?)?,
             Art::League(t) => escova_art::league(t),
             Art::Venue(n) => escova_art::venue(n),
-            Art::Scene(n) => escova_art::journey_scene(n),
-            Art::Land(n) => escova_art::journey_land(n),
+            Art::Region(n) => escova_art::journey_region(n),
             Art::Frame(f) => escova_art::frame(f),
             Art::Avatar(a) => escova_art::avatar(a),
             Art::Back(b) => escova_art::card_back(b),
@@ -252,8 +249,7 @@ impl Art {
         match self {
             Art::Icon(_) | Art::Coin | Art::League(_) | Art::Venue(_) | Art::Frame(_) | Art::Avatar(_) => 1.0,
             Art::Flag(_) => 1.5,
-            Art::Scene(_) => escova_art::journey::SCENE_W as f32 / escova_art::journey::SCENE_H as f32,
-            Art::Land(_) => escova_art::journey::LAND_W as f32 / escova_art::journey::LAND_H as f32,
+            Art::Region(_) => escova_art::journey::REGION_W / escova_art::journey::REGION_H,
             Art::Back(_) => 0.64,
             Art::Logo => 1000.0 / 360.0,
         }

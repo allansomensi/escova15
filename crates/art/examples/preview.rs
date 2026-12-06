@@ -141,37 +141,54 @@ fn main() {
     }
 }
 
-/// One venue of the Journey map as the game lays it out: the sky gradient, the land band, a
-/// stand-in road along the ground, and the building standing on the road's far edge.
-fn journey_svg(n: u8) -> String {
-    use escova_art::journey::{land, scene, LAND_H, LAND_W, SCENE_H, SCENE_W, SKY};
-    let inner = |s: String| s.split_once('>').map(|x| x.1.trim_end_matches("</svg>").to_string()).unwrap_or_default();
-    let (top, horizon) = SKY[n as usize];
-    let body = format!(
-        r##"<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{top}"/><stop offset="0.8" stop-color="{horizon}"/></linearGradient></defs>
-<rect width="{LAND_W}" height="{LAND_H}" fill="url(#sky)"/>
-<svg x="0" y="0" width="{LAND_W}" height="{LAND_H}" viewBox="0 0 {LAND_W} {LAND_H}">{land}</svg>
-<path d="M-20 500 C 300 470, 600 530, 900 490 S 1400 470, 1620 500" fill="none" stroke="#2a2018" stroke-width="58" stroke-linecap="round" opacity="0.85"/>
-<path d="M-20 500 C 300 470, 600 530, 900 490 S 1400 470, 1620 500" fill="none" stroke="#8a7458" stroke-width="46" stroke-linecap="round"/>
-<path d="M-20 500 C 300 470, 600 530, 900 490 S 1400 470, 1620 500" fill="none" stroke="#f3dfa2" stroke-width="3" stroke-dasharray="14 18"/>
-<svg x="840" y="58" width="{SCENE_W}" height="{SCENE_H}" viewBox="0 0 {SCENE_W} {SCENE_H}">{scene}</svg>"##,
-        land = inner(land(n)),
-        scene = inner(scene(n)),
-    );
-    doc(LAND_W, LAND_H, &body)
-}
-
+/// The whole Journey map as the game stacks it: region 0 at the bottom, each region
+/// overlapping the one below by `OVERLAP`, over the regions' base colors, with the four stage
+/// stops marked.
 fn journey(out: &Path, opt: &usvg::Options) {
-    let mut all = tiny_skia::Pixmap::new(10 * 640, 224).unwrap();
-    for n in 0..VENUE_COUNT {
-        let pm = render(&journey_svg(n), opt, 1600, 560);
-        let path = out.join(format!("journey_{n}.png"));
-        pm.save_png(&path).unwrap();
-        println!("venue {n}: {}", path.display());
-        let small = render(&journey_svg(n), opt, 640, 224);
-        all.draw_pixmap(n as i32 * 640, 0, small.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+    use escova_art::journey::{point, region, GROUND, OVERLAP, REGION_H, REGION_W, STOP_T};
+    let inner = |s: String| s.split_once('>').map(|x| x.1.trim_end_matches("</svg>").to_string()).unwrap_or_default();
+    let n = VENUE_COUNT as f32;
+    let step = REGION_H - OVERLAP;
+    let total = step * (n - 1.0) + REGION_H;
+    let top_of = |v: u8| total - REGION_H - v as f32 * step;
+    let mut body = String::from("<defs>");
+    body += r##"<linearGradient id="base" x1="0" y1="1" x2="0" y2="0">"##;
+    for v in 0..VENUE_COUNT {
+        let off = 1.0 - (top_of(v) + REGION_H * 0.5) / total;
+        body += &format!(r##"<stop offset="{off:.4}" stop-color="{}"/>"##, GROUND[v as usize]);
     }
-    let path = out.join("journey_all.png");
-    all.save_png(&path).unwrap();
-    println!("all venues: {}", path.display());
+    body += "</linearGradient></defs>";
+    body += &format!(r##"<rect width="{REGION_W}" height="{total}" fill="url(#base)"/>"##);
+    let mut stops = String::new();
+    for v in 0..VENUE_COUNT {
+        let y0 = top_of(v);
+        body += &format!(r##"<svg x="0" y="{y0}" width="{REGION_W}" height="{REGION_H}" viewBox="0 0 {REGION_W} {REGION_H}">{}</svg>"##, inner(region(v)));
+        for t in STOP_T {
+            let (x, y) = point(v, t);
+            stops += &format!(r##"<circle cx="{x}" cy="{}" r="34" fill="#c9a24a" stroke="#5a4218" stroke-width="5"/>"##, y + y0);
+        }
+    }
+    body += &stops;
+    let svg = doc(REGION_W as u32, total as u32, &body);
+    // each region alone, at the size a 1920 px wide screen shows it
+    for v in 0..VENUE_COUNT {
+        let pm = render(&region(v), opt, 1920, 1600);
+        let path = out.join(format!("journey_{v}.png"));
+        pm.save_png(&path).unwrap();
+        println!("region {v}: {}", path.display());
+    }
+    let pm = render(&svg, opt, 480, 6000);
+    let path = out.join("journey_map.png");
+    pm.save_png(&path).unwrap();
+    println!("whole map, stops marked: {}", path.display());
+    // two neighbours at a time, to check the seams
+    for v in 0..VENUE_COUNT - 1 {
+        let y = top_of(v + 1);
+        let h = REGION_H * 2.0 - OVERLAP;
+        let pair = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="{REGION_W}" height="{h}" viewBox="0 {y} {REGION_W} {h}">{}</svg>"##, svg.split_once('>').map(|x| x.1.trim_end_matches("</svg>")).unwrap_or_default());
+        let pm = render(&pair, opt, 960, 1500);
+        let path = out.join(format!("journey_seam_{v}_{}.png", v + 1));
+        pm.save_png(&path).unwrap();
+    }
+    println!("seams: journey_seam_<n>_<n+1>.png");
 }

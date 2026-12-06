@@ -242,14 +242,9 @@ pub fn venue(n: u8) -> String {
     venues::svg(n.min(VENUE_COUNT - 1))
 }
 
-/// A venue's building on the Journey map (see [`journey`]).
-pub fn journey_scene(n: u8) -> String {
-    journey::scene(n.min(VENUE_COUNT - 1))
-}
-
-/// The landscape behind a venue on the Journey map (see [`journey`]).
-pub fn journey_land(n: u8) -> String {
-    journey::land(n.min(VENUE_COUNT - 1))
+/// A venue's illustrated region of the Journey map (see [`journey`]).
+pub fn journey_region(n: u8) -> String {
+    journey::region(n.min(VENUE_COUNT - 1))
 }
 
 // ───────────────────────── frames (frames.rs) ─────────────────────────
