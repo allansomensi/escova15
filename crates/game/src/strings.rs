@@ -165,7 +165,7 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     ("fullscreen", "Full screen", "Tela cheia", "Pantalla completa"),
     ("fullscreen_hint", "Also with the F11 key", "Também com a tecla F11", "También con la tecla F11"),
     ("value_badges", "Card indices", "Índices nas cartas", "Índices en las cartas"),
-    ("value_badges_hint", "Prints the value in the card corners, as on indexed decks", "Imprime o valor nos cantos das cartas, como nos baralhos com índices", "Imprime el valor en las esquinas de las cartas, como en las barajas con índices"),
+    ("value_badges_hint", "Numbers in the corners, as on a real deck", "Números nos cantos, como num baralho de verdade", "Números en las esquinas, como en una baraja real"),
     ("reduce_motion", "Reduce motion", "Reduzir animações", "Reducir animaciones"),
     ("reduce_motion_hint", "Fewer screen shakes and flashes", "Menos tremidas e flashes na tela", "Menos sacudidas y destellos"),
     ("offline_timer", "Turn timer offline", "Tempo de jogada offline", "Tiempo de turno sin conexión"),
