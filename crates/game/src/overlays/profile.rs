@@ -124,17 +124,35 @@ impl ProfileView {
         if mine && self.editing {
             let fr = Rect::new(r.x + 24.0, ny - 26.0, r.w - 48.0, 54.0);
             let submit = widgets::text_field(c, "name-edit", fr, &mut self.name_buf, escova_core::protocol::NAME_MAX, tr("your_name"));
-            let ok = widgets::button(c, "name-ok", Rect::new(cx - 90.0, ny + 42.0, 180.0, 54.0), Btn::new(tr("save")).brass().size(18.0));
+            // every change of name costs coins; keeping the same name costs nothing
+            let price = data::RENAME_PRICE;
+            let valid = sanitize_name(&self.name_buf);
+            let changed = valid.as_ref().is_some_and(|n| *n != c.save.profile.name);
+            let afford = c.save.coins >= price;
+            let by = ny + 44.0;
+            if widgets::button(c, "name-cancel", Rect::new(cx - 156.0, by, 140.0, 66.0), Btn::new(tr("cancel")).size(17.0)) {
+                self.editing = false;
+            }
+            let save = Btn::new(tr("save")).brass().cost(price).enabled(changed && afford).size(17.0);
+            let ok = widgets::button(c, "name-ok", Rect::new(cx + 6.0, by, 150.0, 66.0), save);
+            if !afford {
+                let short = (price - c.save.coins) as u64;
+                c.g.text(&trn("need_coins", short, &[&widgets::fmt_num(short as i64)]), cx, by + 92.0, TextOpts::body(16.0, TEXT_FAINT).center());
+            }
             if submit || ok {
-                match sanitize_name(&self.name_buf) {
-                    Some(n) => {
-                        c.save.profile.name = n;
-                        self.editing = false;
-                        c.online.push_profile(&c.save);
-                        c.mark();
-                        c.sfx(Sfx::Claim);
-                    }
+                match valid {
                     None => c.toast(tr("bad_name"), ToastKind::Bad),
+                    Some(_) if !changed => self.editing = false,
+                    Some(_) if !afford => c.toast(trn("need_coins", (price - c.save.coins) as u64, &[&widgets::fmt_num(price - c.save.coins)]), ToastKind::Bad),
+                    Some(n) => {
+                        if c.save.rename(n) {
+                            self.editing = false;
+                            c.online.push_profile(&c.save);
+                            c.mark();
+                            c.sfx(Sfx::Purchase);
+                            c.toast(trf("name_changed", &[&c.save.profile.name]), ToastKind::Reward);
+                        }
+                    }
                 }
             }
             return;

@@ -175,6 +175,17 @@ impl Save {
         true
     }
 
+    /// Changes the player's name for [`data::RENAME_PRICE`] coins. Returns false if the player
+    /// cannot afford it.
+    pub fn rename(&mut self, name: String) -> bool {
+        if self.coins < crate::data::RENAME_PRICE {
+            return false;
+        }
+        self.coins -= crate::data::RENAME_PRICE;
+        self.profile.name = name;
+        true
+    }
+
     // ───────────── daily challenges ─────────────
 
     /// Rolls new daily challenges when the day changes.
@@ -546,6 +557,18 @@ mod tests {
         assert!(Item::all().iter().filter(|i| i.kind == Kind::Frame).all(|i| i.price().is_none()));
         let (f, fp) = s.featured(t).unwrap();
         assert!(fp < f.price().unwrap());
+    }
+
+    #[test]
+    fn renaming_costs_coins() {
+        let mut s = Save::default();
+        s.profile.name = "Bello15".into();
+        s.coins = crate::data::RENAME_PRICE - 1;
+        assert!(!s.rename("Primo99".into()));
+        assert_eq!(s.profile.name, "Bello15");
+        s.coins = crate::data::RENAME_PRICE + 20;
+        assert!(s.rename("Primo99".into()));
+        assert_eq!((s.profile.name.as_str(), s.coins), ("Primo99", 20));
     }
 
     #[test]

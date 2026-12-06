@@ -33,6 +33,7 @@ There is one currency, coins. Nothing is random and nothing is sold for money.
   can't be bought; they are earned by level, by Journey venue or by league.
 - Experience levels go up to 60. There are sixteen achievements with three tiers each, and
   a profile with statistics.
+- The name chosen on the first launch is free; changing it later costs 500 coins.
 
 The interface is in English, Brazilian Portuguese and Spanish.
 

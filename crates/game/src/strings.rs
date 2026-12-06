@@ -32,6 +32,7 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     ("language", "Language", "Idioma", "Idioma"),
     ("your_name", "Your name", "Seu nome", "Tu nombre"),
     ("bad_name", "Names need 3 to 16 letters or numbers", "O nome precisa ter de 3 a 16 letras ou números", "El nombre necesita de 3 a 16 letras o números"),
+    ("name_changed", "You are now {0}", "Agora você é {0}", "Ahora eres {0}"),
     ("unlocked_item", "Unlocked: {0}", "Desbloqueado: {0}", "Desbloqueado: {0}"),
     ("ranked", "Ranked", "Ranqueada", "Clasificatoria"),
     ("duo", "2 vs 2", "2 x 2", "2 vs 2"),

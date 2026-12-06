@@ -52,6 +52,9 @@ impl Rarity {
     }
 }
 
+/// Coins for each change of the player's name (the name chosen on the first launch is free).
+pub const RENAME_PRICE: i64 = 500;
+
 // ───────────────────────── items ─────────────────────────
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
