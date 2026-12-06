@@ -112,8 +112,8 @@ pub enum Sfx {
     MatchFound,
     /// VS-screen 3-2-1 drum hit.
     Countdown,
-    /// Emote bubble: bubbly pop.
-    EmotePop,
+    /// Quick-chat bubble: bubbly pop.
+    ChatPop,
     /// Generic UI transition swoosh.
     Whoosh,
     /// Earning a career star: sparkle ping.
@@ -163,7 +163,7 @@ impl Sfx {
         Sfx::Notify,
         Sfx::MatchFound,
         Sfx::Countdown,
-        Sfx::EmotePop,
+        Sfx::ChatPop,
         Sfx::Whoosh,
         Sfx::Star,
     ];

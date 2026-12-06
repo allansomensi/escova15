@@ -287,7 +287,7 @@ pub fn render(s: Sfx) -> Vec<f32> {
         Sfx::Notify => notify(seed),
         Sfx::MatchFound => match_found(seed),
         Sfx::Countdown => countdown(seed),
-        Sfx::EmotePop => emote_pop(seed),
+        Sfx::ChatPop => chat_pop(seed),
         Sfx::Whoosh => whoosh_sfx(seed),
         Sfx::Star => star(seed),
     };
@@ -977,7 +977,7 @@ fn countdown(seed: u64) -> B {
     b
 }
 
-fn emote_pop(seed: u64) -> B {
+fn chat_pop(seed: u64) -> B {
     let mut b = B::new(0.25, seed);
     let (o, r) = b.s(0.0);
     pop(o, 280.0, 1250.0, 0.014, 0.03, 1.0);

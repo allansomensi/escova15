@@ -67,7 +67,7 @@ fn mix(s: Sfx) -> f32 {
         RevealLegendary => 1.0,
         MatchFound => 0.85,
         Notify | Whoosh => 0.6,
-        EmotePop => 0.7,
+        ChatPop => 0.7,
     }
 }
 

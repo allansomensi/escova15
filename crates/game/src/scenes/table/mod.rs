@@ -464,7 +464,7 @@ impl Table {
             e.2 += dt;
         }
         if pops > 0 {
-            c.sfx_vol(Sfx::EmotePop, 0.6);
+            c.sfx_vol(Sfx::ChatPop, 0.6);
         }
         self.chats.retain(|e| e.2 < CHAT_LIFE);
         self.chat_cool = (self.chat_cool - dt).max(0.0);
@@ -962,7 +962,7 @@ impl Table {
         }
         self.chats.retain(|e| e.0 != seat);
         self.chats.push((seat, id % CHAT.len() as u16, 0.0));
-        c.sfx_vol(Sfx::EmotePop, 0.6);
+        c.sfx_vol(Sfx::ChatPop, 0.6);
     }
 
     /// Queues a bubble that appears after `delay` seconds (computer players).
