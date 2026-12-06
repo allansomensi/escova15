@@ -1794,7 +1794,8 @@ fn naples_town(sc: &mut Scene) {
     }
     // low fishermen's houses along the shore
     let cottages = Town { floors: (1, 2), width: (60.0, 96.0), depth: (70.0, 100.0), flat: 0.6, alley: 0.5, ..town };
-    for (x0, x1, y) in [(980.0, 1320.0, 1250.0), (860.0, 1190.0, 1345.0), (1000.0, 1100.0, 1450.0)] {
+    // (kept a house's depth back from the quay: the shore runs up to the right)
+    for (x0, x1, y) in [(960.0, 1160.0, 1250.0), (860.0, 1050.0, 1345.0)] {
         terrace(sc, &cottages, x0, x1, y);
     }
 }
@@ -2561,7 +2562,8 @@ fn tavern_props(sc: &mut Scene, b: &House) {
         bollard(&mut s, px, edge);
     }
     sc.put(edge, s);
-    for (x, y, k) in [(1230.0, 1076.0, 0.9), (1470.0, 1082.0, 0.8), (1640.0, 1070.0, 0.85)] {
+    // tied up in the open water beside the pier, clear of the boardwalk
+    for (x, y, k) in [(1470.0, 1082.0, 0.8), (1640.0, 1070.0, 0.85)] {
         gozzo(sc, x, y, k, false);
     }
 }
