@@ -185,7 +185,7 @@ Escova 15 es el clásico juego de cartas de sumar 15, en un salón de cartas a l
 
 Juega una carta de tu mano y llévate las cartas de la mesa que, sumadas a ella, dan exactamente 15. ¡Llévate todas las cartas de la mesa de una vez y haz una ESCOBA! Llevado por los inmigrantes italianos al sur de Brasil y al Río de la Plata, se juega con la baraja napolitana de 40 cartas y sigue presente en las mesas familiares.
 
-JORNADA
+TRAVESÍA
 Sube por un mapa ilustrado a través de la historia del juego, en diez lugares: desde un café de esquina en el Nápoles de 1880, pasando por el puerto de Génova, los viñedos del sur de Brasil, el carnaval de Río y el Buenos Aires de los años veinte, hasta la Riviera, un refugio nevado en la montaña, un tren nocturno, la ópera de Milán y, en la cima, el palacio real de Caserta. Cuarenta rivales, tres estrellas para ganar contra cada uno y una página de la historia del juego en cada lugar.
 
 PARTIDA RÁPIDA
@@ -198,7 +198,7 @@ EN LÍNEA
 • Solo frases rápidas, sin chat libre.
 
 COLECCIÓN Y PROGRESO
-Una sola moneda, ganada jugando: partidas, desafíos diarios, estrellas de la Jornada, logros y ligas. Con ella reúnes reversos de cartas, mesas, avatares, marcos y efectos de escoba. Nada es al azar y nada se vende por dinero.
+Una sola moneda, ganada jugando: partidas, desafíos diarios, estrellas de la Travesía, logros y ligas. Con ella reúnes reversos de cartas, mesas, avatares, marcos y efectos de escoba. Nada es al azar y nada se vende por dinero.
 
 FÁCIL DE APRENDER, PROFUNDO PARA DOMINAR
 Una mano guiada lo enseña todo la primera vez, y las reglas completas están siempre a mano: escobas, más cartas, más oros, el siete de oros, más sietes y la primera.
@@ -209,7 +209,7 @@ Gratis, sin anuncios y sin compras. Juega sin conexión cuando quieras; internet
 ### Características del producto
 
 ```text
-Una Jornada por diez lugares de la historia del juego, de Nápoles al palacio real de Caserta
+Una Travesía por diez lugares de la historia del juego, de Nápoles al palacio real de Caserta
 40 rivales, cada uno con tres estrellas para conquistar
 Partidas rápidas contra la computadora en cuatro niveles, de Fácil a Maestro
 1 contra 1 o 2 contra 2, a 11, 16, 21 o 31 puntos
@@ -228,7 +228,7 @@ En español, portugués e inglés
 ### Descripción breve
 
 ```text
-El clásico juego de cartas de sumar 15. Llévate las cartas de la mesa, haz escobas y sube una Jornada ilustrada de Nápoles al palacio real de Caserta. Juega contra la computadora, en línea clasificatoria o con amigos. Gratis, sin anuncios y sin compras.
+El clásico juego de cartas de sumar 15. Llévate las cartas de la mesa, haz escobas y sube una Travesía ilustrada de Nápoles al palacio real de Caserta. Juega contra la computadora, en línea clasificatoria o con amigos. Gratis, sin anuncios y sin compras.
 ```
 
 ### Palabras clave
