@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 use escova_core::card::{Card, Suit};
 use escova_core::engine::{Event, MatchConfig};
 use escova_core::protocol::{MatchResult, SeatInfo};
-use escova_core::rules::{team_of, ScoreKind, ScoreLine};
+use escova_core::rules::{side_of, sides, PerSide, ScoreKind, ScoreLine};
 use escova_sound::Sfx;
 use macroquad::prelude::*;
 
@@ -99,9 +99,9 @@ pub(super) enum Act {
     Shake(f32),
     Collect,
     Shuffle,
-    Summary(Vec<ScoreLine>, [u32; 2]),
+    Summary(Vec<ScoreLine>, PerSide<u32>),
     Turn(usize),
-    GameOver(usize, [u32; 2]),
+    GameOver(usize, PerSide<u32>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -123,8 +123,8 @@ pub(super) struct Banner {
 
 pub(super) struct Summary {
     pub lines: Vec<ScoreLine>,
-    pub before: [u32; 2],
-    pub after: [u32; 2],
+    pub before: PerSide<u32>,
+    pub after: PerSide<u32>,
     pub t: f32,
     pub ready_sent: bool,
     pub last_round: bool,
@@ -161,8 +161,8 @@ pub struct Table {
     pub(super) hands: Vec<Vec<usize>>,
     pub(super) table: Vec<usize>,
     pub(super) playing: Option<usize>,
-    pub(super) piles: [Vec<usize>; 2],
-    pub(super) marks: [Vec<usize>; 2],
+    pub(super) piles: PerSide<Vec<usize>>,
+    pub(super) marks: PerSide<Vec<usize>>,
     pub(super) queue: VecDeque<In>,
     pub(super) tl: Vec<(f32, Act)>,
     pub(super) tl_t: f32,
@@ -171,8 +171,8 @@ pub struct Table {
     pub(super) prev_turn: usize,
     pub(super) round: u32,
     pub(super) dealer: usize,
-    pub(super) scores: [u32; 2],
-    pub(super) escovas: [u32; 2],
+    pub(super) scores: PerSide<u32>,
+    pub(super) escovas: PerSide<u32>,
     pub(super) deck_left: usize,
     pub(super) sel_hand: Option<usize>,
     pub(super) sel_table: Vec<usize>,
@@ -184,7 +184,7 @@ pub struct Table {
     pub(super) summary: Option<Summary>,
     pub(super) result: Option<ResultView>,
     pub(super) server_result: Option<MatchResult>,
-    pub(super) game_over: Option<(usize, [u32; 2])>,
+    pub(super) game_over: Option<(usize, PerSide<u32>)>,
     pub(super) recorded: bool,
     /// Speech bubbles on screen: (seat, phrase index into `data::CHAT`, age; negative = delayed).
     pub(super) chats: Vec<(usize, u16, f32)>,
@@ -230,8 +230,8 @@ impl Table {
             hands: vec![vec![]; n],
             table: vec![],
             playing: None,
-            piles: [vec![], vec![]],
-            marks: [vec![], vec![]],
+            piles: Default::default(),
+            marks: Default::default(),
             queue: VecDeque::new(),
             tl: vec![],
             tl_t: 0.0,
@@ -240,8 +240,8 @@ impl Table {
             prev_turn: usize::MAX,
             round: 0,
             dealer: 0,
-            scores: [0, 0],
-            escovas: [0, 0],
+            scores: [0; 3],
+            escovas: [0; 3],
             deck_left: 40,
             sel_hand: None,
             sel_table: vec![],
@@ -275,9 +275,9 @@ impl Table {
             play_from: 0,
             clock_pending: None,
         };
-        let opp: Vec<String> = (0..n).filter(|&p| team_of(p) != team_of(t.me)).map(|p| t.seats.get(p).map(|s| s.name.clone()).unwrap_or_default()).collect();
+        let opp: Vec<String> = (0..n).filter(|&p| t.side(p) != t.my_team()).map(|p| t.seats.get(p).map(|s| s.name.clone()).unwrap_or_default()).collect();
         t.out.opponent = opp.join(" & ");
-        t.out.opp_country = (0..n).filter(|&p| team_of(p) != team_of(t.me) && !t.seats.get(p).is_some_and(|s| s.bot)).map(|p| t.seats[p].country.clone()).collect();
+        t.out.opp_country = (0..n).filter(|&p| t.side(p) != t.my_team() && !t.seats.get(p).is_some_and(|s| s.bot)).map(|p| t.seats[p].country.clone()).collect();
         t.deck_back = if t.is_online() { t.seats.first().map(|s| s.look.card_back).unwrap_or(0) } else { c.save.profile.back };
         // 40 sprites, all in the deck
         let w = c.g.w;
@@ -302,15 +302,45 @@ impl Table {
     }
 
     pub(super) fn my_team(&self) -> usize {
-        team_of(self.me)
+        self.side(self.me)
+    }
+
+    /// The side (team, or the player alone with three players) a seat scores for.
+    pub(super) fn side(&self, seat: usize) -> usize {
+        side_of(seat, self.n())
+    }
+
+    pub(super) fn sides(&self) -> usize {
+        sides(self.n())
+    }
+
+    /// The local side first, then the others.
+    pub(super) fn side_order(&self) -> Vec<usize> {
+        let mt = self.my_team();
+        std::iter::once(mt).chain((0..self.sides()).filter(|&s| s != mt)).collect()
+    }
+
+    /// The best placed other side.
+    pub(super) fn rival(&self) -> usize {
+        best_rival(&self.scores, self.my_team(), self.sides())
+    }
+
+    /// [local side, best placed other side].
+    pub(super) fn duel(&self, scores: &PerSide<u32>) -> [u32; 2] {
+        let mt = self.my_team();
+        [scores[mt], scores[best_rival(scores, mt, self.sides())]]
     }
 
     /// Seat position relative to the local player: 0 bottom, then counter-clockwise
-    /// (2 players: 1 = top; 4 players: 1 right, 2 top, 3 left).
+    /// (2 players: 1 = top; 3 players: 1 right, 3 left; 4 players: 1 right, 2 top, 3 left).
     pub(super) fn rel(&self, seat: usize) -> usize {
         let n = self.n();
         let r = (seat + n - self.me) % n;
-        if n == 2 && r == 1 { 2 } else { r }
+        match (n, r) {
+            (2, 1) => 2,
+            (3, 2) => 3,
+            _ => r,
+        }
     }
 
     pub(super) fn idle(&self) -> bool {
@@ -334,7 +364,7 @@ impl Table {
         } else if self.n() == 4 {
             tr("opponents").to_string()
         } else {
-            self.name_of((self.me + 1) % 2)
+            self.name_of(if self.n() == 3 { team } else { (self.me + 1) % 2 })
         }
     }
 
@@ -414,7 +444,7 @@ impl Table {
             && let Some(r) = self.server_result.clone()
             && r.forfeit
         {
-            self.finish(c, team_of(self.me) == r.winner_team, r.scores_for(self.my_team()), true);
+            self.finish(c, self.my_team() == r.winner_team, self.duel(&r.scores), true);
         }
         // clocks
         if self.clock_pending.is_some() && self.idle() && self.queue.is_empty() {
@@ -528,7 +558,7 @@ impl Table {
                 self.round = round;
                 self.dealer = dealer;
                 self.scores = scores;
-                self.escovas = [0, 0];
+                self.escovas = [0; 3];
                 self.round_escovas = 0;
                 let any_out = self.deck.len() < 40;
                 let mut t = 0.0;
@@ -567,7 +597,7 @@ impl Table {
                 dur = i * step + 0.5;
             }
             Event::InitialEscova { dealer, count, cards } => {
-                let team = team_of(dealer);
+                let team = self.side(dealer);
                 self.push(0.0, Act::Highlight(cards.clone()));
                 self.push(0.45, Act::Banner(Banner { kind: BannerKind::InitialEscova(team), t: 0.0, dur: 1.8 }));
                 self.push(0.45, Act::Sfx(Sfx::InitialEscova));
@@ -585,7 +615,7 @@ impl Table {
                 dur = 0.0;
             }
             Event::Play { player, card, taken, escova, auto } => {
-                let team = team_of(player);
+                let team = self.side(player);
                 if auto {
                     self.auto_play.push((player, 2.0));
                 }
@@ -628,14 +658,14 @@ impl Table {
                     }
                     if escova {
                         self.bot_reaction(c, player, Reaction::Escova);
-                    } else if sb && team_of(player) == self.my_team() {
+                    } else if sb && self.side(player) == self.my_team() {
                         self.bot_reaction(c, player, Reaction::SetteBello);
                     }
                     dur = d;
                 }
             }
             Event::Leftovers { player, cards } => {
-                let team = team_of(player);
+                let team = self.side(player);
                 self.push(0.0, Act::Highlight(cards.clone()));
                 self.push(0.1, Act::Banner(Banner { kind: BannerKind::Leftovers(player), t: 0.0, dur: 1.3 }));
                 self.push(0.55, Act::Capture { team, cards: cards.clone(), mark: None });
@@ -778,10 +808,10 @@ impl Table {
                     all.append(h);
                 }
                 all.append(&mut self.table);
-                all.append(&mut self.piles[0]);
-                all.append(&mut self.piles[1]);
-                all.append(&mut self.marks[0]);
-                all.append(&mut self.marks[1]);
+                for side in 0..self.piles.len() {
+                    all.append(&mut self.piles[side]);
+                    all.append(&mut self.marks[side]);
+                }
                 if let Some(p) = self.playing.take() {
                     all.push(p);
                 }
@@ -811,7 +841,8 @@ impl Table {
                 let before = self.scores;
                 self.scores = scores;
                 let t = self.cfg.target;
-                let last = (scores[0] >= t || scores[1] >= t) && scores[0] != scores[1];
+                let top = *scores.iter().max().unwrap_or(&0);
+                let last = top >= t && scores.iter().filter(|&&s| s == top).count() == 1;
                 self.summary = Some(Summary { lines, before, after: scores, t: 0.0, ready_sent: false, last_round: last });
                 self.clock = None;
             }
@@ -833,7 +864,7 @@ impl Table {
                 self.game_over = Some((winner, scores));
                 if self.summary.is_none() {
                     let won = winner == self.my_team();
-                    let sc = if self.my_team() == 0 { scores } else { [scores[1], scores[0]] };
+                    let sc = self.duel(&scores);
                     self.finish(c, won, sc, false);
                 }
             }
@@ -894,8 +925,8 @@ impl Table {
             h.clear();
         }
         self.table.clear();
-        self.piles = [vec![], vec![]];
-        self.marks = [vec![], vec![]];
+        self.piles = Default::default();
+        self.marks = Default::default();
         self.playing = None;
         self.deck.clear();
         let mut next = 0usize;
@@ -926,7 +957,7 @@ impl Table {
                 self.table.push(i);
             }
         }
-        for team in 0..2 {
+        for team in 0..self.sides() {
             for card in &snap.escova_cards[team] {
                 if next < 40 {
                     let i = take(&mut next, Zone::Mark(team), Some(*card), &mut self.spr);
@@ -977,7 +1008,7 @@ impl Table {
     /// Computer players now and then react to the local side's escovas and sette bello
     /// with a short phrase. Kept rare on purpose.
     fn bot_reaction(&mut self, c: &mut Ctx, scorer: usize, what: Reaction) {
-        if self.is_online() || self.mode == Mode::Tutorial || team_of(scorer) != self.my_team() {
+        if self.is_online() || self.mode == Mode::Tutorial || self.side(scorer) != self.my_team() {
             return;
         }
         let chance = match what {
@@ -987,8 +1018,8 @@ impl Table {
         if c.fx.rng.unit() > chance {
             return;
         }
-        let rivals: Vec<usize> = (0..self.n()).filter(|&p| team_of(p) != self.my_team()).collect();
-        let partner: Vec<usize> = (0..self.n()).filter(|&p| p != self.me && team_of(p) == self.my_team()).collect();
+        let rivals: Vec<usize> = (0..self.n()).filter(|&p| self.side(p) != self.my_team()).collect();
+        let partner: Vec<usize> = (0..self.n()).filter(|&p| p != self.me && self.side(p) == self.my_team()).collect();
         let pick = |c: &mut Ctx, v: &[u16]| v[c.fx.rng.below(v.len())];
         // the partner compliments, rivals either compliment or regret their loss
         let (who, id) = if !partner.is_empty() && scorer == self.me && c.fx.rng.unit() < 0.4 {
@@ -1045,14 +1076,9 @@ impl Table {
     }
 }
 
-trait ScoresFor {
-    fn scores_for(&self, team: usize) -> [u32; 2];
-}
-
-impl ScoresFor for MatchResult {
-    fn scores_for(&self, team: usize) -> [u32; 2] {
-        if team == 0 { self.scores } else { [self.scores[1], self.scores[0]] }
-    }
+/// The other side with the most points (the first one on a tie).
+pub(super) fn best_rival(scores: &PerSide<u32>, mine: usize, sides: usize) -> usize {
+    (0..sides).filter(|&s| s != mine).max_by_key(|&s| (scores[s], std::cmp::Reverse(s))).unwrap_or(1 - mine.min(1))
 }
 
 pub(super) fn lerp_pose(a: Pose, b: Pose, t: f32) -> Pose {

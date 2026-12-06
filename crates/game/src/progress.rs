@@ -58,6 +58,8 @@ pub enum Mode {
     Journey(usize),
     Ranked,
     Duo,
+    /// Online, three players each on their own.
+    Trio,
     Friendly,
     /// Offline 2v2 against bots.
     Team(Level),
@@ -71,12 +73,13 @@ impl Mode {
             Mode::Journey(_) => "journey",
             Mode::Ranked => "ranked",
             Mode::Duo => "duo",
+            Mode::Trio => "trio",
             Mode::Friendly => "friendly",
         }
     }
 
     pub fn online(self) -> bool {
-        matches!(self, Mode::Ranked | Mode::Duo | Mode::Friendly)
+        matches!(self, Mode::Ranked | Mode::Duo | Mode::Trio | Mode::Friendly)
     }
 }
 
@@ -398,7 +401,7 @@ impl Save {
         if o.won && level == Some(Level::Master) {
             s.master_wins += 1;
         }
-        let hard_win = o.won && (level.is_some_and(|l| l >= Level::Hard) || matches!(mode, Mode::Ranked | Mode::Duo));
+        let hard_win = o.won && (level.is_some_and(|l| l >= Level::Hard) || matches!(mode, Mode::Ranked | Mode::Duo | Mode::Trio));
         if hard_win {
             s.hard_wins += 1;
         }
@@ -455,7 +458,7 @@ impl Save {
             Mode::Ranked => {
                 if o.won { (45, 25) } else { (10, 10) }
             }
-            Mode::Duo => {
+            Mode::Duo | Mode::Trio => {
                 if o.won { (35, 18) } else { (8, 8) }
             }
             Mode::Friendly => (10, 10),

@@ -201,13 +201,14 @@ impl Table {
 
     /// Score plaque: team names, escovas of the round and serif numerals.
     fn draw_score(&mut self, c: &mut Ctx, w: f32) {
-        let r = Rect::new(w - 306.0, 48.0, 262.0, 114.0);
+        let extra = (self.sides() - 2) as f32 * 34.0;
+        let r = Rect::new(w - 306.0, 48.0, 262.0, 114.0 + extra);
         c.g.soft_rect(r.x, r.y + 6.0, r.w, r.h, 10.0, 14.0, hexa(0x000000, 0.5));
         c.g.rrect(r.x, r.y, r.w, r.h, 10.0, Fill::v(alpha(PANEL_TOP, 0.96), alpha(PANEL_BOTTOM, 0.96)));
         c.g.stroke(r.x, r.y, r.w, r.h, 10.0, 1.2, alpha(BRASS, 0.7));
         c.g.stroke(r.x + 5.0, r.y + 5.0, r.w - 10.0, r.h - 10.0, 6.0, 0.8, alpha(BRASS, 0.18));
         let mt = self.my_team();
-        for (row, team) in [mt, 1 - mt].into_iter().enumerate() {
+        for (row, team) in self.side_order().into_iter().enumerate() {
             let y = r.y + 27.0 + row as f32 * 34.0;
             c.g.circle(r.x + 20.0, y, 3.5, team_color(team == mt));
             let name = self.team_name(team);

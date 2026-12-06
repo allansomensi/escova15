@@ -411,7 +411,7 @@ impl Table {
             c.ui.reset(hid("sum-them"));
             if s.last_round && let Some((winner, scores)) = self.game_over {
                 let won = winner == mt;
-                let sc = if mt == 0 { scores } else { [scores[1], scores[0]] };
+                let sc = self.duel(&scores);
                 self.finish(c, won, sc, false);
             }
         }
@@ -451,7 +451,7 @@ impl Table {
         if let Mode::Journey(i) = self.mode {
             lines.push(Line::Journey(i.min(JOURNEY.len() - 1)));
         }
-        if self.mode == Mode::Ranked || (self.mode == Mode::Duo && delta != 0) {
+        if self.mode == Mode::Ranked || (matches!(self.mode, Mode::Duo | Mode::Trio) && delta != 0) {
             lines.push(Line::Rating);
         }
         if !rw.unlocked.is_empty() || rw.venue_unlocked.is_some() {
@@ -500,7 +500,7 @@ impl Table {
             let a = out_cubic((t - 0.35) / 0.35);
             c.g.push_alpha(a);
             let me_name = self.team_name(self.my_team());
-            let them = self.team_name(1 - self.my_team());
+            let them = self.team_name(self.rival());
             let f1 = c.g.fit(&me_name, 17.0, Style::Bold, 170.0);
             let f2 = c.g.fit(&them, 17.0, Style::Bold, 170.0);
             c.g.text(&me_name, cx - 100.0, sy, TextOpts::body(f1, TEXT_DIM).right());

@@ -73,9 +73,9 @@ impl Driver {
         d.m.deck = rest;
         d.m.turn = 0;
         d.m.phase = Phase::Playing;
-        d.m.captured = [vec![], vec![]];
-        d.m.escovas = [0, 0];
-        d.m.escova_cards = [vec![], vec![]];
+        d.m.captured = Default::default();
+        d.m.escovas = [0; 3];
+        d.m.escova_cards = Default::default();
         d.m.last_capturer = None;
         d.m.stats = vec![Default::default(); 2];
         ev.retain(|e| matches!(e, Event::RoundStart { .. }));

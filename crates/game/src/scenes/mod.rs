@@ -150,6 +150,7 @@ pub fn build(c: &mut Ctx, go: Go) -> Scene {
             let mode = match kind {
                 escova_core::protocol::MatchKind::Ranked => Mode::Ranked,
                 escova_core::protocol::MatchKind::Duo => Mode::Duo,
+                escova_core::protocol::MatchKind::Trio => Mode::Trio,
                 escova_core::protocol::MatchKind::Friendly => Mode::Friendly,
             };
             let theme = c.save.profile.table.unwrap_or(0);

@@ -19,8 +19,9 @@ pub(super) const FELT_R: f32 = 40.0;
 impl Table {
     // ───────────── layout ─────────────
 
+    /// Four players, or three: a seat on each side of the felt.
     fn four(&self) -> bool {
-        self.n() == 4
+        self.n() >= 3
     }
 
     pub(super) fn deck_pos(&self, _w: f32) -> Vec2 {
@@ -103,7 +104,11 @@ impl Table {
 
     pub(super) fn pile_pos(&self, w: f32, team: usize) -> Vec2 {
         let mine = team == self.my_team();
-        if self.four() {
+        if self.n() == 3 && !mine {
+            // the top edge is free: one pile for each rival, on their side
+            let right = self.rel(team) == 1;
+            if right { vec2(w * 0.5 + 250.0, 122.0) } else { vec2(w * 0.5 - 170.0, 122.0) }
+        } else if self.four() {
             if mine { vec2(w - 150.0, 660.0) } else { vec2((w - 470.0).max(w * 0.5 + 290.0), 122.0) }
         } else if mine {
             vec2(w - 150.0, 650.0)
@@ -145,7 +150,7 @@ impl Table {
         if let Some(i) = self.playing {
             targets.push((i, self.play_pose(w, self.play_seat()), 1.0, 8.0));
         }
-        for team in 0..2 {
+        for team in 0..self.sides() {
             for (k, &i) in self.marks[team].iter().enumerate() {
                 targets.push((i, self.mark_pose(w, team, k), 1.0, 0.5 + k as f32 * 0.01));
             }
@@ -266,7 +271,7 @@ impl Table {
         if self.deck.is_empty() {
             Self::empty_spot(c, p, 100.0);
         }
-        for team in 0..2 {
+        for team in 0..self.sides() {
             if self.piles[team].len() + self.marks[team].len() == 0 {
                 Self::empty_spot(c, self.pile_pos(w, team), 90.0);
             }
@@ -290,7 +295,7 @@ impl Table {
                 Self::counter_chip(c, p.x + 42.0, p.y + 66.0, &n.to_string(), None);
             }
         }
-        for team in 0..2 {
+        for team in 0..self.sides() {
             let n = self.piles[team].len() + self.marks[team].len();
             if n == 0 {
                 continue;
