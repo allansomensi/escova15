@@ -5,18 +5,23 @@ Planned work, in no particular order.
 ## Journey
 - **Every Journey venue animated**: wind in the trees and awnings, moving water (waves, glints, wakes behind boats), smoke from chimneys, flags, lamps flickering at night, people and carts on the streets. A truly living map, beautiful to look at, that makes play more immersive.
 - **Exclusive reward for beating "The Legend"** (last stage): a completely exclusive, premium card back, very beautiful and highly stylized (for example the settebello, the seven of coins). Only obtainable this way.
+- **Map secrets**: chests and coins hidden in the scenery, collected by clicking them (part of the living map).
 
 - **Character album**: every Journey opponent you beat joins an album with their portrait, a short story and a catchphrase.
 - **Character lines during matches**: Journey characters comment and tease during play, each with their own personality.
 
 ## Online
 - **Full chat between players**: free text plus emojis, with polished UI/UX (message list, input, unread badge, quick phrases kept), moderation (name/word filter already in the server, rate limit, mute a player).
+- **Instant rematch**: a "play again" button against the same opponent at the end of an online match.
 
 ## App
 - **Quit button**: a way to exit the game from the menu (missing today).
 - **Cloud save**: progress tied to the online account, so it carries over to another PC without losing anything.
 - **Keyboard and gamepad controls, and accessibility**: high-contrast cards and adjustable text size.
 - **Mobile versions (Android and iOS)**: card games do very well there; the UI already has a base that adapts to the screen.
+- **Windows notification** when an online match is found while the game is minimized.
+- **Auto-update outside the Store** (itch.io and other builds): tell the player when a new version is out.
+- **More languages**: Italian (where scopa comes from) and French.
 
 ## Releases
 - **Builds for every platform on each release**, as Snook Legend does: Windows (MSI and portable EXE), macOS and Linux, attached to the GitHub release, ready for itch.io and other sites (besides the Microsoft Store MSIX).
