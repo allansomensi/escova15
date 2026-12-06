@@ -17,6 +17,8 @@ escova-sound = { path = "../sound" }
 serde.workspace = true
 serde_json.workspace = true
 macroquad = { version = "0.4", default-features = false, features = ["audio"] }
+# glyph rasterizing for the game's own text atlas (the version macroquad uses)
+fontdue = "0.9"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 resvg = { version = "0.45", default-features = false, features = ["text"] }
 tungstenite = { version = "0.27", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }

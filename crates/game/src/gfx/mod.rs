@@ -191,6 +191,7 @@ impl Gfx {
         self.dt = get_frame_time().min(0.1);
         self.t += self.dt;
         self.stack.clear();
+        self.fonts.begin_frame();
         self.cur = Xf { a: 1.0, tx: self.shake.x, ty: self.shake.y, alpha: 1.0 };
         self.mat = Mat::Default;
         gl_use_default_material();
@@ -204,29 +205,6 @@ impl Gfx {
     /// Restores the default material at the end of the frame (before macroquad's own drawing).
     pub fn end_frame(&mut self) {
         self.use_mat(Mat::Default);
-    }
-
-    /// Draws everything batched so far, the last draw call with macroquad's white texture
-    /// (which lives as long as the app), so no other texture is left bound.
-    ///
-    /// Call before something may delete a texture in the middle of the frame: a font atlas
-    /// that grows. miniquad caches which texture is bound to each slot, and its
-    /// `delete_texture` does not clear that cache. Deleting the bound texture makes OpenGL
-    /// bind nothing while the cache still holds its name; drivers give that name to the next
-    /// new texture (the atlas made again), so miniquad believes it is already bound, skips
-    /// binding it and uploads its pixels into whatever is bound instead. The new atlas stays
-    /// empty and its text vanishes until the atlas grows again: the screen flickers, mostly
-    /// when a dialog zooms in and asks for new text sizes. (Textures dropped during the frame
-    /// are deleted after it, once miniquad has cleared the cache.)
-    pub fn park_textures(&mut self) {
-        self.use_mat(Mat::Default);
-        let mut gl = unsafe { get_internal_gl() };
-        gl.quad_gl.texture(None);
-        gl.quad_gl.draw_mode(DrawMode::Triangles);
-        // one invisible, empty triangle: enough for a draw call that binds the white texture
-        let v = Vertex { position: vec3(0.0, 0.0, 0.0), uv: vec2(0.0, 0.0), color: [0; 4], normal: Vec4::ZERO };
-        gl.quad_gl.geometry(&[v, v, v], &[0, 1, 2]);
-        gl.flush();
     }
 
     // ───────────── transforms ─────────────

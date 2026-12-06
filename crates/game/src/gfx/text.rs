@@ -1,82 +1,209 @@
 //! Text rendering with the game fonts: Playfair Display for titles and numbers that matter,
 //! Source Sans 3 for the interface. Optional soft shadow and letter spacing.
+//!
+//! Glyphs are rasterized with fontdue into atlas pages the game owns. A page is only ever
+//! filled in place, and the atlas starts over only at the start of a frame. (macroquad's own
+//! font atlases replace their texture when they fill up, in the middle of a frame, while text
+//! drawn earlier waits to be drawn with the old one: text glitched, and on some drivers the
+//! screen flickered.)
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::HashMap;
 
+use fontdue::{Font as Face, FontSettings};
+use macroquad::models::Vertex;
 use macroquad::prelude::*;
 
 use super::Gfx;
 
+/// Side of an atlas page, in texels.
+const PAGE: u16 = 2048;
+/// Pages the atlas may fill before it starts over, at the start of the next frame.
+const MAX_PAGES: usize = 3;
+/// Transparent texels around each glyph, so filtering never reads a neighbour.
+const PAD: u16 = 1;
+
+/// A glyph at one pixel size: its metrics and, once drawn, where it sits in the atlas.
+#[derive(Clone, Copy)]
+struct Glyph {
+    advance: f32,
+    xmin: f32,
+    ymin: f32,
+    w: u16,
+    h: u16,
+    /// Page, and texel of the glyph's top-left corner.
+    at: Option<(u16, u16, u16)>,
+}
+
+/// A row of glyph cells in a page.
+struct Shelf {
+    y: u16,
+    h: u16,
+    /// Where the next cell goes.
+    x: u16,
+}
+
+struct Page {
+    tex: Texture2D,
+    shelves: Vec<Shelf>,
+    /// First row below the shelves.
+    bottom: u16,
+}
+
+impl Page {
+    fn new() -> Page {
+        let tex = Texture2D::from_rgba8(PAGE, PAGE, &vec![0; PAGE as usize * PAGE as usize * 4]);
+        tex.set_filter(FilterMode::Linear);
+        Page { tex, shelves: vec![], bottom: 0 }
+    }
+
+    /// Room for a cell of `w` × `h` texels: its top-left corner.
+    fn alloc(&mut self, w: u16, h: u16) -> Option<(u16, u16)> {
+        if w > PAGE {
+            return None;
+        }
+        // the lowest shelf the cell fits in, if it isn't much taller than the cell
+        let shelf = self.shelves.iter_mut().filter(|s| s.h >= h && s.h <= h + h / 4 + 2 && PAGE - s.x >= w).min_by_key(|s| s.h);
+        if let Some(s) = shelf {
+            let at = (s.x, s.y);
+            s.x += w;
+            return Some(at);
+        }
+        if PAGE - self.bottom < h {
+            return None;
+        }
+        let y = self.bottom;
+        self.bottom += h;
+        self.shelves.push(Shelf { y, h, x: w });
+        Some((0, y))
+    }
+}
+
+struct Atlas {
+    /// By (style, char, pixel size).
+    glyphs: HashMap<(u8, char, u16), Glyph>,
+    pages: Vec<Page>,
+    /// Scratch for uploads.
+    cell: Vec<u8>,
+}
+
 pub struct Fonts {
-    /// Playfair Display Bold: titles.
-    pub display: Font,
-    /// Playfair Display Bold Italic.
-    pub italic: Font,
-    /// Source Sans 3 Bold: buttons, labels, numbers.
-    pub black: Font,
-    /// Source Sans 3 SemiBold: body text.
-    pub bold: Font,
-    /// Source Sans 3 Regular.
-    pub regular: Font,
-    /// Glyphs each font has been asked for: (style, char, pixel size).
-    seen: RefCell<HashSet<(u8, char, u16)>>,
-    /// Fonts whose glyph atlas may have grown since they last drew (one bit per style).
-    stale: Cell<u8>,
+    /// Indexed by [`Style`].
+    faces: [Face; 5],
+    atlas: RefCell<Atlas>,
 }
 
 impl Fonts {
     pub fn load() -> Fonts {
-        let f = |b: &[u8]| {
-            let mut f = load_ttf_font_from_bytes(b).expect("font");
-            f.set_filter(FilterMode::Linear);
-            f
-        };
+        let f = |b: &[u8]| Face::from_bytes(b, FontSettings::default()).expect("font");
         Fonts {
-            display: f(include_bytes!("../../../../assets/fonts/PlayfairDisplay_700Bold.ttf")),
-            italic: f(include_bytes!("../../../../assets/fonts/PlayfairDisplay_700Bold_Italic.ttf")),
-            black: f(include_bytes!("../../../../assets/fonts/SourceSans3_700Bold.ttf")),
-            bold: f(include_bytes!("../../../../assets/fonts/SourceSans3_600SemiBold.ttf")),
-            regular: f(include_bytes!("../../../../assets/fonts/SourceSans3_400Regular.ttf")),
-            seen: RefCell::new(HashSet::new()),
-            stale: Cell::new(0),
+            faces: [
+                f(include_bytes!("../../../../assets/fonts/PlayfairDisplay_700Bold.ttf")),
+                f(include_bytes!("../../../../assets/fonts/PlayfairDisplay_700Bold_Italic.ttf")),
+                f(include_bytes!("../../../../assets/fonts/SourceSans3_700Bold.ttf")),
+                f(include_bytes!("../../../../assets/fonts/SourceSans3_600SemiBold.ttf")),
+                f(include_bytes!("../../../../assets/fonts/SourceSans3_400Regular.ttf")),
+            ],
+            atlas: RefCell::new(Atlas { glyphs: HashMap::new(), pages: vec![Page::new()], cell: vec![] }),
         }
     }
 
-    /// Records the glyphs `s` needs at font size `fs`. A glyph the font hasn't drawn yet goes
-    /// into its atlas, which may then grow.
-    fn note(&self, style: Style, s: &str, fs: u16) {
-        // the size macroquad caches glyphs at
-        let px = (fs as f32 * macroquad::miniquad::window::dpi_scale()).ceil() as u16;
-        let mut seen = self.seen.borrow_mut();
-        let mut new = false;
+    /// Call at the start of every frame, before anything is drawn. An atlas that has grown
+    /// past its pages starts over here, while no text waits to be drawn from it.
+    pub fn begin_frame(&mut self) {
+        let a = self.atlas.get_mut();
+        if a.pages.len() > MAX_PAGES {
+            a.pages.truncate(1);
+            a.pages[0].shelves.clear();
+            a.pages[0].bottom = 0;
+            for g in a.glyphs.values_mut() {
+                g.at = None;
+            }
+        }
+    }
+
+    /// The glyph of `ch` at `px` pixels.
+    fn glyph(&self, style: Style, ch: char, px: u16) -> Glyph {
+        let key = (style as u8, ch, px);
+        if let Some(g) = self.atlas.borrow().glyphs.get(&key) {
+            return *g;
+        }
+        let m = self.faces[style as usize].metrics(ch, px as f32);
+        let g = Glyph { advance: m.advance_width, xmin: m.xmin as f32, ymin: m.ymin as f32, w: m.width as u16, h: m.height as u16, at: None };
+        self.atlas.borrow_mut().glyphs.insert(key, g);
+        g
+    }
+
+    /// Width of `s` at `px` pixels, in pixels.
+    fn advance(&self, style: Style, s: &str, px: u16) -> f32 {
+        s.chars().map(|ch| self.glyph(style, ch, px).advance).sum()
+    }
+
+    /// Where the glyph sits in the atlas, rasterizing it the first time. None for glyphs
+    /// with nothing to draw (spaces).
+    fn place(&self, style: Style, ch: char, px: u16, g: Glyph) -> Option<(u16, u16, u16)> {
+        if g.at.is_some() || g.w == 0 || g.h == 0 {
+            return g.at;
+        }
+        let (m, coverage) = self.faces[style as usize].rasterize(ch, px as f32);
+        let (gw, gh) = (m.width as u16, m.height as u16);
+        let (cw, ch_) = (gw + PAD * 2, gh + PAD * 2);
+        let a = &mut *self.atlas.borrow_mut();
+        let mut spot = a.pages.iter_mut().enumerate().find_map(|(i, p)| p.alloc(cw, ch_).map(|xy| (i, xy)));
+        if spot.is_none() {
+            a.pages.push(Page::new());
+            let i = a.pages.len() - 1;
+            spot = a.pages[i].alloc(cw, ch_).map(|xy| (i, xy));
+        }
+        let (i, (x, y)) = spot?;
+        // white, the coverage in alpha, with a clear border (written too: a page that starts
+        // over keeps its old pixels)
+        a.cell.clear();
+        a.cell.resize(cw as usize * ch_ as usize * 4, 255);
+        for row in 0..ch_ as usize {
+            for col in 0..cw as usize {
+                let inside = (PAD as usize..(PAD + gw) as usize).contains(&col) && (PAD as usize..(PAD + gh) as usize).contains(&row);
+                let cov = if inside { coverage[(row - PAD as usize) * gw as usize + col - PAD as usize] } else { 0 };
+                a.cell[(row * cw as usize + col) * 4 + 3] = cov;
+            }
+        }
+        let ctx = unsafe { get_internal_gl() }.quad_context;
+        ctx.texture_update_part(a.pages[i].tex.raw_miniquad_id(), x as i32, y as i32, cw as i32, ch_ as i32, &a.cell);
+        let at = (i as u16, x + PAD, y + PAD);
+        if let Some(g) = a.glyphs.get_mut(&(style as u8, ch, px)) {
+            g.at = Some(at);
+        }
+        Some(at)
+    }
+
+    /// Batches the glyph quads of `s` with its baseline starting at (x, y) (screen points),
+    /// `px` pixels scaled by `scale`, turned by `rot` around that point.
+    #[allow(clippy::too_many_arguments)]
+    fn run(&self, s: &str, x: f32, y: f32, style: Style, px: u16, scale: f32, rot: f32, color: Color) {
+        let dpi = macroquad::miniquad::window::dpi_scale();
+        let (sn, cs) = rot.sin_cos();
+        let gl = unsafe { get_internal_gl() }.quad_gl;
+        gl.draw_mode(DrawMode::Triangles);
+        let mut pen = 0.0;
         for ch in s.chars() {
-            new |= seen.insert((style as u8, ch, px));
-        }
-        if new {
-            self.stale.set(self.stale.get() | 1 << style as u8);
-        }
-    }
-
-    /// Whether the atlas of `style` may grow when its text draws next, and clears the mark.
-    /// When macroquad grows a font's atlas it deletes the old texture at once: text drawn
-    /// earlier in the frame must be drawn before that (it still waits in the batch to be
-    /// drawn with the old texture), and the old texture must not be left bound (see
-    /// [`Gfx::park_textures`]).
-    fn take_stale(&self, style: Style) -> bool {
-        let bit = 1 << style as u8;
-        let stale = self.stale.get() & bit != 0;
-        self.stale.set(self.stale.get() & !bit);
-        stale
-    }
-
-    fn get(&self, s: Style) -> &Font {
-        match s {
-            Style::Display => &self.display,
-            Style::Italic => &self.italic,
-            Style::Black => &self.black,
-            Style::Bold => &self.bold,
-            Style::Regular => &self.regular,
+            let g = self.glyph(style, ch, px);
+            if let Some((page, tx, ty)) = self.place(style, ch, px, g) {
+                // as macroquad lays out text: the glyph's top-left corner, turned with the
+                // baseline, and the quad turned around that corner
+                let (ox, oy) = (g.xmin * scale + pen, g.ymin * scale);
+                let gh = g.h as f32 * scale;
+                let x0 = (ox * cs + (gh + oy) * sn) / dpi + x;
+                let y0 = (ox * sn - (gh + oy) * cs) / dpi + y;
+                let (w, h) = (g.w as f32 * scale / dpi, gh / dpi);
+                let corner = |u: f32, v: f32| (x0 + u * cs - v * sn, y0 + u * sn + v * cs);
+                let k = 1.0 / PAGE as f32;
+                let (u0, v0, u1, v1) = (tx as f32 * k, ty as f32 * k, (tx + g.w) as f32 * k, (ty + g.h) as f32 * k);
+                let quad = [(corner(0.0, 0.0), u0, v0), (corner(w, 0.0), u1, v0), (corner(w, h), u1, v1), (corner(0.0, h), u0, v1)];
+                let v = quad.map(|((px, py), u, v)| Vertex::new(px, py, 0.0, u, v, color));
+                gl.texture(Some(&self.atlas.borrow().pages[page as usize].tex));
+                gl.geometry(&v, &[0, 1, 2, 0, 2, 3]);
+            }
+            pen += g.advance * scale;
         }
     }
 }
@@ -208,6 +335,15 @@ fn quantize(pts: f32) -> (u16, f32) {
     (base as u16, pts / base)
 }
 
+/// The pixel size glyphs of font size `fs` are rasterized at.
+fn pixels(fs: u16) -> u16 {
+    (fs as f32 * dpi()).ceil() as u16
+}
+
+fn dpi() -> f32 {
+    macroquad::miniquad::window::dpi_scale()
+}
+
 /// Height of capital letters relative to the font size.
 fn cap_ratio(style: Style) -> f32 {
     match style {
@@ -220,11 +356,9 @@ pub fn measure(g: &Gfx, s: &str, size: f32, style: Style) -> f32 {
     if s.is_empty() {
         return 0.0;
     }
-    let pts = size * g.s;
-    let (fs, sc) = quantize(pts);
-    g.fonts.note(style, s, fs);
-    let d = measure_text(s, Some(g.fonts.get(style)), fs, sc);
-    d.width / g.s
+    let (fs, sc) = quantize(size * g.s);
+    let px = pixels(fs);
+    g.fonts.advance(style, s, px) * sc / dpi() / g.s
 }
 
 /// Width including letter spacing.
@@ -262,14 +396,11 @@ pub fn draw(g: &mut Gfx, s: &str, x: f32, y: f32, o: &TextOpts) -> f32 {
     let zoom = g.zoom();
     let pts = o.size * zoom * g.s;
     let (fs, sc) = quantize(pts);
-    g.fonts.note(o.style, s, fs);
-    if g.fonts.take_stale(o.style) {
-        g.park_textures();
-    }
-    let font = g.fonts.get(o.style);
-    let dims = measure_text(s, Some(font), fs, sc);
+    let px = pixels(fs);
+    let fonts = &g.fonts;
+    let width = |s: &str| fonts.advance(o.style, s, px) * sc / dpi();
     let tracking = if o.rot == 0.0 { o.track * pts } else { 0.0 };
-    let w = dims.width + tracking * s.chars().count().saturating_sub(1) as f32;
+    let w = width(s) + tracking * s.chars().count().saturating_sub(1) as f32;
     let anchor = g.pt(x, y);
     let dx = match o.align {
         Align::Left => 0.0,
@@ -285,25 +416,18 @@ pub fn draw(g: &mut Gfx, s: &str, x: f32, y: f32, o: &TextOpts) -> f32 {
     let by = anchor.y + lx * sn + ly * cs;
     let a = g.opacity();
     let k = zoom * g.s;
-    let params = |c: Color| TextParams {
-        font: Some(font),
-        font_size: fs,
-        font_scale: sc,
-        font_scale_aspect: 1.0,
-        rotation: o.rot,
-        color: Color::new(c.r, c.g, c.b, c.a * a),
-    };
+    let text = |s: &str, x: f32, y: f32, c: Color| fonts.run(s, x, y, o.style, px, sc, o.rot, Color::new(c.r, c.g, c.b, c.a * a));
     // letter-spaced text: one glyph run per character
     let run = |x: f32, y: f32, c: Color| {
         if tracking == 0.0 {
-            draw_text_ex(s, x, y, params(c));
+            text(s, x, y, c);
         } else {
             let mut cx = x;
             let mut buf = [0u8; 4];
             for ch in s.chars() {
                 let t: &str = ch.encode_utf8(&mut buf);
-                draw_text_ex(t, cx, y, params(c));
-                cx += measure_text(t, Some(font), fs, sc).width + tracking;
+                text(t, cx, y, c);
+                cx += width(t) + tracking;
             }
         }
     };
@@ -314,7 +438,7 @@ pub fn draw(g: &mut Gfx, s: &str, x: f32, y: f32, o: &TextOpts) -> f32 {
         if ow > 0.0 {
             for i in 0..8 {
                 let ang = i as f32 * std::f32::consts::TAU / 8.0;
-                draw_text_ex(s, bx + ang.cos() * ow - sn * off, by + ang.sin() * ow + cs * off, params(sc_col));
+                text(s, bx + ang.cos() * ow - sn * off, by + ang.sin() * ow + cs * off, sc_col);
             }
         } else {
             run(bx - sn * off, by + cs * off, sc_col);
@@ -325,12 +449,12 @@ pub fn draw(g: &mut Gfx, s: &str, x: f32, y: f32, o: &TextOpts) -> f32 {
         let n = if r > 3.0 { 16 } else { 10 };
         for i in 0..n {
             let ang = i as f32 * std::f32::consts::TAU / n as f32;
-            draw_text_ex(s, bx + ang.cos() * r, by + ang.sin() * r, params(oc));
+            text(s, bx + ang.cos() * r, by + ang.sin() * r, oc);
         }
         if r > 3.0 {
             for i in 0..8 {
                 let ang = (i as f32 + 0.5) * std::f32::consts::TAU / 8.0;
-                draw_text_ex(s, bx + ang.cos() * r * 0.55, by + ang.sin() * r * 0.55, params(oc));
+                text(s, bx + ang.cos() * r * 0.55, by + ang.sin() * r * 0.55, oc);
             }
         }
     }

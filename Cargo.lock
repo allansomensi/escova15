@@ -448,6 +448,7 @@ dependencies = [
  "escova-art",
  "escova-core",
  "escova-sound",
+ "fontdue",
  "image 0.25.10",
  "macroquad",
  "resvg",
