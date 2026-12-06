@@ -1,7 +1,9 @@
 //! Renders contact sheets of the vector art to PNG files for visual review.
 //!
 //! Usage: cargo run -p escova-art --example preview -- <group> <out_dir> [cell_px]
-//! Groups: icons, icons_small, coin, flags, leagues, venues, frames, avatars, backs, logo, appicon, all.
+//! Groups: icons, icons_small, coin, flags, leagues, venues, frames, avatars, backs, logo, appicon,
+//! journey, all. `journey` composes each venue as the game's map shows it (sky, land, a stand-in
+//! road, the building) into journey_<n>.png, plus journey_all.png with the ten side by side.
 //! Every item is drawn on a dark felt panel (the game's typical background).
 
 use resvg::{tiny_skia, usvg};
@@ -129,9 +131,47 @@ fn main() {
     if all || group == "logo" {
         sheet("logo", vec![("logo".into(), logo())], &out, cell.max(800), &opt, 0.36);
     }
+    if all || group == "journey" {
+        journey(&out, &opt);
+    }
     if all || group == "appicon" {
         let items = vec![("icon".into(), app_icon()), ("small".into(), app_icon_small())];
         sheet("appicon", items, &out, cell, &opt, 1.0);
         sheet("appicon_tiny", vec![("16".into(), app_icon_small()), ("32".into(), app_icon_small())], &out, 32, &opt, 1.0);
     }
+}
+
+/// One venue of the Journey map as the game lays it out: the sky gradient, the land band, a
+/// stand-in road along the ground, and the building standing on the road's far edge.
+fn journey_svg(n: u8) -> String {
+    use escova_art::journey::{land, scene, LAND_H, LAND_W, SCENE_H, SCENE_W, SKY};
+    let inner = |s: String| s.split_once('>').map(|x| x.1.trim_end_matches("</svg>").to_string()).unwrap_or_default();
+    let (top, horizon) = SKY[n as usize];
+    let body = format!(
+        r##"<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{top}"/><stop offset="0.8" stop-color="{horizon}"/></linearGradient></defs>
+<rect width="{LAND_W}" height="{LAND_H}" fill="url(#sky)"/>
+<svg x="0" y="0" width="{LAND_W}" height="{LAND_H}" viewBox="0 0 {LAND_W} {LAND_H}">{land}</svg>
+<path d="M-20 500 C 300 470, 600 530, 900 490 S 1400 470, 1620 500" fill="none" stroke="#2a2018" stroke-width="58" stroke-linecap="round" opacity="0.85"/>
+<path d="M-20 500 C 300 470, 600 530, 900 490 S 1400 470, 1620 500" fill="none" stroke="#8a7458" stroke-width="46" stroke-linecap="round"/>
+<path d="M-20 500 C 300 470, 600 530, 900 490 S 1400 470, 1620 500" fill="none" stroke="#f3dfa2" stroke-width="3" stroke-dasharray="14 18"/>
+<svg x="840" y="58" width="{SCENE_W}" height="{SCENE_H}" viewBox="0 0 {SCENE_W} {SCENE_H}">{scene}</svg>"##,
+        land = inner(land(n)),
+        scene = inner(scene(n)),
+    );
+    doc(LAND_W, LAND_H, &body)
+}
+
+fn journey(out: &Path, opt: &usvg::Options) {
+    let mut all = tiny_skia::Pixmap::new(10 * 640, 224).unwrap();
+    for n in 0..VENUE_COUNT {
+        let pm = render(&journey_svg(n), opt, 1600, 560);
+        let path = out.join(format!("journey_{n}.png"));
+        pm.save_png(&path).unwrap();
+        println!("venue {n}: {}", path.display());
+        let small = render(&journey_svg(n), opt, 640, 224);
+        all.draw_pixmap(n as i32 * 640, 0, small.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+    }
+    let path = out.join("journey_all.png");
+    all.save_png(&path).unwrap();
+    println!("all venues: {}", path.display());
 }

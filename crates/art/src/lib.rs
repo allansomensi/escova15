@@ -23,6 +23,7 @@ pub mod coin;
 pub mod flags;
 pub mod frames;
 pub mod icons;
+pub mod journey;
 pub mod kit;
 pub mod leagues;
 pub mod logo;
@@ -239,6 +240,16 @@ pub const VENUE_COUNT: u8 = 10;
 /// engraved brass symbol. viewBox 240×240.
 pub fn venue(n: u8) -> String {
     venues::svg(n.min(VENUE_COUNT - 1))
+}
+
+/// A venue's building on the Journey map (see [`journey`]).
+pub fn journey_scene(n: u8) -> String {
+    journey::scene(n.min(VENUE_COUNT - 1))
+}
+
+/// The landscape behind a venue on the Journey map (see [`journey`]).
+pub fn journey_land(n: u8) -> String {
+    journey::land(n.min(VENUE_COUNT - 1))
 }
 
 // ───────────────────────── frames (frames.rs) ─────────────────────────
