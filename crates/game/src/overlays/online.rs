@@ -12,7 +12,7 @@ use crate::app::{spinner, Ctx};
 use crate::assets::Art;
 use crate::data;
 use crate::gfx::*;
-use crate::i18n::{tr, trf, trn, up};
+use crate::i18n::{tr, trn, up};
 use crate::online::{error_text, MatchMsg, Status};
 use crate::scenes::Go;
 use crate::ui::anim::*;

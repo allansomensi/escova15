@@ -59,7 +59,7 @@ const FIELDS: [(&str, Tex); 16] = [
     ("#e2d5b6", Tex::Linen),   // Knight: ivory
     ("#1b4752", Tex::Sunray),  // Plumed Cap: petrol
     ("#3a2418", Tex::Engine),  // Score Pad: walnut
-    ("#2c2e33", Tex::Rosette), // Pocket Watch: charcoal
+    ("#1d3a6e", Tex::Rosette), // Pocket Watch: sapphire
     ("#183c2c", Tex::Damask),  // Wine Glass: forest green
     ("#4f1530", Tex::Linen),   // Card-Room Lamp: wine
     ("#5e4220", Tex::Engine),  // Card Case: tobacco
@@ -217,26 +217,6 @@ fn hairline(b: &mut String) {
     ring(b, 100.0, 100.0, 75.4, BRASS, 0.9, 1.0);
     ring(b, 100.0, 100.0, 74.9, BRASS_HI, 0.35, 0.6);
     ring(b, 100.0, 100.0, 99.3, "#000", 1.4, 0.3);
-}
-
-/// Tapered band along a cubic segment; widths at both ends.
-fn tapered(s: [(f32, f32); 4], w0: f32, w1: f32, n: usize) -> String {
-    let mut left = Vec::new();
-    let mut right = Vec::new();
-    for i in 0..=n {
-        let t = i as f32 / n as f32;
-        let p = cubic(s, t);
-        let (a, c) = (cubic(s, (t - 0.01).max(0.0)), cubic(s, (t + 0.01).min(1.0)));
-        let (dx, dy) = (c.0 - a.0, c.1 - a.1);
-        let l = (dx * dx + dy * dy).sqrt().max(1e-4);
-        let (nx, ny) = (-dy / l, dx / l);
-        let hw = (w0 + (w1 - w0) * t) / 2.0;
-        left.push((p.0 + nx * hw, p.1 + ny * hw));
-        right.push((p.0 - nx * hw, p.1 - ny * hw));
-    }
-    right.reverse();
-    left.extend(right);
-    poly(&left)
 }
 
 const WOOD: Metal = Metal { hi: "#e9c48c", mid: "#a06a3a", lo: "#5e3a1c", line: "#2c180a", deep: "#1a0e06" };
@@ -461,9 +441,9 @@ fn settebello(d: &mut String, b: &mut String) {
 
 fn gold_coin(d: &mut String, b: &mut String) {
     let m = GOLD;
-    let (r, sx, t) = (54.0f32, 0.8f32, 8.0f32);
+    let (r, sx, t) = (57.0f32, 0.8f32, 8.4f32);
     let rx = r * sx;
-    let g = "translate(96 100) rotate(-12)";
+    let g = "translate(96 99) rotate(-12)";
     let edge = format!("M0 {}H{}A{} {} 0 0 1 {} {}H0Z", f(-r), f(t), f(rx), f(r), f(t), f(r));
     cast(d, b, &format!(r##"<g transform="{g}"><ellipse rx="{}" ry="{}"/><path d="{edge}"/></g>"##, f(rx), f(r)), 1.0);
     d.push_str(&metal_grad("rim", &m));
@@ -1233,15 +1213,15 @@ fn candlestick(d: &mut String, b: &mut String) {
         ),
         1.0,
     );
-    d.push_str(&radu("hl", 0.0, -55.0, 52.0, &[(0.0, "#fff0c0", 0.6), (0.22, "#ffd27a", 0.32), (0.6, "#ffc060", 0.09), (1.0, "#ffc060", 0.0)]));
+    d.push_str(&radu("hl", 0.0, -55.0, 44.0, &[(0.0, "#fff0c0", 0.66), (0.18, "#ffd27a", 0.34), (0.45, "#ffc060", 0.09), (1.0, "#ffc060", 0.0)]));
     d.push_str(&cyl("bs", &m));
     d.push_str(&lin("cdl", 0.0, 0.0, 1.0, 0.0, &[(0.0, "#d8caa4"), (0.3, "#fffaec"), (0.6, "#f0e6cc"), (1.0, "#b8a880")]));
     d.push_str(&glow("fl", &[(0.0, "#fffdf0", 1.0), (0.45, "#ffe08a", 1.0), (0.8, "#f0a040", 0.95), (1.0, "#d06020", 0.85)]));
     let l = m.line;
-    b.push_str(&format!(r##"<g transform="{g}"><circle cy="-55" r="52" fill="url(#hl)"/>"##));
+    b.push_str(&format!(r##"<g transform="{g}"><circle cy="-55" r="44" fill="url(#hl)"/>"##));
     // foot and baluster stem
     b.push_str(&format!(
-        r##"<path d="{foot}" fill="url(#bs)" stroke="{l}" stroke-width="1"/><path d="M-30 44.6Q0 50.6 30 44.6" fill="none" stroke="{l}" stroke-width=".9" opacity=".8"/><path d="M-29 43.4Q0 49.4 29 43.4" fill="none" stroke="{h}" stroke-width=".7" opacity=".7"/><path d="M-20 38Q-10 33.6 -6 32.6" fill="none" stroke="#ffe8b0" stroke-width="1.6" stroke-linecap="round" opacity=".6"/><path d="{stem}" fill="url(#bs)" stroke="{l}" stroke-width="1"/><ellipse cy="30" rx="9" ry="2.8" fill="url(#bs)" stroke="{l}" stroke-width=".8"/><path d="M-7.4 5.5Q0 7.5 7.4 5.5M-10.4 24Q0 26.5 10.4 24" fill="none" stroke="{l}" stroke-width=".8" opacity=".7"/><path d="M-6 2.6Q-4 1.6 -2 1.4M-8.4 20.6Q-6 19.6 -3 19.4" fill="none" stroke="#fff0c0" stroke-width="1" stroke-linecap="round" opacity=".7"/>"##,
+        r##"<path d="{foot}" fill="url(#bs)" stroke="{l}" stroke-width="1"/><path d="M-30 44.6Q0 50.6 30 44.6" fill="none" stroke="{l}" stroke-width=".9" opacity=".8"/><path d="M-29 43.4Q0 49.4 29 43.4" fill="none" stroke="{h}" stroke-width=".7" opacity=".7"/><path d="M-9.4 35.6C-14 38.8 -20 40.6 -25 42.2" fill="none" stroke="#ffe8b0" stroke-width="1.5" stroke-linecap="round" opacity=".55"/><path d="{stem}" fill="url(#bs)" stroke="{l}" stroke-width="1"/><ellipse cy="30" rx="9" ry="2.8" fill="url(#bs)" stroke="{l}" stroke-width=".8"/><path d="M-7.4 5.5Q0 7.5 7.4 5.5M-10.4 24Q0 26.5 10.4 24" fill="none" stroke="{l}" stroke-width=".8" opacity=".7"/><path d="M-6 2.6Q-4 1.6 -2 1.4M-8.4 20.6Q-6 19.6 -3 19.4" fill="none" stroke="#fff0c0" stroke-width="1" stroke-linecap="round" opacity=".7"/>"##,
         h = m.hi
     ));
     // drip pan, socket, candle
@@ -1258,6 +1238,38 @@ fn candlestick(d: &mut String, b: &mut String) {
 #[cfg(test)]
 mod tests {
     use crate::testkit::{check, render};
+
+    /// The bare field and hairline of avatar `id`, without the object.
+    fn field_only(id: u16) -> String {
+        let (e, tex) = super::FIELDS[id as usize];
+        let (mut d, mut b) = (String::new(), String::new());
+        super::field(&mut d, &mut b, e, tex);
+        super::hairline(&mut b);
+        crate::doc(200, 200, &format!("<defs>{d}</defs>{b}"))
+    }
+
+    #[test]
+    fn objects_stay_clear_of_the_frame_ring() {
+        for id in 0..crate::AVATAR_COUNT {
+            let a = render(&super::svg(id), 200, 200);
+            let z = render(&field_only(id), 200, 200);
+            let mut far = 0.0f32;
+            for y in 0..200u32 {
+                for x in 0..200u32 {
+                    let (p, q) = (a.pixel(x, y).unwrap(), z.pixel(x, y).unwrap());
+                    let diff = (p.red() as i32 - q.red() as i32).abs() + (p.green() as i32 - q.green() as i32).abs() + (p.blue() as i32 - q.blue() as i32).abs();
+                    if diff > 60 {
+                        let (dx, dy) = (x as f32 + 0.5 - 100.0, y as f32 + 0.5 - 100.0);
+                        far = far.max((dx * dx + dy * dy).sqrt());
+                    }
+                }
+            }
+            if std::env::var("AVATAR_EXTENT").is_ok() {
+                println!("avatar {id} ({}): object reaches radius {far:.1}", super::NAMES[id as usize]);
+            }
+            assert!(far < 70.0, "avatar {id} reaches radius {far} (the frame covers 78 and up)");
+        }
+    }
 
     #[test]
     fn every_avatar_is_a_clean_opaque_disc() {
