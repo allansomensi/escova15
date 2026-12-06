@@ -404,7 +404,7 @@ impl RoomView {
         let spaced: String = room.code.chars().map(|ch| format!("{ch} ")).collect();
         c.g.text(spaced.trim_end(), cx - 22.0, r.y + 70.0, TextOpts::body(42.0, TEXT_DARK).style(Style::Display).center());
         if widgets::icon_button(c, "room-copy", cx + cw * 0.5 - 36.0, r.y + 70.0, 46.0, Icon::Copy, BtnStyle::Dark) {
-            macroquad::miniquad::window::clipboard_set(&room.code);
+            crate::clipboard::set(&room.code);
             c.toast(tr("copied"), ToastKind::Good);
         }
         let cfg = room.cfg;

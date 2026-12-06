@@ -7,7 +7,7 @@ use escova_core::protocol::Look;
 use macroquad::prelude::*;
 
 use super::anim::*;
-use super::{hid, Resp, ToastKind, UiSound};
+use super::{hid, Resp, TextKey, ToastKind, UiSound};
 use crate::app::Ctx;
 use crate::assets::Art;
 use crate::gfx::*;
@@ -522,68 +522,202 @@ pub fn segmented(c: &mut Ctx, id: &str, r: Rect, labels: &[&str], sel: usize) ->
     out
 }
 
-/// Single-line text field. Returns true when Enter is pressed.
+/// Single-line text input: caret and selection by keyboard and mouse (drag, double click for a
+/// word, triple click for all), word moves and deletes with Ctrl, clipboard, undo and redo.
+/// Returns true when Enter is pressed.
 pub fn text_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, placeholder: &str) -> bool {
+    use super::text_edit::Edit;
+    use crate::clipboard;
+    use macroquad::miniquad::{CursorIcon, KeyMods};
+
     let hid_ = hid(&("field", id));
     let resp = c.ui.interact(hid_, r, true);
+    let frame = c.ui.frame();
+    let mut e = c.ui.edits.remove(&hid_).unwrap_or_default();
+    if e.seen + 1 < frame {
+        // the field wasn't on screen: start afresh
+        e = Edit::default();
+    }
+    e.seen = frame;
+    e.sync(value);
+
+    let fs = (r.h * 0.42).min(26.0);
+    let o = TextOpts::body(fs, TEXT).style(Style::Black);
+    let pad = 18.0;
+    let x0 = r.x + pad;
+    let inner = r.w - pad * 2.0;
+    // x of each caret position, from the start of the text
+    let stops = |g: &Gfx, v: &str| -> Vec<f32> {
+        let mut xs = vec![0.0];
+        xs.extend(v.char_indices().skip(1).map(|(b, _)| g.measure_o(&v[..b], &o)));
+        if !v.is_empty() {
+            xs.push(g.measure_o(v, &o));
+        }
+        xs
+    };
+
+    // mouse: place the caret, drag to select, double click a word, triple click everything
+    let xs = stops(&c.g, value);
+    let mx = c.ui.inp.mouse.x - x0 + e.scroll;
+    let nearest = xs.iter().enumerate().min_by(|a, b| (a.1 - mx).abs().total_cmp(&(b.1 - mx).abs())).map(|(i, _)| i).unwrap_or(0);
     if resp.pressed {
         c.ui.focus(hid_);
+        let t = c.ui.time;
+        e.clicks = if t - e.last_click < 0.45 && e.was_focused { e.clicks + 1 } else { 1 };
+        e.last_click = t;
+        e.dragging = false;
+        match e.clicks {
+            1 => {
+                e.move_to(nearest, c.ui.inp.shift && e.was_focused);
+                e.dragging = true;
+            }
+            2 => {
+                let under = xs.iter().rposition(|&x| x <= mx).unwrap_or(0);
+                let (a, b) = Edit::word_at(value, under);
+                e.move_to(a, false);
+                e.move_to(b, true);
+            }
+            _ => e.select_all(value),
+        }
+    } else if e.dragging {
+        if c.ui.inp.down {
+            e.move_to(nearest, true);
+        } else {
+            e.dragging = false;
+        }
     }
+    if resp.hovered || e.dragging {
+        c.ui.cursor = CursorIcon::Text;
+    }
+
     let focused = c.ui.focused(hid_);
+    if focused && !e.was_focused && !resp.pressed {
+        // focused from elsewhere (an edit button): select it all, so typing replaces it
+        e.select_all(value);
+    }
     let mut submit = false;
     if focused {
-        for ch in c.ui.inp.chars.clone() {
-            if value.chars().count() < max_chars && (ch.is_alphanumeric() || " _-.".contains(ch)) {
-                value.push(ch);
-                c.ui.caret = 0.0;
+        // Ctrl shortcuts (Cmd on macOS); Ctrl+Alt is AltGr, which types letters on some layouts
+        let cmd = |m: KeyMods| (m.ctrl && !m.alt) || m.logo;
+        let word = |m: KeyMods| if cfg!(target_os = "macos") { m.alt } else { m.ctrl };
+        let copy = |e: &Edit, v: &str| {
+            if e.has_selection() {
+                clipboard::set(e.selected(v));
             }
-        }
-        // Backspace deletes one character, then repeats while held; with Ctrl, a word
-        let deletes = if c.ui.inp.keys.contains(&KeyCode::Backspace) {
-            c.ui.backspace_held = 0.0;
-            1
-        } else if is_key_down(KeyCode::Backspace) {
-            let repeats = |t: f32| if t < 0.45 { 0 } else { ((t - 0.45) / 0.035) as u32 + 1 };
-            let before = repeats(c.ui.backspace_held);
-            c.ui.backspace_held += c.g.dt;
-            repeats(c.ui.backspace_held) - before
-        } else {
-            0
         };
-        for _ in 0..deletes {
-            if c.ui.inp.ctrl {
-                let word = value.trim_end().trim_end_matches(|ch: char| !ch.is_whitespace()).len();
-                value.truncate(word);
-            } else {
-                value.pop();
+        for k in c.ui.inp.text.clone() {
+            let n = value.chars().count();
+            match k {
+                TextKey::Char(ch) => {
+                    e.insert(value, ch.encode_utf8(&mut [0; 4]), max_chars, true);
+                }
+                TextKey::Key(key, m) => match key {
+                    KeyCode::Left => {
+                        let to = if e.has_selection() && !m.shift {
+                            e.selection().0
+                        } else if word(m) {
+                            Edit::word_left(value, e.caret)
+                        } else {
+                            e.caret.saturating_sub(1)
+                        };
+                        e.move_to(to, m.shift);
+                    }
+                    KeyCode::Right => {
+                        let to = if e.has_selection() && !m.shift {
+                            e.selection().1
+                        } else if word(m) {
+                            Edit::word_right(value, e.caret)
+                        } else {
+                            (e.caret + 1).min(n)
+                        };
+                        e.move_to(to, m.shift);
+                    }
+                    KeyCode::Home | KeyCode::Up => e.move_to(0, m.shift),
+                    KeyCode::End | KeyCode::Down => e.move_to(n, m.shift),
+                    KeyCode::Backspace => {
+                        e.delete(value, false, word(m));
+                    }
+                    // Shift+Delete cuts, Ctrl+Insert copies, Shift+Insert pastes (Windows)
+                    KeyCode::Delete if m.shift && e.has_selection() => {
+                        copy(&e, value);
+                        e.delete(value, false, false);
+                    }
+                    KeyCode::Delete => {
+                        e.delete(value, true, word(m));
+                    }
+                    KeyCode::Insert if m.ctrl => copy(&e, value),
+                    KeyCode::A if cmd(m) => e.select_all(value),
+                    KeyCode::C if cmd(m) => copy(&e, value),
+                    KeyCode::X if cmd(m) => {
+                        copy(&e, value);
+                        e.delete(value, false, false);
+                    }
+                    KeyCode::V if cmd(m) => {
+                        if let Some(t) = clipboard::get() {
+                            e.insert(value, &t, max_chars, false);
+                        }
+                    }
+                    KeyCode::Insert if m.shift => {
+                        if let Some(t) = clipboard::get() {
+                            e.insert(value, &t, max_chars, false);
+                        }
+                    }
+                    KeyCode::Z if cmd(m) && m.shift => {
+                        e.redo(value);
+                    }
+                    KeyCode::Z if cmd(m) => {
+                        e.undo(value);
+                    }
+                    KeyCode::Y if cmd(m) => {
+                        e.redo(value);
+                    }
+                    _ => continue,
+                },
             }
+            // the caret shows steadily while editing
             c.ui.caret = 0.0;
         }
         if c.ui.inp.keys.contains(&KeyCode::Enter) || c.ui.inp.keys.contains(&KeyCode::KpEnter) {
             submit = true;
         }
-        if c.ui.inp.ctrl && is_key_pressed(KeyCode::V)
-            && let Some(txt) = macroquad::miniquad::window::clipboard_get() {
-                for ch in txt.chars() {
-                    if value.chars().count() < max_chars && (ch.is_alphanumeric() || " _-.".contains(ch)) {
-                        value.push(ch);
-                    }
-                }
-            }
     }
+
+    // keep the caret in view when the text is wider than the field
+    let xs = stops(&c.g, value);
+    let total = xs.last().copied().unwrap_or(0.0);
+    let cx = xs.get(e.caret).copied().unwrap_or(total);
+    let margin = 4.0;
+    if cx - e.scroll > inner - margin {
+        e.scroll = cx - inner + margin;
+    }
+    if cx - e.scroll < margin {
+        e.scroll = cx - margin;
+    }
+    e.scroll = e.scroll.min(total - inner + margin).max(0.0);
+
     let rad = 8.0;
     c.g.rrect(r.x, r.y, r.w, r.h, rad, Fill::v(hex(0x15110e), hex(0x1d1814)));
     c.g.stroke(r.x, r.y, r.w, r.h, rad, if focused { 1.5 } else { 1.0 }, if focused { BRASS } else { mix(alpha(BRASS, 0.3), alpha(BRASS, 0.6), resp.hover_t) });
-    let fs = (r.h * 0.42).min(26.0);
     let ty = r.y + r.h * 0.5;
-    if value.is_empty() && !focused {
-        c.g.text(placeholder, r.x + 18.0, ty, TextOpts::body(fs, TEXT_FAINT));
+    let tx = x0 - e.scroll;
+    c.g.push_clip(r.x + 6.0, r.y + 2.0, r.w - 12.0, r.h - 4.0);
+    if value.is_empty() {
+        c.g.text(placeholder, x0, ty, TextOpts::body(fs, if focused { alpha(TEXT_FAINT, 0.6) } else { TEXT_FAINT }));
     } else {
-        let w = c.g.text(value, r.x + 18.0, ty, TextOpts::body(fs, TEXT).style(Style::Black));
-        if focused && (c.ui.caret * 2.0) as i32 % 2 == 0 {
-            c.g.rrect(r.x + 20.0 + w, ty - fs * 0.55, 2.0, fs * 1.1, 1.0, BRASS_HI);
+        if focused && e.has_selection() {
+            let (a, b) = e.selection();
+            let (sa, sb) = (xs[a.min(xs.len() - 1)], xs[b.min(xs.len() - 1)]);
+            c.g.rrect(tx + sa, ty - fs * 0.66, sb - sa, fs * 1.32, 3.0, alpha(BRASS, 0.42));
         }
+        c.g.text(value, tx, ty, o);
     }
+    if focused && (c.ui.caret * 2.0) as i32 % 2 == 0 {
+        c.g.rrect(tx + cx - 1.0, ty - fs * 0.6, 2.0, fs * 1.2, 1.0, BRASS_HI);
+    }
+    c.g.pop_clip();
+
+    e.was_focused = focused;
+    c.ui.edits.insert(hid_, e);
     submit
 }
 

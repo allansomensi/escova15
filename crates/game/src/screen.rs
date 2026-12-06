@@ -10,6 +10,9 @@ pub fn set_fullscreen(on: bool) {
     imp::set(on);
 }
 
+#[cfg(all(windows, target_pointer_width = "64"))]
+pub use imp::game_window;
+
 #[cfg(not(all(windows, target_pointer_width = "64")))]
 mod imp {
     pub fn set(on: bool) {
@@ -34,7 +37,7 @@ mod imp {
     }
 
     /// miniquad's window: it belongs to this (the main) thread, class "MINIQUADAPP".
-    fn game_window() -> HWND {
+    pub fn game_window() -> HWND {
         unsafe extern "system" fn find(hwnd: HWND, out: LPARAM) -> BOOL {
             let mut name = [0u16; 32];
             let n = unsafe { GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32) };

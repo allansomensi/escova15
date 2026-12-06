@@ -2,6 +2,7 @@
 //! scrolling and toasts. Widgets live in [`widgets`].
 
 pub mod anim;
+pub mod text_edit;
 pub mod widgets;
 
 use std::collections::HashMap;
@@ -33,9 +34,39 @@ pub struct Input {
     pub press_travel: f32,
     pub wheel: f32,
     pub keys: Vec<KeyCode>,
-    pub chars: Vec<char>,
+    /// Text editing input of this frame, in the order it was typed.
+    pub text: Vec<TextKey>,
     pub shift: bool,
     pub ctrl: bool,
+}
+
+/// One text editing input. Keys held down repeat at the system's rate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TextKey {
+    Char(char),
+    /// An editing key (arrows, Home/End, Backspace/Delete, Ctrl shortcuts) with its modifiers.
+    Key(KeyCode, macroquad::miniquad::KeyMods),
+}
+
+/// Collects [`TextKey`]s from miniquad's event queue, in order.
+#[derive(Default)]
+struct TextEvents(Vec<TextKey>);
+
+impl macroquad::miniquad::EventHandler for TextEvents {
+    fn update(&mut self) {}
+    fn draw(&mut self) {}
+    fn char_event(&mut self, ch: char, mods: macroquad::miniquad::KeyMods, _repeat: bool) {
+        // Ctrl shortcuts aren't text (AltGr, which some layouts use for letters, is Ctrl+Alt)
+        if !ch.is_control() && !(mods.ctrl && !mods.alt) && !mods.logo {
+            self.0.push(TextKey::Char(ch));
+        }
+    }
+    fn key_down_event(&mut self, key: KeyCode, mods: macroquad::miniquad::KeyMods, _repeat: bool) {
+        use KeyCode::*;
+        if matches!(key, Left | Right | Up | Down | Home | End | Backspace | Delete | Insert | A | C | V | X | Y | Z) {
+            self.0.push(TextKey::Key(key, mods));
+        }
+    }
 }
 
 struct Mem {
@@ -77,8 +108,13 @@ pub struct Ui {
     pub idle: f32,
     /// Text caret blink.
     pub caret: f32,
-    /// How long Backspace has been held in a text field (for key repeat).
-    pub backspace_held: f32,
+    /// Subscription to miniquad's input queue for [`TextKey`]s.
+    text_sub: Option<usize>,
+    /// Caret, selection and undo of each text field.
+    pub edits: HashMap<u64, text_edit::Edit>,
+    /// Mouse cursor widgets ask for this frame, and the one shown.
+    pub cursor: macroquad::miniquad::CursorIcon,
+    shown_cursor: macroquad::miniquad::CursorIcon,
 }
 
 #[derive(Clone, Debug)]
@@ -133,7 +169,10 @@ impl Ui {
             time: 0.0,
             idle: 0.0,
             caret: 0.0,
-            backspace_held: 0.0,
+            text_sub: None,
+            edits: HashMap::new(),
+            cursor: macroquad::miniquad::CursorIcon::Default,
+            shown_cursor: macroquad::miniquad::CursorIcon::Default,
         }
     }
 
@@ -179,12 +218,12 @@ impl Ui {
         // can't be drained in a loop)
         i.keys.clear();
         i.keys.extend(get_keys_pressed());
-        i.chars.clear();
-        while let Some(c) = get_char_pressed() {
-            if !c.is_control() {
-                i.chars.push(c);
-            }
-        }
+        let sub = *self.text_sub.get_or_insert_with(macroquad::input::utils::register_input_subscriber);
+        let mut text = TextEvents::default();
+        macroquad::input::utils::repeat_all_miniquad_input(&mut text, sub);
+        i.text = text.0;
+        // the char queue is not used, but would grow forever if not drained
+        while get_char_pressed().is_some() {}
         i.shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
         i.ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
         if i.pressed || (i.mouse - i.prev_mouse).length_squared() > 0.5 || !i.keys.is_empty() {
@@ -197,6 +236,7 @@ impl Ui {
         self.top_layer = self.top_layer_next;
         self.top_layer_next = 0;
         self.layer = 0;
+        self.cursor = macroquad::miniquad::CursorIcon::Default;
         if !self.inp.down && !self.inp.released {
             self.active = 0;
         }
@@ -210,6 +250,10 @@ impl Ui {
     pub fn end(&mut self) {
         if self.inp.released {
             self.active = 0;
+        }
+        if self.cursor != self.shown_cursor {
+            self.shown_cursor = self.cursor;
+            macroquad::miniquad::window::set_mouse_cursor(self.cursor);
         }
         let f = self.frame;
         if f.is_multiple_of(120) {
@@ -356,6 +400,11 @@ impl Ui {
     pub fn focus(&mut self, id: u64) {
         self.focus = id;
         self.caret = 0.0;
+    }
+
+    /// Frame counter (one per [`Ui::begin`]).
+    pub fn frame(&self) -> u64 {
+        self.frame
     }
 
     pub fn focused(&self, id: u64) -> bool {

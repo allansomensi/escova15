@@ -6,6 +6,7 @@
 mod app;
 mod assets;
 mod audio;
+mod clipboard;
 mod data;
 mod debug;
 mod fx;
