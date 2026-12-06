@@ -55,6 +55,11 @@ becomes the exe's *CompanyName* / *LegalCopyright* (via `ESCOVA_COMPANY_NAME`).
 `.0`, e.g. `0.1.0.0`. The Store reserves the fourth number (keep it `0`) and every new
 submission needs a higher version: bump the workspace version before each release.
 
+Releasing a version is raising `version` in `Cargo.toml` and getting it onto `main`: the
+Release workflow (`.github/workflows/release.yml`) then creates the tag `v<version>` and its
+GitHub release (notes from `docs/releases/<version>.md` if present, otherwise written from the
+commits), and builds the MSIX on the tag, which is attached to the release.
+
 Without identity parameters the script uses a development identity (`Escova15.Dev`,
 `CN=Escova15 Dev`): fine for local tests, rejected by Partner Center.
 

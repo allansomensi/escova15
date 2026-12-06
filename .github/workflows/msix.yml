@@ -12,6 +12,9 @@
 # Without them the package gets the development identity, which Partner Center rejects.
 # The package version is the workspace version in Cargo.toml plus ".0" (0.1.0 -> 0.1.0.0);
 # every Store submission needs a higher one.
+#
+# On a version tag (release.yml starts it there) the package is also attached to the tag's
+# GitHub release.
 
 name: MSIX
 
@@ -40,6 +43,8 @@ jobs:
   msix:
     runs-on: windows-latest
     timeout-minutes: 60
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -85,3 +90,19 @@ jobs:
           name: Escova15-msix
           path: out/*.msix
           if-no-files-found: error
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:TAG --verify-tag --title "Escova 15 $($env:TAG.TrimStart('v'))" --generate-notes
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          $msix = (Get-ChildItem out -Filter *.msix | Select-Object -First 1).FullName
+          gh release upload $env:TAG $msix --clobber
+          if ($LASTEXITCODE -ne 0) { exit 1 }

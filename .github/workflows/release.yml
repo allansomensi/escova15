@@ -1,0 +1,62 @@
+# Releases a version when it reaches main: raise `version` in Cargo.toml ([workspace.package])
+# and merge. If there is no tag for that version yet, this creates the tag `v<version>` and its
+# GitHub release, then builds the MSIX on the tag (msix.yml), which attaches the package to the
+# release.
+#
+# Release notes come from docs/releases/<version>.md when that file exists, otherwise GitHub
+# writes them from the commits and pull requests since the previous release.
+
+name: Release
+
+on:
+  # Actions tab > Release > Run workflow (releases the version on main if it has no tag yet)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "docs/releases/**"
+      - ".github/workflows/release.yml"
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tag and release the version in Cargo.toml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+          if [ -z "$version" ]; then
+            echo "::error::Could not read [workspace.package] version from Cargo.toml"
+            exit 1
+          fi
+          tag="v$version"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "$tag already exists: nothing to release."
+            echo "Version $version is already released as \`$tag\`." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          notes="docs/releases/$version.md"
+          if [ -f "$notes" ]; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Escova 15 $version" --notes-file "$notes"
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Escova 15 $version" --generate-notes
+          fi
+          # a tag created with this workflow's token does not start other workflows by itself
+          gh workflow run msix.yml --ref "$tag"
+          {
+            echo "### Released \`$tag\`"
+            echo
+            echo "The MSIX is being built on the tag and will be attached to the release."
+          } >> "$GITHUB_STEP_SUMMARY"
