@@ -238,6 +238,9 @@ fn demo(c: &mut Ctx) {
     s.profile.frame = 3;
     s.profile.avatar = 7;
     s.profile.back = 6;
+    // the classic green table
+    s.profile.table = Some(0);
+    s.owned.insert(Item::new(Kind::Table, 0));
     s.owned.insert(Item::new(Kind::Frame, 3));
     s.owned.insert(Item::new(Kind::Avatar, 7));
     s.owned.insert(Item::new(Kind::Back, 6));

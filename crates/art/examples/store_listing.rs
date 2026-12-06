@@ -103,7 +103,7 @@ impl Card {
         layer(
             pm,
             &format!(
-                r##"<defs><filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="{b}"/></filter></defs><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" transform="rotate({d} {cx} {cy})" fill="#12020a" fill-opacity=".55" filter="url(#sh)"/>"##,
+                r##"<defs><filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="{b}"/></filter></defs><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" transform="rotate({d} {cx} {cy})" fill="#020a06" fill-opacity=".55" filter="url(#sh)"/>"##,
                 b = h * 0.03,
                 x = self.x - w * 0.5 + drop * 0.3,
                 y = self.y - h * 0.5 + drop,
@@ -151,7 +151,7 @@ fn fan(root: &Path, opt: &usvg::Options, files: &[(&str, u8)], cx: f32, cy: f32,
 /// edge.
 fn baize(w: f32, h: f32, light: (f32, f32)) -> String {
     format!(
-        r##"<defs><radialGradient id="felt" gradientUnits="userSpaceOnUse" cx="{lx}" cy="{ly}" r="{r}"><stop offset="0" stop-color="#9a2632"/><stop offset=".45" stop-color="#761923"/><stop offset="1" stop-color="#3a0910"/></radialGradient><pattern id="lat" width="{p}" height="{p}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0H{p}M0 0V{p}" stroke="#ffffff" stroke-opacity=".045" stroke-width="{lw}"/></pattern><radialGradient id="vig" gradientUnits="userSpaceOnUse" cx="{cx}" cy="{cy}" r="{vr}"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#14020a" stop-opacity=".55"/></radialGradient></defs><rect width="{w}" height="{h}" fill="url(#felt)"/><rect width="{w}" height="{h}" fill="url(#lat)"/><rect width="{w}" height="{h}" fill="url(#vig)"/>"##,
+        r##"<defs><radialGradient id="felt" gradientUnits="userSpaceOnUse" cx="{lx}" cy="{ly}" r="{r}"><stop offset="0" stop-color="#2f7d58"/><stop offset=".45" stop-color="#1d5a3f"/><stop offset="1" stop-color="#0b2a1d"/></radialGradient><pattern id="lat" width="{p}" height="{p}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0H{p}M0 0V{p}" stroke="#ffffff" stroke-opacity=".045" stroke-width="{lw}"/></pattern><radialGradient id="vig" gradientUnits="userSpaceOnUse" cx="{cx}" cy="{cy}" r="{vr}"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#020d08" stop-opacity=".55"/></radialGradient></defs><rect width="{w}" height="{h}" fill="url(#felt)"/><rect width="{w}" height="{h}" fill="url(#lat)"/><rect width="{w}" height="{h}" fill="url(#vig)"/>"##,
         lx = light.0,
         ly = light.1,
         r = w.max(h) * 0.85,
@@ -191,7 +191,7 @@ fn coins(list: &[(f32, f32, f32, f32)]) -> String {
     let body = inner(&coin);
     let mut s = String::from(r##"<defs><filter id="csh" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="6"/></filter></defs>"##);
     for &(x, y, size, deg) in list {
-        s += &format!(r##"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="#12020a" fill-opacity=".5" filter="url(#csh)"/>"##, x + size * 0.04, y + size * 0.1, size * 0.47, size * 0.44);
+        s += &format!(r##"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="#020a06" fill-opacity=".5" filter="url(#csh)"/>"##, x + size * 0.04, y + size * 0.1, size * 0.47, size * 0.44);
         s += &format!(r##"<g transform="rotate({deg} {x} {y})"><svg x="{}" y="{}" width="{size}" height="{size}" viewBox="0 0 128 128">{body}</svg></g>"##, x - size * 0.5, y - size * 0.5);
     }
     s
