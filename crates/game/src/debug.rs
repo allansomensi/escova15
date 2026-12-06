@@ -5,7 +5,7 @@
 //! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team` — screen to open after loading.
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
 //! * `ESCOVA_OVERLAY=settings|profile|achievements|stage|practice|online|search|room|venue|item|rules|rewards`
-//!   — dialog to open.
+//!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
 //! * `ESCOVA_DEMO=1` — a progressed profile (levels, coins, items, stars) for screenshots.
 //!   Use it with `ESCOVA_DATA_DIR` pointing to a scratch folder.
 
@@ -106,7 +106,17 @@ impl Debug {
                 "search" => Overlay::Search(Box::new(Search::new(c, escova_core::protocol::QueueMode::Ranked))),
                 "room" => Overlay::Room(Box::new(RoomView::new(c))),
                 "venue" => Overlay::Venue(Box::new(VenueUnlock::new(4))),
-                "item" => Overlay::Item(Box::new(ItemView::new(c, Item::new(Kind::Back, 7)))),
+                "item" => {
+                    // ESCOVA_ITEM=kind:id (back, table, avatar, frame, fx)
+                    let item = var("ESCOVA_ITEM")
+                        .and_then(|v| {
+                            let (k, id) = v.split_once(':')?;
+                            let kind = Kind::ALL.into_iter().find(|k2| format!("{k2:?}").eq_ignore_ascii_case(k))?;
+                            Some(Item::new(kind, id.parse().ok()?))
+                        })
+                        .unwrap_or(Item::new(Kind::Back, 7));
+                    Overlay::Item(Box::new(ItemView::new(c, item)))
+                }
                 "rewards" => Overlay::rewards(crate::i18n::tr("daily_challenges"), vec![Reward::Coins(250), Reward::Xp(40), Reward::Item { item: Item::new(Kind::Frame, 4), dup: 0 }]),
                 "rules" => Overlay::info(crate::i18n::tr("how_to_play"), crate::i18n::tr("rules_text")),
                 _ => return,

@@ -1,4 +1,4 @@
-//! First launch, at the table: language, name and country, portrait; then the tutorial.
+//! First launch, at the table: language, name and country, avatar; then the tutorial.
 
 use escova_art::Icon;
 use escova_core::protocol::{sanitize_name, Look, NAME_MAX};

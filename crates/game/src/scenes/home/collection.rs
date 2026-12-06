@@ -1,4 +1,4 @@
-//! The collection: every deck back, table, portrait, frame and escova effect, by kind.
+//! The collection: every card back, table, avatar, frame and escova effect, by kind.
 //! Owned pieces are equipped from here; the rest are bought at a fixed price or earned.
 
 use macroquad::prelude::*;
