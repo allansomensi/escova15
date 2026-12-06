@@ -58,16 +58,16 @@ impl Fonts {
         }
     }
 
-    /// Call before drawing text in `style`. When macroquad grows a font's atlas it deletes the
-    /// old texture at once, while text drawn earlier in the frame still waits in the batch to
-    /// be drawn with it: for one frame that text shows garbage, or whatever texture the driver
-    /// left bound (pieces of a card). So the batch is drawn first.
-    fn settle(&self, style: Style) {
+    /// Whether the atlas of `style` may grow when its text draws next, and clears the mark.
+    /// When macroquad grows a font's atlas it deletes the old texture at once: text drawn
+    /// earlier in the frame must be drawn before that (it still waits in the batch to be
+    /// drawn with the old texture), and the old texture must not be left bound (see
+    /// [`Gfx::park_textures`]).
+    fn take_stale(&self, style: Style) -> bool {
         let bit = 1 << style as u8;
-        if self.stale.get() & bit != 0 {
-            unsafe { get_internal_gl() }.flush();
-            self.stale.set(self.stale.get() & !bit);
-        }
+        let stale = self.stale.get() & bit != 0;
+        self.stale.set(self.stale.get() & !bit);
+        stale
     }
 
     fn get(&self, s: Style) -> &Font {
@@ -262,9 +262,11 @@ pub fn draw(g: &mut Gfx, s: &str, x: f32, y: f32, o: &TextOpts) -> f32 {
     let zoom = g.zoom();
     let pts = o.size * zoom * g.s;
     let (fs, sc) = quantize(pts);
-    let font = g.fonts.get(o.style);
     g.fonts.note(o.style, s, fs);
-    g.fonts.settle(o.style);
+    if g.fonts.take_stale(o.style) {
+        g.park_textures();
+    }
+    let font = g.fonts.get(o.style);
     let dims = measure_text(s, Some(font), fs, sc);
     let tracking = if o.rot == 0.0 { o.track * pts } else { 0.0 };
     let w = dims.width + tracking * s.chars().count().saturating_sub(1) as f32;
