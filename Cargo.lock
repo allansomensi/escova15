@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "escova-art"
-version = "1.0.0"
+version = "0.1.0"
 dependencies = [
  "png 0.17.16",
  "resvg",
@@ -411,7 +411,7 @@ dependencies = [
 
 [[package]]
 name = "escova-core"
-version = "1.0.0"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "escova-server"
-version = "1.0.0"
+version = "0.1.0"
 dependencies = [
  "axum",
  "escova-core",
@@ -439,11 +439,11 @@ dependencies = [
 
 [[package]]
 name = "escova-sound"
-version = "1.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "escova15"
-version = "1.0.0"
+version = "0.1.0"
 dependencies = [
  "escova-art",
  "escova-core",

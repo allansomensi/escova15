@@ -4,7 +4,7 @@ members = ["crates/core", "crates/art", "crates/sound", "crates/server", "crates
 default-members = ["crates/core", "crates/art", "crates/sound", "crates/server", "crates/game"]
 
 [workspace.package]
-version = "1.0.0"
+version = "0.1.0"
 edition = "2024"
 license = "Proprietary"
 repository = "https://github.com/allansomensi/escova15"

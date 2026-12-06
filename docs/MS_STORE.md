@@ -52,7 +52,7 @@ placeholders, so nothing account-specific is committed. `-PublisherDisplayName` 
 becomes the exe's *CompanyName* / *LegalCopyright* (via `ESCOVA_COMPANY_NAME`).
 
 `__VERSION__` defaults to the workspace version (`Cargo.toml`, `[workspace.package]`) plus
-`.0`, e.g. `1.0.0.0`. The Store reserves the fourth number (keep it `0`) and every new
+`.0`, e.g. `0.1.0.0`. The Store reserves the fourth number (keep it `0`) and every new
 submission needs a higher version: bump the workspace version before each release.
 
 Without identity parameters the script uses a development identity (`Escova15.Dev`,
@@ -88,7 +88,7 @@ Real install of a signed package (the certificate subject must equal the manifes
 .\packaging\windows\build-msix.ps1 -CreateDevCert
 # once, in an elevated PowerShell:
 Import-Certificate -FilePath .\packaging\windows\out\escova15-dev.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
-Add-AppxPackage -Path .\packaging\windows\out\Escova15_1.0.0.0_x64.msix
+Add-AppxPackage -Path .\packaging\windows\out\Escova15_0.1.0.0_x64.msix
 ```
 
 Check: Start menu entry and tiles, taskbar / Alt+Tab icon, the game starts and online play
@@ -107,7 +107,7 @@ Center publisher; trust its `.cer` as above), then, from an elevated prompt:
 ```powershell
 $appcert = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
 & $appcert reset
-& $appcert test -appxpackagepath .\packaging\windows\out\Escova15_1.0.0.0_x64.msix -reportoutputpath .\packaging\windows\out\wack.xml
+& $appcert test -appxpackagepath .\packaging\windows\out\Escova15_0.1.0.0_x64.msix -reportoutputpath .\packaging\windows\out\wack.xml
 ```
 
 (or the *Windows App Cert Kit* app > *Validate Store App*). Fix every failure before

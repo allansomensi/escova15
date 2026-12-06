@@ -1,74 +1,134 @@
-# Escova 15
+<p align="center">
+  <img src="docs/images/banner.jpg" alt="Escova 15" width="100%">
+</p>
 
-Escova is the card game of fifteen, played with the 40-card Neapolitan deck. Escova 15 is a
-native desktop version written in Rust. It is set in a classic card room: green baize,
-dark walnut, antique brass and ivory paper.
+<p align="center">
+  <b>The card game of fifteen, in a classic card room.</b><br>
+  Journey · Quick match · Online ranked · English · Português · Español
+</p>
 
-The main target is the Microsoft Store (MSIX, Windows 10/11 x64). The game also builds and
-runs on Linux and macOS.
+<p align="center">
+  <img src="docs/images/home.jpg" alt="The home screen: a green baize table with the game's modes laid out as cards" width="100%">
+</p>
 
-## The game
+Escova is the card game where you capture the cards that add up to **15**, played with the
+40-card Neapolitan deck. It came to southern Brazil and the River Plate with the Italian
+immigrants, and it is still widely played there.
 
-- **Journey**: an illustrated map that climbs through ten venues and the history of the game,
-  from a corner café in 1880s Naples, through the emigrants' ports, the vineyards of southern
-  Brazil, Rio, Buenos Aires and the great salons, up to the royal palace of Caserta. Each venue
-  has four opponents along the path. Every match has three objectives (win, a number of
-  escovas, a winning margin), and each objective is worth a star. Stars pay coin milestones in
-  every venue, and finishing a venue opens the next one, with its own table.
-- **Quick match**: play the computer at four levels (Easy, Medium, Hard, Master), 1 vs 1 or
-  2 vs 2, to 11, 16, 21 or 31 points, with or without the point for most sevens.
-- **Online**: Ranked 1 vs 1 with a rating and seven leagues named after the deck (Clubs,
-  Cups, Swords, Coins, Knight, King, Settebello), laid out as a staircase with what each one
-  pays and unlocks; 2 vs 2 with a partner; private rooms with a
-  five-letter code, where the computer can fill empty seats. Players talk with quick-chat
-  phrases only.
-- **Tutorial**: a short guided first hand teaches the rules.
+**Escova 15** is a native desktop version, written in Rust from scratch: the engine, the
+computer opponents, the online server, every illustration (generated in code as vector art)
+and every sound (synthesized). It is set in a classic card room: green baize, dark walnut,
+antique brass and ivory paper.
 
-### Progression
+Version **0.1.0**. The main target is the Microsoft Store (Windows 10/11, x64); the game also
+builds and runs on Linux and macOS.
+
+## Features
+
+### Journey
+
+An illustrated map that climbs through the history of the game, in ten venues: from a corner
+café in 1880s Naples, through the harbour of Genoa, the vineyards of the Serra Gaúcha, Rio's
+carnival and Buenos Aires in the twenties, to the Riviera, a snowy mountain lodge, a night
+train, the opera in Milan and, at the summit, the royal palace of Caserta. The path is paved
+in the material of each place and era, and the light goes from morning at the foot to night
+at the top.
+
+<table>
+  <tr>
+    <td><img src="docs/images/journey.jpg" alt="The Journey in the snowy mountain lodge of Gramado, 1946"></td>
+    <td><img src="docs/images/summit.jpg" alt="The Journey's summit: the royal palace of Caserta at night"></td>
+  </tr>
+</table>
+
+- Four opponents per venue, the last one a boss. Each match has three objectives (win, a
+  number of escovas, a winning margin) and each one is worth a star.
+- Stars pay coin milestones in every venue; finishing a venue opens the next one, with its
+  own table.
+- When you win, your portrait walks up the path to the next opponent. Every venue has a short
+  story of the game in its place and time.
+
+### Quick match
+
+Play the computer at four levels (Easy, Medium, Hard, Master), 1 vs 1 or 2 vs 2, to 11, 16,
+21 or 31 points, with or without the point for most sevens.
+
+<p align="center">
+  <img src="docs/images/table.jpg" alt="A match against the computer on the red table" width="100%">
+</p>
+
+### Online
+
+- **Ranked 1 vs 1** with a rating and seven leagues named after the deck: Clubs, Cups,
+  Swords, Coins, Knight, King and Settebello. Leagues pay coins the first time you reach
+  them, some unlock their own pieces, and once you reach one you never drop below it (up to
+  the King).
+- **2 vs 2** with a partner, and **private rooms** with a five-letter code, where the
+  computer can fill the empty seats.
+- Players talk with quick-chat phrases only.
+
+<p align="center">
+  <img src="docs/images/leagues.jpg" alt="The league staircase, from Clubs to Settebello" width="100%">
+</p>
+
+### Collection and progression
 
 There is one currency, coins. Nothing is random and nothing is sold for money.
 
-- Coins come from matches, three daily challenges (one can be replaced each day), Journey
-  star milestones, achievements and the first time you reach each league.
-- The **collection** has card backs, tables, avatars (objects of the card room), avatar
-  frames and escova effects,
-  sold at fixed prices by rarity. One piece is featured each day at 25% off. Some pieces
-  can't be bought; they are earned by level, by Journey venue or by league.
-- Experience levels go up to 60. There are sixteen achievements with three tiers each, and
-  a profile with statistics.
-- The name chosen on the first launch is free; changing it later costs 500 coins.
+- Coins come from matches, three daily challenges, Journey star milestones, achievements and
+  the leagues.
+- The collection has card backs, tables, avatars, avatar frames and escova effects, sold at
+  fixed prices. One piece is featured each day at 25% off. Some can't be bought: they are
+  earned by level, by Journey venue or by league.
+- Levels up to 60, sixteen achievements with three tiers each, and a profile with statistics.
 
-The interface is in English, Brazilian Portuguese and Spanish.
+<p align="center">
+  <img src="docs/images/collection.jpg" alt="The collection of card backs" width="100%">
+</p>
 
-## Workspace
+## How to play
 
-| Crate | What it is |
-|---|---|
-| `crates/core` (`escova-core`) | Cards, rules, scoring, the authoritative match engine, the four-level AI, the online protocol and the rating system. |
-| `crates/art` (`escova-art`) | All vector art as SVG generated in Rust: line icons, coin, logo, app icon, league medallions, venue emblems, the Journey's illustrated map, avatars, avatar frames, card backs, flags. |
-| `crates/sound` (`escova-sound`) | Synthesized sound effects and music. |
-| `crates/game` (`escova15`) | The game client (macroquad): rendering kit, UI kit, scenes, saves, online client. |
-| `crates/server` (`escova-server`) | The online server (axum + WebSocket): accounts, matchmaking, rooms, ranking, Postgres or file persistence. |
+- **The deck.** 40 cards in four suits: Coins, Cups, Swords and Clubs. Ace to 7 are worth
+  their number; Jack 8, Knight 9, King 10.
+- **Your turn.** Play one card from your hand. If it adds up to 15 with one or more table
+  cards, you capture them all. Otherwise it stays on the table.
+- **Escova.** Capturing every card on the table is an *escova*, worth 1 point. If the four
+  opening table cards add up to 15 (or 30), the dealer scores them as escovas.
+- **Dealing.** Everyone gets 3 cards, and 3 more whenever hands run out, until the deck is
+  empty. The cards left on the table go to the last player who captured.
+- **Round points.** 1 point each for most cards, most coins, the 7 of Coins (*settebello*),
+  most sevens (optional) and the *primiera*. Ties score nothing.
+- **Primiera.** Take your best card of each suit: 7 = 21, 6 = 18, Ace = 16, 5 = 15, 4 = 14,
+  3 = 13, 2 = 12, face cards = 10. The higher total wins the point; you need all four suits to
+  compete.
+- **2 vs 2.** Partners sit opposite each other and share captures and points.
 
-`assets/` holds the card scans and the fonts. `packaging/windows/` has the MSIX manifest,
-the Store images and the build script.
+The first launch starts with a short guided hand that teaches all of this.
 
-## Building and running
+## Building from source
+
+You need a recent stable Rust (1.88 or newer).
 
 ```bash
 cargo run -p escova15 --release
 ```
 
-On Linux the client needs the ALSA, X11 and OpenGL development packages (on Debian or
-Ubuntu: `libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev`).
+On Linux the client also needs the ALSA, X11 and OpenGL development packages. On Debian or
+Ubuntu:
 
-The client connects to `wss://escova15.onrender.com/ws` unless another address is given:
-`ESCOVA_SERVER_URL` at build time or `ESCOVA_SERVER` at run time. To play online against
-a local server:
+```bash
+sudo apt install libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev
+```
+
+The game connects to `wss://escova15.onrender.com/ws`. To play online against a server of your
+own, run it:
 
 ```bash
 cargo run -p escova-server --release
 ```
+
+and point the game to it, at run time with `ESCOVA_SERVER` or at build time with
+`ESCOVA_SERVER_URL`:
 
 ```bash
 ESCOVA_SERVER=ws://localhost:7515/ws cargo run -p escova15 --release
@@ -80,17 +140,40 @@ Run the tests:
 cargo test --workspace
 ```
 
+For screenshots and QA, the game reads a few `ESCOVA_*` environment variables that open a
+screen, a page or a dialog directly, or set up a progressed profile. They are listed at the
+top of [`crates/game/src/debug.rs`](crates/game/src/debug.rs).
+
+## Project layout
+
+| Crate | What it is |
+|---|---|
+| [`crates/core`](crates/core) (`escova-core`) | Cards, rules, scoring, the authoritative match engine, the four-level AI, the online protocol and the rating system. |
+| [`crates/art`](crates/art) (`escova-art`) | All the art, as SVG generated in Rust: icons, logo, app icon, league medallions, venue emblems, the Journey's illustrated map, avatars, frames, card backs, flags. |
+| [`crates/sound`](crates/sound) (`escova-sound`) | Synthesized sound effects and music. |
+| [`crates/game`](crates/game) (`escova15`) | The game client (macroquad): rendering and UI kits, scenes, saves, online client. |
+| [`crates/server`](crates/server) (`escova-server`) | The online server (axum + WebSocket): accounts, matchmaking, rooms, ranking, Postgres or file persistence. |
+
+`assets/` holds the card scans and the fonts. `packaging/windows/` has the MSIX manifest, the
+Store images and the package build script.
+
 ## Documentation
 
+- [docs/SERVER.md](docs/SERVER.md): the online server, the protocol, and deploying it on
+  Render's free plan with a free Postgres.
 - [docs/MS_STORE.md](docs/MS_STORE.md): building the MSIX package and publishing on the
   Microsoft Store.
-- [docs/SERVER.md](docs/SERVER.md): the online server, its deployment on Render's free plan,
-  and the protocol.
 
 ## Credits
 
 - Neapolitan playing cards by Trocche100, public domain (Wikimedia Commons). The game prints
   the corner indices on them, as on indexed decks (this can be turned off in the settings).
-- Playfair Display and Source Sans 3, SIL Open Font License 1.1 (`assets/fonts`).
-- Some interface icons are adapted from Lucide, ISC License (`crates/art/LICENSE-lucide.txt`).
+- Playfair Display and Source Sans 3, SIL Open Font License 1.1 ([`assets/fonts`](assets/fonts)).
+- Some interface icons are adapted from Lucide, ISC License
+  ([`crates/art/LICENSE-lucide.txt`](crates/art/LICENSE-lucide.txt)).
 - Everything else (code, art, music and sound) was made for this game.
+
+## License
+
+Escova 15 is proprietary: all rights reserved, except for the third-party assets above, which
+keep their own licenses.
