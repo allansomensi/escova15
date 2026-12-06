@@ -139,9 +139,10 @@ impl ProfileView {
             }
             return;
         }
-        let fs = c.g.fit(&p.name, 36.0, Style::Display, r.w - 90.0);
-        let nw = c.g.measure(&p.name, fs, Style::Display);
-        c.g.text(&p.name, cx, ny, TextOpts::title(fs));
+        // player names use the sans face: the serif's old-style figures blur names like "Bello15"
+        let fs = c.g.fit(&p.name, 34.0, Style::Black, r.w - 90.0);
+        let nw = c.g.measure(&p.name, fs, Style::Black);
+        c.g.text(&p.name, cx, ny, TextOpts::label(fs).center());
         if mine && widgets::icon_button(c, "name-pencil", cx + nw * 0.5 + 28.0, ny, 38.0, Icon::Pencil, BtnStyle::Ghost) {
             self.editing = true;
             self.name_buf = c.save.profile.name.clone();

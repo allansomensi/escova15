@@ -332,7 +332,6 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     ("leagues", "Leagues", "Ligas", "Ligas"),
     ("league_rewards_hint", "Coins are paid the first time you reach each league", "As moedas são pagas na primeira vez que você chega a cada liga", "Las monedas se pagan la primera vez que llegas a cada liga"),
     ("league_reward", "{0} league reached: +{1} coins", "Liga {0} alcançada: +{1} moedas", "Liga {0} alcanzada: +{1} monedas"),
-    ("best_rating", "Personal best: {0}", "Recorde: {0}", "Récord: {0}"),
     ("to_next_step", "{0} rating to the next step", "Faltam {0} pontos para o próximo degrau", "Faltan {0} puntos para el siguiente escalón"),
     ("play_ranked", "Play ranked", "Jogar ranqueada", "Jugar clasificatoria"),
     ("private_room", "Private room", "Sala privada", "Sala privada"),

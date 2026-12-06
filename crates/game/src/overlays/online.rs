@@ -78,8 +78,8 @@ fn players_online(c: &mut Ctx, cx: f32, cy: f32) {
 /// One side of the versus intro.
 fn vs_player(c: &mut Ctx, s: &SeatInfo, cx: f32, cy: f32, size: f32) {
     widgets::avatar(c, cx, cy, size, &s.look, true);
-    let fs = c.g.fit(&s.name, 32.0, Style::Display, 340.0);
-    c.g.text(&s.name, cx, cy + size * 0.64, TextOpts::title(fs));
+    let fs = c.g.fit(&s.name, 30.0, Style::Black, 340.0);
+    c.g.text(&s.name, cx, cy + size * 0.64, TextOpts::label(fs).center());
     let y = cy + size * 0.64 + 40.0;
     let rw = c.g.measure(&widgets::fmt_num(s.trophies as i64), 22.0, Style::Black) + 22.0 * 1.4;
     let fw = if s.country.is_empty() { 0.0 } else { 46.0 };
