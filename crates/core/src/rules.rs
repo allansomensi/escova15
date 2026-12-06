@@ -14,10 +14,26 @@ pub struct Move {
     pub capture: Option<Vec<usize>>,
 }
 
+/// Most sides a match can have: three players each on their own.
+pub const MAX_SIDES: usize = 3;
+
+/// Points, escovas or counts of each side; sides past [`sides`] stay 0.
+pub type PerSide<T> = [T; MAX_SIDES];
+
 /// Players 0 and 2 form team 0; players 1 and 3 form team 1.
 /// In a two-player game each player is their own "team".
 pub fn team_of(player: usize) -> usize {
     player % 2
+}
+
+/// The side `player` scores for: their team with 4 players, themselves otherwise.
+pub fn side_of(player: usize, players: usize) -> usize {
+    if players == 4 { player % 2 } else { player }
+}
+
+/// How many sides score in a match of `players`: two teams with 4, everyone alone otherwise.
+pub fn sides(players: usize) -> usize {
+    if players == 3 { 3 } else { 2 }
 }
 
 /// Every subset (as indices) of `cards` whose values add up to exactly `target`.
@@ -99,57 +115,58 @@ pub enum ScoreKind {
     Primiera,
 }
 
-/// A line of the round score. `values` holds each team's number (escovas, cards, coins,
+/// A line of the round score. `values` holds each side's number (escovas, cards, coins,
 /// 1/0 for the seven of coins, sevens, primiera points; -1 = no primiera).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ScoreLine {
     pub kind: ScoreKind,
-    pub values: [i32; 2],
-    pub points: [u32; 2],
+    pub values: PerSide<i32>,
+    pub points: PerSide<u32>,
 }
 
-fn majority(a: usize, b: usize) -> [u32; 2] {
-    use std::cmp::Ordering::*;
-    match a.cmp(&b) {
-        Greater => [1, 0],
-        Less => [0, 1],
-        Equal => [0, 0],
+/// One point to the side with the most, none on a tie for the most.
+fn majority(v: &[usize]) -> PerSide<u32> {
+    let mut out = [0; MAX_SIDES];
+    let top = v.iter().copied().max().unwrap_or(0);
+    let mut leaders = v.iter().enumerate().filter(|(_, x)| **x == top);
+    if let (Some((i, _)), None) = (leaders.next(), leaders.next()) {
+        out[i] = 1;
     }
+    out
 }
 
-pub fn score_round(captured: &[Vec<Card>; 2], escovas: [u32; 2], count_sevens: bool) -> Vec<ScoreLine> {
+/// The round's score lines for `sides` sides (2 or 3).
+pub fn score_round(captured: &PerSide<Vec<Card>>, escovas: PerSide<u32>, sides: usize, count_sevens: bool) -> Vec<ScoreLine> {
+    let sides = sides.clamp(2, MAX_SIDES);
     let mut lines = Vec::new();
-    let line = |kind, a: usize, b: usize, points| ScoreLine { kind, values: [a as i32, b as i32], points };
+    let per = |f: &dyn Fn(usize) -> usize| -> Vec<usize> { (0..sides).map(f).collect() };
+    let vals = |v: &[usize]| -> PerSide<i32> { std::array::from_fn(|i| v.get(i).map(|x| *x as i32).unwrap_or(0)) };
+    let line = |kind, v: &[usize], points| ScoreLine { kind, values: vals(v), points };
 
-    lines.push(line(ScoreKind::Escovas, escovas[0] as usize, escovas[1] as usize, escovas));
-    let n = [captured[0].len(), captured[1].len()];
-    lines.push(line(ScoreKind::Cards, n[0], n[1], majority(n[0], n[1])));
-    let coins = |t: usize| captured[t].iter().filter(|c| c.suit == Suit::Coins).count();
-    let o = [coins(0), coins(1)];
-    lines.push(line(ScoreKind::Coins, o[0], o[1], majority(o[0], o[1])));
-    let bello = |t: usize| captured[t].iter().any(|c| c.is_settebello()) as usize;
-    let b = [bello(0), bello(1)];
-    lines.push(line(ScoreKind::SetteBello, b[0], b[1], [b[0] as u32, b[1] as u32]));
+    let e = per(&|t| escovas[t] as usize);
+    lines.push(line(ScoreKind::Escovas, &e, std::array::from_fn(|i| if i < sides { escovas[i] } else { 0 })));
+    let n = per(&|t| captured[t].len());
+    lines.push(line(ScoreKind::Cards, &n, majority(&n)));
+    let o = per(&|t| captured[t].iter().filter(|c| c.suit == Suit::Coins).count());
+    lines.push(line(ScoreKind::Coins, &o, majority(&o)));
+    let b = per(&|t| captured[t].iter().any(|c| c.is_settebello()) as usize);
+    lines.push(line(ScoreKind::SetteBello, &b, std::array::from_fn(|i| b.get(i).copied().unwrap_or(0) as u32)));
     if count_sevens {
-        let sevens = |t: usize| captured[t].iter().filter(|c| c.rank == 7).count();
-        let s = [sevens(0), sevens(1)];
-        lines.push(line(ScoreKind::Sevens, s[0], s[1], majority(s[0], s[1])));
+        let s = per(&|t| captured[t].iter().filter(|c| c.rank == 7).count());
+        lines.push(line(ScoreKind::Sevens, &s, majority(&s)));
     }
-    let p = [primiera(&captured[0]), primiera(&captured[1])];
-    let points = match (p[0], p[1]) {
-        (Some(a), Some(b)) => majority(a as usize, b as usize),
-        (Some(_), None) => [1, 0],
-        (None, Some(_)) => [0, 1],
-        (None, None) => [0, 0],
-    };
+    let p: Vec<Option<u32>> = (0..sides).map(|t| primiera(&captured[t])).collect();
+    // only sides with all four suits compete; 0 stands for "no primiera" below them
+    let points = if p.iter().any(|x| x.is_some()) { majority(&p.iter().map(|x| x.map(|v| v as usize + 1).unwrap_or(0)).collect::<Vec<_>>()) } else { [0; MAX_SIDES] };
     let pv = |x: Option<u32>| x.map(|v| v as i32).unwrap_or(-1);
-    lines.push(ScoreLine { kind: ScoreKind::Primiera, values: [pv(p[0]), pv(p[1])], points });
+    let values = std::array::from_fn(|i| if i < sides { pv(p[i]) } else { 0 });
+    lines.push(ScoreLine { kind: ScoreKind::Primiera, values, points });
     lines
 }
 
-/// Total points per team of a list of score lines.
-pub fn total_points(lines: &[ScoreLine]) -> [u32; 2] {
-    lines.iter().fold([0, 0], |acc, l| [acc[0] + l.points[0], acc[1] + l.points[1]])
+/// Total points per side of a list of score lines.
+pub fn total_points(lines: &[ScoreLine]) -> PerSide<u32> {
+    lines.iter().fold([0; MAX_SIDES], |acc, l| std::array::from_fn(|i| acc[i] + l.points[i]))
 }
 
 #[cfg(test)]
@@ -207,8 +224,26 @@ mod tests {
         let deck = new_deck();
         let a: Vec<Card> = deck.iter().copied().filter(|c| c.suit == Coins || c.rank == 7).collect();
         let b: Vec<Card> = deck.iter().copied().filter(|c| !(c.suit == Coins || c.rank == 7)).collect();
-        let lines = score_round(&[a, b], [2, 1], true);
+        let lines = score_round(&[a, b, vec![]], [2, 1, 0], 2, true);
         // A: 2 escovas + coins + settebello + sevens + primiera (B has no coins); cards 13 x 27 → B
-        assert_eq!(total_points(&lines), [6, 2]);
+        assert_eq!(total_points(&lines), [6, 2, 0]);
+    }
+
+    #[test]
+    fn three_sides_score_alone_and_ties_score_nothing() {
+        let deck = new_deck();
+        let coins: Vec<Card> = deck.iter().copied().filter(|c| c.suit == Coins).collect();
+        let cups: Vec<Card> = deck.iter().copied().filter(|c| c.suit == Cups).collect();
+        let rest: Vec<Card> = deck.iter().copied().filter(|c| c.suit == Swords || c.suit == Clubs).collect();
+        let lines = score_round(&[coins, cups, rest], [0, 1, 1], 3, true);
+        let line = |k| lines.iter().find(|l| l.kind == k).unwrap().points;
+        assert_eq!(line(ScoreKind::Escovas), [0, 1, 1]);
+        assert_eq!(line(ScoreKind::Cards), [0, 0, 1]);
+        assert_eq!(line(ScoreKind::Coins), [1, 0, 0]);
+        assert_eq!(line(ScoreKind::SetteBello), [1, 0, 0]);
+        // sevens: 1, 1, 2
+        assert_eq!(line(ScoreKind::Sevens), [0, 0, 1]);
+        // nobody has all four suits
+        assert_eq!(line(ScoreKind::Primiera), [0, 0, 0]);
     }
 }

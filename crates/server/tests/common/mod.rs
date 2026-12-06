@@ -300,8 +300,9 @@ impl Mirror {
 
     /// The round that just ended was the last one (a `GameEnd` follows): no `Ready` then,
     /// because in a room lobby `Ready` is a rematch vote.
-    pub fn is_final(&self, scores: [u32; 2]) -> bool {
-        (scores[0] >= self.target || scores[1] >= self.target) && scores[0] != scores[1]
+    pub fn is_final(&self, scores: escova_core::rules::PerSide<u32>) -> bool {
+        let top = *scores.iter().max().unwrap();
+        top >= self.target && scores.iter().filter(|&&s| s == top).count() == 1
     }
 
     pub fn apply(&mut self, ev: &Event) {

@@ -37,7 +37,7 @@ fn kind(k: ScoreKind) -> &'static str {
 
 fn norm(e: &Event, out: &mut String) {
     match e {
-        Event::RoundStart { round, dealer, scores } => write!(out, "R{} d{} {:?};", round, dealer, scores),
+        Event::RoundStart { round, dealer, scores } => write!(out, "R{} d{} {:?};", round, dealer, &scores[..2]),
         Event::Deal { hands, table, deck_left } => {
             let h: Vec<String> = hands
                 .iter()
@@ -50,10 +50,10 @@ fn norm(e: &Event, out: &mut String) {
         Event::Play { player, card, taken, escova, auto } => write!(out, "P{} {} [{}] {} {};", player, c(card), list(taken), escova, auto),
         Event::Leftovers { player, cards } => write!(out, "L{} [{}];", player, list(cards)),
         Event::RoundEnd { lines, scores } => {
-            let l: Vec<String> = lines.iter().map(|l| format!("{}{:?}{:?}", kind(l.kind), l.values, l.points)).collect();
-            write!(out, "RE {} {:?};", l.join(","), scores)
+            let l: Vec<String> = lines.iter().map(|l| format!("{}{:?}{:?}", kind(l.kind), &l.values[..2], &l.points[..2])).collect();
+            write!(out, "RE {} {:?};", l.join(","), &scores[..2])
         }
-        Event::GameEnd { winner, scores } => write!(out, "G{} {:?};", winner, scores),
+        Event::GameEnd { winner, scores } => write!(out, "G{} {:?};", winner, &scores[..2]),
     }
     .unwrap();
 }

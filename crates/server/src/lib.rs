@@ -89,7 +89,7 @@ pub struct Server {
 /// Opens the store, loads every account, binds the port and starts serving.
 pub async fn start(mut cfg: Config) -> Result<Server, String> {
     let started = Instant::now();
-    // the queues seat exactly 2 (ranked) and 4 (duo) players
+    // the queues seat exactly 2 (ranked), 4 (duo) and 3 (trio) players
     cfg.ranked_cfg = escova_core::engine::MatchConfig {
         players: 2,
         ..cfg.ranked_cfg
@@ -98,6 +98,11 @@ pub async fn start(mut cfg: Config) -> Result<Server, String> {
     cfg.duo_cfg = escova_core::engine::MatchConfig {
         players: 4,
         ..cfg.duo_cfg
+    }
+    .sanitized();
+    cfg.trio_cfg = escova_core::engine::MatchConfig {
+        players: 3,
+        ..cfg.trio_cfg
     }
     .sanitized();
     let store = Store::open(&cfg).await?;

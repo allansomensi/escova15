@@ -62,6 +62,7 @@ pub struct Config {
 
     pub ranked_cfg: MatchConfig,
     pub duo_cfg: MatchConfig,
+    pub trio_cfg: MatchConfig,
 
     /// Client messages per second per connection (token bucket refill) and burst size.
     pub msg_rate: f32,
@@ -108,6 +109,12 @@ impl Default for Config {
             },
             duo_cfg: MatchConfig {
                 players: 4,
+                target: 21,
+                sevens: true,
+                hand_size: 3,
+            },
+            trio_cfg: MatchConfig {
+                players: 3,
                 target: 21,
                 sevens: true,
                 hand_size: 3,

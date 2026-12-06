@@ -10,7 +10,7 @@ use escova_core::card::{Card, Rng};
 use escova_core::engine::{Event, Match, MatchConfig, Phase, PlayError};
 use escova_core::protocol::{Clock, ErrorCode, MatchKind, MatchResult, SeatInfo, ServerMsg};
 use escova_core::ranking::{apply_delta, trophy_delta};
-use escova_core::rules::team_of;
+use escova_core::rules::{side_of, sides};
 
 use crate::state::{Activity, ConnId, State, encode};
 use crate::store::Account;
@@ -547,7 +547,7 @@ impl State {
             record(acc, false, escovas);
             (
                 MatchResult {
-                    winner_team: 1 - team_of(seat),
+                    winner_team: (side_of(seat, g.seats.len()) + 1) % sides(g.seats.len()),
                     scores: g.m.scores,
                     trophy_delta: 0,
                     trophies: acc.profile.trophies,
@@ -634,20 +634,20 @@ impl State {
     /// Results for everyone still attached. `forfeiter` = ranked forfeit (that seat loses).
     /// Players who are offline get their result when they log in again.
     fn finish_game(&mut self, g: Game, forfeiter: Option<usize>) {
+        let n = g.seats.len();
         let winner = match forfeiter {
-            Some(f) => 1 - team_of(f),
+            Some(f) => (side_of(f, n) + 1) % sides(n),
             None => g.m.winner().unwrap_or(0),
         };
         let ranked = g.kind == MatchKind::Ranked;
-        let n = g.seats.len();
         let team_avg = |team: usize| {
             let v: Vec<i32> = (0..n)
-                .filter(|&i| team_of(i) == team)
+                .filter(|&i| side_of(i, n) == team)
                 .map(|i| g.start_trophies[i])
                 .collect();
             v.iter().sum::<i32>() / v.len().max(1) as i32
         };
-        let team_has_bot = |team: usize| (0..n).any(|i| team_of(i) == team && g.start_bots[i]);
+        let team_has_bot = |team: usize| (0..n).any(|i| side_of(i, n) == team && g.start_bots[i]);
         let mut seated = HashSet::new();
         let mut log = Vec::new();
         for (seat, s) in g.seats.iter().enumerate() {
@@ -655,7 +655,7 @@ impl State {
                 continue;
             };
             seated.insert(token.clone());
-            let team = team_of(seat);
+            let team = side_of(seat, n);
             let won = team == winner;
             let Some(acc) = self.accounts.get_mut(&token) else {
                 continue;
@@ -732,7 +732,7 @@ mod tests {
                 &[Event::RoundStart {
                     round: 1,
                     dealer: 0,
-                    scores: [0, 0]
+                    scores: [0, 0, 0]
                 }],
                 2
             ),

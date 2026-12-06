@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::card::Card;
 use crate::engine::{Event, MatchConfig, Snapshot};
 
-pub const PROTOCOL_VERSION: u32 = 2;
+/// 3: three-player matches; per-side arrays have three entries.
+pub const PROTOCOL_VERSION: u32 = 3;
 /// Seconds per move in online matches.
 pub const TURN_SECONDS: u32 = 20;
 /// Seconds in the ranked queue before the server offers a bot opponent.
@@ -57,6 +58,8 @@ pub enum QueueMode {
     Ranked,
     /// 2v2 with random partners, casual.
     Duo,
+    /// Three players, each on their own, casual.
+    Trio,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -64,6 +67,7 @@ pub enum MatchKind {
     Ranked,
     Duo,
     Friendly,
+    Trio,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,7 +100,7 @@ pub struct RankRow {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MatchResult {
     pub winner_team: usize,
-    pub scores: [u32; 2],
+    pub scores: crate::rules::PerSide<u32>,
     /// Trophy change for the receiving player (0 outside ranked).
     pub trophy_delta: i32,
     /// Trophies after the match.

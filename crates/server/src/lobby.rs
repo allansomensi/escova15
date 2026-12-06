@@ -100,6 +100,7 @@ impl State {
         match mode {
             QueueMode::Ranked => self.ranked_queue.push(entry),
             QueueMode::Duo => self.duo_queue.push(entry),
+            QueueMode::Trio => self.trio_queue.push(entry),
         }
         self.activity
             .insert(token.to_string(), Activity::Queue(mode));
@@ -117,6 +118,7 @@ impl State {
     pub fn queue_remove(&mut self, token: &str) {
         self.ranked_queue.retain(|e| e.token != token);
         self.duo_queue.retain(|e| e.token != token);
+        self.trio_queue.retain(|e| e.token != token);
     }
 
     fn trophies(&self, token: &str) -> i32 {
@@ -206,22 +208,29 @@ impl State {
         }
     }
 
-    /// Groups of four humans; after `queue_bot_delay` bots fill the missing seats.
+    /// Groups of four (duo) or three (trio) humans; after `queue_bot_delay` bots fill the missing seats.
     /// Players queue alone, so their seats (and therefore teams 0+2 / 1+3) are random.
     fn match_duo(&mut self, now: Instant) {
+        self.match_group(now, MatchKind::Duo);
+        self.match_group(now, MatchKind::Trio);
+    }
+
+    fn match_group(&mut self, now: Instant, kind: MatchKind) {
+        let n = if kind == MatchKind::Trio { 3 } else { 4 };
+        let delay = self.cfg.queue_bot_delay;
         loop {
-            let take = if self.duo_queue.len() >= 4 {
-                4
+            let take = if self.queue_of(kind).len() >= n {
+                n
             } else if self
-                .duo_queue
+                .queue_of(kind)
                 .first()
-                .is_some_and(|e| now.duration_since(e.since) >= self.cfg.queue_bot_delay)
+                .is_some_and(|e| now.duration_since(e.since) >= delay)
             {
-                self.duo_queue.len()
+                self.queue_of(kind).len()
             } else {
                 break;
             };
-            let humans: Vec<String> = self.duo_queue.drain(..take).map(|e| e.token).collect();
+            let humans: Vec<String> = self.queue_of(kind).drain(..take).map(|e| e.token).collect();
             let avg_trophies =
                 humans.iter().map(|t| self.trophies(t)).sum::<i32>() / humans.len().max(1) as i32;
             let avg_level = (humans
@@ -229,9 +238,9 @@ impl State {
                 .map(|t| self.look_level(t) as u32)
                 .sum::<u32>()
                 / humans.len().max(1) as u32) as u16;
-            let mut slots: Vec<usize> = (0..4).collect();
+            let mut slots: Vec<usize> = (0..n).collect();
             self.rng.shuffle(&mut slots);
-            let mut seats: Vec<Option<GSeat>> = (0..4).map(|_| None).collect();
+            let mut seats: Vec<Option<GSeat>> = (0..n).map(|_| None).collect();
             let mut avoid = self.online_names();
             for (i, t) in humans.iter().enumerate() {
                 let s = self.human_seat(t);
@@ -250,9 +259,13 @@ impl State {
                     }
                 })
                 .collect();
-            let cfg = self.cfg.duo_cfg;
-            self.start_game(MatchKind::Duo, cfg, seats, None);
+            let cfg = if kind == MatchKind::Trio { self.cfg.trio_cfg } else { self.cfg.duo_cfg };
+            self.start_game(kind, cfg, seats, None);
         }
+    }
+
+    fn queue_of(&mut self, kind: MatchKind) -> &mut Vec<QueueEntry> {
+        if kind == MatchKind::Trio { &mut self.trio_queue } else { &mut self.duo_queue }
     }
 
     // ───────────────────────── rooms ─────────────────────────

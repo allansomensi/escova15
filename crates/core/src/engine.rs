@@ -6,11 +6,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::ai::{self, Knowledge, Level};
 use crate::card::{new_deck, Card, Rng};
-use crate::rules::{initial_table_escovas, score_round, team_of, total_points, ScoreLine};
+use crate::rules::{initial_table_escovas, score_round, side_of, sides, total_points, PerSide, ScoreLine, MAX_SIDES};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MatchConfig {
-    /// 2 or 4 players.
+    /// 2, 3 or 4 players (4 = two teams of two).
     pub players: usize,
     /// Points needed to win.
     pub target: u32,
@@ -28,10 +28,10 @@ impl Default for MatchConfig {
 
 impl MatchConfig {
     pub fn sanitized(mut self) -> Self {
-        if self.players != 4 {
+        if !(2..=4).contains(&self.players) {
             self.players = 2;
         }
-        if self.players == 2 || ![3, 9, 10].contains(&self.hand_size) {
+        if self.players != 4 || ![3, 9, 10].contains(&self.hand_size) {
             self.hand_size = 3;
         }
         self.target = self.target.clamp(1, 99);
@@ -46,7 +46,7 @@ impl MatchConfig {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Event {
-    RoundStart { round: u32, dealer: usize, scores: [u32; 2] },
+    RoundStart { round: u32, dealer: usize, scores: PerSide<u32> },
     /// Cards dealt in this hand (in each player's dealing order) and the face-up table
     /// cards. `None` = hidden card.
     Deal { hands: Vec<Vec<Option<Card>>>, table: Vec<Card>, deck_left: usize },
@@ -56,8 +56,8 @@ pub enum Event {
     Play { player: usize, card: Card, taken: Vec<Card>, escova: bool, auto: bool },
     /// Table leftovers go to whoever captured last.
     Leftovers { player: usize, cards: Vec<Card> },
-    RoundEnd { lines: Vec<ScoreLine>, scores: [u32; 2] },
-    GameEnd { winner: usize, scores: [u32; 2] },
+    RoundEnd { lines: Vec<ScoreLine>, scores: PerSide<u32> },
+    GameEnd { winner: usize, scores: PerSide<u32> },
 }
 
 impl Event {
@@ -114,7 +114,7 @@ pub struct PlayerStats {
 pub struct Snapshot {
     pub cfg: MatchConfig,
     pub phase: Phase,
-    pub scores: [u32; 2],
+    pub scores: PerSide<u32>,
     pub round: u32,
     pub dealer: usize,
     pub turn: usize,
@@ -123,30 +123,30 @@ pub struct Snapshot {
     /// The viewer's own hand (empty for spectators).
     pub hand: Vec<Card>,
     pub hand_counts: Vec<usize>,
-    pub captured_counts: [usize; 2],
-    pub escovas: [u32; 2],
-    pub escova_cards: [Vec<Card>; 2],
+    pub captured_counts: PerSide<usize>,
+    pub escovas: PerSide<u32>,
+    pub escova_cards: PerSide<Vec<Card>>,
 }
 
 #[derive(Clone)]
 pub struct Match {
     pub cfg: MatchConfig,
     pub phase: Phase,
-    pub scores: [u32; 2],
+    pub scores: PerSide<u32>,
     pub round: u32,
     pub dealer: usize,
     pub turn: usize,
     pub deck: Vec<Card>,
     pub table: Vec<Card>,
     pub hands: Vec<Vec<Card>>,
-    pub captured: [Vec<Card>; 2],
-    pub escovas: [u32; 2],
+    pub captured: PerSide<Vec<Card>>,
+    pub escovas: PerSide<u32>,
     /// Cards that made an escova (they stay face up, sideways under the pile).
-    pub escova_cards: [Vec<Card>; 2],
+    pub escova_cards: PerSide<Vec<Card>>,
     pub last_capturer: Option<usize>,
     pub stats: Vec<PlayerStats>,
     /// Points each team made in each round (for achievements).
-    pub round_history: Vec<[u32; 2]>,
+    pub round_history: Vec<PerSide<u32>>,
 }
 
 impl Match {
@@ -156,16 +156,16 @@ impl Match {
         Match {
             cfg,
             phase: Phase::WaitingStart,
-            scores: [0, 0],
+            scores: [0; MAX_SIDES],
             round: 0,
             dealer: dealer % n,
             turn: (dealer + 1) % n,
             deck: vec![],
             table: vec![],
             hands: vec![vec![]; n],
-            captured: [vec![], vec![]],
-            escovas: [0, 0],
-            escova_cards: [vec![], vec![]],
+            captured: Default::default(),
+            escovas: [0; MAX_SIDES],
+            escova_cards: Default::default(),
             last_capturer: None,
             stats: vec![PlayerStats::default(); n],
             round_history: vec![],
@@ -174,6 +174,16 @@ impl Match {
 
     pub fn n(&self) -> usize {
         self.cfg.players
+    }
+
+    /// How many sides score: 2 (two players, or two teams of two) or 3.
+    pub fn sides(&self) -> usize {
+        sides(self.cfg.players)
+    }
+
+    /// The side `player` scores for.
+    pub fn side(&self, player: usize) -> usize {
+        side_of(player, self.cfg.players)
     }
 
     fn note_cards(&mut self, player: usize, cards: &[Card]) {
@@ -200,9 +210,9 @@ impl Match {
         self.deck = deck;
         self.table.clear();
         self.hands = vec![vec![]; n];
-        self.captured = [vec![], vec![]];
-        self.escovas = [0, 0];
-        self.escova_cards = [vec![], vec![]];
+        self.captured = Default::default();
+        self.escovas = [0; MAX_SIDES];
+        self.escova_cards = Default::default();
         self.last_capturer = None;
         for s in &mut self.stats {
             s.round_escovas = 0;
@@ -221,7 +231,7 @@ impl Match {
 
         let e = initial_table_escovas(&self.table);
         if e > 0 {
-            let team = team_of(self.dealer);
+            let team = self.side(self.dealer);
             let cards = std::mem::take(&mut self.table);
             self.escovas[team] += e;
             if let Some(&last) = cards.last() {
@@ -294,7 +304,7 @@ impl Match {
             self.table.push(card);
         } else {
             self.table.retain(|c| !take.contains(c));
-            let team = team_of(player);
+            let team = self.side(player);
             escova = self.table.is_empty();
             let all: Vec<Card> = take.iter().copied().chain(std::iter::once(card)).collect();
             self.note_cards(player, &all);
@@ -333,20 +343,20 @@ impl Match {
             let who = self.last_capturer.unwrap_or(self.dealer);
             let cards = std::mem::take(&mut self.table);
             self.note_cards(who, &cards);
-            self.captured[team_of(who)].extend(cards.iter().copied());
+            self.captured[self.side(who)].extend(cards.iter().copied());
             ev.push(Event::Leftovers { player: who, cards });
         }
-        let lines = score_round(&self.captured, self.escovas, self.cfg.sevens);
+        let lines = score_round(&self.captured, self.escovas, self.sides(), self.cfg.sevens);
         let pts = total_points(&lines);
-        self.scores[0] += pts[0];
-        self.scores[1] += pts[1];
+        for (s, p) in self.scores.iter_mut().zip(pts) {
+            *s += p;
+        }
         self.round_history.push(pts);
         ev.push(Event::RoundEnd { lines, scores: self.scores });
-        let [a, b] = self.scores;
-        let t = self.cfg.target;
-        if (a >= t || b >= t) && a != b {
+        // over once someone reached the target, unless the lead is shared
+        if let Some(winner) = self.leader().filter(|&w| self.scores[w] >= self.cfg.target) {
             self.phase = Phase::GameOver;
-            ev.push(Event::GameEnd { winner: if a > b { 0 } else { 1 }, scores: self.scores });
+            ev.push(Event::GameEnd { winner, scores: self.scores });
         } else {
             self.phase = Phase::RoundOver;
         }
@@ -393,18 +403,29 @@ impl Match {
             table: self.table.clone(),
             hand: viewer.map(|v| self.hands[v].clone()).unwrap_or_default(),
             hand_counts: self.hands.iter().map(|h| h.len()).collect(),
-            captured_counts: [self.captured[0].len(), self.captured[1].len()],
+            captured_counts: std::array::from_fn(|i| self.captured[i].len()),
             escovas: self.escovas,
             escova_cards: self.escova_cards.clone(),
         }
     }
 
-    /// Winning team once the game is over.
+    /// The side with the most points, if no other side has as many.
+    fn leader(&self) -> Option<usize> {
+        let s = &self.scores[..self.sides()];
+        let top = *s.iter().max()?;
+        let mut at = s.iter().enumerate().filter(|(_, v)| **v == top);
+        match (at.next(), at.next()) {
+            (Some((i, _)), None) => Some(i),
+            _ => None,
+        }
+    }
+
+    /// Winning side once the game is over.
     pub fn winner(&self) -> Option<usize> {
         if self.phase != Phase::GameOver {
             return None;
         }
-        Some(if self.scores[0] > self.scores[1] { 0 } else { 1 })
+        self.leader()
     }
 }
 
@@ -427,7 +448,7 @@ mod tests {
                 guard += 1;
                 assert!(guard < 100_000);
             }
-            let total: usize = m.captured[0].len() + m.captured[1].len();
+            let total: usize = m.captured.iter().map(|c| c.len()).sum();
             assert_eq!(total, 40, "card conservation");
             if m.phase == Phase::GameOver {
                 return m;
@@ -438,11 +459,13 @@ mod tests {
     #[test]
     fn games_finish() {
         for seed in 0..30 {
-            for (players, hs) in [(2, 3), (4, 3), (4, 9), (4, 10)] {
+            for (players, hs) in [(2, 3), (3, 3), (4, 3), (4, 9), (4, 10)] {
                 let cfg = MatchConfig { players, target: 21, sevens: seed % 2 == 0, hand_size: hs };
                 let m = run_game(cfg, seed, &Level::ALL);
-                assert!(m.scores[0] >= 21 || m.scores[1] >= 21);
-                assert!(m.winner().is_some());
+                let w = m.winner().expect("a winner");
+                assert!(m.scores[w] >= 21);
+                assert!((0..m.sides()).all(|s| s == w || m.scores[s] < m.scores[w]));
+                assert!(m.scores[m.sides()..].iter().all(|&s| s == 0));
             }
         }
     }
