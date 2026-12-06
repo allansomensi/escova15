@@ -250,6 +250,7 @@ impl JourneyPage {
         c.g.push_alpha(a);
         self.ground(c, k, off);
         self.regions(c, k, off);
+        self.life(c, k, off);
         self.sky(c, k, off);
         self.mist(c, k, off);
         self.trail(c, k, off, marker);
@@ -358,6 +359,97 @@ impl JourneyPage {
                 let (tint, drain) = me.shade(region_top(n) + v * REGION_H);
                 (alpha(tint, fade), drain)
             });
+        }
+    }
+
+    /// What keeps the map alive: cloud shadows sliding over the land and small clouds drifting
+    /// by in the daylight venues, gulls and swallows crossing them, snow falling on the
+    /// mountain lodge and fireflies in the forest by the night train.
+    fn life(&self, c: &mut Ctx, k: f32, off: f32) {
+        let h = c.g.h;
+        let t = self.t;
+        // wraps `x` (map units) into the width plus a margin on both sides
+        let wrap = |x: f32, m: f32| (x.rem_euclid(REGION_W + 2.0 * m)) - m;
+        for n in 0..N {
+            let top = region_top(n) * k - off;
+            let rh = REGION_H * k;
+            if top > h || top + rh < 0.0 {
+                continue;
+            }
+            // the faded bands belong to the neighbours: keep to the middle of the region
+            let (y0, y1) = (OVERLAP + 60.0, REGION_H - OVERLAP - 40.0);
+            let lit = |y: f32, col: Color| {
+                let (tint, drain) = self.shade(region_top(n) + y);
+                alpha(dim(col, tint), col.a * (1.0 - drain))
+            };
+            let seed = n as u64 * 97;
+            let day = n <= 5;
+            if day {
+                // cloud shadows, slow and broad
+                for i in 0..3u64 {
+                    let y = y0 + (y1 - y0) * hash01(seed + i * 5 + 1);
+                    let speed = 9.0 + 6.0 * hash01(seed + i * 5 + 2);
+                    let x = wrap(hash01(seed + i * 5 + 3) * REGION_W + t * speed, 500.0);
+                    let (cw, ch) = (420.0 + 200.0 * hash01(seed + i * 5 + 4), 170.0);
+                    c.g.soft_rect((x - cw * 0.5) * k, top + (y - ch * 0.5) * k, cw * k, ch * k, ch * 0.5 * k, 90.0 * k, lit(y, hexa(0x1a1420, 0.11)));
+                }
+                // small clouds drifting high over the map
+                for i in 0..2u64 {
+                    let y = y0 + (y1 - y0) * hash01(seed + i * 7 + 40);
+                    let speed = 14.0 + 8.0 * hash01(seed + i * 7 + 41);
+                    let x = wrap(hash01(seed + i * 7 + 42) * REGION_W + t * speed, 300.0);
+                    let cw = 260.0 + 120.0 * hash01(seed + i * 7 + 43);
+                    let shape = ((n as u64 + i) % CLOUDS as u64) as u8;
+                    c.art.draw(&mut c.g, Art::Cloud(shape, true), x * k, top + y * k, cw * CLOUD_H / CLOUD_W * k, lit(y, alpha(light(n), 0.42)));
+                }
+                // a few birds crossing in a loose line, wings beating
+                let flock = 3 + (n % 3) as u64;
+                let dir = if n % 2 == 0 { 1.0 } else { -1.0 };
+                let period = 70.0 + 20.0 * hash01(seed + 60);
+                let run = (t + hash01(seed + 61) * period).rem_euclid(period) / period;
+                let by = y0 + (y1 - y0) * (0.2 + 0.5 * hash01(seed + 62));
+                for i in 0..flock {
+                    let fi = i as f32;
+                    let bx = -200.0 + run * (REGION_W + 400.0) - fi * 46.0;
+                    let bx = if dir > 0.0 { bx } else { REGION_W - bx };
+                    let y = by + (fi * 1.7).sin() * 26.0 + (t * 0.6 + fi).sin() * 8.0;
+                    let flap = (t * 7.0 + fi * 1.9).sin();
+                    let span = (9.0 + 2.0 * hash01(seed + 70 + i)) * k;
+                    let col = lit(y, hexa(0x2a2430, 0.75));
+                    let (x, y) = (bx * k, top + y * k);
+                    for side in [-1.0f32, 1.0] {
+                        let rot = side * (0.35 + 0.3 * flap);
+                        c.g.rrect_rot(x + side * span * 0.45, y - span * 0.12 * flap, span, 2.2 * k.max(0.6), 1.1, rot, col);
+                    }
+                }
+            }
+            if n == 6 {
+                // snow on the mountain lodge
+                for i in 0..140u64 {
+                    let fall = 22.0 + 26.0 * hash01(seed + i * 3);
+                    let y = y0 + (hash01(seed + i * 3 + 1) * (y1 - y0) + t * fall).rem_euclid(y1 - y0);
+                    let x = hash01(seed + i * 3 + 2) * REGION_W + (t * 0.7 + i as f32).sin() * 14.0;
+                    let r = (1.4 + 1.6 * hash01(seed + i * 3 + 7)) * k.max(0.7);
+                    c.g.circle(x * k, top + y * k, r, lit(y, hexa(0xf4f6ff, 0.75)));
+                }
+            }
+            if n == 7 {
+                // fireflies in the forest along the line
+                for i in 0..36u64 {
+                    let bx = hash01(seed + i * 4) * REGION_W;
+                    let by = y0 + (y1 - y0) * (0.35 + 0.65 * hash01(seed + i * 4 + 1));
+                    let ph = hash01(seed + i * 4 + 2) * 6.28;
+                    let x = bx + (t * 0.31 + ph).sin() * 26.0;
+                    let y = by + (t * 0.23 + ph * 1.3).cos() * 18.0;
+                    let on = ((t * 0.9 + ph).sin() * 0.5 + 0.5).powf(3.0);
+                    if on < 0.05 {
+                        continue;
+                    }
+                    let col = lit(y, hexa(0xe9ff9a, on));
+                    c.g.glow(x * k, top + y * k, 12.0 * k, alpha(col, 0.45 * on));
+                    c.g.circle(x * k, top + y * k, 1.8 * k.max(0.7), col);
+                }
+            }
         }
     }
 
