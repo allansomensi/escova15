@@ -27,7 +27,8 @@ There is one currency, coins. Nothing is random and nothing is sold for money.
 
 - Coins come from matches, three daily challenges (one can be replaced each day), Journey
   star milestones, achievements and the first time you reach each league.
-- The **collection** has card backs, tables, portraits, avatar frames and escova effects,
+- The **collection** has card backs, tables, avatars (objects of the card room), avatar
+  frames and escova effects,
   sold at fixed prices by rarity. One piece is featured each day at 25% off. Some pieces
   can't be bought; they are earned by level, by Journey venue or by league.
 - Experience levels go up to 60. There are sixteen achievements with three tiers each, and
@@ -40,7 +41,7 @@ The interface is in English, Brazilian Portuguese and Spanish.
 | Crate | What it is |
 |---|---|
 | `crates/core` (`escova-core`) | Cards, rules, scoring, the authoritative match engine, the four-level AI, the online protocol and the rating system. |
-| `crates/art` (`escova-art`) | All vector art as SVG generated in Rust: line icons, coin, logo, app icon, league medallions, venue emblems, avatar frames, card backs, flags. |
+| `crates/art` (`escova-art`) | All vector art as SVG generated in Rust: line icons, coin, logo, app icon, league medallions, venue emblems, avatars, avatar frames, card backs, flags. |
 | `crates/sound` (`escova-sound`) | Synthesized sound effects and music. |
 | `crates/game` (`escova15`) | The game client (macroquad): rendering kit, UI kit, scenes, saves, online client. |
 | `crates/server` (`escova-server`) | The online server (axum + WebSocket): accounts, matchmaking, rooms, ranking, Postgres or file persistence. |
@@ -84,7 +85,8 @@ cargo test --workspace
 
 ## Credits
 
-- Neapolitan playing cards by Trocche100, public domain (Wikimedia Commons).
+- Neapolitan playing cards by Trocche100, public domain (Wikimedia Commons). The game prints
+  the corner indices on them, as on indexed decks (this can be turned off in the settings).
 - Playfair Display and Source Sans 3, SIL Open Font License 1.1 (`assets/fonts`).
 - Some interface icons are adapted from Lucide, ISC License (`crates/art/LICENSE-lucide.txt`).
 - Everything else (code, art, music and sound) was made for this game.
