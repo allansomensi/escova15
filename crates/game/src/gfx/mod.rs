@@ -14,7 +14,7 @@ use macroquad::models::Vertex;
 use macroquad::prelude::*;
 
 pub use color::*;
-pub use text::{Fonts, Style, TextOpts};
+pub use text::{Align, Fonts, Style, TextOpts};
 
 /// Reference design height.
 pub const DESIGN_H: f32 = 900.0;

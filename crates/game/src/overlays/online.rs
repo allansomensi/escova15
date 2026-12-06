@@ -12,7 +12,7 @@ use crate::app::{spinner, Ctx};
 use crate::assets::Art;
 use crate::data;
 use crate::gfx::*;
-use crate::i18n::{tr, trn, up};
+use crate::i18n::{tr, up};
 use crate::online::{error_text, MatchMsg, Status};
 use crate::scenes::Go;
 use crate::ui::anim::*;
@@ -62,17 +62,6 @@ fn match_waiting(c: &Ctx) -> Option<(usize, Vec<SeatInfo>)> {
         MatchMsg::Start { seat, seats, .. } | MatchMsg::Resume { seat, seats, .. } => Some((*seat, seats.clone())),
         _ => None,
     })
-}
-
-/// Players online right now: a small green dot and the count.
-fn players_online(c: &mut Ctx, cx: f32, cy: f32) {
-    if c.online.players_online == 0 {
-        return;
-    }
-    let s = trn("players_online", c.online.players_online as u64, &[&c.online.players_online]);
-    let w = c.g.measure(&s, 18.0, Style::Regular);
-    c.g.circle(cx - w * 0.5 - 14.0, cy, 4.5, GOOD);
-    c.g.text(&s, cx + 4.0, cy, TextOpts::body(18.0, TEXT_DIM).style(Style::Regular).center());
 }
 
 /// One side of the versus intro.
@@ -149,7 +138,7 @@ impl OnlineMenu {
         c.art.draw(&mut c.g, Art::League(league.tier.index() as u8), lx, r.y + 34.0, 76.0, WHITE);
         c.g.text(&data::league_label(league), lx + 52.0, r.y + 20.0, TextOpts::title(24.0).left());
         widgets::rating(c, lx + 52.0, r.y + 52.0, rating, 20.0, false);
-        players_online(c, r.x + r.w - 140.0, r.y + 34.0);
+        widgets::online_pill(c, r.x + r.w, r.y + 34.0, Align::Right);
         // the three ways to play
         let modes: [(&str, &str, Icon); 3] = [("ranked", "ranked_desc", Icon::Laurel), ("duo", "duo_desc", Icon::Users), ("private_room", "private_room_desc", Icon::Key)];
         let gap = 22.0;
@@ -254,7 +243,7 @@ impl Search {
             c.g.text(tr("searching"), cx, cy + 128.0, TextOpts::title(30.0));
             c.g.text(&format!("{}:{:02}", secs / 60, secs % 60), cx, cy + 166.0, TextOpts::label(22.0).color(TEXT_DIM));
         }
-        players_online(c, cx, r.y + r.h - 100.0);
+        widgets::online_pill(c, cx, r.y + r.h - 106.0, Align::Center);
         let stop = widgets::button(c, "search-cancel", Rect::new(cx - 120.0, r.y + r.h - 64.0, 240.0, 64.0), Btn::new(tr("cancel")).wine().size(20.0));
         widgets::modal_end(c);
         if close || stop {

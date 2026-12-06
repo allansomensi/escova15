@@ -784,6 +784,49 @@ pub fn flag(c: &mut Ctx, code: &str, cx: f32, cy: f32, h: f32) {
     }
 }
 
+/// Server presence: a pill with a live dot, the people icon and how many players are online
+/// (or that it is connecting, or offline), placed at `x` by `align`. Returns its width.
+pub fn online_pill(c: &mut Ctx, x: f32, cy: f32, align: Align) -> f32 {
+    use crate::online::Status;
+    let n = c.online.players_online;
+    let (dot_col, count, label) = match c.online.status {
+        Status::Online => (GOOD, Some(fmt_num(n as i64)), crate::i18n::trn("online_players_label", n as u64, &[])),
+        Status::Connecting | Status::LoggingIn => (GOLD, None, crate::i18n::tr("connecting").to_string()),
+        Status::Offline | Status::Failed => (BAD, None, crate::i18n::tr("status_offline").to_string()),
+    };
+    let h = 40.0;
+    let cw = count.as_ref().map(|s| c.g.measure(s, 21.0, Style::Black) + 7.0).unwrap_or(0.0);
+    let lw = c.g.measure(&label, 17.0, Style::Bold);
+    let w = 18.0 + 10.0 + 12.0 + 24.0 + 8.0 + cw + lw + 18.0;
+    let x0 = match align {
+        Align::Left => x,
+        Align::Center => x - w * 0.5,
+        Align::Right => x - w,
+    };
+    c.g.soft_rect(x0, cy - h * 0.5 + 3.0, w, h, h * 0.5, 8.0, hexa(0x000000, 0.35));
+    c.g.rrect(x0, cy - h * 0.5, w, h, h * 0.5, Fill::v(hex(0x1c1713), hex(0x14100d)));
+    c.g.stroke(x0, cy - h * 0.5, w, h, h * 0.5, 1.0, alpha(BRASS, 0.45));
+    // the live dot breathes; connecting blinks
+    let t = c.ui.time;
+    let dx = x0 + 18.0 + 5.0;
+    if c.online.status == Status::Online {
+        let p = (t * 0.8).fract();
+        c.g.circle(dx, cy, 5.0 + p * 9.0, alpha(dot_col, 0.45 * (1.0 - p)));
+        c.g.glow(dx, cy, 14.0, alpha(dot_col, 0.35));
+    }
+    let blink = if matches!(c.online.status, Status::Connecting | Status::LoggingIn) { 0.45 + 0.55 * (t * 4.0).sin().abs() } else { 1.0 };
+    c.g.circle(dx, cy, 5.0, alpha(dot_col, blink));
+    let ix = dx + 5.0 + 12.0 + 12.0;
+    c.art.draw_fit(&mut c.g, Art::Icon(Icon::Users), ix, cy, 22.0, BRASS_HI);
+    let mut tx = ix + 12.0 + 8.0;
+    if let Some(s) = &count {
+        c.g.text(s, tx, cy, TextOpts::body(21.0, TEXT).style(Style::Black).left());
+        tx += cw;
+    }
+    c.g.text(&label, tx, cy, TextOpts::body(17.0, TEXT_DIM).style(Style::Bold).left());
+    w
+}
+
 /// Rating counter: laurel + number. Returns its width.
 pub fn rating(c: &mut Ctx, x: f32, cy: f32, n: i32, size: f32, align_right: bool) -> f32 {
     let s = fmt_num(n as i64);
