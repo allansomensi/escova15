@@ -264,11 +264,10 @@ impl Save {
                 *v = 0;
             }
         }
-        if let Some(t) = self.profile.table {
-            if !self.owned.contains(&Item::new(Kind::Table, t)) {
+        if let Some(t) = self.profile.table
+            && !self.owned.contains(&Item::new(Kind::Table, t)) {
                 self.profile.table = None;
             }
-        }
         while self.history.len() > 30 {
             self.history.pop_back();
         }

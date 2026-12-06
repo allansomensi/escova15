@@ -195,24 +195,6 @@ void main() {
 }
 "#;
 
-/// Radial light rays (reward screens). uv = local position in points, prm.x = radius.
-pub const RAYS: &str = r#"#version 100
-precision highp float;
-varying lowp vec4 v_color;
-varying highp vec2 v_uv;
-varying highp vec4 v_prm;
-uniform float Time;
-void main() {
-    float r = length(v_uv) / v_prm.x;
-    float ang = atan(v_uv.y, v_uv.x);
-    float rays = smoothstep(0.35, 0.75, sin(ang * v_prm.y + Time * v_prm.z) * 0.5 + 0.5);
-    float fade = (1.0 - smoothstep(0.15, 1.0, r));
-    float core = exp(-r * r * 9.0);
-    float a = (rays * 0.55 + core) * fade;
-    gl_FragColor = vec4(v_color.rgb, v_color.a * a);
-}
-"#;
-
 /// Texture masked by a rounded rectangle (avatars, flags, thumbnails).
 /// uv = texture coordinates, prm = (local x, local y, half width, half height) in points.
 pub const MASKED: &str = r#"#version 100

@@ -11,7 +11,6 @@ use crate::ui::anim::*;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
     Confetti,
-    Spark,
     Glow,
     Art(Art),
     Ring,
@@ -32,8 +31,6 @@ pub struct Particle {
     pub shape: Shape,
     pub gravity: f32,
     pub drag: f32,
-    /// 0 = drawn under overlays, 1 = top.
-    pub top: bool,
 }
 
 /// Art flying along an arc to a target (coins to the coin counter...).
@@ -113,7 +110,7 @@ impl Fx {
             let p = Particle {
                 pos: vec2(x + self.r(-20.0, 20.0), y + self.r(-10.0, 10.0)),
                 vel: vec2(ang.cos() * sp, ang.sin() * sp - self.r(100.0, 300.0) * power),
-                rot: self.r(0.0, 6.28),
+                rot: self.r(0.0, std::f32::consts::TAU),
                 vrot: self.r(-12.0, 12.0),
                 size: self.r(9.0, 16.0),
                 color: col,
@@ -123,30 +120,6 @@ impl Fx {
                 shape: Shape::Confetti,
                 gravity: 900.0,
                 drag: 1.6,
-                top: true,
-            };
-            self.parts.push(p);
-        }
-    }
-
-    /// Confetti raining from the top of the screen.
-    pub fn confetti_rain(&mut self, w: f32, n: usize, palette: &[u32]) {
-        for _ in 0..n {
-            let col = hex(palette[self.rng.below(palette.len())]);
-            let p = Particle {
-                pos: vec2(self.r(0.0, w), self.r(-200.0, -20.0)),
-                vel: vec2(self.r(-60.0, 60.0), self.r(120.0, 320.0)),
-                rot: self.r(0.0, 6.28),
-                vrot: self.r(-8.0, 8.0),
-                size: self.r(10.0, 17.0),
-                color: col,
-                life: self.r(3.0, 5.0),
-                age: 0.0,
-                delay: self.r(0.0, 1.2),
-                shape: Shape::Confetti,
-                gravity: 60.0,
-                drag: 0.2,
-                top: true,
             };
             self.parts.push(p);
         }
@@ -170,7 +143,6 @@ impl Fx {
                 shape: Shape::Streak,
                 gravity: 300.0,
                 drag: 3.0,
-                top: true,
             };
             self.parts.push(p);
         }
@@ -192,7 +164,6 @@ impl Fx {
                 shape: Shape::Glow,
                 gravity: -40.0,
                 drag: 0.5,
-                top: true,
             };
             self.parts.push(p);
         }
@@ -216,7 +187,6 @@ impl Fx {
                 shape: Shape::Art(art),
                 gravity: 1300.0,
                 drag: 0.8,
-                top: true,
             };
             self.parts.push(p);
         }
@@ -231,7 +201,7 @@ impl Fx {
             let p = Particle {
                 pos: vec2(x + self.r(-60.0, 60.0), y + self.r(-20.0, 20.0)),
                 vel: vec2(ang.cos() * sp, ang.sin() * sp - 120.0),
-                rot: self.r(0.0, 6.28),
+                rot: self.r(0.0, std::f32::consts::TAU),
                 vrot: self.r(-3.0, 3.0),
                 size: self.r(12.0, 20.0),
                 color: col,
@@ -241,7 +211,6 @@ impl Fx {
                 shape: Shape::Confetti,
                 gravity: 140.0,
                 drag: 1.2,
-                top: true,
             };
             self.parts.push(p);
         }
@@ -262,7 +231,6 @@ impl Fx {
             shape: Shape::Ring,
             gravity: 0.0,
             drag: 0.0,
-            top: true,
         });
     }
 
@@ -291,10 +259,9 @@ impl Fx {
                     shape: Shape::Streak,
                     gravity: 260.0,
                     drag: 2.2,
-                    top: true,
                 });
             }
-            self.parts.push(Particle { pos: vec2(x, y), vel: Vec2::ZERO, rot: 0.0, vrot: 0.0, size: 160.0, color: alpha(col, 0.8), life: 0.5, age: 0.0, delay, shape: Shape::Glow, gravity: 0.0, drag: 0.0, top: true });
+            self.parts.push(Particle { pos: vec2(x, y), vel: Vec2::ZERO, rot: 0.0, vrot: 0.0, size: 160.0, color: alpha(col, 0.8), life: 0.5, age: 0.0, delay, shape: Shape::Glow, gravity: 0.0, drag: 0.0 });
         }
     }
 
@@ -308,10 +275,6 @@ impl Fx {
             let delay = i as f32 * 0.045 + self.r(0.0, 0.05);
             self.flyers.push(Flyer { from: start, to, ctrl: mid, art, size, t: 0.0, dur, delay, arrived: false });
         }
-    }
-
-    pub fn text(&mut self, x: f32, y: f32, s: impl Into<String>, color: Color, size: f32) {
-        self.texts.push(FloatText { text: s.into(), pos: vec2(x, y), color, size, age: 0.0, life: 1.3 });
     }
 
     /// Escova celebration in the chosen style.
@@ -398,7 +361,6 @@ impl Fx {
                     let c = mix(p.color, darken(p.color, 0.35), 1.0 - flip);
                     g.rrect_rot(p.pos.x, p.pos.y, p.size * flip, p.size * 0.6, 1.5, p.rot, alpha(c, a));
                 }
-                Shape::Spark => g.circle(p.pos.x, p.pos.y, p.size * (1.0 - t * 0.5), alpha(p.color, a)),
                 Shape::Streak => {
                     let len = if p.vel.length() > 1.0 { (p.vel.length() * 0.05).clamp(p.size, 60.0) } else { p.size };
                     let ang = if p.vel.length() > 1.0 { p.vel.y.atan2(p.vel.x) } else { p.rot };

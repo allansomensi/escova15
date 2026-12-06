@@ -8,7 +8,6 @@ use crate::assets::{Art, ArtCache, CardTextures};
 use crate::audio::Audio;
 use crate::fx::Fx;
 use crate::gfx::*;
-use crate::i18n::tr;
 use crate::online::Online;
 use crate::overlays::Overlay;
 use crate::progress::Reward;
@@ -109,7 +108,6 @@ impl Ctx {
                 UiSound::Back => Sfx::UiBack,
                 UiSound::Tab => Sfx::UiTab,
                 UiSound::Toggle => Sfx::UiToggle,
-                UiSound::Error => Sfx::UiError,
             };
             self.audio.play(sfx);
         }
@@ -137,10 +135,6 @@ impl Ctx {
         }
     }
 
-    /// Draws the title of the current scene for a fraction of a second after switching.
-    pub fn tr(&self, k: &'static str) -> &'static str {
-        tr(k)
-    }
 }
 
 /// Transition between scenes: the screen dims to the table's dark wood, the scene switches,

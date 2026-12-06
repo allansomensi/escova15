@@ -20,11 +20,10 @@ pub const DEFAULT_URL: &str = match option_env!("ESCOVA_SERVER_URL") {
 /// Server address in use: runtime override (ESCOVA_SERVER env var or settings) or the
 /// default.
 pub fn server_url(setting: &str) -> String {
-    if let Ok(u) = std::env::var("ESCOVA_SERVER") {
-        if !u.is_empty() {
+    if let Ok(u) = std::env::var("ESCOVA_SERVER")
+        && !u.is_empty() {
             return u;
         }
-    }
     if !setting.trim().is_empty() {
         return setting.trim().to_string();
     }
@@ -141,11 +140,10 @@ fn run(url: &str, out_rx: &Receiver<ClientMsg>, in_tx: &Sender<NetEvent>, stop: 
         match ws.read() {
             Ok(Message::Text(t)) => {
                 last_rx = Instant::now();
-                if let Ok(m) = serde_json::from_str::<ServerMsg>(t.as_str()) {
-                    if in_tx.send(NetEvent::Msg(m)).is_err() {
+                if let Ok(m) = serde_json::from_str::<ServerMsg>(t.as_str())
+                    && in_tx.send(NetEvent::Msg(m)).is_err() {
                         return Ok(());
                     }
-                }
             }
             Ok(Message::Close(_)) => return Err("closed by server".into()),
             Ok(_) => last_rx = Instant::now(),

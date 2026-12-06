@@ -141,14 +141,6 @@ impl TextOpts {
     pub fn right(self) -> Self {
         self.align(Align::Right)
     }
-    pub fn outline(mut self, c: Color, w: f32) -> Self {
-        self.outline = Some((c, w));
-        self
-    }
-    pub fn no_outline(mut self) -> Self {
-        self.outline = None;
-        self
-    }
     pub fn shadow(mut self, c: Color, dy: f32) -> Self {
         self.shadow = Some((c, dy));
         self

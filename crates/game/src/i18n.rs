@@ -32,14 +32,6 @@ impl Lang {
         }
     }
 
-    pub fn short(self) -> &'static str {
-        match self {
-            Lang::En => "EN",
-            Lang::Pt => "PT",
-            Lang::Es => "ES",
-        }
-    }
-
     /// Flag shown next to the language.
     pub fn flag(self) -> &'static str {
         match self {

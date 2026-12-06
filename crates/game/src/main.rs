@@ -108,14 +108,13 @@ async fn main() {
 
         dbg.frame(&mut c, &mut scene);
 
-        if fade.update(dt, c.next.is_some()) {
-            if let Some(go) = c.next.take() {
+        if fade.update(dt, c.next.is_some())
+            && let Some(go) = c.next.take() {
                 c.overlays.clear();
                 c.fx.clear();
                 scene = scenes::build(&mut c, go);
                 dbg.entered(&mut c, &mut scene);
             }
-        }
         fade.draw(&mut c);
 
         c.flush_ui_sounds();

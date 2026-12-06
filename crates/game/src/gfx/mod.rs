@@ -42,7 +42,6 @@ enum Mat {
     Additive,
     Backdrop,
     Felt,
-    Rays,
     Masked,
 }
 
@@ -97,7 +96,6 @@ pub struct Gfx {
     m_add: Material,
     m_backdrop: Material,
     m_felt: Material,
-    m_rays: Material,
     m_masked: Material,
     pub fonts: Fonts,
     clips: Vec<(f32, f32, f32, f32)>,
@@ -170,7 +168,6 @@ impl Gfx {
                     ("Aa", UniformType::Float1),
                 ],
             ),
-            m_rays: load(shaders::RAYS, additive, &[("Time", UniformType::Float1)]),
             m_masked: load(shaders::MASKED, alpha_blend(), &[("Aa", UniformType::Float1), ("Round", UniformType::Float1)]),
             fonts,
             clips: vec![],
@@ -202,7 +199,6 @@ impl Gfx {
         self.m_card.set_uniform("Aa", aa);
         self.m_masked.set_uniform("Aa", aa);
         self.m_card.set_uniform("Edge", 1.0f32);
-        self.m_rays.set_uniform("Time", self.t);
     }
 
     /// Restores the default material at the end of the frame (before macroquad's own drawing).
@@ -259,17 +255,6 @@ impl Gfx {
         l * self.cur.a * self.s
     }
 
-    /// Screen point → design point (inverse of the current transform).
-    pub fn to_design(&self, p: Vec2) -> Vec2 {
-        vec2((p.x / self.s - self.cur.tx) / self.cur.a, (p.y / self.s - self.cur.ty) / self.cur.a)
-    }
-
-    /// Mouse position in design units, ignoring local transforms.
-    pub fn mouse(&self) -> Vec2 {
-        let (x, y) = mouse_position();
-        vec2(x / self.s, y / self.s)
-    }
-
     fn col(&self, c: Color) -> [u8; 4] {
         [
             (c.r.clamp(0.0, 1.0) * 255.0) as u8,
@@ -292,7 +277,6 @@ impl Gfx {
             Mat::Additive => gl_use_material(&self.m_add),
             Mat::Backdrop => gl_use_material(&self.m_backdrop),
             Mat::Felt => gl_use_material(&self.m_felt),
-            Mat::Rays => gl_use_material(&self.m_rays),
             Mat::Masked => gl_use_material(&self.m_masked),
         }
     }
@@ -394,38 +378,6 @@ impl Gfx {
         self.sdf_quad(Mat::Additive, cx, cy, w * 0.5, h * 0.5, rot, soft, r, soft, Fill::solid(c));
     }
 
-    /// Radial light rays (additive). `count` rays rotating at `speed` rad/s.
-    pub fn rays(&mut self, cx: f32, cy: f32, radius: f32, count: f32, speed: f32, c: Color) {
-        let k = self.cur.a * self.s;
-        let p = self.pt(cx, cy);
-        let r = radius * k;
-        let prm = vec4(r, count, speed, 0.0);
-        let corners = [(-r, -r), (r, -r), (r, r), (-r, r)];
-        let col = self.col(c);
-        let v = corners.map(|(lx, ly)| Vertex { position: vec3(p.x + lx, p.y + ly, 0.0), uv: vec2(lx, ly), color: col, normal: prm });
-        self.emit(Mat::Rays, None, &v);
-    }
-
-    /// Triangle (default material).
-    pub fn tri(&mut self, a: Vec2, b: Vec2, c: Vec2, col: Color) {
-        let (a, b, c) = (self.pt(a.x, a.y), self.pt(b.x, b.y), self.pt(c.x, c.y));
-        self.use_mat(Mat::Default);
-        draw_triangle(a, b, c, alpha(col, self.cur.alpha));
-    }
-
-    /// Thick line with round caps.
-    pub fn line(&mut self, a: Vec2, b: Vec2, thick: f32, c: Color) {
-        let d = b - a;
-        let len = d.length();
-        if len < 0.001 {
-            return;
-        }
-        let mid = (a + b) * 0.5;
-        let rot = d.y.atan2(d.x);
-        let aa = 0.7 / (self.dpi * self.s * self.cur.a);
-        self.sdf_quad(Mat::Shape, mid.x, mid.y, len * 0.5 + thick * 0.5, thick * 0.5, rot, aa * 2.0, thick * 0.5, aa, Fill::solid(c));
-    }
-
     /// Circular arc (progress rings). Angles in radians, 0 = right, clockwise.
     #[allow(clippy::too_many_arguments)]
     pub fn arc(&mut self, cx: f32, cy: f32, r: f32, thick: f32, a0: f32, a1: f32, c: Color) {
@@ -445,11 +397,6 @@ impl Gfx {
 
     // ───────────── textures ─────────────
 
-    /// Draws a texture into the rectangle (x, y, w, h).
-    pub fn image(&mut self, tex: &Texture2D, x: f32, y: f32, w: f32, h: f32, tint: Color) {
-        self.image_rot(tex, x + w * 0.5, y + h * 0.5, w, h, 0.0, tint);
-    }
-
     /// Draws a texture centered at (cx, cy) with rotation.
     #[allow(clippy::too_many_arguments)]
     pub fn image_rot(&mut self, tex: &Texture2D, cx: f32, cy: f32, w: f32, h: f32, rot: f32, tint: Color) {
@@ -465,23 +412,6 @@ impl Gfx {
             p.y - ph * 0.5,
             alpha(tint, self.cur.alpha),
             DrawTextureParams { dest_size: Some(vec2(pw, ph)), rotation: rot, ..Default::default() },
-        );
-    }
-
-    /// Draws a sub-rectangle `src` (in texture pixels) of a texture.
-    #[allow(clippy::too_many_arguments)]
-    pub fn image_src(&mut self, tex: &Texture2D, src: Rect, x: f32, y: f32, w: f32, h: f32, tint: Color) {
-        if self.cur.alpha <= 0.002 {
-            return;
-        }
-        self.use_mat(Mat::Default);
-        let p = self.pt(x, y);
-        draw_texture_ex(
-            tex,
-            p.x,
-            p.y,
-            alpha(tint, self.cur.alpha),
-            DrawTextureParams { dest_size: Some(vec2(self.len(w), self.len(h))), source: Some(src), ..Default::default() },
         );
     }
 
@@ -555,11 +485,6 @@ impl Gfx {
         gl.draw_mode(DrawMode::Triangles);
         gl.geometry(&v, &[0, 1, 2, 0, 2, 3]);
         self.use_mat(Mat::Default);
-    }
-
-    /// Table felt filling the rectangle.
-    pub fn felt(&mut self, x: f32, y: f32, w: f32, h: f32, st: &FeltStyle) {
-        self.felt_round(x, y, w, h, 0.0, st);
     }
 
     /// Table felt with rounded corners of radius `r` (follows the current alpha).

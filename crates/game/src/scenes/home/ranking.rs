@@ -207,7 +207,7 @@ impl RankingPage {
 
     fn row(&mut self, c: &mut Ctx, r: Rect, row: &RankRow, mine: bool, i: usize) -> bool {
         let resp = c.ui.interact(hid(&("rank-row", i, row.pos)), r, true);
-        let base = if mine { hexa(0xf3dfa2, 0.12) } else if i % 2 == 0 { hexa(0xffffff, 0.035) } else { hexa(0xffffff, 0.015) };
+        let base = if mine { hexa(0xf3dfa2, 0.12) } else if i.is_multiple_of(2) { hexa(0xffffff, 0.035) } else { hexa(0xffffff, 0.015) };
         c.g.rrect(r.x, r.y, r.w, r.h, 8.0, base);
         c.g.rrect(r.x, r.y, r.w, r.h, 8.0, hexa(0xf3dfa2, resp.hover_t * 0.05));
         if mine {

@@ -313,11 +313,10 @@ impl ArtCache {
                     let job = req_rx.lock().ok().and_then(|r| r.recv().ok());
                     let Some((art, px)) = job else { break };
                     let Some(svg) = art.svg() else { continue };
-                    if let Some((w, h, rgba)) = rasterize(&svg, &opt, px) {
-                        if tx.send(Raster { art, px, w, h, rgba }).is_err() {
+                    if let Some((w, h, rgba)) = rasterize(&svg, &opt, px)
+                        && tx.send(Raster { art, px, w, h, rgba }).is_err() {
                             break;
                         }
-                    }
                 }
             });
         }
@@ -348,10 +347,6 @@ impl ArtCache {
     pub fn get(&mut self, art: Art, px: f32) -> Option<&Texture2D> {
         self.want(art, px);
         self.map.get(&art).and_then(|e| e.tex.as_ref())
-    }
-
-    pub fn ready(&self, art: Art) -> bool {
-        self.map.get(&art).is_some_and(|e| e.tex.is_some())
     }
 
     /// Uploads finished rasters.

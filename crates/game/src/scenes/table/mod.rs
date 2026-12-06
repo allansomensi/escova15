@@ -260,7 +260,7 @@ impl Table {
             chat_cool: 0.0,
             menu_open: None,
             confirm_quit: None,
-            out: Outcome { players: n, ..Default::default() },
+            out: Outcome::default(),
             round_escovas: 0,
             time: 0.0,
             coach: None,

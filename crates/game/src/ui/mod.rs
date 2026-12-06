@@ -51,7 +51,6 @@ pub enum UiSound {
     Back,
     Tab,
     Toggle,
-    Error,
 }
 
 pub struct Ui {
@@ -110,7 +109,6 @@ pub struct Resp {
     pub hover_t: f32,
     /// Smoothed press 0..1.
     pub press_t: f32,
-    pub enabled: bool,
 }
 
 impl Ui {
@@ -220,7 +218,7 @@ impl Ui {
             self.active = 0;
         }
         let f = self.frame;
-        if f % 120 == 0 {
+        if f.is_multiple_of(120) {
             self.mem.retain(|_, m| f - m.frame < 600);
         }
         let dt = self.dt;
@@ -285,12 +283,6 @@ impl Ui {
         m.spring.step(target, k, d, dt)
     }
 
-    pub fn spring_from(&mut self, id: u64, init: f32, target: f32, k: f32, d: f32) -> f32 {
-        let dt = self.dt;
-        let m = self.mem(id, init);
-        m.spring.step(target, k, d, dt)
-    }
-
     pub fn kick(&mut self, id: u64, v: f32) {
         self.mem(id, 0.0).spring.kick(v);
     }
@@ -330,7 +322,7 @@ impl Ui {
         if over {
             self.next_hot = id;
         }
-        let mut resp = Resp { enabled, ..Default::default() };
+        let mut resp = Resp::default();
         // the last widget drawn under the pointer in the previous frame wins (top-most)
         resp.hovered = over && (self.hot == id || self.hot == 0);
         if resp.hovered && self.inp.pressed && self.active == 0 {
@@ -356,19 +348,6 @@ impl Ui {
     /// Claims the pointer (e.g. a drag in progress) so widgets under it don't react.
     pub fn claim(&mut self, id: u64) {
         self.active = id;
-    }
-
-    pub fn is_active(&self, id: u64) -> bool {
-        self.active == id
-    }
-
-    pub fn any_active(&self) -> bool {
-        self.active != 0
-    }
-
-    /// A press anywhere in an input layer that no widget took.
-    pub fn background_click(&self) -> bool {
-        self.input_here() && self.inp.released && self.active == 0 && !self.drag_cancel && self.inp.press_travel < 8.0
     }
 
     pub fn key(&self, k: KeyCode) -> bool {
@@ -483,13 +462,4 @@ impl Scroll {
         }
     }
 
-    /// Scrolls so that the span `a..b` is visible.
-    pub fn reveal(&mut self, a: f32, b: f32, len: f32) {
-        if a < self.off {
-            self.off = a;
-        } else if b > self.off + len {
-            self.off = b - len;
-        }
-        self.off = self.off.clamp(0.0, self.max.max(0.0));
-    }
 }

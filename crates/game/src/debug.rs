@@ -70,11 +70,10 @@ impl Debug {
 
     /// Called every frame (after drawing, before the transition).
     pub fn frame(&mut self, c: &mut Ctx, scene: &mut Scene) {
-        if matches!(scene, Scene::Boot(_)) && c.next.is_some() {
-            if let Some(go) = self.go.take() {
+        if matches!(scene, Scene::Boot(_)) && c.next.is_some()
+            && let Some(go) = self.go.take() {
                 c.next = Some(go);
             }
-        }
         if self.counting {
             self.count += 1;
             if self.count == self.frames {
@@ -92,11 +91,10 @@ impl Debug {
             self.counting = true;
             self.count = 0;
         }
-        if let Scene::Home(_) = scene {
-            if let Some(p) = self.page.take() {
+        if let Scene::Home(_) = scene
+            && let Some(p) = self.page.take() {
                 c.goto_page = Some(p);
             }
-        }
         if let Some(o) = self.overlay.take() {
             let ov = match o.as_str() {
                 "settings" => Overlay::settings_home(),

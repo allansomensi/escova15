@@ -99,7 +99,6 @@ pub struct Outcome {
     pub trophies: i32,
     pub forfeit: bool,
     pub seconds: u64,
-    pub players: usize,
 }
 
 fn rng_for(s: &Save) -> Rng {
@@ -222,10 +221,6 @@ impl Save {
             }
         }
         done
-    }
-
-    pub fn quests_claimable(&self) -> u32 {
-        self.daily.quests.iter().filter(|q| !q.claimed && q.progress >= q.target).count() as u32
     }
 
     pub fn claim_quest(&mut self, i: usize) -> Vec<Reward> {
@@ -559,7 +554,7 @@ mod tests {
         let t = 1_750_000_000;
         s.refresh_daily(t);
         assert_eq!(s.daily.quests.len(), 3);
-        let o = Outcome { won: true, scores: [12, 4], escovas: 3, settebello: 1, players: 2, ..Default::default() };
+        let o = Outcome { won: true, scores: [12, 4], escovas: 3, settebello: 1, ..Default::default() };
         let c = s.coins;
         let r = s.record_match(Mode::Journey(0), &o, t);
         assert!(r.first_clear && r.stars_after == 3);

@@ -54,10 +54,6 @@ impl Scene {
         }
     }
 
-    pub fn is_table(&self) -> bool {
-        matches!(self, Scene::Table(_))
-    }
-
     /// Whether online features are on screen (keeps the connection alive).
     pub fn online_busy(&self) -> bool {
         match self {

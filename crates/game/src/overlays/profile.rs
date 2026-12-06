@@ -459,8 +459,8 @@ impl ItemView {
             }
             let afford = c.save.coins >= price;
             let btn = Btn::new(tr("buy")).brass().cost(price).enabled(afford).size(18.0);
-            if widgets::button(c, "item-buy", Rect::new(cx - 140.0, by - 6.0, 280.0, 74.0), btn) {
-                if c.save.buy(it, c.now) {
+            if widgets::button(c, "item-buy", Rect::new(cx - 140.0, by - 6.0, 280.0, 74.0), btn)
+                && c.save.buy(it, c.now) {
                     c.sfx(Sfx::Purchase);
                     c.fx.motes(cx, pr.y + pr.h * 0.5, 260.0, 18, hexa(0xffe7a0, 0.5));
                     c.fx.sparks(cx, pr.y + pr.h * 0.5, 18, BRASS_HI, 0.8);
@@ -468,7 +468,6 @@ impl ItemView {
                     c.toast(trf("bought_item", &[&it.name()]), ToastKind::Reward);
                     c.mark();
                 }
-            }
             if !afford {
                 c.g.text(&trf("need_coins", &[&widgets::fmt_num(price - c.save.coins)]), cx, by - 22.0, TextOpts::body(17.0, TEXT_FAINT).center());
             }
@@ -479,13 +478,12 @@ impl ItemView {
             for (i, l) in lines.iter().enumerate() {
                 c.g.text(l, cx, y + 88.0 + i as f32 * 28.0, TextOpts::body(20.0, TEXT).style(Style::Bold).center());
             }
-            if let Source::Venue(_) = src {
-                if widgets::button(c, "item-journey", Rect::new(cx - 130.0, by, 260.0, 62.0), Btn::new(tr("journey")).icon(Icon::Map).size(18.0)) {
+            if let Source::Venue(_) = src
+                && widgets::button(c, "item-journey", Rect::new(cx - 130.0, by, 260.0, 62.0), Btn::new(tr("journey")).icon(Icon::Map).size(18.0)) {
                     c.goto_page = Some(crate::scenes::home::Page::Journey);
                     widgets::modal_end(c);
                     return false;
                 }
-            }
         }
         widgets::modal_end(c);
         !close

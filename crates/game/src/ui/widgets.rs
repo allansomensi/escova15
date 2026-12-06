@@ -11,6 +11,8 @@ use super::{hid, Resp, ToastKind, UiSound};
 use crate::app::Ctx;
 use crate::assets::Art;
 use crate::gfx::*;
+// explicit: macroquad's prelude also exports a (bright yellow) GOLD
+use crate::gfx::color::GOLD;
 
 // ───────────────────────── buttons ─────────────────────────
 
@@ -87,9 +89,6 @@ impl<'a> Btn<'a> {
     pub fn wine(self) -> Self {
         self.style(BtnStyle::Wine)
     }
-    pub fn ghost(self) -> Self {
-        self.style(BtnStyle::Ghost)
-    }
     pub fn icon(mut self, i: Icon) -> Self {
         self.icon = Some(i);
         self
@@ -110,16 +109,8 @@ impl<'a> Btn<'a> {
         self.pulse = p;
         self
     }
-    pub fn sub(mut self, s: &'a str) -> Self {
-        self.sub = Some(s);
-        self
-    }
     pub fn cost(mut self, amount: i64) -> Self {
         self.cost = Some(fmt_num(amount));
-        self
-    }
-    pub fn silent(mut self) -> Self {
-        self.sound = false;
         self
     }
 }
@@ -399,13 +390,6 @@ pub fn bar_brass(g: &mut Gfx, r: Rect, t: f32) {
     bar(g, r, t, hex(0xead08a), hex(0xb48a3c));
 }
 
-/// Bar with a centered label.
-pub fn bar_text(g: &mut Gfx, r: Rect, t: f32, top: Color, bottom: Color, label: &str) {
-    bar(g, r, t, top, bottom);
-    let fs = (r.h * 0.62).min(20.0);
-    g.text(label, r.x + r.w * 0.5, r.y + r.h * 0.5, TextOpts::label(fs).shadow(hexa(0x000000, 0.8), 1.0));
-}
-
 /// Coin counter: coin + animated amount. Returns its width.
 pub fn coins(c: &mut Ctx, id: &str, x: f32, cy: f32, value: i64, size: f32) -> f32 {
     let hid_ = hid(&("coins", id));
@@ -443,7 +427,7 @@ pub fn fmt_num(n: i64) -> String {
     let s = n.unsigned_abs().to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push('\u{202F}');
         }
         out.push(ch);
@@ -561,15 +545,14 @@ pub fn text_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars:
         if c.ui.inp.keys.contains(&KeyCode::Enter) || c.ui.inp.keys.contains(&KeyCode::KpEnter) {
             submit = true;
         }
-        if c.ui.inp.ctrl && is_key_pressed(KeyCode::V) {
-            if let Some(txt) = macroquad::miniquad::window::clipboard_get() {
+        if c.ui.inp.ctrl && is_key_pressed(KeyCode::V)
+            && let Some(txt) = macroquad::miniquad::window::clipboard_get() {
                 for ch in txt.chars() {
                     if value.chars().count() < max_chars && (ch.is_alphanumeric() || " _-.".contains(ch)) {
                         value.push(ch);
                     }
                 }
             }
-        }
     }
     let rad = 8.0;
     c.g.rrect(r.x, r.y, r.w, r.h, rad, Fill::v(hex(0x15110e), hex(0x1d1814)));

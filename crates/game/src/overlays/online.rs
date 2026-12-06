@@ -249,7 +249,7 @@ impl Search {
             c.g.ring(cx + 160.0, cy, 58.0, 1.2, alpha(BRASS, 0.5));
             c.art.draw_fit(&mut c.g, Art::Icon(Icon::User), cx + 160.0, cy, 56.0, alpha(TEXT_DIM, 0.6));
             c.g.arc(cx + 160.0, cy, 68.0, 2.0, spin, spin + 1.4, BRASS);
-            c.g.arc(cx + 160.0, cy, 68.0, 2.0, spin + 3.14, spin + 4.54, alpha(BRASS, 0.5));
+            c.g.arc(cx + 160.0, cy, 68.0, 2.0, spin + std::f32::consts::PI, spin + std::f32::consts::PI + 1.4, alpha(BRASS, 0.5));
             let secs = c.online.queued_for as i64;
             c.g.text(tr("searching"), cx, cy + 128.0, TextOpts::title(30.0));
             c.g.text(&format!("{}:{:02}", secs / 60, secs % 60), cx, cy + 166.0, TextOpts::label(22.0).color(TEXT_DIM));
@@ -385,12 +385,11 @@ impl RoomView {
         self.code = self.code.to_uppercase();
         let valid = clean_room_code(&self.code);
         let go = widgets::button(c, "room-join", Rect::new(cx - 130.0, b.y + b.h - 84.0, 260.0, 64.0), Btn::new(tr("join")).felt().icon(Icon::ArrowRight).enabled(valid.is_some()).size(20.0));
-        if go || (submit && valid.is_some()) {
-            if let Some(code) = valid {
+        if (go || (submit && valid.is_some()))
+            && let Some(code) = valid {
                 c.online.join_room(&c.save, code);
                 self.waiting = true;
             }
-        }
     }
 
     /// Inside a room. Returns true to leave it.

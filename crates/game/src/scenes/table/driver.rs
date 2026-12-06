@@ -109,9 +109,13 @@ impl Driver {
                         MatchMsg::Chat(s, id) => v.push(In::Chat(s, id)),
                         MatchMsg::Seats(s) => v.push(In::Seats(s)),
                         MatchMsg::Over(r) => v.push(In::Over(r)),
-                        MatchMsg::Resume { seat, seats, snap, .. } => {
+                        MatchMsg::Resume { seat, seats, snap, clock, .. } => {
                             o.seat = seat;
                             v.push(In::Resume(snap, seats));
+                            // the turn timer that was running when the connection dropped
+                            if let Some(k) = clock {
+                                v.push(In::Clock(k.player, k.ms));
+                            }
                         }
                         MatchMsg::Start { .. } => {}
                     }

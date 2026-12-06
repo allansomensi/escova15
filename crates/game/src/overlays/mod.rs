@@ -123,7 +123,7 @@ pub fn draw_item(c: &mut Ctx, it: Item, cx: f32, cy: f32, size: f32) {
             c.g.circle(cx, cy, r, Fill::v(hex(0x1f5c43), hex(0x0f3527)));
             c.g.ring(cx, cy, r, 1.5, alpha(BRASS, 0.7));
             for k in 0..12 {
-                let a = k as f32 * 0.5236 + c.g.t * 0.35;
+                let a = k as f32 * std::f32::consts::FRAC_PI_6 + c.g.t * 0.35;
                 let d = r * (0.48 + 0.28 * ((k * 7) % 3) as f32 / 2.0);
                 let col = hex(pal[k % pal.len()]);
                 c.g.rrect_rot(cx + a.cos() * d, cy + a.sin() * d, size * 0.06, size * 0.035, 1.5, a * 2.0, col);
@@ -245,11 +245,10 @@ impl RewardsView {
                     },
                     _ => Sfx::Claim,
                 });
-                if let Reward::Item { item, .. } = rw {
-                    if item.rarity() >= Rarity::Epic {
+                if let Reward::Item { item, .. } = rw
+                    && item.rarity() >= Rarity::Epic {
                         c.fx.motes(cx, cy, 160.0, 14, alpha(item.rarity().color(), 0.5));
                     }
-                }
             }
             c.g.push_alpha(k);
             c.g.push_offset(0.0, (1.0 - k) * 18.0);

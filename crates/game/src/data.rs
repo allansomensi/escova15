@@ -412,7 +412,7 @@ pub fn xp_need(level: u32) -> u32 {
 
 /// Coins for reaching `level`.
 pub fn level_reward(level: u32) -> i64 {
-    60 + 15 * level as i64 + if level % 5 == 0 { 150 } else { 0 }
+    60 + 15 * level as i64 + if level.is_multiple_of(5) { 150 } else { 0 }
 }
 
 // ───────────────────────── journey ─────────────────────────
