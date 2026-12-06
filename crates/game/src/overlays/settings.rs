@@ -105,7 +105,7 @@ impl SettingsView {
                 match i {
                     0 => {
                         c.save.settings.fullscreen = v;
-                        set_fullscreen(v);
+                        crate::screen::set_fullscreen(v);
                     }
                     1 => {
                         c.save.settings.value_badges = v;

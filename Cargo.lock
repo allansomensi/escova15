@@ -457,6 +457,7 @@ dependencies = [
  "sys-locale",
  "tungstenite 0.27.0",
  "webpki-roots 1.0.12",
+ "winapi",
  "winresource",
 ]
 

@@ -17,6 +17,7 @@ mod overlays;
 mod progress;
 mod save;
 mod scenes;
+mod screen;
 mod ui;
 
 use macroquad::prelude::*;
@@ -48,7 +49,7 @@ async fn main() {
     let save = save::load();
     i18n::set_lang(save.settings.lang.unwrap_or_else(i18n::Lang::from_system));
     if save.settings.fullscreen {
-        set_fullscreen(true);
+        screen::set_fullscreen(true);
     }
     let mut c = Ctx::new(Gfx::new(Fonts::load()), save);
     c.fx.reduce_motion = c.save.settings.reduce_motion;
@@ -124,7 +125,7 @@ async fn main() {
 
         if is_key_pressed(KeyCode::F11) {
             c.save.settings.fullscreen = !c.save.settings.fullscreen;
-            set_fullscreen(c.save.settings.fullscreen);
+            screen::set_fullscreen(c.save.settings.fullscreen);
             c.mark();
         }
         if dbg.done || c.quit || is_quit_requested() {

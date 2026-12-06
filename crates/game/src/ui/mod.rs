@@ -171,7 +171,10 @@ impl Ui {
             i.press_travel += (i.mouse - i.prev_mouse).length();
         }
         let (_, wy) = mouse_wheel();
-        i.wheel = wy.clamp(-10.0, 10.0);
+        // in wheel notches: miniquad passes Windows deltas in WHEEL_DELTA units (120 a notch;
+        // precision touchpads send fractions of it), elsewhere about 1 a notch
+        let unit = if cfg!(windows) { 120.0 } else { 1.0 };
+        i.wheel = (wy / unit).clamp(-10.0, 10.0);
         // every key pressed this frame (get_last_key_pressed doesn't consume its key, so it
         // can't be drained in a loop)
         i.keys.clear();
@@ -389,6 +392,8 @@ pub struct Scroll {
     dragging: bool,
     last: f32,
     pub max: f32,
+    /// Where the mouse wheel is taking the offset (eased toward), while it glides.
+    wheel_to: Option<f32>,
 }
 
 impl Scroll {
@@ -404,13 +409,18 @@ impl Scroll {
         let pos = if vertical { ui.inp.mouse.y } else { ui.inp.mouse.x };
         let inside = ui.over(view);
         if inside && ui.inp.wheel != 0.0 {
+            // each notch moves the target; the content glides there (notches add up)
             self.vel = 0.0;
-            self.off -= ui.inp.wheel * if ui.inp.wheel.abs() > 2.0 { 18.0 } else { 70.0 };
+            // large values are pixel deltas (macOS trackpads), not notches
+            let step = if ui.inp.wheel.abs() > 2.0 { 18.0 } else { 120.0 };
+            let from = self.wheel_to.unwrap_or(self.off.clamp(0.0, self.max));
+            self.wheel_to = Some((from - ui.inp.wheel * step).clamp(0.0, self.max));
         }
         if ui.inp.pressed && inside {
             self.dragging = true;
             self.last = pos;
             self.vel = 0.0;
+            self.wheel_to = None;
         }
         if self.dragging {
             if ui.inp.down {
@@ -427,9 +437,17 @@ impl Scroll {
             } else {
                 self.dragging = false;
             }
+        } else if let Some(to) = self.wheel_to {
+            // ease out toward the wheel's target, the same at any frame rate
+            let to = to.clamp(0.0, self.max);
+            self.off += (to - self.off) * (1.0 - (-14.0 * ui.dt).exp());
+            if (to - self.off).abs() < 0.3 {
+                self.off = to;
+                self.wheel_to = None;
+            }
         } else {
             self.off += self.vel * ui.dt;
-            self.vel *= (-4.0 * ui.dt).exp();
+            self.vel *= (-3.2 * ui.dt).exp();
             if self.vel.abs() < 5.0 {
                 self.vel = 0.0;
             }
