@@ -289,6 +289,7 @@ impl TablePage {
 
     /// Draws a menu card: ivory stock, a fine double border, suit indices in two corners,
     /// an engraved emblem, the title and a line of status.
+    #[allow(clippy::too_many_arguments)]
     fn draw_card(&self, c: &mut Ctx, card: Card, f: Frame, w: f32, h: f32, lift: f32, badge: u32) {
         let rot = f.rot;
         let main = card == Card::Journey;

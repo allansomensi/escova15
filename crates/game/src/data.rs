@@ -259,6 +259,16 @@ pub fn venue_name(v: u8) -> String {
     tr(TABLES[v.min(VENUE_COUNT - 1) as usize].name).to_string()
 }
 
+/// Where and when a venue stands on the Journey's map.
+pub fn venue_place(v: u8) -> &'static str {
+    tr(["venue_p0", "venue_p1", "venue_p2", "venue_p3", "venue_p4", "venue_p5", "venue_p6", "venue_p7", "venue_p8", "venue_p9"][v.min(VENUE_COUNT - 1) as usize])
+}
+
+/// A venue's page of the game's history.
+pub fn venue_lore(v: u8) -> &'static str {
+    tr(["venue_lore0", "venue_lore1", "venue_lore2", "venue_lore3", "venue_lore4", "venue_lore5", "venue_lore6", "venue_lore7", "venue_lore8", "venue_lore9"][v.min(VENUE_COUNT - 1) as usize])
+}
+
 /// One-line description of a venue.
 pub fn venue_blurb(v: u8) -> &'static str {
     tr(["venue_d0", "venue_d1", "venue_d2", "venue_d3", "venue_d4", "venue_d5", "venue_d6", "venue_d7", "venue_d8", "venue_d9"][v.min(VENUE_COUNT - 1) as usize])
@@ -391,6 +401,7 @@ pub struct Stage {
     pub coins: i64,
 }
 
+#[allow(clippy::too_many_arguments)]
 const fn st(name: &'static str, avatar: u16, frame: u16, level: Level, target: u32, players: usize, escovas: u32, margin: u32, coins: i64) -> Stage {
     Stage { name, avatar, frame, level, target, players, escovas, margin, coins }
 }

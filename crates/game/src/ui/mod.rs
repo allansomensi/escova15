@@ -360,9 +360,8 @@ impl Ui {
         if over {
             self.next_hot = id;
         }
-        let mut resp = Resp::default();
         // the last widget drawn under the pointer in the previous frame wins (top-most)
-        resp.hovered = over && (self.hot == id || self.hot == 0);
+        let mut resp = Resp { hovered: over && (self.hot == id || self.hot == 0), ..Resp::default() };
         if resp.hovered && self.inp.pressed && self.active == 0 {
             self.active = id;
             resp.pressed = true;

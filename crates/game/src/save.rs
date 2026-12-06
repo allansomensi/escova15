@@ -103,6 +103,8 @@ pub struct Journey {
     pub milestones: BTreeSet<u16>,
     /// Venues whose arrival was celebrated.
     pub seen_venue: u8,
+    /// Next stage when the Journey's map was last shown (the portrait walks on from there).
+    pub seen_stage: u16,
 }
 
 impl Journey {

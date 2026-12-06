@@ -31,6 +31,7 @@ pub fn server_url(setting: &str) -> String {
 }
 
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)] // one event per message, moved straight to the app
 pub enum NetEvent {
     /// TCP/TLS/WebSocket handshake done.
     Connected,

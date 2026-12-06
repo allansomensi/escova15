@@ -21,7 +21,7 @@ use crate::ui::widgets::{self, Btn};
 
 pub use leagues::LeagueRoad;
 pub use online::{connection_status, OnlineMenu, RoomView, Search};
-pub use play::{level_name, PracticeSetup, StageInfo, VenueUnlock};
+pub use play::{PracticeSetup, StageInfo, VenueUnlock};
 pub use profile::{equipped, ItemView, ProfileView};
 pub use settings::SettingsView;
 

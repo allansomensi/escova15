@@ -50,7 +50,7 @@ pub fn path(n: u8) -> [[(f32, f32); 4]; 3] {
         [(560.0, 1240.0), (560.0, 1020.0), (1360.0, 1040.0), (1360.0, 800.0)],
         [(1360.0, 800.0), (1360.0, 560.0), (960.0, 300.0), (960.0, 0.0)],
     ];
-    if n % 2 == 0 { p } else { p.map(|s| s.map(|(x, y)| (REGION_W - x, y))) }
+    if n.is_multiple_of(2) { p } else { p.map(|s| s.map(|(x, y)| (REGION_W - x, y))) }
 }
 
 /// The path as SVG path data.
@@ -95,7 +95,7 @@ pub fn point(n: u8, t: f32) -> (f32, f32) {
 
 /// Where the venue's building stands in region `n`: (x, y, w, h), beside the path's last bend.
 pub fn venue_area(n: u8) -> (f32, f32, f32, f32) {
-    if n % 2 == 0 { (120.0, 170.0, 740.0, 620.0) } else { (REGION_W - 120.0 - 740.0, 170.0, 740.0, 620.0) }
+    if n.is_multiple_of(2) { (120.0, 170.0, 740.0, 620.0) } else { (REGION_W - 120.0 - 740.0, 170.0, 740.0, 620.0) }
 }
 
 /// The illustrated region of venue `n` (0..10).

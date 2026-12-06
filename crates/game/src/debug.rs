@@ -7,6 +7,8 @@
 //! * `ESCOVA_OVERLAY=settings|profile|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
 //! * `ESCOVA_DEMO=1` — a progressed profile (levels, coins, items, stars) for screenshots.
+//!   `ESCOVA_CLEARED=n` sets how many Journey stages it has won, `ESCOVA_SEEN=n` the stage
+//!   the Journey's map last showed (the portrait walks from there).
 //!   Use it with `ESCOVA_DATA_DIR` pointing to a scratch folder.
 
 use escova_core::ai::Level;
@@ -140,10 +142,13 @@ fn demo(c: &mut Ctx) {
     s.level = 14;
     s.xp = 180;
     s.coins = 4_850;
-    for i in 0..18 {
+    // ESCOVA_CLEARED=n: how many Journey stages are won (18 by default)
+    let cleared = var("ESCOVA_CLEARED").and_then(|v| v.parse().ok()).unwrap_or(18usize).min(s.journey.cleared.len());
+    for i in 0..cleared {
         s.journey.cleared[i] = true;
         s.journey.stars[i] = [3, 2, 3, 1, 3, 3][i % 6];
     }
+    s.journey.seen_stage = var("ESCOVA_SEEN").and_then(|v| v.parse().ok()).unwrap_or(cleared as u16);
     s.online.registered = true;
     s.online.trophies = 1260;
     s.online.best_trophies = 1310;

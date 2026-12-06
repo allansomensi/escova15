@@ -268,6 +268,16 @@ struct Entry {
     tex: Option<Texture2D>,
     px: u32,
     pending: u32,
+    /// Frame it was last asked for.
+    used: u64,
+}
+
+impl Art {
+    /// Large art that is let go a moment after it stops being drawn (the Journey's regions
+    /// are megabytes each).
+    fn expires(self) -> bool {
+        matches!(self, Art::Region(_))
+    }
 }
 
 /// Rasterizes SVG art on worker threads and keeps the textures.
@@ -276,6 +286,7 @@ pub struct ArtCache {
     req: Sender<(Art, u32)>,
     rx: Receiver<Raster>,
     pub in_flight: usize,
+    frame: u64,
 }
 
 fn svg_options() -> usvg::Options<'static> {
@@ -327,7 +338,7 @@ impl ArtCache {
                 }
             });
         }
-        ArtCache { map: HashMap::new(), req: req_tx, rx, in_flight: 0 }
+        ArtCache { map: HashMap::new(), req: req_tx, rx, in_flight: 0, frame: 0 }
     }
 
     /// Bucketed raster size for a display size in physical pixels.
@@ -341,7 +352,8 @@ impl ArtCache {
     /// Asks for `art` at a display size of `px` physical pixels (long side).
     pub fn want(&mut self, art: Art, px: f32) {
         let b = Self::bucket(px);
-        let e = self.map.entry(art).or_insert(Entry { tex: None, px: 0, pending: 0 });
+        let e = self.map.entry(art).or_insert(Entry { tex: None, px: 0, pending: 0, used: 0 });
+        e.used = self.frame;
         if e.px >= b || e.pending >= b {
             return;
         }
@@ -358,10 +370,16 @@ impl ArtCache {
 
     /// Uploads finished rasters.
     pub fn poll(&mut self, budget: usize) {
+        self.frame += 1;
+        if self.frame.is_multiple_of(30) {
+            let now = self.frame;
+            self.map.retain(|art, e| !art.expires() || now - e.used < 90 || e.pending > 0);
+        }
         for _ in 0..budget {
             let Ok(r) = self.rx.try_recv() else { break };
             self.in_flight = self.in_flight.saturating_sub(1);
-            let e = self.map.entry(r.art).or_insert(Entry { tex: None, px: 0, pending: 0 });
+            let used = self.frame;
+            let e = self.map.entry(r.art).or_insert(Entry { tex: None, px: 0, pending: 0, used });
             if r.px >= e.px {
                 e.tex = Some(texture_rgba(r.w, r.h, &r.rgba));
                 e.px = r.px;
@@ -377,6 +395,7 @@ impl ArtCache {
         self.draw_rot(g, art, cx, cy, h, 0.0, tint);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_rot(&mut self, g: &mut Gfx, art: Art, cx: f32, cy: f32, h: f32, rot: f32, tint: Color) {
         let w = h * art.aspect();
         let px = g.len(w.max(h)) * g.dpi;

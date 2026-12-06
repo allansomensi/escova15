@@ -170,6 +170,7 @@ impl Fx {
     }
 
     /// Art bursting out (coins, stars). `tint` colors monochrome icons.
+    #[allow(clippy::too_many_arguments)]
     pub fn icons(&mut self, x: f32, y: f32, n: usize, art: Art, tint: Color, size: f32, power: f32) {
         for _ in 0..n {
             let ang = self.r(-std::f32::consts::PI * 0.95, -std::f32::consts::PI * 0.05);

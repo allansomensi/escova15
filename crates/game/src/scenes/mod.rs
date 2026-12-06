@@ -164,11 +164,11 @@ fn practice(c: &mut Ctx, level: Level, cfg: MatchConfig) -> Scene {
     let mut seats = vec![me_seat(c)];
     let mut names: Vec<&str> = BOT_NAMES.to_vec();
     c.fx.rng.shuffle(&mut names);
-    for k in 1..n {
+    for name in names.iter().take(n).skip(1) {
         let av = c.fx.rng.below(crate::data::AVATAR_COUNT as usize) as u16;
         let fr = (level.index() as u16 + c.fx.rng.below(2) as u16).min(escova_art::FRAME_COUNT - 1);
         let lv = (c.save.level as u16 + c.fx.rng.below(5) as u16).saturating_sub(2).max(1);
-        seats.push(bot_seat(c, names[k], av, fr, lv));
+        seats.push(bot_seat(c, name, av, fr, lv));
     }
     let levels = vec![level; n];
     let sd = seed(c);
