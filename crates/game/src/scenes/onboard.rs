@@ -13,10 +13,11 @@ use crate::i18n::{set_lang, tr, Lang};
 use crate::overlays::{Overlay, ProfileView};
 use crate::scenes::Go;
 use crate::ui::anim::*;
-use crate::ui::widgets::{self, Btn, BtnStyle};
+use crate::ui::widgets::{self, Btn};
 use crate::ui::{hid, ToastKind};
 
-const NAME_POOL: [&str; 16] = ["Ace", "Bello", "Copas", "Oros", "Bastos", "Espadas", "Lucky", "Sweeper", "Royal", "Sette", "Fifteen", "Primo", "Dealer", "Primiera", "Denari", "Rey"];
+
+const NAME_FIELD: &str = "ob-name";
 
 pub struct Onboard {
     step: usize,
@@ -36,7 +37,7 @@ impl Onboard {
         if c.save.profile.country.is_empty() {
             c.save.profile.country = Lang::system_country();
         }
-        let name = if c.save.profile.name.is_empty() { random_name(c) } else { c.save.profile.name.clone() };
+        let name = c.save.profile.name.clone();
         Onboard { step: 0, st: 0.0, t: 0.0, name, advance: None }
     }
 
@@ -44,6 +45,10 @@ impl Onboard {
         self.step += 1;
         self.st = 0.0;
         c.sfx(Sfx::Whoosh);
+        if self.step == 1 {
+            // ready to type the name
+            c.ui.focus(hid(&("field", NAME_FIELD)));
+        }
     }
 
     pub fn update(&mut self, c: &mut Ctx) {
@@ -125,11 +130,8 @@ impl Onboard {
     }
 
     fn profile(&mut self, c: &mut Ctx, r: Rect) {
-        let fr = Rect::new(r.x + r.w * 0.5 - 290.0, r.y, 520.0, 76.0);
-        let submit = widgets::text_field(c, "ob-name", fr, &mut self.name, NAME_MAX, tr("your_name"));
-        if widgets::icon_button(c, "ob-dice", fr.x + fr.w + 48.0, fr.y + 38.0, 60.0, Icon::Refresh, BtnStyle::Dark) {
-            self.name = random_name(c);
-        }
+        let fr = Rect::new(r.x + r.w * 0.5 - 260.0, r.y, 520.0, 76.0);
+        let submit = widgets::text_field(c, NAME_FIELD, fr, &mut self.name, NAME_MAX, tr("your_name"));
         // country
         let cy = r.y + 130.0;
         let code = c.save.profile.country.clone();
@@ -189,9 +191,4 @@ impl Onboard {
             c.go(Go::Tutorial);
         }
     }
-}
-
-fn random_name(c: &mut Ctx) -> String {
-    let base = NAME_POOL[c.fx.rng.below(NAME_POOL.len())];
-    format!("{}{}", base, 10 + c.fx.rng.below(990))
 }
