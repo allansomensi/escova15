@@ -60,6 +60,25 @@ Without identity parameters the script uses a development identity (`Escova15.De
 
 ## 3. Build the package
 
+### On GitHub (no local tools needed)
+
+The [MSIX workflow](../.github/workflows/msix.yml) builds the package on a Windows runner.
+Save the three identity values once as repository variables (*Settings* > *Secrets and
+variables* > *Actions* > *Variables*; they are not secret):
+
+| Variable | Value |
+| --- | --- |
+| `MSIX_IDENTITY_NAME` | Package/Identity/Name |
+| `MSIX_PUBLISHER` | Package/Identity/Publisher (`CN=...`) |
+| `MSIX_PUBLISHER_DISPLAY_NAME` | Package/Properties/PublisherDisplayName |
+
+Then *Actions* > *MSIX* > *Run workflow*. It also runs on every push to `main` that changes
+the game, and on `v*` tags. The run's *Artifacts* section has `Escova15-msix`, a zip with the
+`.msix` to upload. Without the variables the package gets the development identity, and the
+run's summary says so.
+
+### On a Windows PC
+
 ```powershell
 .\packaging\windows\build-msix.ps1 `
     -IdentityName "12345YourName.Escova15" `

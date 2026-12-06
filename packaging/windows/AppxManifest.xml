@@ -31,7 +31,7 @@
     <DisplayName>Escova 15</DisplayName>
     <PublisherDisplayName>__PUBLISHER_DISPLAY_NAME__</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
-    <Description>Escova 15: the classic fishing card game of fifteen with the Spanish deck. Capture cards that add up to 15, sweep the table for an escova and outscore your rivals offline against the computer or online in ranked, duo and private matches.</Description>
+    <Description>Escova 15: the classic card game of fifteen, played with the Neapolitan deck. Capture cards that add up to 15, sweep the table for an escova and outscore your rivals offline against the computer or online in ranked, duo and private matches.</Description>
   </Properties>
 
   <Dependencies>
@@ -48,7 +48,7 @@
     <Application Id="Escova15" Executable="escova15.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="Escova 15"
-        Description="The card game of fifteen with the Spanish deck."
+        Description="The card game of fifteen, played with the Neapolitan deck."
         BackgroundColor="#1a5c43"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">

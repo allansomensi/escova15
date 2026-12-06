@@ -163,7 +163,7 @@ async fn landing(State(app): State<Arc<Shared>>) -> Response {
 </header>
 <main>
 <section class="panel"><h2>How to play</h2><ul class="rules">
-<li>40-card Italian or Spanish deck; Ace = 1 up to King = 10.</li>
+<li>The 40-card Neapolitan deck; Ace = 1 up to King = 10.</li>
 <li>Your card plus the cards you take from the table must add up to 15.</li>
 <li>Clearing the table is an <em>escova</em>: one point each.</li>
 <li>Points for most cards, most coins, the seven of coins, most sevens and the <em>primiera</em>.</li>
