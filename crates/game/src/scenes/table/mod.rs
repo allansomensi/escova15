@@ -19,6 +19,8 @@ use macroquad::prelude::*;
 use crate::app::Ctx;
 use crate::data::CHAT;
 use crate::gfx::*;
+// explicit: macroquad's prelude also exports a (bright yellow) GOLD
+use crate::gfx::color::GOLD;
 use crate::i18n::tr;
 use crate::progress::{MatchRewards, Mode, Outcome};
 use crate::ui::anim::*;

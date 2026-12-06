@@ -41,7 +41,7 @@ impl Boot {
             c.g.pop();
         }
         // progress: a hairline of brass
-        let cards = c.cards.loaded as f32 / 41.0;
+        let cards = c.cards.loaded as f32 / 40.0;
         let sound = if c.audio.loaded { 1.0 } else { (self.t / 2.5).min(0.9) };
         let p = (cards * 0.6 + sound * 0.4).min(1.0);
         let shown = c.ui.smooth(crate::ui::hid("boot-progress"), p, 6.0);

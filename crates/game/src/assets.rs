@@ -58,7 +58,6 @@ const CARD_FILES: [&[u8]; 40] = [
     include_bytes!("../../../assets/cards/clubs_09.jpg"),
     include_bytes!("../../../assets/cards/clubs_10.jpg"),
 ];
-const BACK_CLASSIC: &[u8] = include_bytes!("../../../assets/cards/back_classic.jpg");
 
 /// Creates a mipmapped, trilinear-filtered texture from RGBA pixels.
 pub fn texture_rgba(w: u32, h: u32, rgba: &[u8]) -> Texture2D {
@@ -79,56 +78,130 @@ struct Decoded {
     rgba: Vec<u8>,
 }
 
-/// Card faces and backs.
+/// The forty card faces, decoded on background threads.
 pub struct CardTextures {
     pub faces: Vec<Option<Texture2D>>,
-    pub classic_back: Option<Texture2D>,
     rx: Receiver<Decoded>,
     pub loaded: usize,
+    /// Whether the faces carry printed corner indices.
+    indices: bool,
 }
 
 impl CardTextures {
-    /// Starts decoding every card on background threads.
-    pub fn start() -> CardTextures {
+    /// Starts decoding every card. With `indices` the faces are printed like an indexed deck.
+    pub fn start(indices: bool) -> CardTextures {
+        let (_, rx) = channel();
+        let mut t = CardTextures { faces: vec![None; 40], rx, loaded: 0, indices };
+        t.spawn(indices);
+        t
+    }
+
+    /// Reprints the faces with or without corner indices. The current faces stay on screen
+    /// until their replacements are ready.
+    pub fn set_indices(&mut self, on: bool) {
+        if on != self.indices {
+            self.spawn(on);
+        }
+    }
+
+    fn spawn(&mut self, indices: bool) {
         let (tx, rx) = channel();
-        let jobs: Vec<(usize, &'static [u8])> =
-            CARD_FILES.iter().enumerate().map(|(i, b)| (i, *b)).chain(std::iter::once((40, BACK_CLASSIC))).collect();
+        self.rx = rx;
+        self.loaded = 0;
+        self.indices = indices;
+        let jobs: Vec<(usize, &'static [u8])> = CARD_FILES.iter().enumerate().map(|(i, b)| (i, *b)).collect();
         let jobs = Arc::new(Mutex::new(jobs));
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 4);
         for _ in 0..threads {
             let jobs = jobs.clone();
             let tx: Sender<Decoded> = tx.clone();
             std::thread::spawn(move || {
+                let opt = indices.then(svg_options);
                 loop {
                     let job = jobs.lock().ok().and_then(|mut j| j.pop());
                     let Some((slot, bytes)) = job else { break };
-                    if let Ok(img) = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg) {
-                        let img = img.to_rgba8();
-                        let _ = tx.send(Decoded { slot, w: img.width(), h: img.height(), rgba: img.into_raw() });
+                    let Some(img) = decode_face(slot, bytes, opt.as_ref()) else { continue };
+                    if tx.send(Decoded { slot, w: img.width(), h: img.height(), rgba: img.into_raw() }).is_err() {
+                        break;
                     }
                 }
             });
         }
-        CardTextures { faces: vec![None; 40], classic_back: None, rx, loaded: 0 }
     }
 
     /// Uploads finished decodes (a few per frame to avoid hitches).
     pub fn poll(&mut self, budget: usize) {
         for _ in 0..budget {
             let Ok(d) = self.rx.try_recv() else { break };
-            let t = texture_rgba(d.w, d.h, &d.rgba);
-            if d.slot == 40 {
-                self.classic_back = Some(t);
-            } else {
-                self.faces[d.slot] = Some(t);
-            }
+            self.faces[d.slot] = Some(texture_rgba(d.w, d.h, &d.rgba));
             self.loaded += 1;
         }
     }
 
     pub fn done(&self) -> bool {
-        self.loaded >= 41
+        self.loaded >= 40
     }
+}
+
+/// Decodes card `slot`. With `opt` (the fonts) the face is printed like an indexed deck.
+fn decode_face(slot: usize, bytes: &[u8], opt: Option<&usvg::Options>) -> Option<image::RgbaImage> {
+    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).ok()?.to_rgba8();
+    match (opt, escova_core::card::Card::from_id(slot as u8)) {
+        (Some(opt), Some(card)) => Some(print_indexed(&img, card.value(), opt)),
+        _ => Some(img),
+    }
+}
+
+/// Scale of the art on an indexed face: real indexed decks print the picture a little smaller
+/// so that the corners stay free for the numbers.
+const INDEXED_ART: f32 = 0.9;
+
+/// Prints a face the way indexed Neapolitan decks are printed: the picture slightly smaller on
+/// the white card and the value in black ink in the top-left and bottom-right corners (the
+/// second one upside down, so the card reads the same both ways).
+fn print_indexed(img: &image::RgbaImage, value: u8, opt: &usvg::Options) -> image::RgbaImage {
+    let (w, h) = img.dimensions();
+    let mut out = indexed_art(img);
+    if let Some((iw, ih, ink)) = rasterize(&index_svg(w, h, value), opt, w.max(h))
+        && iw == w
+        && ih == h
+    {
+        for (px, src) in out.pixels_mut().zip(ink.chunks_exact(4)) {
+            let a = src[3] as f32 / 255.0;
+            if a > 0.0 {
+                for k in 0..3 {
+                    px[k] = (src[k] as f32 * a + px[k] as f32 * (1.0 - a)).round() as u8;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The picture of a face set slightly smaller on the white card.
+fn indexed_art(img: &image::RgbaImage) -> image::RgbaImage {
+    let (w, h) = img.dimensions();
+    let aw = (w as f32 * INDEXED_ART).round() as u32;
+    let ah = (h as f32 * INDEXED_ART).round() as u32;
+    let art = image::imageops::resize(img, aw, ah, image::imageops::FilterType::CatmullRom);
+    let mut out = image::RgbaImage::from_pixel(w, h, image::Rgba([255, 255, 255, 255]));
+    image::imageops::overlay(&mut out, &art, ((w - aw) / 2) as i64, ((h - ah) / 2) as i64);
+    out
+}
+
+/// The two corner numbers of a `w`×`h` face, as an SVG of the same size.
+fn index_svg(w: u32, h: u32, value: u8) -> String {
+    let (wf, hf) = (w as f32, h as f32);
+    let size = hf * 0.099;
+    let (x, y) = (wf * 0.092, hf * 0.072 + size * 0.36);
+    let num = format!(
+        r##"<text transform="translate({x} {y}) scale(0.86 1)" font-family="&apos;Source Sans 3&apos;" font-weight="700" font-size="{size}" text-anchor="middle" fill="#1d1916" fill-opacity="0.94">{value}</text>"##
+    );
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{num}<g transform="rotate(180 {cx} {cy})">{num}</g></svg>"#,
+        cx = wf * 0.5,
+        cy = hf * 0.5
+    )
 }
 
 // ───────────────────────── vector art ─────────────────────────
@@ -329,4 +402,47 @@ pub fn window_icon() -> Option<macroquad::miniquad::conf::Icon> {
     let medium: [u8; 32 * 32 * 4] = px(&tiny, 32)?.try_into().ok()?;
     let big: [u8; 64 * 64 * 4] = px(&full, 64)?.try_into().ok()?;
     Some(macroquad::miniquad::conf::Icon { small, medium, big })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The corner numbers render (the font is found) and land on blank paper on every card:
+    /// no part of the picture lies under them or within a few pixels of them.
+    #[test]
+    fn indices_print_on_blank_corners() {
+        let opt = svg_options();
+        let mut sheet = std::env::var("ESCOVA_CARD_SHEET").ok().map(|_| image::RgbaImage::from_pixel(10 * 256 + 110, 4 * 400 + 50, image::Rgba([26, 92, 67, 255])));
+        for (slot, bytes) in CARD_FILES.iter().enumerate() {
+            let card = escova_core::card::Card::from_id(slot as u8).unwrap();
+            let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).unwrap().to_rgba8();
+            let (w, h) = img.dimensions();
+            let (_, _, ink) = rasterize(&index_svg(w, h, card.value()), &opt, w.max(h)).unwrap();
+            let inked = ink.chunks_exact(4).filter(|p| p[3] > 128).count();
+            assert!(inked > 400, "card {slot}: the index did not render ({inked} px)");
+            let art = indexed_art(&img);
+            let pad = 6i32;
+            for y in 0..h as i32 {
+                for x in 0..w as i32 {
+                    if ink[((y as u32 * w + x as u32) * 4 + 3) as usize] < 40 {
+                        continue;
+                    }
+                    for (dx, dy) in [(-pad, 0), (pad, 0), (0, -pad), (0, pad), (0, 0)] {
+                        let (px, py) = ((x + dx).clamp(0, w as i32 - 1) as u32, (y + dy).clamp(0, h as i32 - 1) as u32);
+                        let p = art.get_pixel(px, py);
+                        let lum = (p[0] as u32 + p[1] as u32 + p[2] as u32) / 3;
+                        assert!(lum > 200, "card {slot}: the index at ({x}, {y}) touches the picture");
+                    }
+                }
+            }
+            if let Some(sheet) = sheet.as_mut() {
+                let face = image::imageops::resize(&print_indexed(&img, card.value(), &opt), 256, 400, image::imageops::FilterType::Triangle);
+                image::imageops::overlay(sheet, &face, 10 + (slot % 10) as i64 * 266, 10 + (slot / 10) as i64 * 410);
+            }
+        }
+        if let (Some(sheet), Ok(path)) = (sheet, std::env::var("ESCOVA_CARD_SHEET")) {
+            sheet.save(path).unwrap();
+        }
+    }
 }

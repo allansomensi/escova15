@@ -8,6 +8,7 @@ use macroquad::prelude::*;
 use super::*;
 use crate::assets::Art;
 use crate::data::JOURNEY;
+use crate::gfx::color::GOLD;
 use crate::i18n::trf;
 use crate::overlays::Overlay;
 use crate::scenes::Go;
@@ -45,6 +46,35 @@ fn band(g: &mut Gfx, cx: f32, cy: f32, w: f32, h: f32, a: f32) {
         g.rrect(left, y, half, 1.0, 0.0, Fill::h(alpha(line, 0.0), line));
         g.rrect(left + half, y, w - half, 1.0, 0.0, Fill::h(line, alpha(line, 0.0)));
     }
+}
+
+/// A serif title whose digits are set in the sans face, centered on `cx` (Playfair's
+/// old-style figures read as letters: "0" as "o", "15" as "1s"). Returns the width.
+fn title_digits(g: &mut Gfx, s: &str, cx: f32, cy: f32, o: TextOpts) -> f32 {
+    let num = o.style(Style::Black).size(o.size * 0.86).track(0.0);
+    let mut runs: Vec<(String, bool)> = vec![];
+    for ch in s.chars() {
+        let digit = ch.is_ascii_digit();
+        match runs.last_mut() {
+            Some((run, d)) if *d == digit => run.push(ch),
+            _ => runs.push((ch.to_string(), digit)),
+        }
+    }
+    let widths: Vec<f32> = runs.iter().map(|(run, d)| g.measure_o(run, if *d { &num } else { &o })).collect();
+    let total: f32 = widths.iter().sum();
+    let mut x = cx - total * 0.5;
+    for ((run, d), rw) in runs.iter().zip(widths) {
+        g.text(run, x, cy, if *d { num } else { o }.left());
+        x += rw;
+    }
+    total
+}
+
+/// Serif heading with an ornament under it (like `widgets::heading`), digits in sans.
+fn heading_digits(g: &mut Gfx, cx: f32, cy: f32, title: &str, size: f32, max_w: f32) {
+    let fs = g.fit(title, size, Style::Display, max_w);
+    let tw = title_digits(g, title, cx, cy, TextOpts::title(fs));
+    widgets::ornament(g, cx, cy + fs * 0.62, (tw + 80.0).min(max_w), alpha(BRASS, 0.8));
 }
 
 /// Paper speech-bubble tail: a small diamond half hidden under the paper. Call before
@@ -92,7 +122,7 @@ impl Table {
                     let label = trf("round_n", &[&n]);
                     // the letters settle in as it appears
                     let track = 0.03 + (1.0 - fin) * 0.08;
-                    c.g.text(&label, cx, cy - 18.0 + dy, TextOpts::title(50.0).track(track));
+                    title_digits(&mut c.g, &label, cx, cy - 18.0 + dy, TextOpts::title(50.0).track(track));
                     widgets::ornament(&mut c.g, cx, cy + 20.0 + dy, 240.0, alpha(BRASS, 0.85));
                     let goal = crate::i18n::up(&trf("to_points", &[&self.cfg.target]));
                     c.g.text(&goal, cx, cy + 44.0 + dy, TextOpts::caps(13.0, mix(TEXT, BRASS_HI, 0.35)).track(0.2));
@@ -281,7 +311,7 @@ impl Table {
         let cx = r.x + r.w * 0.5;
         widgets::modal_begin(c, t);
         widgets::panel(&mut c.g, r);
-        widgets::heading(c, cx, r.y + 44.0, &trf("round_n", &[&self.round]), 34.0, pw - 120.0);
+        heading_digits(&mut c.g, cx, r.y + 44.0, &trf("round_n", &[&self.round]), 34.0, pw - 120.0);
         // column headers
         let col_me = r.x + r.w - 236.0;
         let col_them = r.x + r.w - 96.0;
@@ -349,9 +379,9 @@ impl Table {
             c.g.push_alpha(k);
             let s_me = c.ui.counter(hid("sum-me"), after[mt] as f32).round() as u32;
             let s_them = c.ui.counter(hid("sum-them"), after[1 - mt] as f32).round() as u32;
-            c.g.text(&s_me.to_string(), cx - 72.0, ty, TextOpts::title(54.0));
-            c.g.text("–", cx, ty, TextOpts::title(36.0).color(TEXT_DIM));
-            c.g.text(&s_them.to_string(), cx + 72.0, ty, TextOpts::title(54.0));
+            c.g.text(&s_me.to_string(), cx - 72.0, ty, TextOpts::label(48.0));
+            c.g.text("–", cx, ty, TextOpts::label(30.0).color(TEXT_DIM));
+            c.g.text(&s_them.to_string(), cx + 72.0, ty, TextOpts::label(48.0));
             c.g.circle(cx - 72.0, ty + 34.0, 3.0, TEAM_US);
             c.g.circle(cx + 72.0, ty + 34.0, 3.0, TEAM_THEM);
             c.g.text(&trf("to_points", &[&self.cfg.target]), cx, ty + 56.0, TextOpts::body(16.0, TEXT_DIM).center());
@@ -475,9 +505,9 @@ impl Table {
             let f2 = c.g.fit(&them, 17.0, Style::Bold, 170.0);
             c.g.text(&me_name, cx - 100.0, sy, TextOpts::body(f1, TEXT_DIM).right());
             c.g.text(&them, cx + 100.0, sy, TextOpts::body(f2, TEXT_DIM).left());
-            c.g.text(&scores[0].to_string(), cx - 50.0, sy, TextOpts::title(48.0));
-            c.g.text("–", cx, sy, TextOpts::title(32.0).color(TEXT_DIM));
-            c.g.text(&scores[1].to_string(), cx + 50.0, sy, TextOpts::title(48.0));
+            c.g.text(&scores[0].to_string(), cx - 50.0, sy, TextOpts::label(42.0));
+            c.g.text("–", cx, sy, TextOpts::label(28.0).color(TEXT_DIM));
+            c.g.text(&scores[1].to_string(), cx + 50.0, sy, TextOpts::label(42.0));
             c.g.circle(cx - 50.0, sy + 32.0, 3.0, TEAM_US);
             c.g.circle(cx + 50.0, sy + 32.0, 3.0, TEAM_THEM);
             if forfeit {
@@ -617,7 +647,7 @@ impl Table {
                     if ka > 0.0 {
                         c.g.push_alpha(ka);
                         let last = *rw.levels.last().unwrap_or(&c.save.level);
-                        c.g.text(&trf("level_n", &[&last]), lx, ly, TextOpts::title(24.0).style(Style::Italic).left().color(BRASS_HI));
+                        c.g.text(&trf("level_n", &[&last]), lx, ly, TextOpts::body(19.0, BRASS_HI).style(Style::Black).left());
                         if rw.level_coins > 0 {
                             let s = format!("+{}", widgets::fmt_num(rw.level_coins));
                             let sw = c.g.measure(&s, 18.0, Style::Black);

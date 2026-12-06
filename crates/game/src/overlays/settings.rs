@@ -107,7 +107,10 @@ impl SettingsView {
                         c.save.settings.fullscreen = v;
                         set_fullscreen(v);
                     }
-                    1 => c.save.settings.value_badges = v,
+                    1 => {
+                        c.save.settings.value_badges = v;
+                        c.cards.set_indices(v);
+                    }
                     2 => {
                         c.save.settings.reduce_motion = v;
                         c.fx.reduce_motion = v;

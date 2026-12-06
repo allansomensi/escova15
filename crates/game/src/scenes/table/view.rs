@@ -350,24 +350,6 @@ impl Table {
         if glow > 0.01 {
             c.g.stroke_rot(p.pos.x, p.pos.y, p.w * squeeze + 5.0, h + 5.0, p.w * 0.155, p.rot, 2.0, alpha(BRASS_HI, glow));
         }
-        if show_face
-            && c.save.settings.value_badges
-            && squeeze > 0.6
-            && let Some(cd) = card
-        {
-            let (sn, cs) = p.rot.sin_cos();
-            let lx = -p.w * 0.36 * squeeze;
-            let ly = -h * 0.405;
-            let bx = p.pos.x + lx * cs - ly * sn;
-            let by = p.pos.y + lx * sn + ly * cs;
-            let r = p.w * 0.12;
-            let gold = cd.is_settebello();
-            c.g.circle(bx, by + r * 0.12, r + 1.0, hexa(0x000000, 0.3));
-            c.g.circle(bx, by, r, if gold { Fill::v(hex(0xead08a), hex(0xb48a3c)) } else { Fill::v(PANEL_TOP, PANEL_BOTTOM) });
-            c.g.ring(bx, by, r - 0.6, 1.0, if gold { BRASS_LINE } else { alpha(BRASS, 0.8) });
-            let col = if gold { hex(0x2a1d0e) } else { TEXT };
-            c.g.text(&cd.value().to_string(), bx, by + r * 0.02, TextOpts::label(r * 1.1).color(col).no_shadow().rot(p.rot));
-        }
     }
 
     /// The back's rasterized art, or None while it isn't ready (drawn as a plain back).

@@ -147,14 +147,14 @@ impl Table {
                     c.g.ring(p.x, p.y, r + 1.5, 4.0, alpha(INK, 0.55 * at));
                     c.g.arc(p.x, p.y, r, 2.5, TOP, TOP + TAU * f, alpha(col, at));
                     if l <= 5.0 && l > 0.0 {
-                        // small serif countdown in a dark medallion
+                        // small countdown in a dark medallion
                         let pulse = 0.75 + 0.25 * (1.0 - l.fract());
                         let (cx, cy) = (p.x + rad * 0.72, p.y - rad * 0.72);
                         c.g.push_alpha(at);
                         c.g.circle(cx, cy + 1.5, 15.0, hexa(0x000000, 0.4));
                         c.g.circle(cx, cy, 14.0, Fill::v(PANEL_TOP, PANEL_BOTTOM));
                         c.g.ring(cx, cy, 13.4, 1.2, alpha(col, pulse));
-                        c.g.text(&format!("{}", l.ceil() as i32), cx, cy, TextOpts::title(17.0).color(col).no_shadow());
+                        c.g.text(&format!("{}", l.ceil() as i32), cx, cy, TextOpts::label(15.0).color(col).no_shadow());
                         c.g.pop();
                     }
                 }
@@ -213,7 +213,7 @@ impl Table {
             let ticking = (shown - target).abs() > 0.4;
             let warm = c.ui.smooth(hid(&("scorewarm", team)), if ticking { 1.0 } else { 0.0 }, 5.0);
             let col = mix(TEXT, BRASS_HI, warm);
-            c.g.text(&format!("{}", shown.round() as u32), r.x + r.w - 18.0, y + 1.0, TextOpts::title(28.0).right().color(col));
+            c.g.text(&format!("{}", shown.round() as u32), r.x + r.w - 18.0, y + 1.0, TextOpts::label(26.0).right().color(col));
         }
         let fy = r.y + r.h - 17.0;
         widgets::separator(&mut c.g, r.x + 12.0, fy - 15.0, r.w - 24.0);
