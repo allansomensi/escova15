@@ -10,7 +10,7 @@
 //!
 //! Regions overlap by [`OVERLAP`]: the top and bottom [`OVERLAP`] units of each region fade to
 //! transparent so neighbours crossfade, over the base color the game paints behind
-//! ([`GROUND`]). The path enters every region at the bottom centre and leaves at the top centre,
+//! ([`GROUND`]). The path leaves every region where the (mirrored) region above takes it up,
 //! running straight up there, so it continues across regions.
 
 mod early;
@@ -48,14 +48,21 @@ pub const GROUND: [&str; 10] = [
     "#120d0a", // Hall of Masters, Caserta: royal night, gold on black
 ];
 
-/// The path through region `n`: three cubic segments from the bottom centre to the top
-/// centre, swinging left first in even regions and right first in odd ones. Region
-/// coordinates (y down).
+/// Where the path crosses the bottom edge of the even regions (the odd ones are mirrored). It
+/// leaves their top edge at the mirror of this, `REGION_W - ENTRY`, which is where the
+/// mirrored region above takes it up: the seam falls on the long, nearly straight runs
+/// between two bends, so the road carries on across it as one road.
+pub const ENTRY: f32 = 640.0;
+
+/// The path through region `n`: three cubic segments from the bottom edge to the top edge,
+/// swinging left first in even regions and right first in odd ones, upright where it meets
+/// the edges. Region coordinates (y down).
 pub fn path(n: u8) -> [[(f32, f32); 4]; 3] {
+    let (b, t) = (ENTRY, REGION_W - ENTRY);
     let p = [
-        [(960.0, 1600.0), (960.0, 1460.0), (560.0, 1440.0), (560.0, 1240.0)],
+        [(b, 1600.0), (b, 1440.0), (560.0, 1420.0), (560.0, 1240.0)],
         [(560.0, 1240.0), (560.0, 1020.0), (1360.0, 1040.0), (1360.0, 800.0)],
-        [(1360.0, 800.0), (1360.0, 560.0), (960.0, 300.0), (960.0, 0.0)],
+        [(1360.0, 800.0), (1360.0, 520.0), (t, 300.0), (t, 0.0)],
     ];
     if n.is_multiple_of(2) { p } else { p.map(|s| s.map(|(x, y)| (REGION_W - x, y))) }
 }
@@ -176,8 +183,14 @@ mod tests {
                 last = y;
             }
             let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 0.5 && (a.1 - b.1).abs() < 0.5;
-            assert!(near(point(n, 0.0), (960.0, 1600.0)), "region {n} starts off centre");
-            assert!(near(point(n, 1.0), (960.0, 0.0)), "region {n} ends off centre");
+            assert!(near(point(n, 0.0), (path(n)[0][0].0, REGION_H)), "region {n} starts off its edge");
+            if n < 9 {
+                // it leaves where the region above takes it up, heading the same way
+                let (top, above) = (point(n, 1.0), point(n + 1, 0.0));
+                assert!(near(top, (above.0, 0.0)), "region {n} does not join region {}", n + 1);
+                let (a, b) = (point(n, 0.995), point(n + 1, 0.005));
+                assert!((a.0 - top.0).abs() < 2.0 && (b.0 - above.0).abs() < 2.0, "region {n} meets its neighbour at an angle");
+            }
         }
     }
 }

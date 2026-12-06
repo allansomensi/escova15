@@ -427,7 +427,8 @@ impl Track {
 
     /// The exact centreline, extended past both edges, for wide strokes.
     fn stroke_d(&self) -> String {
-        format!("M960 {}L{}L960 -80", H + 80.0, &path_d(self.region)[1..])
+        let p = path(self.region);
+        format!("M{} {}L{}L{} -80", n(p[0][0].0), H + 80.0, &path_d(self.region)[1..], n(p[2][3].0))
     }
 }
 

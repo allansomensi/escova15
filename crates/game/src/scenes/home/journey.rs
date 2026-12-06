@@ -87,7 +87,8 @@ fn route(stage: usize) -> f32 {
 fn route_point(u: f32) -> (f32, f32) {
     if u >= N as f32 {
         let k = (u - N as f32).clamp(0.0, 1.0);
-        return (REGION_W * 0.5, lerp(SKY, crest_y(), k));
+        let from = map::point(N as u8 - 1, 1.0).0;
+        return (lerp(from, REGION_W * 0.5, in_out_cubic(k)), lerp(SKY, crest_y(), k));
     }
     let n = (u.max(0.0).floor() as usize).min(N - 1);
     let (x, y) = map::point(n as u8, u - n as f32);
