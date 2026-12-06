@@ -20,7 +20,7 @@ computer opponents, the online server, every illustration (generated in code as 
 and every sound (synthesized). It is set in a classic card room: green baize, dark walnut,
 antique brass and ivory paper.
 
-Version **0.1.0**. The main target is the Microsoft Store (Windows 10/11, x64); the game also
+Version **0.1.1**. The main target is the Microsoft Store (Windows 10/11, x64); the game also
 builds and runs on Linux and macOS.
 
 ## Features
