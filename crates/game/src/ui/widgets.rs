@@ -538,8 +538,25 @@ pub fn text_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars:
                 c.ui.caret = 0.0;
             }
         }
-        if c.ui.inp.keys.contains(&KeyCode::Backspace) {
-            value.pop();
+        // Backspace deletes one character, then repeats while held; with Ctrl, a word
+        let deletes = if c.ui.inp.keys.contains(&KeyCode::Backspace) {
+            c.ui.backspace_held = 0.0;
+            1
+        } else if is_key_down(KeyCode::Backspace) {
+            let repeats = |t: f32| if t < 0.45 { 0 } else { ((t - 0.45) / 0.035) as u32 + 1 };
+            let before = repeats(c.ui.backspace_held);
+            c.ui.backspace_held += c.g.dt;
+            repeats(c.ui.backspace_held) - before
+        } else {
+            0
+        };
+        for _ in 0..deletes {
+            if c.ui.inp.ctrl {
+                let word = value.trim_end().trim_end_matches(|ch: char| !ch.is_whitespace()).len();
+                value.truncate(word);
+            } else {
+                value.pop();
+            }
             c.ui.caret = 0.0;
         }
         if c.ui.inp.keys.contains(&KeyCode::Enter) || c.ui.inp.keys.contains(&KeyCode::KpEnter) {

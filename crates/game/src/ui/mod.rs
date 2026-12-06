@@ -77,6 +77,8 @@ pub struct Ui {
     pub idle: f32,
     /// Text caret blink.
     pub caret: f32,
+    /// How long Backspace has been held in a text field (for key repeat).
+    pub backspace_held: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -131,6 +133,7 @@ impl Ui {
             time: 0.0,
             idle: 0.0,
             caret: 0.0,
+            backspace_held: 0.0,
         }
     }
 
@@ -169,22 +172,10 @@ impl Ui {
         }
         let (_, wy) = mouse_wheel();
         i.wheel = wy.clamp(-10.0, 10.0);
+        // every key pressed this frame (get_last_key_pressed doesn't consume its key, so it
+        // can't be drained in a loop)
         i.keys.clear();
-        while let Some(k) = get_last_key_pressed() {
-            i.keys.push(k);
-        }
-        // get_last_key_pressed only returns one key per frame on some backends; add the
-        // keys we care about explicitly
-        for k in [KeyCode::Escape, KeyCode::Enter, KeyCode::KpEnter, KeyCode::Backspace, KeyCode::Space, KeyCode::Tab, KeyCode::Left, KeyCode::Right, KeyCode::Up, KeyCode::Down] {
-            if is_key_pressed(k) && !i.keys.contains(&k) {
-                i.keys.push(k);
-            }
-        }
-        for n in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9, KeyCode::Key0, KeyCode::F11, KeyCode::A, KeyCode::E, KeyCode::D, KeyCode::H] {
-            if is_key_pressed(n) && !i.keys.contains(&n) {
-                i.keys.push(n);
-            }
-        }
+        i.keys.extend(get_keys_pressed());
         i.chars.clear();
         while let Some(c) = get_char_pressed() {
             if !c.is_control() {

@@ -23,6 +23,8 @@ pub struct Onboard {
     st: f32,
     t: f32,
     name: String,
+    /// Seconds until the language step moves on by itself (after a language is picked).
+    advance: Option<f32>,
 }
 
 impl Onboard {
@@ -35,7 +37,7 @@ impl Onboard {
             c.save.profile.country = Lang::system_country();
         }
         let name = if c.save.profile.name.is_empty() { random_name(c) } else { c.save.profile.name.clone() };
-        Onboard { step: 0, st: 0.0, t: 0.0, name }
+        Onboard { step: 0, st: 0.0, t: 0.0, name, advance: None }
     }
 
     fn next(&mut self, c: &mut Ctx) {
@@ -48,6 +50,13 @@ impl Onboard {
         let dt = c.g.dt;
         self.t += dt;
         self.st += dt;
+        if let Some(left) = self.advance.as_mut() {
+            *left -= dt;
+            if *left <= 0.0 {
+                self.advance = None;
+                self.next(c);
+            }
+        }
         let (w, h) = (c.g.w, c.g.h);
         c.g.backdrop(hex(0x3a281c), hex(0x100b08), hexa(0xffffff, 0.06));
         // the table
@@ -96,7 +105,8 @@ impl Onboard {
         let gap = 30.0;
         let x0 = r.x + r.w * 0.5 - (3.0 * bw + 2.0 * gap) * 0.5;
         for (i, l) in Lang::ALL.iter().enumerate() {
-            let br = Rect::new(x0 + i as f32 * (bw + gap), r.y, bw, 170.0);
+            // centered where the step's content sits (no button below)
+            let br = Rect::new(x0 + i as f32 * (bw + gap), r.y + 45.0, bw, 170.0);
             let sel = *l == cur;
             let resp = widgets::pressable_begin(c, hid(&("ob-lang", i)), br, true);
             let s = c.ui.smooth(hid(&("ob-lang-s", i)), if sel { 1.0 } else { 0.0 }, 14.0);
@@ -104,15 +114,13 @@ impl Onboard {
             widgets::flag(c, l.flag(), br.x + br.w * 0.5, br.y + 66.0, 52.0);
             c.g.text(l.native_name(), br.x + br.w * 0.5, br.y + 132.0, TextOpts::title(28.0).color(mix(TEXT, BRASS_HI, s)));
             widgets::pressable_end(c);
-            if resp.clicked {
+            // picking a language moves on, after a moment to show the choice
+            if resp.clicked && self.advance.is_none() {
                 set_lang(*l);
                 c.save.settings.lang = Some(*l);
                 c.mark();
+                self.advance = Some(0.25);
             }
-        }
-        if widgets::button(c, "ob-next0", Rect::new(r.x + r.w * 0.5 - 140.0, r.y + 220.0, 280.0, 70.0), Btn::new(tr("next")).brass().icon(Icon::ArrowRight).size(22.0)) {
-            c.save.settings.lang = Some(crate::i18n::lang());
-            self.next(c);
         }
     }
 
