@@ -661,8 +661,9 @@ impl JourneyPage {
         let fs = c.g.fit(&name, 27.0, Style::Display, r.w - 110.0);
         c.g.text(&name, r.x + 24.0, r.y + 60.0, TextOpts::title(fs).left());
         c.g.text(data::venue_place(v), r.x + 24.0, r.y + 90.0, TextOpts::body(16.0, TEXT_DIM).style(Style::Italic).left());
-        // the story of this stop of the game's history
-        if widgets::button(c, ("journey-story", v), Rect::new(r.x + r.w - 76.0, r.y + 20.0, 56.0, 56.0), Btn::new("").icon(Icon::Book).size(20.0)) {
+        // the story of this stop of the game's history, once the player has reached it
+        let book = Btn::new("").icon(if locked { Icon::Lock } else { Icon::Book }).size(20.0).enabled(!locked);
+        if widgets::button(c, ("journey-story", v), Rect::new(r.x + r.w - 76.0, r.y + 20.0, 56.0, 56.0), book) && !locked {
             c.push(Overlay::info(&name, &format!("# {}\n\n{}", data::venue_place(v), data::venue_lore(v))));
         }
         let my = r.y + r.h - 40.0;
