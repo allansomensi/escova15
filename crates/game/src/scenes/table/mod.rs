@@ -1,0 +1,1079 @@
+//! The match table: cards as animated sprites driven by engine events, player input,
+//! HUD, quick chat, round summary, results and the tutorial coach.
+
+mod coach;
+pub mod driver;
+mod hud;
+mod panels;
+mod view;
+
+use std::collections::VecDeque;
+
+use escova_core::card::{Card, Suit};
+use escova_core::engine::{Event, MatchConfig};
+use escova_core::protocol::{MatchResult, SeatInfo};
+use escova_core::rules::{team_of, ScoreKind, ScoreLine};
+use escova_sound::Sfx;
+use macroquad::prelude::*;
+
+use crate::app::Ctx;
+use crate::data::CHAT;
+use crate::gfx::*;
+use crate::i18n::tr;
+use crate::progress::{MatchRewards, Mode, Outcome};
+use crate::ui::anim::*;
+use crate::ui::ToastKind;
+
+pub use driver::{Driver, In};
+
+/// Everything needed to start a match.
+pub struct Setup {
+    pub mode: Mode,
+    pub cfg: MatchConfig,
+    pub me: usize,
+    pub seats: Vec<SeatInfo>,
+    pub driver: Driver,
+    /// Table theme id.
+    pub theme: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Zone {
+    Deck,
+    Hand(usize),
+    Table,
+    Play,
+    Pile(usize),
+    Mark(usize),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Pose {
+    pub pos: Vec2,
+    pub rot: f32,
+    /// Card width (design units).
+    pub w: f32,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Spr {
+    pub card: Option<Card>,
+    pub zone: Zone,
+    pub cur: Pose,
+    pub from: Pose,
+    pub to: Pose,
+    pub t: f32,
+    pub dur: f32,
+    pub delay: f32,
+    /// Height of the flight arc.
+    pub arc: f32,
+    pub face: f32,
+    pub face_to: f32,
+    pub z: f32,
+    pub glow: f32,
+    pub glow_to: f32,
+    pub back: u16,
+    pub shake: f32,
+}
+
+impl Spr {
+    fn moving(&self) -> bool {
+        self.t < 1.0 || self.delay > 0.0
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Act {
+    /// Top deck card to a seat's hand (None = table).
+    Deal(Option<usize>, Option<Card>),
+    /// A seat plays `card`: to the play spot (capture) or straight to the table (lay).
+    Play { seat: usize, card: Card, lay: bool },
+    Highlight(Vec<Card>),
+    Capture { team: usize, cards: Vec<Card>, mark: Option<Card> },
+    Banner(Banner),
+    Sfx(Sfx),
+    EscovaFx(usize),
+    SetteBelloFx,
+    Shake(f32),
+    Collect,
+    Shuffle,
+    Summary(Vec<ScoreLine>, [u32; 2]),
+    Turn(usize),
+    GameOver(usize, [u32; 2]),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum BannerKind {
+    Round(u32),
+    Escova(usize),
+    InitialEscova(usize),
+    SetteBello,
+    Leftovers(usize),
+    YourTurn,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Banner {
+    pub kind: BannerKind,
+    pub t: f32,
+    pub dur: f32,
+}
+
+pub(super) struct Summary {
+    pub lines: Vec<ScoreLine>,
+    pub before: [u32; 2],
+    pub after: [u32; 2],
+    pub t: f32,
+    pub ready_sent: bool,
+    pub last_round: bool,
+}
+
+pub(super) struct ResultView {
+    pub won: bool,
+    pub scores: [u32; 2],
+    pub rewards: MatchRewards,
+    /// Online rating change and rating after the match.
+    pub rating_delta: i32,
+    pub rating: i32,
+    pub forfeit: bool,
+    pub t: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Drag {
+    pub spr: usize,
+    pub grab: Vec2,
+    pub pos: Vec2,
+    pub active: bool,
+}
+
+pub struct Table {
+    pub(super) mode: Mode,
+    pub(super) cfg: MatchConfig,
+    pub(super) me: usize,
+    pub(super) seats: Vec<SeatInfo>,
+    pub(super) driver: Driver,
+    pub(super) theme: u16,
+    pub(super) spr: Vec<Spr>,
+    pub(super) deck: Vec<usize>,
+    pub(super) hands: Vec<Vec<usize>>,
+    pub(super) table: Vec<usize>,
+    pub(super) playing: Option<usize>,
+    pub(super) piles: [Vec<usize>; 2],
+    pub(super) marks: [Vec<usize>; 2],
+    pub(super) queue: VecDeque<In>,
+    pub(super) tl: Vec<(f32, Act)>,
+    pub(super) tl_t: f32,
+    pub(super) tl_end: f32,
+    pub(super) turn: usize,
+    pub(super) prev_turn: usize,
+    pub(super) round: u32,
+    pub(super) dealer: usize,
+    pub(super) scores: [u32; 2],
+    pub(super) escovas: [u32; 2],
+    pub(super) deck_left: usize,
+    pub(super) sel_hand: Option<usize>,
+    pub(super) sel_table: Vec<usize>,
+    pub(super) drag: Option<Drag>,
+    pub(super) waiting_server: f32,
+    pub(super) clock: Option<(usize, f32)>,
+    pub(super) clock_tick: i32,
+    pub(super) banners: Vec<Banner>,
+    pub(super) summary: Option<Summary>,
+    pub(super) result: Option<ResultView>,
+    pub(super) server_result: Option<MatchResult>,
+    pub(super) game_over: Option<(usize, [u32; 2])>,
+    pub(super) recorded: bool,
+    /// Speech bubbles on screen: (seat, phrase index into `data::CHAT`, age; negative = delayed).
+    pub(super) chats: Vec<(usize, u16, f32)>,
+    /// Quick chat picker: seconds since opened (0 = closed).
+    pub(super) chat_open: f32,
+    pub(super) chat_cool: f32,
+    pub(super) menu_open: Option<f32>,
+    pub(super) confirm_quit: Option<f32>,
+    pub(super) out: Outcome,
+    pub(super) round_escovas: u32,
+    pub(super) time: f32,
+    pub(super) coach: Option<coach::Coach>,
+    pub(super) last_click: (usize, f32),
+    pub(super) lost: bool,
+    pub(super) auto_play: Vec<(usize, f32)>,
+    pub(super) intro: f32,
+    pub(super) mute_chat: bool,
+    /// Volumes to restore when sound is switched back on from the pause menu (music, sfx).
+    pub(super) vol_restore: [f32; 2],
+    pub(super) mouse_cache: Vec2,
+    pub(super) play_from: usize,
+    pub(super) clock_pending: Option<(usize, f32)>,
+}
+
+pub const HAND_W: f32 = 146.0;
+pub const TABLE_W: f32 = 124.0;
+pub const RATIO: f32 = 0.64;
+
+impl Table {
+    pub fn new(c: &mut Ctx, s: Setup) -> Table {
+        let n = s.cfg.players;
+        let mut t = Table {
+            mode: s.mode,
+            cfg: s.cfg,
+            me: s.me,
+            seats: s.seats,
+            driver: s.driver,
+            theme: s.theme,
+            spr: vec![],
+            deck: vec![],
+            hands: vec![vec![]; n],
+            table: vec![],
+            playing: None,
+            piles: [vec![], vec![]],
+            marks: [vec![], vec![]],
+            queue: VecDeque::new(),
+            tl: vec![],
+            tl_t: 0.0,
+            tl_end: 0.0,
+            turn: usize::MAX,
+            prev_turn: usize::MAX,
+            round: 0,
+            dealer: 0,
+            scores: [0, 0],
+            escovas: [0, 0],
+            deck_left: 40,
+            sel_hand: None,
+            sel_table: vec![],
+            drag: None,
+            waiting_server: 0.0,
+            clock: None,
+            clock_tick: -1,
+            banners: vec![],
+            summary: None,
+            result: None,
+            server_result: None,
+            game_over: None,
+            recorded: false,
+            chats: vec![],
+            chat_open: 0.0,
+            chat_cool: 0.0,
+            menu_open: None,
+            confirm_quit: None,
+            out: Outcome { players: n, ..Default::default() },
+            round_escovas: 0,
+            time: 0.0,
+            coach: None,
+            last_click: (usize::MAX, -1.0),
+            lost: false,
+            auto_play: vec![],
+            intro: 0.0,
+            mute_chat: false,
+            vol_restore: [0.6, 0.85],
+            mouse_cache: Vec2::ZERO,
+            play_from: 0,
+            clock_pending: None,
+        };
+        let opp: Vec<String> = (0..n).filter(|&p| team_of(p) != team_of(t.me)).map(|p| t.seats.get(p).map(|s| s.name.clone()).unwrap_or_default()).collect();
+        t.out.opponent = opp.join(" & ");
+        t.out.opp_country = (0..n).filter(|&p| team_of(p) != team_of(t.me) && !t.seats.get(p).is_some_and(|s| s.bot)).map(|p| t.seats[p].country.clone()).collect();
+        // 40 sprites, all in the deck
+        let w = c.g.w;
+        for i in 0..40 {
+            let p = t.deck_pose(w, i);
+            t.spr.push(Spr { card: None, zone: Zone::Deck, cur: p, from: p, to: p, t: 1.0, dur: 0.3, delay: 0.0, arc: 0.0, face: 0.0, face_to: 0.0, z: 0.0, glow: 0.0, glow_to: 0.0, back: 0, shake: 0.0 });
+            t.deck.push(i);
+        }
+        if t.mode == Mode::Tutorial {
+            t.coach = Some(coach::Coach::new());
+        }
+        c.fx.clear();
+        t
+    }
+
+    pub fn is_online(&self) -> bool {
+        self.driver.is_online()
+    }
+
+    pub(super) fn n(&self) -> usize {
+        self.cfg.players
+    }
+
+    pub(super) fn my_team(&self) -> usize {
+        team_of(self.me)
+    }
+
+    /// Seat position relative to the local player: 0 bottom, then counter-clockwise
+    /// (2 players: 1 = top; 4 players: 1 right, 2 top, 3 left).
+    pub(super) fn rel(&self, seat: usize) -> usize {
+        let n = self.n();
+        let r = (seat + n - self.me) % n;
+        if n == 2 && r == 1 { 2 } else { r }
+    }
+
+    pub(super) fn idle(&self) -> bool {
+        self.tl.is_empty() && self.tl_t >= self.tl_end
+    }
+
+    fn spr_of(&self, card: Card) -> Option<usize> {
+        self.spr.iter().position(|s| s.card == Some(card))
+    }
+
+    pub(super) fn name_of(&self, seat: usize) -> String {
+        if seat == self.me {
+            return tr("you").to_string();
+        }
+        self.seats.get(seat).map(|s| s.name.clone()).unwrap_or_else(|| "?".into())
+    }
+
+    pub(super) fn team_name(&self, team: usize) -> String {
+        if team == self.my_team() {
+            if self.n() == 4 { tr("your_team").to_string() } else { tr("you").to_string() }
+        } else if self.n() == 4 {
+            tr("opponents").to_string()
+        } else {
+            self.name_of((self.me + 1) % 2)
+        }
+    }
+
+    // ───────────── main loop ─────────────
+
+    pub fn update(&mut self, c: &mut Ctx) {
+        let dt = c.g.dt;
+        self.time += dt;
+        self.intro += dt;
+        // input from the driver
+        let idle = self.idle() && self.queue.is_empty() && self.summary.is_none() && self.result.is_none() && self.menu_open.is_none() && !self.coach.as_ref().is_some_and(|c| c.blocking());
+        let incoming = self.driver.poll(c, dt, idle);
+        for i in incoming {
+            match i {
+                In::Clock(p, ms) => {
+                    // the server adds a grace for our animations: start counting once idle
+                    self.clock_pending = Some((p, ms as f32 / 1000.0));
+                    self.clock = None;
+                    self.clock_tick = -1;
+                }
+                In::Chat(seat, id) => self.show_chat(c, seat, id),
+                In::Seats(s) => {
+                    for (i, seat) in s.into_iter().enumerate() {
+                        if i < self.seats.len() {
+                            self.seats[i] = seat;
+                        }
+                    }
+                }
+                In::Over(r) => {
+                    self.server_result = Some(r);
+                }
+                In::Lost => {
+                    self.lost = true;
+                    c.toast(tr("connection_lost"), ToastKind::Bad);
+                }
+                In::Resume(snap, seats) => {
+                    self.lost = false;
+                    self.seats = seats;
+                    self.queue.clear();
+                    self.tl.clear();
+                    self.resume(c, *snap);
+                }
+                other => self.queue.push_back(other),
+            }
+        }
+        // timeline
+        if !self.tl.is_empty() || self.tl_t < self.tl_end {
+            self.tl_t += dt;
+            let now = self.tl_t;
+            let mut due = vec![];
+            self.tl.retain(|(at, a)| {
+                if *at <= now {
+                    due.push((*at, a.clone()));
+                    false
+                } else {
+                    true
+                }
+            });
+            due.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+            for (_, a) in due {
+                self.apply(c, a);
+            }
+        }
+        // next event
+        while self.idle() && self.summary.is_none() && self.result.is_none() && self.intro > 0.6 {
+            let Some(i) = self.queue.pop_front() else { break };
+            if let In::Ev(e) = i {
+                self.start_event(c, e);
+            }
+        }
+        // online result after a forfeit (no GameEnd event)
+        if self.result.is_none()
+            && self.game_over.is_none()
+            && self.summary.is_none()
+            && self.idle()
+            && self.queue.is_empty()
+            && let Some(r) = self.server_result.clone()
+            && r.forfeit
+        {
+            self.finish(c, team_of(self.me) == r.winner_team, r.scores_for(self.my_team()), true);
+        }
+        // clocks
+        if self.clock_pending.is_some() && self.idle() && self.queue.is_empty() {
+            self.clock = self.clock_pending.take();
+        }
+        if let Some((p, left)) = &mut self.clock {
+            *left -= dt;
+            if *p == self.me && self.turn == self.me && self.summary.is_none() {
+                let s = left.ceil() as i32;
+                if (1..=5).contains(&s) && s != self.clock_tick {
+                    self.clock_tick = s;
+                    c.sfx(if s <= 3 { Sfx::TimerWarn } else { Sfx::TimerTick });
+                }
+            }
+            if *left < -2.0 {
+                self.clock = None;
+            }
+        }
+        if let Some(l) = self.driver.local_clock() {
+            let s = l.ceil() as i32;
+            if (1..=5).contains(&s) && s != self.clock_tick {
+                self.clock_tick = s;
+                c.sfx(if s <= 3 { Sfx::TimerWarn } else { Sfx::TimerTick });
+            }
+        }
+        if self.waiting_server > 0.0 {
+            self.waiting_server += dt;
+            if self.waiting_server > 8.0 {
+                self.waiting_server = 0.0;
+            }
+        }
+        // offline bots occasionally react
+        self.auto_play.retain_mut(|(_, t)| {
+            *t -= dt;
+            *t > 0.0
+        });
+        self.step_sprites(c, dt);
+        for b in &mut self.banners {
+            b.t += dt;
+        }
+        self.banners.retain(|b| b.t < b.dur);
+        let mut pops = 0;
+        for e in &mut self.chats {
+            if e.2 < 0.0 && e.2 + dt >= 0.0 {
+                pops += 1;
+            }
+            e.2 += dt;
+        }
+        if pops > 0 {
+            c.sfx_vol(Sfx::EmotePop, 0.6);
+        }
+        self.chats.retain(|e| e.2 < CHAT_LIFE);
+        self.chat_cool = (self.chat_cool - dt).max(0.0);
+        if let Some(s) = &mut self.summary {
+            s.t += dt;
+        }
+        if let Some(r) = &mut self.result {
+            r.t += dt;
+        }
+
+        // ── draw & interact ──
+        self.draw_background(c);
+        self.draw_zones(c);
+        self.draw_cards(c);
+        self.draw_hud(c);
+        let can_play = self.can_play();
+        self.handle_input(c, can_play);
+        self.draw_actions(c, can_play);
+        self.draw_banners(c);
+        self.draw_chats(c);
+        self.coach_update(c, dt);
+        self.draw_coach(c);
+        self.draw_summary(c);
+        self.draw_result(c);
+        self.draw_menu(c);
+        if self.lost && !c.online.is_online() {
+            self.draw_reconnecting(c);
+        } else if c.online.is_online() {
+            if self.lost {
+                c.ui.reset(crate::ui::hid("reconn"));
+            }
+            self.lost = false;
+        }
+    }
+
+    /// Whether the local player may act now.
+    pub(super) fn can_play(&self) -> bool {
+        !self.coach.as_ref().is_some_and(|c| c.blocking())
+            && self.turn == self.me
+            && self.idle()
+            && self.queue.is_empty()
+            && self.summary.is_none()
+            && self.result.is_none()
+            && self.menu_open.is_none()
+            && self.waiting_server <= 0.0
+            && self.hands.get(self.me).is_some_and(|h| !h.is_empty())
+    }
+
+    // ───────────── events → timeline ─────────────
+
+    fn push(&mut self, at: f32, a: Act) {
+        self.tl.push((self.tl_t + at, a));
+    }
+
+    fn start_event(&mut self, c: &mut Ctx, e: Event) {
+        self.tl_t = 0.0;
+        self.tl.clear();
+        let dur;
+        match e {
+            Event::RoundStart { round, dealer, scores } => {
+                self.round = round;
+                self.dealer = dealer;
+                self.scores = scores;
+                self.escovas = [0, 0];
+                self.round_escovas = 0;
+                let any_out = self.deck.len() < 40;
+                let mut t = 0.0;
+                if any_out {
+                    self.push(0.0, Act::Collect);
+                    self.push(0.0, Act::Sfx(Sfx::Whoosh));
+                    t = 0.7;
+                }
+                self.push(t, Act::Shuffle);
+                self.push(t + 0.05, Act::Sfx(Sfx::CardFlip));
+                self.push(t + 0.25, Act::Banner(Banner { kind: BannerKind::Round(round), t: 0.0, dur: 1.3 }));
+                self.push(t + 0.25, Act::Sfx(Sfx::Whoosh));
+                dur = t + 1.25;
+            }
+            Event::Deal { hands, table, deck_left } => {
+                let n = self.n();
+                let mut i = 0.0;
+                let step = if hands.iter().map(|h| h.len()).sum::<usize>() > 12 { 0.045 } else { 0.085 };
+                let per = hands.iter().map(|h| h.len()).max().unwrap_or(0);
+                for k in 0..per {
+                    for j in 1..=n {
+                        let p = (self.dealer + j) % n;
+                        if let Some(c) = hands.get(p).and_then(|h| h.get(k)) {
+                            self.push(i * step, Act::Deal(Some(p), *c));
+                            self.push(i * step, Act::Sfx(Sfx::CardDeal));
+                            i += 1.0;
+                        }
+                    }
+                }
+                for card in &table {
+                    self.push(i * step + 0.1, Act::Deal(None, Some(*card)));
+                    self.push(i * step + 0.1, Act::Sfx(Sfx::CardDeal));
+                    i += 1.0;
+                }
+                self.deck_left = deck_left;
+                dur = i * step + 0.5;
+            }
+            Event::InitialEscova { dealer, count, cards } => {
+                let team = team_of(dealer);
+                self.push(0.0, Act::Highlight(cards.clone()));
+                self.push(0.45, Act::Banner(Banner { kind: BannerKind::InitialEscova(team), t: 0.0, dur: 1.8 }));
+                self.push(0.45, Act::Sfx(Sfx::InitialEscova));
+                self.push(0.45, Act::EscovaFx(team));
+                self.push(1.0, Act::Capture { team, cards: cards.clone(), mark: cards.last().copied() });
+                self.push(1.0, Act::Sfx(Sfx::Capture));
+                self.escovas[team] += count;
+                if dealer == self.me {
+                    self.note_capture(&cards, count);
+                }
+                dur = 2.1;
+            }
+            Event::Turn { player } => {
+                self.push(0.0, Act::Turn(player));
+                dur = 0.0;
+            }
+            Event::Play { player, card, taken, escova, auto } => {
+                let team = team_of(player);
+                if auto {
+                    self.auto_play.push((player, 2.0));
+                }
+                if taken.is_empty() {
+                    self.push(0.0, Act::Play { seat: player, card, lay: true });
+                    self.push(if player == self.me { 0.18 } else { 0.32 }, Act::Sfx(Sfx::CardPlace));
+                    dur = if player == self.me { 0.35 } else { 0.55 };
+                } else {
+                    let mut all = taken.clone();
+                    all.push(card);
+                    let sb = all.iter().any(|c| c.is_settebello());
+                    self.push(0.0, Act::Play { seat: player, card, lay: false });
+                    if player != self.me {
+                        self.push(0.0, Act::Sfx(Sfx::CardFlip));
+                    }
+                    let hl = if player == self.me { 0.2 } else { 0.42 };
+                    self.push(hl, Act::Highlight(all.clone()));
+                    self.push(hl, Act::Sfx(Sfx::CardSelect));
+                    let cap = hl + 0.42;
+                    self.push(cap, Act::Capture { team, cards: all.clone(), mark: if escova { Some(card) } else { None } });
+                    self.push(cap, Act::Sfx(Sfx::Capture));
+                    let mut d = cap + 0.55;
+                    if sb {
+                        self.push(cap + 0.1, Act::SetteBelloFx);
+                        self.push(cap + 0.1, Act::Sfx(Sfx::SetteBello));
+                        self.push(cap + 0.1, Act::Banner(Banner { kind: BannerKind::SetteBello, t: 0.0, dur: 1.4 }));
+                        d += 0.5;
+                    }
+                    if escova {
+                        let at = cap + if sb { 0.9 } else { 0.15 };
+                        self.push(at, Act::Banner(Banner { kind: BannerKind::Escova(team), t: 0.0, dur: 1.9 }));
+                        self.push(at, Act::Sfx(Sfx::Escova));
+                        self.push(at, Act::EscovaFx(team));
+                        self.push(at, Act::Shake(0.3));
+                        self.escovas[team] += 1;
+                        d = at + 1.6;
+                    }
+                    if player == self.me {
+                        self.note_capture(&all, escova as u32);
+                    }
+                    if escova {
+                        self.bot_reaction(c, player, Reaction::Escova);
+                    } else if sb && team_of(player) == self.my_team() {
+                        self.bot_reaction(c, player, Reaction::SetteBello);
+                    }
+                    dur = d;
+                }
+            }
+            Event::Leftovers { player, cards } => {
+                let team = team_of(player);
+                self.push(0.0, Act::Highlight(cards.clone()));
+                self.push(0.1, Act::Banner(Banner { kind: BannerKind::Leftovers(player), t: 0.0, dur: 1.3 }));
+                self.push(0.55, Act::Capture { team, cards: cards.clone(), mark: None });
+                self.push(0.55, Act::Sfx(Sfx::Capture));
+                if player == self.me {
+                    self.note_capture(&cards, 0);
+                }
+                dur = 1.4;
+            }
+            Event::RoundEnd { lines, scores } => {
+                self.push(0.2, Act::Sfx(Sfx::RoundEnd));
+                self.push(0.5, Act::Summary(lines.clone(), scores));
+                let mt = self.my_team();
+                if lines.iter().any(|l| l.kind == ScoreKind::Primiera && l.points[mt] > 0) {
+                    self.out.primiera += 1;
+                }
+                self.out.best_round_escovas = self.out.best_round_escovas.max(self.round_escovas);
+                dur = 0.5;
+            }
+            Event::GameEnd { winner, scores } => {
+                self.push(0.0, Act::GameOver(winner, scores));
+                dur = 0.0;
+            }
+        }
+        self.tl_end = dur;
+    }
+
+    /// Counts captured cards for the local player's stats.
+    fn note_capture(&mut self, cards: &[Card], escovas: u32) {
+        let o = &mut self.out;
+        o.cards += cards.len() as u32;
+        o.settebello += cards.iter().filter(|c| c.is_settebello()).count() as u32;
+        o.sevens += cards.iter().filter(|c| c.rank == 7).count() as u32;
+        o.coins += cards.iter().filter(|c| c.suit == Suit::Coins).count() as u32;
+        o.escovas += escovas;
+        self.round_escovas += escovas;
+    }
+
+    fn apply(&mut self, c: &mut Ctx, a: Act) {
+        let w = c.g.w;
+        match a {
+            Act::Deal(seat, card) => {
+                if let Some(id) = self.deck.pop() {
+                    let s = &mut self.spr[id];
+                    s.card = card;
+                    match seat {
+                        Some(p) => {
+                            s.zone = Zone::Hand(p);
+                            s.back = self.seats.get(p).map(|x| x.look.card_back).unwrap_or(0);
+                            self.hands[p].push(id);
+                        }
+                        None => {
+                            s.zone = Zone::Table;
+                            self.table.push(id);
+                        }
+                    }
+                    self.relayout(w);
+                    self.spr[id].arc = 30.0;
+                }
+            }
+            Act::Play { seat, card, lay } => {
+                // find the sprite: known card or any hidden card of that hand
+                let hand = &self.hands[seat];
+                let pos = hand.iter().position(|&i| self.spr[i].card == Some(card)).or_else(|| {
+                    // reveal a hidden card (the middle one looks natural)
+                    let hidden: Vec<usize> = hand.iter().enumerate().filter(|&(_, &i)| self.spr[i].card.is_none()).map(|(k, _)| k).collect();
+                    hidden.get(hidden.len() / 2).copied()
+                });
+                let Some(k) = pos else { return };
+                let id = self.hands[seat].remove(k);
+                self.spr[id].card = Some(card);
+                self.play_from = seat;
+                if lay {
+                    self.spr[id].zone = Zone::Table;
+                    self.table.push(id);
+                } else {
+                    self.spr[id].zone = Zone::Play;
+                    self.playing = Some(id);
+                }
+                self.spr[id].arc = 40.0;
+                if seat == self.me {
+                    self.sel_hand = None;
+                    self.waiting_server = 0.0;
+                }
+                self.relayout(w);
+            }
+            Act::Highlight(cards) => {
+                for card in cards {
+                    if let Some(i) = self.spr_of(card) {
+                        self.spr[i].glow_to = 1.0;
+                    }
+                }
+            }
+            Act::Capture { team, cards, mark } => {
+                for (k, card) in cards.iter().enumerate() {
+                    let Some(i) = self.spr_of(*card) else { continue };
+                    self.table.retain(|&x| x != i);
+                    if self.playing == Some(i) {
+                        self.playing = None;
+                    }
+                    self.spr[i].glow_to = 0.0;
+                    self.spr[i].delay = k as f32 * 0.05;
+                    self.spr[i].arc = 60.0;
+                    if Some(*card) == mark {
+                        self.spr[i].zone = Zone::Mark(team);
+                        self.marks[team].push(i);
+                    } else {
+                        self.spr[i].zone = Zone::Pile(team);
+                        self.piles[team].push(i);
+                    }
+                }
+                self.sel_table.clear();
+                self.relayout(w);
+            }
+            Act::Banner(b) => {
+                if matches!(b.kind, BannerKind::Escova(_) | BannerKind::InitialEscova(_)) {
+                    self.banners.retain(|x| !matches!(x.kind, BannerKind::SetteBello));
+                }
+                self.banners.push(b);
+            }
+            Act::Sfx(s) => c.sfx(s),
+            Act::EscovaFx(team) => {
+                let (x, y) = (c.g.w * 0.5, c.g.h * 0.45);
+                let style = if team == self.my_team() { c.save.profile.fx } else { 0 };
+                c.fx.escova(style, x, y, c.g.w, c.g.h);
+                c.fx.flash(0.16, hex(0xfff2d0));
+            }
+            Act::SetteBelloFx => {
+                if let Some(i) = self.spr.iter().position(|s| s.card.is_some_and(|c| c.is_settebello())) {
+                    let p = self.spr[i].cur.pos;
+                    c.fx.sparks(p.x, p.y, 18, GOLD, 0.7);
+                    c.fx.motes(p.x, p.y, 140.0, 14, alpha(BRASS_HI, 0.6));
+                    c.fx.ring(p.x, p.y, 220.0, alpha(GOLD, 0.55));
+                }
+            }
+            Act::Shake(a) => c.fx.shake(a),
+            Act::Collect => {
+                let mut all: Vec<usize> = vec![];
+                for h in &mut self.hands {
+                    all.append(h);
+                }
+                all.append(&mut self.table);
+                all.append(&mut self.piles[0]);
+                all.append(&mut self.piles[1]);
+                all.append(&mut self.marks[0]);
+                all.append(&mut self.marks[1]);
+                if let Some(p) = self.playing.take() {
+                    all.push(p);
+                }
+                for (k, i) in all.iter().enumerate() {
+                    let s = &mut self.spr[*i];
+                    s.zone = Zone::Deck;
+                    s.delay = (k as f32 * 0.008).min(0.3);
+                    s.glow_to = 0.0;
+                    s.arc = 20.0;
+                }
+                self.deck.extend(all);
+                self.relayout(w);
+                // identities are unknown again once the deck is shuffled
+                for &i in &self.deck {
+                    self.spr[i].card = None;
+                }
+            }
+            Act::Shuffle => {
+                for (k, &i) in self.deck.iter().enumerate() {
+                    let s = &mut self.spr[i];
+                    s.card = None;
+                    s.shake = 0.5 + (k % 5) as f32 * 0.1;
+                }
+            }
+            Act::Summary(lines, scores) => {
+                let before = self.scores;
+                self.scores = scores;
+                let t = self.cfg.target;
+                let last = (scores[0] >= t || scores[1] >= t) && scores[0] != scores[1];
+                self.summary = Some(Summary { lines, before, after: scores, t: 0.0, ready_sent: false, last_round: last });
+                self.clock = None;
+            }
+            Act::Turn(p) => {
+                self.prev_turn = self.turn;
+                self.turn = p;
+                if p == self.me && self.prev_turn != self.me {
+                    c.sfx(Sfx::YourTurn);
+                    self.banners.retain(|b| b.kind != BannerKind::YourTurn);
+                    if self.round <= 1 && self.hands[self.me].len() == self.cfg.hand_size && self.n() == 2 && self.time < 30.0 {
+                        self.banners.push(Banner { kind: BannerKind::YourTurn, t: 0.0, dur: 1.2 });
+                    }
+                }
+                if !self.is_online() {
+                    self.clock = None;
+                }
+            }
+            Act::GameOver(winner, scores) => {
+                self.game_over = Some((winner, scores));
+                if self.summary.is_none() {
+                    let won = winner == self.my_team();
+                    let sc = if self.my_team() == 0 { scores } else { [scores[1], scores[0]] };
+                    self.finish(c, won, sc, false);
+                }
+            }
+        }
+    }
+
+    /// Ends the match: records progress and opens the results screen.
+    pub(super) fn finish(&mut self, c: &mut Ctx, won: bool, scores: [u32; 2], forfeit: bool) {
+        if self.result.is_some() {
+            return;
+        }
+        let mut delta = 0;
+        let mut rating = c.save.online.trophies;
+        if let Some(r) = &self.server_result {
+            delta = r.trophy_delta;
+            rating = r.trophies;
+        }
+        self.out.won = won;
+        self.out.scores = scores;
+        self.out.forfeit = forfeit;
+        self.out.seconds = self.time as u64;
+        self.out.trophies = delta;
+        let rewards = if !self.recorded {
+            self.recorded = true;
+            let r = c.save.record_match(self.mode, &self.out, c.now);
+            if self.mode == Mode::Tutorial {
+                c.save.tutorial_done = true;
+            }
+            if self.mode.online() {
+                c.save.online.trophies = rating;
+            }
+            c.mark();
+            r
+        } else {
+            MatchRewards::default()
+        };
+        c.sfx(if won { Sfx::Victory } else { Sfx::Defeat });
+        if won {
+            // a few petals drifting down, nothing louder
+            c.fx.petals(c.g.w * 0.5, 150.0, 36, crate::data::fx_palette(0));
+        }
+        self.clock = None;
+        self.chat_open = 0.0;
+        self.result = Some(ResultView { won, scores, rewards, rating_delta: delta, rating, forfeit, t: 0.0 });
+    }
+
+    fn resume(&mut self, c: &mut Ctx, snap: escova_core::engine::Snapshot) {
+        let w = c.g.w;
+        self.scores = snap.scores;
+        self.round = snap.round;
+        self.dealer = snap.dealer;
+        self.turn = snap.turn;
+        self.escovas = snap.escovas;
+        self.deck_left = snap.deck_left;
+        self.summary = None;
+        // rebuild all zones
+        for h in &mut self.hands {
+            h.clear();
+        }
+        self.table.clear();
+        self.piles = [vec![], vec![]];
+        self.marks = [vec![], vec![]];
+        self.playing = None;
+        self.deck.clear();
+        let mut next = 0usize;
+        fn take(next: &mut usize, zone: Zone, card: Option<Card>, spr: &mut [Spr]) -> usize {
+            let i = *next;
+            *next += 1;
+            spr[i].zone = zone;
+            spr[i].card = card;
+            i
+        }
+        for k in 0..snap.deck_left.min(40) {
+            let _ = k;
+            let i = take(&mut next, Zone::Deck, None, &mut self.spr);
+            self.deck.push(i);
+        }
+        for (p, &cnt) in snap.hand_counts.iter().enumerate() {
+            for k in 0..cnt {
+                let card = if p == self.me { snap.hand.get(k).copied() } else { None };
+                if next < 40 {
+                    let i = take(&mut next, Zone::Hand(p), card, &mut self.spr);
+                    self.hands[p].push(i);
+                }
+            }
+        }
+        for card in &snap.table {
+            if next < 40 {
+                let i = take(&mut next, Zone::Table, Some(*card), &mut self.spr);
+                self.table.push(i);
+            }
+        }
+        for team in 0..2 {
+            for card in &snap.escova_cards[team] {
+                if next < 40 {
+                    let i = take(&mut next, Zone::Mark(team), Some(*card), &mut self.spr);
+                    self.marks[team].push(i);
+                }
+            }
+            let rest = snap.captured_counts[team].saturating_sub(snap.escova_cards[team].len());
+            for _ in 0..rest {
+                if next < 40 {
+                    let i = take(&mut next, Zone::Pile(team), None, &mut self.spr);
+                    self.piles[team].push(i);
+                }
+            }
+        }
+        while next < 40 {
+            let i = take(&mut next, Zone::Deck, None, &mut self.spr);
+            self.deck.insert(0, i);
+        }
+        self.relayout(w);
+        c.toast(tr("reconnected"), ToastKind::Good);
+    }
+
+    /// Shows a quick chat bubble for a seat (`id` indexes `data::CHAT`).
+    pub(super) fn show_chat(&mut self, c: &mut Ctx, seat: usize, id: u16) {
+        if seat >= self.n() || (self.mute_chat && seat != self.me) {
+            return;
+        }
+        self.chats.retain(|e| e.0 != seat);
+        self.chats.push((seat, id % CHAT.len() as u16, 0.0));
+        c.sfx_vol(Sfx::EmotePop, 0.6);
+    }
+
+    /// Queues a bubble that appears after `delay` seconds (computer players).
+    fn say_later(&mut self, seat: usize, id: u16, delay: f32) {
+        if self.mute_chat {
+            return;
+        }
+        self.chats.retain(|e| e.0 != seat);
+        self.chats.push((seat, id, -delay));
+    }
+
+    /// Computer players now and then react to the local side's escovas and sette bello
+    /// with a short phrase. Kept rare on purpose.
+    fn bot_reaction(&mut self, c: &mut Ctx, scorer: usize, what: Reaction) {
+        if self.is_online() || self.mode == Mode::Tutorial || team_of(scorer) != self.my_team() {
+            return;
+        }
+        let chance = match what {
+            Reaction::Escova => 0.35,
+            Reaction::SetteBello => 0.2,
+        };
+        if c.fx.rng.unit() > chance {
+            return;
+        }
+        let rivals: Vec<usize> = (0..self.n()).filter(|&p| team_of(p) != self.my_team()).collect();
+        let partner: Vec<usize> = (0..self.n()).filter(|&p| p != self.me && team_of(p) == self.my_team()).collect();
+        let pick = |c: &mut Ctx, v: &[u16]| v[c.fx.rng.below(v.len())];
+        // the partner compliments, rivals either compliment or regret their loss
+        let (who, id) = if !partner.is_empty() && scorer == self.me && c.fx.rng.unit() < 0.4 {
+            (partner[0], pick(c, &[CHAT_NICE, CHAT_WOW]))
+        } else if !rivals.is_empty() {
+            let who = rivals[c.fx.rng.below(rivals.len())];
+            let id = match what {
+                Reaction::Escova => pick(c, &[CHAT_NICE, CHAT_WOW, CHAT_OOPS, CHAT_THINK]),
+                Reaction::SetteBello => pick(c, &[CHAT_OOPS, CHAT_THINK]),
+            };
+            (who, id)
+        } else {
+            return;
+        };
+        self.say_later(who, id, 1.4);
+    }
+
+    // ───────────── playing ─────────────
+
+    pub(super) fn commit(&mut self, c: &mut Ctx) {
+        let Some(h) = self.sel_hand else { return };
+        let Some(card) = self.spr[h].card else { return };
+        let take: Vec<Card> = self.sel_table.iter().filter_map(|&i| self.spr[i].card).collect();
+        if let Some(co) = &self.coach
+            && !co.allows(card, &take)
+        {
+            c.sfx(Sfx::UiError);
+            return;
+        }
+        match self.driver.validate(card, &take) {
+            Ok(()) => {
+                if self.driver.play(c, card, take.clone()).is_ok() {
+                    if self.is_online() {
+                        self.waiting_server = 0.001;
+                    }
+                    if !take.is_empty() {
+                        c.sfx(Sfx::CardPlace);
+                    }
+                    if let Some(co) = &mut self.coach {
+                        co.played(card);
+                    }
+                }
+            }
+            Err(_) => {
+                c.sfx(Sfx::UiError);
+                for &i in &self.sel_table {
+                    self.spr[i].shake = 1.0;
+                }
+                self.spr[h].shake = 1.0;
+                let msg = if take.is_empty() { tr("err_bad_move").to_string() } else { crate::i18n::trf("not_fifteen", &[&15]) };
+                c.ui.toast(msg, ToastKind::Bad);
+            }
+        }
+    }
+}
+
+trait ScoresFor {
+    fn scores_for(&self, team: usize) -> [u32; 2];
+}
+
+impl ScoresFor for MatchResult {
+    fn scores_for(&self, team: usize) -> [u32; 2] {
+        if team == 0 { self.scores } else { [self.scores[1], self.scores[0]] }
+    }
+}
+
+pub(super) fn lerp_pose(a: Pose, b: Pose, t: f32) -> Pose {
+    Pose { pos: a.pos.lerp(b.pos, t), rot: lerp(a.rot, b.rot, t), w: lerp(a.w, b.w, t) }
+}
+
+pub(super) fn rect_of(p: Pose) -> (Vec2, f32, f32, f32) {
+    (p.pos, p.w, p.w / RATIO, p.rot)
+}
+
+/// Point inside a rotated rectangle.
+pub(super) fn hit(p: Vec2, center: Vec2, w: f32, h: f32, rot: f32) -> bool {
+    let d = p - center;
+    let (s, c) = (-rot).sin_cos();
+    let l = vec2(d.x * c - d.y * s, d.x * s + d.y * c);
+    l.x.abs() <= w * 0.5 && l.y.abs() <= h * 0.5
+}
+
+pub(super) fn team_color(mine: bool) -> Color {
+    if mine { TEAM_US } else { TEAM_THEM }
+}
+
+/// How long a speech bubble stays (seconds).
+pub(super) const CHAT_LIFE: f32 = 2.6;
+
+// indices into `data::CHAT` used by the computer players
+const CHAT_NICE: u16 = 2;
+const CHAT_OOPS: u16 = 4;
+const CHAT_WOW: u16 = 5;
+const CHAT_THINK: u16 = 6;
+
+/// What a computer player reacts to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reaction {
+    Escova,
+    SetteBello,
+}

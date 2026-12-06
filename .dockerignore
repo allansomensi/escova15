@@ -1,0 +1,17 @@
+# Keep the Docker build context small: the server image needs only the Cargo
+# workspace sources and Cargo.lock.
+.git/
+.gitignore
+target/
+**/target/
+assets/
+packaging/
+dist/
+*.msix
+docs/
+Dockerfile
+.dockerignore
+render.yaml
+# local server data
+escova-data.json
+escova-data.json.tmp

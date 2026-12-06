@@ -1,0 +1,272 @@
+# Escova 15 online server
+
+`crates/server` (package `escova-server`, binary `escova-server`) runs online play for
+Escova 15: accounts, Ranked 1v1 with trophies, Duo 2v2, private rooms with friends,
+leaderboards, a small landing page and the privacy policy. The rules, the match engine,
+the AI and the wire protocol live in `crates/core`; the server is the authority for every
+online match.
+
+## Architecture in one minute
+
+* One process: tokio (2 worker threads) and axum. Everything is served on `$PORT`:
+  `GET /healthz`, `GET /` (landing page), `GET /privacy`, `GET /api/leaderboard` and the
+  WebSocket at `GET /ws`.
+* All game state is in memory, in one `State` behind a mutex: connections, accounts,
+  queues, rooms and matches. Connection tasks parse client messages and call into it; a
+  timer task runs every 100 ms (clocks, bots, matchmaking); nothing awaits while holding
+  the lock.
+* Each socket has a bounded outbound queue (256 messages). A client that lets it fill up
+  is disconnected instead of slowing everybody down.
+* Accounts are loaded from the store at startup. Changed accounts are written every 15 s
+  and once more on SIGTERM/SIGINT. Matches in progress are not persisted: if the server
+  stops mid-match, that match is simply gone (no trophies change).
+* Storage is Postgres when `DATABASE_URL` is set (table `accounts`, created at startup),
+  otherwise a JSON file written atomically (temp file + rename).
+
+## Running locally
+
+```bash
+cargo run -p escova-server --release
+# → listening on 0.0.0.0:7515; open http://localhost:7515/
+```
+
+The game client connects to `ws://localhost:7515/ws`. Without `DATABASE_URL` the accounts
+go to `./escova-data.json`.
+
+With a local Postgres:
+
+```bash
+createdb escova
+DATABASE_URL="postgres://$USER@localhost/escova?sslmode=disable" cargo run -p escova-server --release
+```
+
+## Environment variables
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `7515` | HTTP/WebSocket port (Render sets it for you). |
+| `DATABASE_URL` | – | Postgres URL. Without it, the JSON file store is used. |
+| `DATA_FILE` | `./escova-data.json` | JSON store path (only without `DATABASE_URL`). |
+| `STORE_URL` | – | Microsoft Store link shown on the landing page (`https://…` or `ms-windows-store://…`). |
+| `CONTACT_EMAIL` | `privacy@example.com` | Address in the privacy policy for deletion requests. **TODO: set a real address before publishing the game** (Microsoft Store requires a working privacy contact). |
+| `TRUSTED_PROXIES` | – | Extra reverse-proxy addresses/ranges (`203.0.113.4, 2001:db8::/32`) whose `X-Forwarded-For` entries are skipped when looking for the client IP. Not needed on Render (see *Capacity* below). |
+| `RUST_LOG` | `info` | Log level, e.g. `info`, `debug`, `warn,escova_server=debug`. |
+
+Timings (turn clock, queue-to-bot delay, flush interval, …) are fields of
+`escova_server::Config`; production uses the protocol constants (`TURN_SECONDS` = 20,
+`QUEUE_BOT_SECONDS` = 15) and the tests shorten them.
+
+### Postgres and TLS
+
+TLS uses rustls (ring) with the Mozilla root certificates compiled in, and the server
+certificate and host name are verified. Rules:
+
+* `sslmode=disable` → plain TCP.
+* No `sslmode` and a local/internal host (`localhost`, a loopback IP, a Unix socket, or a
+  host name without dots such as Render's internal `dpg-…-a`) → plain TCP.
+* Anything else → TLS. `sslmode=require`, `prefer`, `verify-ca` and `verify-full` are all
+  accepted; `channel_binding=require` (Neon) works too.
+
+Schema (created automatically):
+
+```sql
+CREATE TABLE IF NOT EXISTS accounts (
+    token TEXT PRIMARY KEY,
+    name_key TEXT UNIQUE NOT NULL,   -- lower-case nickname
+    data JSONB NOT NULL,             -- profile and statistics
+    trophies INT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+## Deploying on Render (free)
+
+1. Create a free Postgres database somewhere durable (see below) and copy its connection
+   string.
+2. In Render: **New → Blueprint**, pick this repository. `render.yaml` creates one free
+   Docker web service with the health check on `/healthz`. Fill in `DATABASE_URL`,
+   `STORE_URL` and `CONTACT_EMAIL` when asked (they are secrets/values kept in Render, not
+   in git).
+   Without a Blueprint: **New → Web Service**, runtime *Docker*, plan *Free*, health check
+   path `/healthz`, and the same environment variables.
+3. The game connects to `wss://<service>.onrender.com/ws` (Render terminates TLS).
+
+The Dockerfile builds only `escova-server` (so none of the game's audio/graphics system
+libraries are needed) and runs it as a non-root user on `debian:stable-slim`. It uses
+`cargo build --locked`, so commit an up-to-date `Cargo.lock`.
+
+### Where to get a free, durable Postgres
+
+The container's disk is wiped on every restart and deploy, so production needs
+`DATABASE_URL`. Free options (check their current terms, they change):
+
+* **Neon** (recommended): free tier with a small always-free database. The compute sleeps
+  when idle and wakes on the next connection in about a second; the server reconnects by
+  itself. Use the connection string as given (`…?sslmode=require&channel_binding=require`).
+  Pick the region closest to your Render region (e.g. AWS us-east for Render Virginia).
+* **Supabase**: free Postgres; use the direct or session-pooler connection string. Free
+  projects are paused after a period without activity and must be resumed from the
+  dashboard.
+* **Render Postgres**: works with the internal URL (no TLS needed inside Render), but free
+  Render databases expire after a limited time, so it is not durable.
+
+The database is tiny: one row per player (a few hundred bytes).
+
+### The free instance sleeps — and that is fine
+
+Render stops a free web service after about 15 minutes without traffic and starts it again
+on the next request, which takes about a minute. This server is built for that:
+
+* it starts in milliseconds once the container runs (accounts are loaded in one query);
+* on SIGTERM it closes the sockets (close code 1012, "server restarting") and saves every
+  pending change before exiting;
+* nothing is lost while it sleeps, because the accounts live in Postgres.
+
+The first player after a quiet period therefore waits about a minute; the game client shows
+a "waking the server" state while it retries. **Do not add keep-alive tricks** (self-pings,
+cron pings, uptime monitors): they break the free-tier rules and are not needed.
+
+## Operations
+
+* **Logs**: Render's log tab. Logins, matches and errors are logged at `info`; account
+  tokens and IP addresses are never logged.
+* **Deleting an account** (privacy requests):
+  `DELETE FROM accounts WHERE name_key = lower('Nickname');` then restart the service
+  (*Manual Deploy → Restart*): the running server keeps its in-memory copy until restart.
+* **Backup**: `pg_dump "$DATABASE_URL" -t accounts > backup.sql`.
+* **Capacity**: 2000 connections in total, 8 per client IP, 30 new accounts per IP per
+  hour. Memory use is small (tens of MB for thousands of accounts), well inside the 512 MB
+  of the free plan.
+* **Client IP** (for the per-IP limits): proxies *append* to `X-Forwarded-For`, so its
+  left entries are whatever the client sent and cannot be trusted. The server starts from
+  the TCP peer and walks the header from the right while the current hop is one of our
+  proxies: internal addresses (loopback, private, link-local, `100.64.0.0/10`), one hop of
+  Cloudflare's published ranges, and `TRUSTED_PROXIES`. The first other address is the
+  client; without a usable header the peer address is used. On Render a request crosses
+  Cloudflare and then Render's load balancer, so the header reads
+  `<forged…>, <client>, <Cloudflare edge>` and the peer is an internal address: the
+  right-most entry itself is a Cloudflare edge shared by many players, which is why that
+  one hop is skipped. A client connecting straight to a public port cannot use the header
+  at all. If Cloudflare ever adds ranges (<https://www.cloudflare.com/ips/>), list them in
+  `TRUSTED_PROXIES` until the built-in list is updated (`crates/server/src/proxy.rs`).
+
+## Protocol behaviour (for client authors)
+
+The messages are defined in `crates/core/src/protocol.rs`. Where the types leave room
+for interpretation, the server behaves as follows.
+
+**Session**
+* The first message must be `Hello` within 10 s. Before it, everything except `Ping`
+  gets `Error{NotLogged}`. A wrong `version` gets `Error{Version}` and the socket closes.
+  A second `Hello` on the same socket is ignored.
+* A missing, malformed or unknown `token` creates a new account; store the token from
+  `Welcome`. The `name` in `Hello` is only used for new accounts (sanitized; if taken,
+  digits are appended; if invalid, `Player1234`). `country` and `look` are updated on every
+  `Hello` (an empty country clears it). Names change only through `SetProfile`
+  (`Me`, or `Error{BadName}`/`Error{NameTaken}`; changing the case of your own name is
+  allowed).
+* One live socket per account: a new `Hello` with the same token sends `Error{Replaced}`
+  to the old socket and closes it. After `Welcome`, the new socket also receives the
+  current situation: `Resume` when in a match, `Room` when in a room lobby, `Queued` when
+  queued.
+* Rate limit: 10 messages/s, burst 30. Excess messages are dropped with
+  `Error{RateLimited}` (at most one per second). Frames over `MAX_FRAME` bytes, invalid
+  JSON and binary frames are ignored; more than 50 bad frames in a minute closes the
+  socket. The server sends a WebSocket ping every 25 s and drops sockets silent for 70 s
+  (standard WebSocket clients answer pings automatically).
+* `Online{count}` is broadcast every 30 s, only when the number changed.
+
+**Queues**
+* `Queue{mode}` → `Queued{mode}` (again `Queued` if already in that queue; `Error{Busy}`
+  when in another queue, a room or a match). `CancelQueue` always answers `QueueLeft`.
+* Ranked pairs two players whose trophy difference is at most 100 + 25 × seconds waited
+  (the longer wait of the two). After 15 s alone the opponent is a bot. Duo starts with 4
+  humans, or after 15 s with bots in the missing seats; seats (and so teams 0+2 / 1+3)
+  are random. Bots always have `SeatInfo.bot = true`.
+* Ranked and Duo use the default rules: target 21, sevens on, 3 cards per hand.
+
+**Matches**
+* `MatchStart` first, then the engine events as `Game{ev}` (own cards only in `Deal`).
+* `Clock{player, ms}` is sent whenever a human's turn begins (also for a disconnected
+  player), after the events of that batch, with `ms` = 20000. The server's deadline is
+  that plus an animation grace computed from the batch, so start the countdown once the
+  batch is animated. On expiry the server plays for the player (`Play.auto = true`). Bots
+  move after the grace plus 0.9–1.8 s and have no clock.
+* A wrong or illegal `Play` gets `Error{BadMove}` and changes nothing. `Play`, `Chat`
+  and `Forfeit` outside a match get `Error{NotInMatch}`.
+* After `RoundEnd`, send `Ready`; the next round starts when every connected human is
+  ready or after 12 s. **Do not send `Ready` after the final round** (the `RoundEnd` that
+  is followed by `GameEnd` in the same batch): in a room lobby `Ready` is a rematch vote.
+* `GameEnd` is followed at once by `MatchOver{result}` and `Me` (and, after a friendly
+  match, `Room`). These do not wait for the client's animations; queue them behind the
+  pending `Game` events. `trophy_delta` is the real change after the league floor, so a
+  loss at the floor reports 0.
+* Statistics (wins, losses, streaks, escovas) count in every kind of match; trophies only
+  in Ranked. Matches against a bot are worth half the trophies.
+* `Chat{id}`: a quick-chat phrase (index into the client's phrase list), ids 0–15, at most
+  one per 1.5 s (extra ones are dropped silently), relayed as `Chat{seat, id}` to the other
+  humans only (no echo).
+* Disconnecting keeps the seat: the others get `Seats` with `connected = false`, the
+  player's clock keeps running and expiries are auto-played. Reconnecting (`Hello` with
+  the token) yields `Welcome` + `Resume{snap, clock}` and the others get `Seats` again.
+* Abandonment (60 s away): in **Ranked**, a human who stays disconnected for 60 s while the
+  opponent is connected, or in a match against a bot, loses by forfeit exactly as with
+  `Forfeit` (trophies, loss, streak reset); the opponent gets `MatchOver{forfeit: true}`
+  at once. If *both* humans of a ranked match are gone for 60 s, and in Duo/Friendly when
+  every human is gone for 60 s, the match ends with no result at all.
+* A match that ends while a player is disconnected (an abandonment forfeit, or a match
+  finished by auto-plays) is reported at that player's next login, right after `Welcome`:
+  `MatchOver{result}` then `Me`. Only the latest such result is kept, in memory, for 24 h
+  (the statistics themselves are saved at once).
+* `Forfeit`: in Ranked the forfeiter loses at once and both players get
+  `MatchOver{forfeit: true}`. In Duo/Friendly a bot (Hard) takes the seat (others get
+  `Seats` with that seat's `bot = true`, same name); the forfeiter gets
+  `MatchOver{forfeit: true}` with the scores so far and a loss, then `Me` (and `RoomLeft`
+  for a friendly match). The match goes on and the others later get a normal `MatchOver`.
+
+**Private rooms**
+* `CreateRoom{cfg}`: the config is sanitized (2 or 4 players, hand size 3 or 9/10 with 4
+  players, target 1–99); the creator is host in seat 0. Every change is broadcast as
+  `Room{room}` with `you` set per recipient.
+* `JoinRoom{code}`: the code is upper-cased and trimmed. Takes the first empty seat, else
+  replaces a bot; `RoomFull` only when every seat is human. Errors: `RoomNotFound`
+  (also for malformed codes), `RoomPlaying`, `Busy`.
+* `RoomAddBot` / `RoomStart` are host-only (`NotHost`); outside a room they answer
+  `RoomNotFound`, during the room's match `RoomPlaying`, and `RoomAddBot` on a full room
+  `RoomFull`. `RoomStart` fills empty seats with Hard bots.
+* `LeaveRoom` → `RoomLeft` (also when not in a room). During the room's match it is a
+  forfeit. The host passes to the next human; a room without humans is deleted.
+* After a friendly match the room returns to the lobby (same seats, bots kept, players who
+  left or are disconnected removed) and everybody gets `Room`. In the lobby, `Ready` is a
+  rematch vote: when every human has sent it, the match starts as with `RoomStart`. Votes
+  reset whenever someone joins or leaves.
+
+**Leaderboard and profiles**
+* `Leaderboard{scope}` lists players with at least one ranked match, by trophies, then
+  wins, then name. `rows` is the top 100; `me` is the requester's row with its real
+  position whenever they are ranked in that scope (also when inside the top 100), `None`
+  otherwise; `total` counts the ranked players in the scope. Country codes are normalized
+  (`"br"` → `"BR"`) and echoed back in `scope`.
+* `GetProfile{name}` is case-insensitive. Unknown names answer `Error{BadName}` (the
+  protocol has no "not found" code). Bots are not accounts, so their names are unknown.
+* `GET /api/leaderboard[?country=BR]` returns `{"country", "total", "rows"}` (top 100).
+
+**Bot looks** (so the client can render them): `avatar` 0–39, `frame` 0–3 (mostly 0),
+`card_back` 0–13, `level` within ±3 of the human's level.
+
+## Tests
+
+```bash
+cargo test -p escova-server
+# also against a real Postgres (use a disposable database; the tests work in their own
+# schemas and drop them):
+TEST_DATABASE_URL="postgres://postgres@localhost:5432/escova_test?sslmode=disable" cargo test -p escova-server
+```
+
+The integration tests start real servers on `127.0.0.1:0` with short timings and play
+complete matches over WebSockets: ranked between two humans (trophies and persistence
+across a restart), ranked against a bot, Duo with three bots, private rooms (lobby,
+host transfer, rematch, forfeit), disconnect and resume, abandoned matches (ranked
+rage-quit against a human and against a bot, both humans gone), forfeits and quick chat,
+leaderboards and profiles, abusive input and the per-IP cap behind forged
+`X-Forwarded-For` headers.

@@ -1,0 +1,10 @@
+Neapolitan playing cards (traditional pattern).
+Artwork by Trocche100 (it.wikipedia), released into the public domain.
+Source: Wikimedia Commons, Category:Naples deck
+  https://commons.wikimedia.org/wiki/Category:Naples_deck
+  Faces: files "01 Asso di denari.jpg" ... "40 Dieci di Bastoni.jpg"
+  Back:  "Carte Napoletane retro.jpg"
+Images were scaled to 1000 px height and centered on a 640x1000 canvas.
+
+File names: <suit>_<rank>.jpg with suit in coins (denari), cups (coppe),
+swords (spade), clubs (bastoni) and rank 01..10 (08 Jack/Fante, 09 Knight/Cavallo, 10 King/Re).

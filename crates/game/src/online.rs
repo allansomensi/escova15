@@ -1,0 +1,424 @@
+//! Online session: connection lifecycle (including waking the free server), login,
+//! matchmaking, rooms, leaderboards and the stream of match messages.
+
+use std::collections::{HashMap, VecDeque};
+
+use escova_core::engine::MatchConfig;
+use escova_core::protocol::*;
+
+use crate::net::{server_url, Net, NetEvent};
+use crate::save::Save;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// Not connected and not trying.
+    Offline,
+    /// Opening the connection (`waking` once it takes long: the server was asleep).
+    Connecting,
+    /// Connected, waiting for Welcome.
+    LoggingIn,
+    Online,
+    /// Last attempt failed.
+    Failed,
+}
+
+/// Messages for the match scene.
+#[derive(Clone, Debug)]
+pub enum MatchMsg {
+    Start { kind: MatchKind, cfg: MatchConfig, seat: usize, seats: Vec<SeatInfo> },
+    Resume { kind: MatchKind, cfg: MatchConfig, seat: usize, seats: Vec<SeatInfo>, snap: Box<escova_core::engine::Snapshot>, clock: Option<Clock> },
+    Game(escova_core::engine::Event),
+    Clock(usize, u32),
+    Chat(usize, u16),
+    Seats(Vec<SeatInfo>),
+    Over(MatchResult),
+}
+
+/// Something the player asked for that needs the connection.
+#[derive(Clone, Debug)]
+enum Pending {
+    Queue(QueueMode),
+    CreateRoom(MatchConfig),
+    JoinRoom(String),
+}
+
+pub struct Online {
+    net: Option<Net>,
+    pub status: Status,
+    /// Seconds spent in the current connection attempt.
+    pub connecting_for: f32,
+    /// Last failure reason (technical).
+    pub error: Option<String>,
+    pub me: Option<PublicProfile>,
+    pub players_online: u32,
+    pub queued: Option<QueueMode>,
+    pub queued_for: f32,
+    pub room: Option<RoomInfo>,
+    pub in_match: bool,
+    pub inbox: VecDeque<MatchMsg>,
+    pub boards: HashMap<Scope, (Vec<RankRow>, Option<RankRow>, u32, f64)>,
+    pub profiles: HashMap<String, PublicProfile>,
+    /// Errors for the UI to show (consumed by scenes).
+    pub errors: VecDeque<ErrorCode>,
+    pending: Option<Pending>,
+    retry_in: f32,
+    fails: u32,
+    /// Keep the connection while something needs it; disconnect after a while idle.
+    idle: f32,
+    ping_t: f32,
+    pub rtt_ms: Option<u32>,
+    time: f64,
+    /// The server replaced this session (same account elsewhere).
+    pub replaced: bool,
+    pub version_mismatch: bool,
+}
+
+/// Disconnect after this long without online activity (lets the free server sleep).
+const IDLE_DISCONNECT: f32 = 180.0;
+
+impl Online {
+    pub fn new() -> Online {
+        Online {
+            net: None,
+            status: Status::Offline,
+            connecting_for: 0.0,
+            error: None,
+            me: None,
+            players_online: 0,
+            queued: None,
+            queued_for: 0.0,
+            room: None,
+            in_match: false,
+            inbox: VecDeque::new(),
+            boards: HashMap::new(),
+            profiles: HashMap::new(),
+            errors: VecDeque::new(),
+            pending: None,
+            retry_in: 0.0,
+            fails: 0,
+            idle: 0.0,
+            ping_t: 0.0,
+            rtt_ms: None,
+            time: 0.0,
+            replaced: false,
+            version_mismatch: false,
+        }
+    }
+
+    pub fn is_online(&self) -> bool {
+        self.status == Status::Online
+    }
+
+    /// Whether the connection attempt is slow enough to show "waking the server".
+    pub fn waking(&self) -> bool {
+        matches!(self.status, Status::Connecting | Status::LoggingIn) && self.connecting_for > 3.5
+    }
+
+    /// Starts connecting if needed (call when the player opens something online).
+    pub fn ensure(&mut self, save: &Save) {
+        self.idle = 0.0;
+        self.replaced = false;
+        if self.net.is_none() {
+            self.open(save);
+        }
+    }
+
+    fn open(&mut self, save: &Save) {
+        let url = server_url(&save.settings.server);
+        self.net = Some(Net::connect(url));
+        self.status = Status::Connecting;
+        self.connecting_for = 0.0;
+        self.error = None;
+    }
+
+    pub fn disconnect(&mut self) {
+        self.net = None;
+        self.status = Status::Offline;
+        self.queued = None;
+        self.room = None;
+        self.pending = None;
+    }
+
+    pub fn send(&mut self, m: ClientMsg) {
+        if let Some(n) = &self.net {
+            n.send(m);
+        }
+    }
+
+    // ───────────── actions ─────────────
+
+    pub fn queue(&mut self, save: &Save, mode: QueueMode) {
+        self.ensure(save);
+        if self.is_online() {
+            self.send(ClientMsg::Queue { mode });
+            self.queued = Some(mode);
+            self.queued_for = 0.0;
+        } else {
+            self.pending = Some(Pending::Queue(mode));
+            self.queued = Some(mode);
+            self.queued_for = 0.0;
+        }
+    }
+
+    pub fn cancel_queue(&mut self) {
+        if self.queued.is_some() {
+            if self.is_online() {
+                self.send(ClientMsg::CancelQueue);
+            }
+            self.queued = None;
+            self.pending = None;
+        }
+    }
+
+    pub fn create_room(&mut self, save: &Save, cfg: MatchConfig) {
+        self.ensure(save);
+        if self.is_online() {
+            self.send(ClientMsg::CreateRoom { cfg });
+        } else {
+            self.pending = Some(Pending::CreateRoom(cfg));
+        }
+    }
+
+    pub fn join_room(&mut self, save: &Save, code: String) {
+        self.ensure(save);
+        if self.is_online() {
+            self.send(ClientMsg::JoinRoom { code });
+        } else {
+            self.pending = Some(Pending::JoinRoom(code));
+        }
+    }
+
+    pub fn leave_room(&mut self) {
+        if self.room.take().is_some() {
+            self.send(ClientMsg::LeaveRoom);
+        }
+        if matches!(self.pending, Some(Pending::CreateRoom(_)) | Some(Pending::JoinRoom(_))) {
+            self.pending = None;
+        }
+    }
+
+    pub fn request_board(&mut self, save: &Save, scope: Scope) {
+        self.ensure(save);
+        let fresh = self.boards.get(&scope).is_some_and(|b| self.time - b.3 < 30.0);
+        if self.is_online() && !fresh {
+            self.send(ClientMsg::Leaderboard { scope: scope.clone() });
+            // mark as requested so we don't spam
+            let e = self.boards.entry(scope).or_insert((vec![], None, 0, 0.0));
+            e.3 = self.time;
+        }
+    }
+
+    pub fn request_profile(&mut self, name: &str) {
+        if self.is_online() && !self.profiles.contains_key(name) {
+            self.send(ClientMsg::GetProfile { name: name.to_string() });
+        }
+    }
+
+    /// Sends the current name/country/look to the server.
+    pub fn push_profile(&mut self, save: &Save) {
+        if self.is_online() {
+            self.send(ClientMsg::SetProfile { name: save.profile.name.clone(), country: save.profile.country.clone(), look: save.look() });
+        }
+    }
+
+    pub fn cancel_pending(&mut self) {
+        self.pending = None;
+        self.queued = None;
+    }
+
+    pub fn has_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    // ───────────── per frame ─────────────
+
+    /// Processes network events. `busy` = the UI is showing something online (keeps the
+    /// connection alive).
+    pub fn update(&mut self, dt: f32, save: &mut Save, busy: bool) {
+        self.time += dt as f64;
+        if matches!(self.status, Status::Connecting | Status::LoggingIn) {
+            self.connecting_for += dt;
+        }
+        if self.queued.is_some() {
+            self.queued_for += dt;
+        }
+        let needed = busy || self.queued.is_some() || self.room.is_some() || self.in_match || self.pending.is_some();
+        if needed {
+            self.idle = 0.0;
+        } else {
+            self.idle += dt;
+        }
+        // retry after failures while something needs the connection
+        if self.net.is_none() && self.status == Status::Failed && (self.pending.is_some() || self.in_match) {
+            self.retry_in -= dt;
+            if self.retry_in <= 0.0 {
+                self.open(save);
+            }
+        }
+        if self.net.is_some() && self.idle > IDLE_DISCONNECT && self.is_online() {
+            self.disconnect();
+            return;
+        }
+        let mut events = vec![];
+        if let Some(n) = &self.net {
+            while let Ok(e) = n.rx.try_recv() {
+                events.push(e);
+            }
+        }
+        for e in events {
+            match e {
+                NetEvent::Connected => {
+                    self.status = Status::LoggingIn;
+                    let p = &save.profile;
+                    let hello = ClientMsg::Hello {
+                        version: PROTOCOL_VERSION,
+                        token: save.online.token.clone(),
+                        name: p.name.clone(),
+                        country: p.country.clone(),
+                        look: save.look(),
+                    };
+                    self.send(hello);
+                }
+                NetEvent::Msg(m) => self.handle(m, save),
+                NetEvent::Closed(reason) => {
+                    self.net = None;
+                    let was_online = self.status == Status::Online;
+                    self.status = if self.replaced || self.version_mismatch { Status::Offline } else { Status::Failed };
+                    self.error = Some(reason);
+                    self.fails += 1;
+                    self.retry_in = if was_online { 1.0 } else { (2.0 * self.fails as f32).min(10.0) };
+                    // queues and rooms do not survive a reconnect
+                    if self.queued.is_some() && self.pending.is_none() {
+                        self.pending = self.queued.map(Pending::Queue);
+                    }
+                    self.room = None;
+                    if self.replaced || self.version_mismatch {
+                        self.pending = None;
+                        self.queued = None;
+                    }
+                    break;
+                }
+            }
+        }
+        if self.is_online() {
+            self.ping_t += dt;
+            if self.ping_t > 10.0 {
+                self.ping_t = 0.0;
+                let stamp = (self.time * 1000.0) as u64;
+                self.send(ClientMsg::Ping { stamp });
+            }
+        }
+    }
+
+    fn handle(&mut self, m: ServerMsg, save: &mut Save) {
+        match m {
+            ServerMsg::Welcome { token, me, online } => {
+                self.status = Status::Online;
+                self.fails = 0;
+                self.players_online = online;
+                save.online.token = Some(token);
+                save.online.registered = true;
+                self.apply_me(me, save);
+                if let Some(p) = self.pending.take() {
+                    match p {
+                        Pending::Queue(mode) => {
+                            self.send(ClientMsg::Queue { mode });
+                            self.queued = Some(mode);
+                        }
+                        Pending::CreateRoom(cfg) => self.send(ClientMsg::CreateRoom { cfg }),
+                        Pending::JoinRoom(code) => self.send(ClientMsg::JoinRoom { code }),
+                    }
+                }
+            }
+            ServerMsg::Error { code } => {
+                match code {
+                    ErrorCode::Replaced => {
+                        self.replaced = true;
+                        self.in_match = false;
+                    }
+                    ErrorCode::Version => self.version_mismatch = true,
+                    ErrorCode::Busy => {}
+                    _ => {}
+                }
+                if matches!(code, ErrorCode::RoomNotFound | ErrorCode::RoomFull | ErrorCode::RoomPlaying) {
+                    self.pending = None;
+                }
+                self.errors.push_back(code);
+            }
+            ServerMsg::Online { count } => self.players_online = count,
+            ServerMsg::Me { me } => self.apply_me(me, save),
+            ServerMsg::Queued { mode } => self.queued = Some(mode),
+            ServerMsg::QueueLeft => self.queued = None,
+            ServerMsg::Room { room } => self.room = Some(room),
+            ServerMsg::RoomLeft => self.room = None,
+            ServerMsg::MatchStart { kind, cfg, seat, seats } => {
+                self.queued = None;
+                self.in_match = true;
+                self.inbox.clear();
+                self.inbox.push_back(MatchMsg::Start { kind, cfg, seat, seats });
+            }
+            ServerMsg::Resume { kind, cfg, seat, seats, snap, clock } => {
+                self.queued = None;
+                self.in_match = true;
+                self.inbox.push_back(MatchMsg::Resume { kind, cfg, seat, seats, snap: Box::new(snap), clock });
+            }
+            ServerMsg::Game { ev } => self.inbox.push_back(MatchMsg::Game(ev)),
+            ServerMsg::Clock { player, ms } => self.inbox.push_back(MatchMsg::Clock(player, ms)),
+            ServerMsg::Chat { seat, id } => self.inbox.push_back(MatchMsg::Chat(seat, id)),
+            ServerMsg::Seats { seats } => self.inbox.push_back(MatchMsg::Seats(seats)),
+            ServerMsg::MatchOver { result } => {
+                self.in_match = false;
+                self.inbox.push_back(MatchMsg::Over(result));
+            }
+            ServerMsg::Leaderboard { scope, rows, me, total } => {
+                self.boards.insert(scope, (rows, me, total, self.time));
+            }
+            ServerMsg::Profile { profile } => {
+                self.profiles.insert(profile.name.clone(), profile);
+            }
+            ServerMsg::Pong { stamp } => {
+                let now = (self.time * 1000.0) as u64;
+                self.rtt_ms = Some(now.saturating_sub(stamp) as u32);
+            }
+        }
+    }
+
+    fn apply_me(&mut self, me: PublicProfile, save: &mut Save) {
+        save.online.name = me.name.clone();
+        save.online.trophies = me.trophies;
+        save.online.best_trophies = save.online.best_trophies.max(me.best_trophies);
+        save.online.wins = me.wins;
+        save.online.losses = me.losses;
+        if !me.name.is_empty() && me.name != save.profile.name {
+            // the server may have adjusted the name (taken / sanitized)
+            save.profile.name = me.name.clone();
+        }
+        self.me = Some(me);
+    }
+
+    pub fn take_error(&mut self) -> Option<ErrorCode> {
+        self.errors.pop_front()
+    }
+}
+
+/// Text for a server error code.
+pub fn error_text(code: ErrorCode) -> &'static str {
+    use crate::i18n::tr;
+    match code {
+        ErrorCode::Version => tr("err_version"),
+        ErrorCode::NotLogged => tr("err_generic"),
+        ErrorCode::BadName => tr("err_bad_name"),
+        ErrorCode::NameTaken => tr("err_name_taken"),
+        ErrorCode::RoomNotFound => tr("err_room_not_found"),
+        ErrorCode::RoomFull => tr("err_room_full"),
+        ErrorCode::RoomPlaying => tr("err_room_playing"),
+        ErrorCode::NotHost => tr("err_not_host"),
+        ErrorCode::BadMove => tr("err_bad_move"),
+        ErrorCode::NotInMatch => tr("err_generic"),
+        ErrorCode::Busy => tr("err_busy"),
+        ErrorCode::RateLimited => tr("err_rate"),
+        ErrorCode::Replaced => tr("err_replaced"),
+        ErrorCode::ServerFull => tr("err_server_full"),
+        ErrorCode::Internal => tr("err_generic"),
+    }
+}

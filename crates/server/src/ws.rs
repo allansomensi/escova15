@@ -1,0 +1,214 @@
+//! WebSocket connections: admission (IP caps, see [`crate::proxy`]), the Hello deadline, rate limiting,
+//! keep-alive pings and the outbound writer task.
+
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::body::Bytes;
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, State};
+use axum::http::HeaderMap;
+use axum::response::Response;
+use escova_core::protocol::{ClientMsg, ErrorCode, MAX_FRAME};
+use futures_util::stream::SplitSink;
+use futures_util::{SinkExt, StreamExt};
+use tokio::sync::{Notify, mpsc};
+
+use crate::Shared;
+use crate::proxy::client_ip;
+use crate::state::{Flow, encode, error};
+
+/// Messages above this size make the WebSocket layer drop the connection; frames between
+/// `MAX_FRAME` and this are read and ignored (they count as abuse).
+const MAX_MESSAGE: usize = 16 * 1024;
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Invalid, oversized or rate-limited frames tolerated per minute before closing.
+const ABUSE_PER_MIN: u32 = 50;
+
+pub async fn ws_route(
+    State(app): State<Arc<Shared>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let ip = client_ip(&headers, peer, &app.cfg.trusted_proxies);
+    ws.read_buffer_size(4 * 1024)
+        .write_buffer_size(0)
+        .max_write_buffer_size(256 * 1024)
+        .max_message_size(MAX_MESSAGE)
+        .max_frame_size(MAX_MESSAGE)
+        .on_failed_upgrade(|e| tracing::debug!("websocket upgrade failed: {e}"))
+        .on_upgrade(move |socket| run(app, socket, ip))
+}
+
+/// Token bucket rate limiter.
+struct Bucket {
+    rate: f32,
+    burst: f32,
+    tokens: f32,
+    at: Instant,
+}
+
+impl Bucket {
+    fn new(rate: f32, burst: f32) -> Bucket {
+        Bucket {
+            rate,
+            burst,
+            tokens: burst,
+            at: Instant::now(),
+        }
+    }
+
+    fn take(&mut self) -> bool {
+        let now = Instant::now();
+        self.tokens =
+            (self.tokens + now.duration_since(self.at).as_secs_f32() * self.rate).min(self.burst);
+        self.at = now;
+        if self.tokens >= 1.0 {
+            self.tokens -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+struct Abuse {
+    since: Instant,
+    count: u32,
+}
+
+impl Abuse {
+    /// Records one bad frame; true when the connection should be closed.
+    fn hit(&mut self) -> bool {
+        if self.since.elapsed() >= Duration::from_secs(60) {
+            self.since = Instant::now();
+            self.count = 0;
+        }
+        self.count += 1;
+        self.count > ABUSE_PER_MIN
+    }
+}
+
+async fn writer(mut sink: SplitSink<WebSocket, Message>, mut rx: mpsc::Receiver<Message>) {
+    while let Some(m) = rx.recv().await {
+        let close = matches!(m, Message::Close(_));
+        match tokio::time::timeout(WRITE_TIMEOUT, sink.send(m)).await {
+            Ok(Ok(())) if !close => {}
+            _ => return,
+        }
+    }
+    let bye = Message::Close(Some(CloseFrame {
+        code: 1000,
+        reason: "".into(),
+    }));
+    let _ = tokio::time::timeout(Duration::from_secs(2), sink.send(bye)).await;
+}
+
+async fn run(app: Arc<Shared>, socket: WebSocket, ip: IpAddr) {
+    let cfg = app.cfg.clone();
+    let (sink, mut stream) = socket.split();
+    let (tx, rx) = mpsc::channel::<Message>(cfg.out_buffer.max(1));
+    let writer = tokio::spawn(writer(sink, rx));
+    let kill = Arc::new(Notify::new());
+    let registered = app.lock().register(ip, tx.clone(), kill.clone());
+    let cid = match registered {
+        Ok(cid) => cid,
+        Err(code) => {
+            tracing::debug!(?code, "connection refused");
+            let _ = tx.try_send(encode(&error(code)));
+            drop(tx);
+            let _ = tokio::time::timeout(Duration::from_secs(5), writer).await;
+            return;
+        }
+    };
+    tracing::debug!(cid, "connected");
+
+    let mut bucket = Bucket::new(cfg.msg_rate, cfg.msg_burst);
+    let mut abuse = Abuse {
+        since: Instant::now(),
+        count: 0,
+    };
+    let mut rate_notice: Option<Instant> = None;
+    let mut logged = false;
+    let hello_deadline = tokio::time::Instant::now() + cfg.hello_timeout;
+    let mut last_rx = Instant::now();
+    let mut ping = tokio::time::interval_at(
+        tokio::time::Instant::now() + cfg.ping_interval,
+        cfg.ping_interval,
+    );
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+    loop {
+        tokio::select! {
+            _ = kill.notified() => break,
+            _ = tokio::time::sleep_until(hello_deadline), if !logged => {
+                tracing::debug!(cid, "no Hello in time");
+                break;
+            }
+            _ = ping.tick() => {
+                if last_rx.elapsed() >= cfg.idle_timeout {
+                    tracing::debug!(cid, "silent for too long");
+                    break;
+                }
+                if tx.try_send(Message::Ping(Bytes::new())).is_err() {
+                    break;
+                }
+            }
+            frame = stream.next() => {
+                let Some(Ok(frame)) = frame else { break };
+                last_rx = Instant::now();
+                let bad = match frame {
+                    Message::Text(text) => {
+                        if text.len() > MAX_FRAME {
+                            true
+                        } else if !bucket.take() {
+                            if rate_notice.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+                                rate_notice = Some(Instant::now());
+                                let _ = tx.try_send(encode(&error(ErrorCode::RateLimited)));
+                            }
+                            true
+                        } else {
+                            match serde_json::from_str::<ClientMsg>(text.as_str()) {
+                                Ok(msg) => {
+                                    match app.lock().handle(cid, msg) {
+                                        Flow::Close => break,
+                                        Flow::LoggedIn => logged = true,
+                                        Flow::Continue => {}
+                                    }
+                                    false
+                                }
+                                Err(_) => true,
+                            }
+                        }
+                    }
+                    Message::Binary(_) => true,
+                    Message::Close(_) => break,
+                    Message::Ping(_) | Message::Pong(_) => false,
+                };
+                if bad && abuse.hit() {
+                    tracing::debug!(cid, "too many bad frames");
+                    break;
+                }
+            }
+        }
+    }
+
+    app.lock().disconnect(cid);
+    tracing::debug!(cid, "disconnected");
+    drop(tx);
+    let _ = tokio::time::timeout(Duration::from_secs(5), writer).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bucket_limits_bursts() {
+        let mut b = Bucket::new(10.0, 30.0);
+        let passed = (0..100).filter(|_| b.take()).count();
+        assert!((30..=31).contains(&passed), "{passed}");
+    }
+}

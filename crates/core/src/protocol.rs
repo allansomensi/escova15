@@ -158,7 +158,8 @@ pub enum ClientMsg {
     RoomStart,
     LeaveRoom,
     Play { card: Card, take: Vec<Card> },
-    Emote { id: u16 },
+    /// Quick-chat phrase (index into the client's phrase list).
+    Chat { id: u16 },
     /// Ready for the next round, or for a rematch in a friendly room.
     Ready,
     /// Leave the current match (counts as a loss in ranked).
@@ -186,7 +187,7 @@ pub enum ServerMsg {
     Game { ev: Event },
     /// Move timer: whose turn it is and how many ms are left.
     Clock { player: usize, ms: u32 },
-    Emote { seat: usize, id: u16 },
+    Chat { seat: usize, id: u16 },
     /// Seat changes (connection lost/back, bot took over).
     Seats { seats: Vec<SeatInfo> },
     MatchOver { result: MatchResult },

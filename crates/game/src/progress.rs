@@ -1,0 +1,587 @@
+//! Economy and progression rules: coins, levels, daily challenges, achievements, Journey
+//! stars and milestones, league rewards and the shop. No randomness decides what a player
+//! gets: every reward is known in advance.
+
+use escova_core::ai::Level;
+use escova_core::card::Rng;
+
+use crate::data::*;
+use crate::save::{MatchRecord, Quest, Save};
+
+pub fn now() -> u64 {
+    escova_core::protocol::now_secs()
+}
+
+pub fn day_of(t: u64) -> u64 {
+    t / 86400
+}
+
+/// Seconds until the next daily reset (00:00 UTC).
+pub fn secs_to_reset(t: u64) -> i64 {
+    (86400 - (t % 86400)) as i64
+}
+
+// ───────────────────────── rewards ─────────────────────────
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reward {
+    Coins(i64),
+    Xp(u32),
+    /// An item; `dup` = coins given instead because it was already owned.
+    Item { item: Item, dup: i64 },
+}
+
+/// Everything a finished match gives.
+#[derive(Clone, Debug, Default)]
+pub struct MatchRewards {
+    pub coins: i64,
+    pub xp: u32,
+    pub stars_before: u8,
+    pub stars_after: u8,
+    /// Which Journey objectives were met (win, escovas, margin).
+    pub objectives: [bool; 3],
+    pub first_clear: bool,
+    pub levels: Vec<u32>,
+    /// Coins granted by the levels reached.
+    pub level_coins: i64,
+    pub xp_before: (u32, u32),
+    pub level_before: u32,
+    pub unlocked: Vec<Item>,
+    pub venue_unlocked: Option<u8>,
+    pub quests_done: Vec<usize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Tutorial,
+    Practice(Level),
+    Journey(usize),
+    Ranked,
+    Duo,
+    Friendly,
+    /// Offline 2v2 against bots.
+    Team(Level),
+}
+
+impl Mode {
+    pub fn key(self) -> &'static str {
+        match self {
+            Mode::Tutorial => "tutorial",
+            Mode::Practice(_) | Mode::Team(_) => "practice",
+            Mode::Journey(_) => "journey",
+            Mode::Ranked => "ranked",
+            Mode::Duo => "duo",
+            Mode::Friendly => "friendly",
+        }
+    }
+
+    pub fn online(self) -> bool {
+        matches!(self, Mode::Ranked | Mode::Duo | Mode::Friendly)
+    }
+}
+
+/// What happened in a match, from the local player's point of view.
+#[derive(Clone, Debug, Default)]
+pub struct Outcome {
+    pub won: bool,
+    /// [my team, other team]
+    pub scores: [u32; 2],
+    pub escovas: u32,
+    pub settebello: u32,
+    pub sevens: u32,
+    pub coins: u32,
+    pub cards: u32,
+    pub best_round_escovas: u32,
+    /// Rounds in which my team took the primiera point.
+    pub primiera: u32,
+    pub opponent: String,
+    pub opp_country: Vec<String>,
+    pub trophies: i32,
+    pub forfeit: bool,
+    pub seconds: u64,
+    pub players: usize,
+}
+
+fn rng_for(s: &Save) -> Rng {
+    Rng::new(now() ^ (s.stats.matches as u64).wrapping_mul(0x9E37_79B9) ^ (s.coins as u64) << 20)
+}
+
+impl Save {
+    /// Adds (or removes, if negative) coins; earnings count for the statistics.
+    pub fn add_coins(&mut self, n: i64) {
+        self.coins = (self.coins + n).max(0);
+        if n > 0 {
+            self.stats.coins_earned += n;
+        }
+    }
+
+    pub fn xp_progress(&self) -> (u32, u32) {
+        (self.xp, xp_need(self.level))
+    }
+
+    /// Adds XP; returns the levels reached and the coins they granted.
+    pub fn add_xp(&mut self, n: u32) -> (Vec<u32>, i64) {
+        let mut out = vec![];
+        let mut coins = 0;
+        if self.level >= MAX_LEVEL {
+            return (out, 0);
+        }
+        self.xp += n;
+        while self.level < MAX_LEVEL && self.xp >= xp_need(self.level) {
+            self.xp -= xp_need(self.level);
+            self.level += 1;
+            out.push(self.level);
+            coins += level_reward(self.level);
+        }
+        if self.level >= MAX_LEVEL {
+            self.xp = 0;
+        }
+        self.add_coins(coins);
+        (out, coins)
+    }
+
+    // ───────────── shop ─────────────
+
+    /// Today's featured item: an unowned shop item at a discount.
+    pub fn featured(&self, t: u64) -> Option<(Item, i64)> {
+        let pool: Vec<Item> = Item::all().into_iter().filter(|i| i.price().is_some() && !self.owns(*i)).collect();
+        if pool.is_empty() {
+            return None;
+        }
+        let mut rng = Rng::new(day_of(t).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ self.profile.created.rotate_left(17));
+        let it = *rng.pick(&pool);
+        Some((it, it.price().map(|p| p * 3 / 4).unwrap_or(0)))
+    }
+
+    /// Price the player pays for `it` today (None = not for sale or already owned).
+    pub fn price_of(&self, it: Item, t: u64) -> Option<i64> {
+        if self.owns(it) {
+            return None;
+        }
+        match self.featured(t) {
+            Some((f, p)) if f == it => Some(p),
+            _ => it.price(),
+        }
+    }
+
+    /// Buys an item. Returns false if it is not for sale or the player cannot afford it.
+    pub fn buy(&mut self, it: Item, t: u64) -> bool {
+        let Some(p) = self.price_of(it, t) else { return false };
+        if self.coins < p {
+            return false;
+        }
+        self.coins -= p;
+        self.owned.insert(it);
+        self.stats.items_bought += 1;
+        true
+    }
+
+    // ───────────── daily challenges ─────────────
+
+    /// Rolls new daily challenges when the day changes.
+    pub fn refresh_daily(&mut self, t: u64) {
+        let d = day_of(t);
+        if self.daily.day == d && self.daily.quests.len() == 3 {
+            return;
+        }
+        let mut rng = Rng::new(d.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ self.profile.created);
+        self.daily.day = d;
+        self.daily.rerolls = 0;
+        self.daily.quests.clear();
+        let mut kinds: Vec<QuestKind> = QuestKind::ALL.to_vec();
+        rng.shuffle(&mut kinds);
+        for k in kinds.into_iter().take(3) {
+            let target = *rng.pick(k.targets());
+            self.daily.quests.push(Quest { kind: Some(k), target, progress: 0, claimed: false });
+        }
+    }
+
+    /// Replaces challenge `i` with another kind (one free replacement per day).
+    pub fn reroll_quest(&mut self, i: usize) -> bool {
+        if self.daily.rerolls >= 1 || i >= self.daily.quests.len() || self.daily.quests[i].claimed {
+            return false;
+        }
+        let mut rng = rng_for(self);
+        let used: Vec<QuestKind> = self.daily.quests.iter().filter_map(|q| q.kind).collect();
+        let pool: Vec<QuestKind> = QuestKind::ALL.iter().copied().filter(|k| !used.contains(k)).collect();
+        let k = *rng.pick(&pool);
+        let target = *rng.pick(k.targets());
+        self.daily.quests[i] = Quest { kind: Some(k), target, progress: 0, claimed: false };
+        self.daily.rerolls += 1;
+        true
+    }
+
+    pub fn quest_add(&mut self, kind: QuestKind, n: u32) -> Vec<usize> {
+        let mut done = vec![];
+        for (i, q) in self.daily.quests.iter_mut().enumerate() {
+            if q.kind == Some(kind) && !q.claimed && q.progress < q.target && n > 0 {
+                q.progress = (q.progress + n).min(q.target);
+                if q.progress >= q.target {
+                    done.push(i);
+                }
+            }
+        }
+        done
+    }
+
+    pub fn quests_claimable(&self) -> u32 {
+        self.daily.quests.iter().filter(|q| !q.claimed && q.progress >= q.target).count() as u32
+    }
+
+    pub fn claim_quest(&mut self, i: usize) -> Vec<Reward> {
+        let Some(q) = self.daily.quests.get_mut(i) else { return vec![] };
+        let Some(k) = q.kind else { return vec![] };
+        if q.claimed || q.progress < q.target {
+            return vec![];
+        }
+        q.claimed = true;
+        let (coins, xp) = k.reward(q.target);
+        self.add_coins(coins);
+        self.add_xp(xp);
+        vec![Reward::Coins(coins), Reward::Xp(xp)]
+    }
+
+    // ───────────── achievements ─────────────
+
+    /// Current value of achievement `i`.
+    pub fn ach_value(&self, i: usize) -> u32 {
+        let s = &self.stats;
+        match ACHIEVEMENTS[i].key {
+            "ach_sweeper" => s.escovas,
+            "ach_settebello" => s.settebello,
+            "ach_wins" => s.wins,
+            "ach_online" => s.online_wins,
+            "ach_master" => s.master_wins,
+            "ach_collector" => self.owned.len() as u32,
+            "ach_stars" => self.journey.total_stars(),
+            "ach_streak" => s.best_streak,
+            "ach_duo" => s.duo_wins,
+            "ach_coins" => s.coins,
+            "ach_biground" => s.best_round_escovas,
+            "ach_trophies" => self.online.best_trophies.max(0) as u32,
+            "ach_veteran" => s.matches,
+            "ach_perfect" => s.perfect_wins,
+            "ach_level" => self.level,
+            "ach_globe" => self.countries_met.len() as u32,
+            _ => 0,
+        }
+    }
+
+    /// Tiers claimed for achievement `i`.
+    pub fn ach_claimed(&self, i: usize) -> usize {
+        self.ach.get(&(i as u16)).copied().unwrap_or(0) as usize
+    }
+
+    /// Tiers reached (0..=3).
+    pub fn ach_reached(&self, i: usize) -> usize {
+        let v = self.ach_value(i);
+        ACHIEVEMENTS[i].tiers.iter().filter(|&&t| v >= t).count()
+    }
+
+    pub fn ach_claimable(&self) -> u32 {
+        (0..ACHIEVEMENTS.len()).map(|i| self.ach_reached(i).saturating_sub(self.ach_claimed(i)) as u32).sum()
+    }
+
+    pub fn claim_ach(&mut self, i: usize) -> Vec<Reward> {
+        let c = self.ach_claimed(i);
+        if c >= self.ach_reached(i) {
+            return vec![];
+        }
+        self.ach.insert(i as u16, c as u8 + 1);
+        let g = ach_reward(c);
+        self.add_coins(g);
+        vec![Reward::Coins(g)]
+    }
+
+    // ───────────── unlocks ─────────────
+
+    /// Best league tier reached online (None before the first ranked match).
+    pub fn best_tier(&self) -> Option<u8> {
+        (self.online.best_trophies > 0 || self.online.wins + self.online.losses > 0).then(|| escova_core::ranking::League::of(self.online.best_trophies).tier.index() as u8)
+    }
+
+    /// Grants items earned by level, Journey and leagues. Returns what became available.
+    pub fn check_unlocks(&mut self) -> Vec<Item> {
+        let mut out = vec![];
+        let venue = self.journey.venue();
+        let tier = self.best_tier();
+        for it in Item::all() {
+            let ok = match it.source() {
+                Source::Start => true,
+                Source::Shop => false,
+                Source::Level(l) => self.level >= l,
+                Source::Venue(v) => venue >= v,
+                Source::League(t) => tier.is_some_and(|b| b >= t),
+            };
+            if ok && !self.owns(it) {
+                self.owned.insert(it);
+                self.fresh.insert(it);
+                out.push(it);
+            }
+        }
+        out
+    }
+
+    /// Pays the first-reach reward of every league tier reached. Returns (tier, coins).
+    pub fn check_leagues(&mut self) -> Vec<(u8, i64)> {
+        let Some(best) = self.best_tier() else { return vec![] };
+        let mut out = vec![];
+        for t in 1..=best {
+            if self.online.leagues_rewarded.insert(t) {
+                let g = league_reward(t);
+                self.add_coins(g);
+                out.push((t, g));
+            }
+        }
+        out
+    }
+
+    // ───────────── journey ─────────────
+
+    pub fn milestone_ready(&self, venue: u8, m: usize) -> bool {
+        self.journey.venue_stars(venue) >= STAR_MILESTONES[m] && !self.journey.milestones.contains(&(venue as u16 * 3 + m as u16))
+    }
+
+    pub fn claim_milestone(&mut self, venue: u8, m: usize) -> Vec<Reward> {
+        if !self.milestone_ready(venue, m) {
+            return vec![];
+        }
+        self.journey.milestones.insert(venue as u16 * 3 + m as u16);
+        let g = venue_star_reward(venue, m);
+        self.add_coins(g);
+        vec![Reward::Coins(g)]
+    }
+
+    pub fn milestones_claimable(&self) -> u32 {
+        (0..VENUE_COUNT).map(|v| (0..3).filter(|&m| self.milestone_ready(v, m)).count() as u32).sum()
+    }
+
+    // ───────────── matches ─────────────
+
+    /// Applies a finished match: stats, challenges, xp, coins, stars.
+    pub fn record_match(&mut self, mode: Mode, o: &Outcome, t: u64) -> MatchRewards {
+        self.refresh_daily(t);
+        let mut r = MatchRewards { level_before: self.level, xp_before: self.xp_progress(), ..Default::default() };
+        // stats
+        let s = &mut self.stats;
+        s.matches += 1;
+        s.seconds_played += o.seconds;
+        s.escovas += o.escovas;
+        s.settebello += o.settebello;
+        s.sevens += o.sevens;
+        s.coins += o.coins;
+        s.cards += o.cards;
+        s.primiera += o.primiera;
+        s.best_round_escovas = s.best_round_escovas.max(o.best_round_escovas);
+        if o.won {
+            s.wins += 1;
+            s.streak += 1;
+            s.best_streak = s.best_streak.max(s.streak);
+            if o.scores[1] == 0 {
+                s.perfect_wins += 1;
+            }
+        } else {
+            s.losses += 1;
+            s.streak = 0;
+        }
+        let level = match mode {
+            Mode::Practice(l) | Mode::Team(l) => Some(l),
+            Mode::Journey(i) => Some(JOURNEY[i].level),
+            _ => None,
+        };
+        if o.won && level == Some(Level::Master) {
+            s.master_wins += 1;
+        }
+        let hard_win = o.won && (level.is_some_and(|l| l >= Level::Hard) || matches!(mode, Mode::Ranked | Mode::Duo));
+        if hard_win {
+            s.hard_wins += 1;
+        }
+        if mode.online() {
+            s.online_matches += 1;
+            if o.won && mode != Mode::Friendly {
+                s.online_wins += 1;
+            }
+            if mode == Mode::Friendly {
+                s.friendly_matches += 1;
+            }
+            for c in &o.opp_country {
+                if !c.is_empty() {
+                    self.countries_met.insert(c.clone());
+                }
+            }
+        }
+        if o.won && (mode == Mode::Duo || matches!(mode, Mode::Team(_))) {
+            self.stats.duo_wins += 1;
+        }
+        // daily challenges
+        let mut q = vec![];
+        if mode != Mode::Tutorial {
+            q.extend(self.quest_add(QuestKind::Play, 1));
+            if o.won {
+                q.extend(self.quest_add(QuestKind::Win, 1));
+                if mode.online() && mode != Mode::Friendly {
+                    q.extend(self.quest_add(QuestKind::WinOnline, 1));
+                }
+                if hard_win {
+                    q.extend(self.quest_add(QuestKind::WinHard, 1));
+                }
+            }
+            q.extend(self.quest_add(QuestKind::Escovas, o.escovas));
+            q.extend(self.quest_add(QuestKind::SetteBello, o.settebello));
+            q.extend(self.quest_add(QuestKind::Coins, o.coins));
+            q.extend(self.quest_add(QuestKind::Sevens, o.sevens));
+            q.extend(self.quest_add(QuestKind::Primiera, o.primiera));
+        }
+        // base rewards
+        let (coins, xp): (i64, u32) = match mode {
+            Mode::Tutorial => (150, 30),
+            Mode::Practice(l) | Mode::Team(l) => {
+                let k = (o.scores[0].max(o.scores[1]) as f32 / 21.0).clamp(0.6, 1.5);
+                let g = [10, 20, 32, 48][l.index()] as f32 * k;
+                let x = [8, 12, 18, 25][l.index()] as f32 * k;
+                if o.won { (g.round() as i64, x.round() as u32) } else { ((g * 0.25).round() as i64, (x * 0.4).round() as u32) }
+            }
+            Mode::Journey(i) => {
+                let l = JOURNEY[i].level.index();
+                let x = [10, 14, 20, 28][l];
+                if o.won { ([15, 25, 36, 52][l], x) } else { (5, x / 2) }
+            }
+            Mode::Ranked => {
+                if o.won { (45, 25) } else { (10, 10) }
+            }
+            Mode::Duo => {
+                if o.won { (35, 18) } else { (8, 8) }
+            }
+            Mode::Friendly => (10, 10),
+        };
+        r.coins = coins + if o.won { o.escovas.min(6) as i64 * 3 } else { 0 };
+        r.xp = xp + if o.won { o.escovas.min(5) * 2 } else { 0 };
+        // journey
+        if let Mode::Journey(i) = mode {
+            let st = &JOURNEY[i];
+            r.stars_before = self.journey.stars[i];
+            if o.won {
+                r.objectives = [true, o.escovas >= st.escovas, o.scores[0] >= o.scores[1] + st.margin];
+                let stars = r.objectives.iter().filter(|&&b| b).count() as u8;
+                let before = self.journey.venue();
+                if !self.journey.cleared[i] {
+                    self.journey.cleared[i] = true;
+                    r.first_clear = true;
+                    r.coins += st.coins;
+                }
+                let gained = stars.saturating_sub(self.journey.stars[i]);
+                self.journey.stars[i] = self.journey.stars[i].max(stars);
+                if gained > 0 {
+                    q.extend(self.quest_add(QuestKind::Stars, gained as u32));
+                }
+                let after = self.journey.venue();
+                if after > before {
+                    r.venue_unlocked = Some(after);
+                }
+            }
+            r.stars_after = self.journey.stars[i];
+        }
+        self.add_coins(r.coins);
+        let (levels, level_coins) = self.add_xp(r.xp);
+        r.levels = levels;
+        r.level_coins = level_coins;
+        r.unlocked = self.check_unlocks();
+        q.sort();
+        q.dedup();
+        r.quests_done = q;
+        // history
+        self.history.push_front(MatchRecord {
+            when: t,
+            mode: mode.key().to_string(),
+            opponent: o.opponent.clone(),
+            won: o.won,
+            scores: o.scores,
+            trophies: o.trophies,
+        });
+        while self.history.len() > 30 {
+            self.history.pop_back();
+        }
+        r
+    }
+
+    /// Things waiting for the player, per home menu card: (journey, collection, ranking,
+    /// challenges, profile).
+    pub fn badges(&self) -> Badges {
+        Badges {
+            journey: self.milestones_claimable(),
+            collection: self.fresh.len() as u32,
+        }
+    }
+}
+
+/// Counts shown as small markers on the home screen.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Badges {
+    pub journey: u32,
+    pub collection: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn levels_pay_coins_and_unlock_frames() {
+        let mut s = Save::default();
+        let before = s.coins;
+        let (lv, coins) = s.add_xp(10_000);
+        assert!(!lv.is_empty() && s.level > 5 && coins > 0);
+        assert_eq!(s.coins, before + coins);
+        assert!(s.check_unlocks().iter().any(|i| i.kind == Kind::Frame));
+    }
+
+    #[test]
+    fn shop_prices_and_buying() {
+        let mut s = Save::default();
+        let t = 1_750_000_000;
+        let it = Item::all().into_iter().find(|i| i.price().is_some()).unwrap();
+        assert!(!s.buy(it, t) || s.coins >= 0);
+        s.coins = 100_000;
+        let p = s.price_of(it, t).unwrap();
+        let c = s.coins;
+        assert!(s.buy(it, t));
+        assert_eq!(s.coins, c - p);
+        assert!(s.price_of(it, t).is_none() && !s.buy(it, t));
+        // frames are never sold
+        assert!(Item::all().iter().filter(|i| i.kind == Kind::Frame).all(|i| i.price().is_none()));
+        let (f, fp) = s.featured(t).unwrap();
+        assert!(fp < f.price().unwrap());
+    }
+
+    #[test]
+    fn match_flow() {
+        let mut s = Save::default();
+        let t = 1_750_000_000;
+        s.refresh_daily(t);
+        assert_eq!(s.daily.quests.len(), 3);
+        let o = Outcome { won: true, scores: [12, 4], escovas: 3, settebello: 1, players: 2, ..Default::default() };
+        let c = s.coins;
+        let r = s.record_match(Mode::Journey(0), &o, t);
+        assert!(r.first_clear && r.stars_after == 3);
+        assert_eq!(s.coins, c + r.coins + r.level_coins);
+        for i in 1..4 {
+            s.record_match(Mode::Journey(i), &o, t);
+        }
+        assert_eq!(s.journey.venue(), 1);
+        assert!(s.owns(Item::new(Kind::Table, 1)));
+        assert_eq!(s.milestones_claimable(), 3);
+        let r = s.claim_milestone(0, 2);
+        assert_eq!(r, vec![Reward::Coins(venue_star_reward(0, 2))]);
+        assert!(s.claim_milestone(0, 2).is_empty());
+    }
+
+    #[test]
+    fn league_rewards_are_paid_once() {
+        let mut s = Save::default();
+        s.online.best_trophies = 700;
+        s.online.wins = 10;
+        let got = s.check_leagues();
+        assert_eq!(got.iter().map(|g| g.0).collect::<Vec<_>>(), vec![1, 2]);
+        assert!(s.check_leagues().is_empty());
+    }
+}

@@ -1,0 +1,257 @@
+//! Where match events come from: the local engine with computer players, or the server.
+
+use escova_core::ai::Level;
+use escova_core::card::{Card, Rng, Suit};
+use escova_core::engine::{Event, Match, MatchConfig, Phase};
+use escova_core::protocol::{ClientMsg, MatchResult, SeatInfo};
+
+use crate::app::Ctx;
+use crate::online::MatchMsg;
+
+/// What the scene receives.
+#[derive(Clone, Debug)]
+pub enum In {
+    Ev(Event),
+    Clock(usize, u32),
+    /// A quick chat phrase (index into `data::CHAT`) said by a seat.
+    Chat(usize, u16),
+    Seats(Vec<SeatInfo>),
+    Over(MatchResult),
+    Resume(Box<escova_core::engine::Snapshot>, Vec<SeatInfo>),
+    /// The server connection dropped (online only).
+    Lost,
+}
+
+pub enum Driver {
+    Local(Box<Local>),
+    Online(OnlineDrv),
+}
+
+pub struct Local {
+    pub m: Match,
+    pub me: usize,
+    pub levels: Vec<Level>,
+    rng: Rng,
+    out: Vec<In>,
+    /// Waiting for the scene to finish animating before the next bot move.
+    think: f32,
+    /// Scripted opening for the tutorial: (seat, card, take).
+    script: Vec<(usize, Card, Vec<Card>)>,
+    pub started: bool,
+    pub ready_for_next: bool,
+    /// Turn timer (offline option): seconds left.
+    pub clock: Option<f32>,
+    pub timer: bool,
+}
+
+pub struct OnlineDrv {
+    pub seat: usize,
+    pub lost: bool,
+}
+
+impl Driver {
+    pub fn local(cfg: MatchConfig, me: usize, levels: Vec<Level>, seed: u64, dealer: usize, timer: bool) -> Driver {
+        let m = Match::new(cfg, dealer);
+        Driver::Local(Box::new(Local { m, me, levels, rng: Rng::new(seed), out: vec![], think: 0.0, script: vec![], started: false, ready_for_next: false, clock: None, timer }))
+    }
+
+    /// The tutorial: a stacked first deal that teaches a capture, the sette bello and an
+    /// escova, then normal play against an easy opponent.
+    pub fn tutorial() -> Driver {
+        let cfg = MatchConfig { players: 2, target: 1, sevens: true, hand_size: 3 };
+        let mut d = Local { m: Match::new(cfg, 1), me: 0, levels: vec![Level::Easy, Level::Easy], rng: Rng::new(15), out: vec![], think: 0.0, script: vec![], started: true, ready_for_next: false, clock: None, timer: false };
+        let c = |rank: u8, suit: Suit| Card { rank, suit };
+        let mut ev = d.m.start_round(&mut d.rng);
+        // replace the random deal by the lesson
+        let table = vec![c(2, Suit::Cups), c(4, Suit::Swords), c(7, Suit::Coins), c(6, Suit::Clubs)];
+        let mine = vec![c(8, Suit::Clubs), c(2, Suit::Coins), c(5, Suit::Cups)];
+        let theirs = vec![c(1, Suit::Swords), c(6, Suit::Swords), c(4, Suit::Cups)];
+        let mut rest: Vec<Card> = escova_core::card::new_deck().into_iter().filter(|x| !table.contains(x) && !mine.contains(x) && !theirs.contains(x)).collect();
+        d.rng.shuffle(&mut rest);
+        d.m.table = table.clone();
+        d.m.hands = vec![mine.clone(), theirs.clone()];
+        d.m.deck = rest;
+        d.m.turn = 0;
+        d.m.phase = Phase::Playing;
+        d.m.captured = [vec![], vec![]];
+        d.m.escovas = [0, 0];
+        d.m.escova_cards = [vec![], vec![]];
+        d.m.last_capturer = None;
+        d.m.stats = vec![Default::default(); 2];
+        ev.retain(|e| matches!(e, Event::RoundStart { .. }));
+        ev.push(Event::Deal { hands: vec![mine.iter().map(|&x| Some(x)).collect(), theirs.iter().map(|&x| Some(x)).collect()], table, deck_left: d.m.deck.len() });
+        ev.push(Event::Turn { player: 0 });
+        d.script = vec![(1, c(1, Suit::Swords), vec![]), (1, c(6, Suit::Swords), vec![])];
+        for e in ev {
+            d.out.push(In::Ev(e.for_viewer(Some(0))));
+        }
+        Driver::Local(Box::new(d))
+    }
+
+    pub fn online(seat: usize) -> Driver {
+        Driver::Online(OnlineDrv { seat, lost: false })
+    }
+
+    pub fn is_online(&self) -> bool {
+        matches!(self, Driver::Online(_))
+    }
+
+    /// Collects new input. `idle` = the scene finished animating everything it received.
+    pub fn poll(&mut self, c: &mut Ctx, dt: f32, idle: bool) -> Vec<In> {
+        match self {
+            Driver::Local(l) => l.poll(dt, idle),
+            Driver::Online(o) => {
+                let mut v = vec![];
+                while let Some(m) = c.online.inbox.pop_front() {
+                    match m {
+                        MatchMsg::Game(e) => v.push(In::Ev(e)),
+                        MatchMsg::Clock(p, ms) => v.push(In::Clock(p, ms)),
+                        MatchMsg::Chat(s, id) => v.push(In::Chat(s, id)),
+                        MatchMsg::Seats(s) => v.push(In::Seats(s)),
+                        MatchMsg::Over(r) => v.push(In::Over(r)),
+                        MatchMsg::Resume { seat, seats, snap, .. } => {
+                            o.seat = seat;
+                            v.push(In::Resume(snap, seats));
+                        }
+                        MatchMsg::Start { .. } => {}
+                    }
+                }
+                let lost = !c.online.is_online() && !c.online.in_match;
+                if lost && !o.lost && c.online.status != crate::online::Status::Connecting {
+                    o.lost = true;
+                    v.push(In::Lost);
+                }
+                // keep trying to reconnect while the match is running
+                if c.online.status == crate::online::Status::Failed {
+                    c.online.in_match = true;
+                }
+                v
+            }
+        }
+    }
+
+    /// The local player plays `card` taking `take` (empty = lay it).
+    pub fn play(&mut self, c: &mut Ctx, card: Card, take: Vec<Card>) -> Result<(), escova_core::engine::PlayError> {
+        match self {
+            Driver::Local(l) => {
+                let ev = l.m.play(l.me, card, &take, false)?;
+                l.push(ev);
+                l.clock = None;
+                Ok(())
+            }
+            Driver::Online(_) => {
+                c.online.send(ClientMsg::Play { card, take });
+                Ok(())
+            }
+        }
+    }
+
+    /// Validates a move locally (online: with the scene's own view of the table).
+    pub fn validate(&self, card: Card, take: &[Card]) -> Result<(), escova_core::engine::PlayError> {
+        match self {
+            Driver::Local(l) => l.m.validate(l.me, card, take),
+            Driver::Online(_) => {
+                if take.is_empty() || escova_core::rules::is_valid_capture(card, take) {
+                    Ok(())
+                } else {
+                    Err(escova_core::engine::PlayError::BadSum)
+                }
+            }
+        }
+    }
+
+    /// The round summary was dismissed.
+    pub fn ready(&mut self, c: &mut Ctx) {
+        match self {
+            Driver::Local(l) => l.ready_for_next = true,
+            Driver::Online(_) => c.online.send(ClientMsg::Ready),
+        }
+    }
+
+    /// Sends a quick chat phrase to the other players (online only).
+    pub fn chat(&mut self, c: &mut Ctx, id: u16) {
+        if let Driver::Online(_) = self {
+            c.online.send(ClientMsg::Chat { id });
+        }
+    }
+
+    pub fn forfeit(&mut self, c: &mut Ctx) {
+        if let Driver::Online(_) = self {
+            c.online.send(ClientMsg::Forfeit);
+            c.online.in_match = false;
+        }
+    }
+
+    /// Offline timer: seconds left for the local player.
+    pub fn local_clock(&self) -> Option<f32> {
+        match self {
+            Driver::Local(l) => l.clock,
+            _ => None,
+        }
+    }
+}
+
+impl Local {
+    fn push(&mut self, ev: Vec<Event>) {
+        for e in ev {
+            self.out.push(In::Ev(e.for_viewer(Some(self.me))));
+        }
+    }
+
+    fn poll(&mut self, dt: f32, idle: bool) -> Vec<In> {
+        if !self.started {
+            self.started = true;
+            let ev = self.m.start_round(&mut self.rng);
+            self.push(ev);
+            return std::mem::take(&mut self.out);
+        }
+        if !self.out.is_empty() {
+            return std::mem::take(&mut self.out);
+        }
+        if !idle {
+            self.think = 0.0;
+            return vec![];
+        }
+        match self.m.phase {
+            Phase::Playing => {
+                let p = self.m.turn;
+                if p == self.me {
+                    if self.timer {
+                        let left = self.clock.get_or_insert(escova_core::protocol::TURN_SECONDS as f32);
+                        *left -= dt;
+                        if *left <= 0.0 {
+                            self.clock = None;
+                            let (card, take) = self.m.timeout_move(&mut self.rng);
+                            if let Ok(ev) = self.m.play(p, card, &take, true) {
+                                self.push(ev);
+                            }
+                        }
+                    }
+                    return std::mem::take(&mut self.out);
+                }
+                self.think += dt;
+                let level = self.levels.get(p).copied().unwrap_or(Level::Medium);
+                let wait = 0.55 + level.index() as f32 * 0.12 + (self.m.round as f32 * 0.37 + p as f32).sin().abs() * 0.35;
+                if self.think >= wait {
+                    self.think = 0.0;
+                    let mv = if let Some(i) = self.script.iter().position(|s| s.0 == p) {
+                        let (_, card, take) = self.script.remove(i);
+                        (card, take)
+                    } else {
+                        self.m.ai_move(level, &mut self.rng)
+                    };
+                    if let Ok(ev) = self.m.play(p, mv.0, &mv.1, false) {
+                        self.push(ev);
+                    }
+                }
+            }
+            Phase::RoundOver if self.ready_for_next => {
+                self.ready_for_next = false;
+                let ev = self.m.start_round(&mut self.rng);
+                self.push(ev);
+            }
+            _ => {}
+        }
+        std::mem::take(&mut self.out)
+    }
+}

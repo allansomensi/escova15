@@ -1,0 +1,466 @@
+//! Online play: the mode chooser, matchmaking (with the "waking the server" state of the
+//! free host), the versus intro and private rooms.
+
+use escova_art::Icon;
+use escova_core::engine::MatchConfig;
+use escova_core::protocol::{clean_room_code, QueueMode, SeatInfo, ROOM_CODE_LEN};
+use escova_core::ranking::League;
+use escova_sound::Sfx;
+use macroquad::prelude::*;
+
+use crate::app::{spinner, Ctx};
+use crate::assets::Art;
+use crate::data;
+use crate::gfx::*;
+use crate::i18n::{tr, trf, up};
+use crate::online::{error_text, MatchMsg, Status};
+use crate::scenes::Go;
+use crate::ui::anim::*;
+use crate::ui::widgets::{self, Btn, BtnStyle};
+use crate::ui::{hid, ToastKind};
+
+use super::Overlay;
+
+/// Connection status shared by the online screens. Returns true while not connected.
+pub fn connection_status(c: &mut Ctx, cx: f32, y: f32) -> bool {
+    match c.online.status {
+        Status::Connecting | Status::LoggingIn => {
+            spinner(&mut c.g, cx, y, 22.0, BRASS);
+            if c.online.waking() {
+                let secs = c.online.connecting_for as u32;
+                c.g.text(tr("waking_server"), cx, y + 54.0, TextOpts::title(28.0));
+                let lines = c.g.wrap(tr("waking_server_hint"), 19.0, Style::Regular, 560.0);
+                for (i, l) in lines.iter().enumerate() {
+                    c.g.text(l, cx, y + 92.0 + i as f32 * 26.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular).center());
+                }
+                // the free host takes up to about a minute to wake up
+                let t = (secs as f32 / 60.0).min(0.95);
+                widgets::bar_brass(&mut c.g, Rect::new(cx - 200.0, y + 108.0 + lines.len() as f32 * 26.0, 400.0, 12.0), t);
+            } else {
+                c.g.text(tr("connecting"), cx, y + 54.0, TextOpts::title(28.0));
+            }
+            true
+        }
+        Status::Failed | Status::Offline => {
+            c.art.draw_fit(&mut c.g, Art::Icon(Icon::WifiOff), cx, y, 56.0, TEXT_DIM);
+            c.g.text(tr("offline_error"), cx, y + 54.0, TextOpts::title(26.0));
+            c.g.text(tr("retrying"), cx, y + 88.0, TextOpts::body(19.0, TEXT_DIM).center());
+            true
+        }
+        Status::Online => false,
+    }
+}
+
+fn show_errors(c: &mut Ctx) {
+    while let Some(e) = c.online.take_error() {
+        c.toast(error_text(e), ToastKind::Bad);
+    }
+}
+
+fn match_waiting(c: &Ctx) -> Option<(usize, Vec<SeatInfo>)> {
+    c.online.inbox.iter().find_map(|m| match m {
+        MatchMsg::Start { seat, seats, .. } | MatchMsg::Resume { seat, seats, .. } => Some((*seat, seats.clone())),
+        _ => None,
+    })
+}
+
+/// Players online right now: a small green dot and the count.
+fn players_online(c: &mut Ctx, cx: f32, cy: f32) {
+    if c.online.players_online == 0 {
+        return;
+    }
+    let s = trf("players_online", &[&c.online.players_online]);
+    let w = c.g.measure(&s, 18.0, Style::Regular);
+    c.g.circle(cx - w * 0.5 - 14.0, cy, 4.5, GOOD);
+    c.g.text(&s, cx + 4.0, cy, TextOpts::body(18.0, TEXT_DIM).style(Style::Regular).center());
+}
+
+/// One side of the versus intro.
+fn vs_player(c: &mut Ctx, s: &SeatInfo, cx: f32, cy: f32, size: f32) {
+    widgets::avatar(c, cx, cy, size, &s.look, true);
+    let fs = c.g.fit(&s.name, 32.0, Style::Display, 340.0);
+    c.g.text(&s.name, cx, cy + size * 0.64, TextOpts::title(fs));
+    let y = cy + size * 0.64 + 40.0;
+    let rw = c.g.measure(&widgets::fmt_num(s.trophies as i64), 22.0, Style::Black) + 22.0 * 1.4;
+    let fw = if s.country.is_empty() { 0.0 } else { 46.0 };
+    let x0 = cx - (rw + fw) * 0.5;
+    if !s.country.is_empty() {
+        widgets::flag(c, &s.country, x0 + 16.0, y, 20.0);
+    }
+    widgets::rating(c, x0 + fw, y, s.trophies, 22.0, false);
+}
+
+/// The versus intro shown when a match is found. Returns true when finished.
+fn draw_vs(c: &mut Ctx, t: f32, me: usize, seats: &[SeatInfo]) -> bool {
+    let (w, h) = (c.g.w, c.g.h);
+    let a = out_cubic(t / 0.3);
+    c.g.push_alpha(a);
+    c.g.backdrop(hex(0x2a2019), hex(0x0d0a08), hexa(0xffffff, 0.05));
+    c.g.pop();
+    let n = seats.len();
+    let my_team = me % 2;
+    let mut ours: Vec<&SeatInfo> = vec![&seats[me]];
+    ours.extend((0..n).filter(|&i| i != me && i % 2 == my_team).map(|i| &seats[i]));
+    let theirs: Vec<&SeatInfo> = (0..n).filter(|&i| i % 2 != my_team).map(|i| &seats[i]).collect();
+    let slide = out_cubic((t - 0.1) / 0.6);
+    let size = if n == 4 { 160.0 } else { 220.0 };
+    c.g.push_alpha(slide.clamp(0.0, 1.0));
+    for (i, s) in ours.iter().enumerate() {
+        let cy = if ours.len() == 1 { h * 0.44 } else { h * 0.25 + i as f32 * h * 0.4 };
+        vs_player(c, s, w * 0.26 - (1.0 - slide) * 80.0, cy, size);
+    }
+    for (i, s) in theirs.iter().enumerate() {
+        let cy = if theirs.len() == 1 { h * 0.44 } else { h * 0.25 + i as f32 * h * 0.4 };
+        vs_player(c, s, w * 0.74 + (1.0 - slide) * 80.0, cy, size);
+    }
+    c.g.pop();
+    let vk = out_cubic((t - 0.45) / 0.4);
+    if vk > 0.0 {
+        c.g.push_alpha(vk);
+        c.g.rrect(w * 0.5 - 0.5, h * 0.18, 1.0, h * 0.22, 0.5, Fill::v(alpha(BRASS, 0.0), alpha(BRASS, 0.6)));
+        c.g.rrect(w * 0.5 - 0.5, h * 0.6, 1.0, h * 0.22, 0.5, Fill::v(alpha(BRASS, 0.6), alpha(BRASS, 0.0)));
+        c.g.text("vs", w * 0.5, h * 0.49, TextOpts::title(84.0).style(Style::Italic).color(BRASS_HI));
+        c.g.pop();
+    }
+    t > 2.2
+}
+
+// ───────────────────────── mode chooser ─────────────────────────
+
+pub struct OnlineMenu {
+    t: f32,
+}
+
+impl OnlineMenu {
+    pub fn new(c: &mut Ctx) -> OnlineMenu {
+        c.online.ensure(&c.save);
+        OnlineMenu { t: 0.0 }
+    }
+
+    pub fn update(&mut self, c: &mut Ctx) -> bool {
+        self.t += c.g.dt;
+        show_errors(c);
+        let (r, close) = widgets::modal(c, "online", 1060.0, 640.0, tr("play_online"), self.t);
+        widgets::modal_begin(c, self.t);
+        // my standing
+        let rating = c.save.online.trophies;
+        let league = League::of(rating);
+        let lx = r.x + 60.0;
+        c.art.draw(&mut c.g, Art::League(league.tier.index() as u8), lx, r.y + 34.0, 76.0, WHITE);
+        c.g.text(&data::league_label(league), lx + 52.0, r.y + 20.0, TextOpts::title(24.0).left());
+        widgets::rating(c, lx + 52.0, r.y + 52.0, rating, 20.0, false);
+        players_online(c, r.x + r.w - 140.0, r.y + 34.0);
+        // the three ways to play
+        let modes: [(&str, &str, Icon); 3] = [("ranked", "ranked_desc", Icon::Laurel), ("duo", "duo_desc", Icon::Users), ("private_room", "private_room_desc", Icon::Key)];
+        let gap = 22.0;
+        let cw = (r.w - gap * 2.0) / 3.0;
+        let mut pick = None;
+        for (i, (name, desc, icon)) in modes.iter().enumerate() {
+            let card = Rect::new(r.x + i as f32 * (cw + gap), r.y + 96.0, cw, r.h - 110.0);
+            let resp = widgets::pressable_begin(c, hid(&("online-mode", i)), card, true);
+            widgets::tile(&mut c.g, card, BRASS, resp.hover_t);
+            let cx = card.x + card.w * 0.5;
+            c.g.circle(cx, card.y + 90.0, 52.0, hexa(0x000000, 0.25));
+            c.g.ring(cx, card.y + 90.0, 52.0, 1.2, alpha(BRASS, 0.6));
+            c.g.ring(cx, card.y + 90.0, 46.0, 0.8, alpha(BRASS, 0.25));
+            c.art.draw_fit(&mut c.g, Art::Icon(*icon), cx, card.y + 90.0, 50.0, BRASS_HI);
+            c.g.text(tr(name), cx, card.y + 182.0, TextOpts::title(28.0));
+            widgets::ornament(&mut c.g, cx, card.y + 212.0, 120.0, alpha(BRASS, 0.6));
+            let lines = c.g.wrap(tr(desc), 18.0, Style::Regular, card.w - 44.0);
+            for (k, l) in lines.iter().enumerate() {
+                c.g.text(l, cx, card.y + 246.0 + k as f32 * 25.0, TextOpts::body(18.0, TEXT_DIM).style(Style::Regular).center());
+            }
+            let label = if i == 2 { tr("open_room") } else { tr("find_match") };
+            let br = Rect::new(card.x + 26.0, card.y + card.h - 80.0, card.w - 52.0, 58.0);
+            widgets::draw_button_body(&mut c.g, br, if i == 0 { BtnStyle::Brass } else { BtnStyle::Dark }, resp.press_t, resp.hover_t);
+            let tc = if i == 0 { BtnStyle::Brass.text_color() } else { TEXT };
+            c.g.text(label, br.x + br.w * 0.5, br.y + br.h * 0.5, TextOpts::caps(17.0, tc));
+            widgets::pressable_end(c);
+            if resp.clicked {
+                pick = Some(i);
+            }
+        }
+        widgets::modal_end(c);
+        match pick {
+            Some(0) => {
+                let s = Search::new(c, QueueMode::Ranked);
+                c.push(Overlay::Search(Box::new(s)));
+                false
+            }
+            Some(1) => {
+                let s = Search::new(c, QueueMode::Duo);
+                c.push(Overlay::Search(Box::new(s)));
+                false
+            }
+            Some(_) => {
+                let v = RoomView::new(c);
+                c.push(Overlay::Room(Box::new(v)));
+                false
+            }
+            None => !close,
+        }
+    }
+}
+
+// ───────────────────────── matchmaking ─────────────────────────
+
+pub struct Search {
+    t: f32,
+    mode: QueueMode,
+    found: Option<(f32, usize, Vec<SeatInfo>)>,
+}
+
+impl Search {
+    pub fn new(c: &mut Ctx, mode: QueueMode) -> Search {
+        c.online.queue(&c.save, mode);
+        Search { t: 0.0, mode, found: None }
+    }
+
+    pub fn update(&mut self, c: &mut Ctx) -> bool {
+        let dt = c.g.dt;
+        self.t += dt;
+        show_errors(c);
+        if let Some((ft, me, seats)) = &mut self.found {
+            *ft += dt;
+            let (t, me, seats) = (*ft, *me, seats.clone());
+            if draw_vs(c, t, me, &seats) {
+                c.go(Go::Online);
+                return false;
+            }
+            return true;
+        }
+        if let Some((me, seats)) = match_waiting(c) {
+            c.sfx(Sfx::MatchFound);
+            self.found = Some((0.0, me, seats));
+            return true;
+        }
+        let title = if self.mode == QueueMode::Ranked { tr("ranked") } else { tr("duo") };
+        let (r, close) = widgets::modal(c, "search", 820.0, 560.0, title, self.t);
+        widgets::modal_begin(c, self.t);
+        let cx = r.x + r.w * 0.5;
+        let cy = r.y + 150.0;
+        if !connection_status(c, cx, cy - 30.0) {
+            // my portrait facing an empty seat that slowly turns
+            let look = c.save.look();
+            widgets::avatar(c, cx - 160.0, cy, 150.0, &look, true);
+            c.g.text("vs", cx, cy, TextOpts::title(48.0).style(Style::Italic).color(BRASS_HI));
+            let spin = self.t * 2.2;
+            c.g.circle(cx + 160.0, cy, 58.0, Fill::v(hex(0x2e2620), hex(0x18130f)));
+            c.g.ring(cx + 160.0, cy, 58.0, 1.2, alpha(BRASS, 0.5));
+            c.art.draw_fit(&mut c.g, Art::Icon(Icon::User), cx + 160.0, cy, 56.0, alpha(TEXT_DIM, 0.6));
+            c.g.arc(cx + 160.0, cy, 68.0, 2.0, spin, spin + 1.4, BRASS);
+            c.g.arc(cx + 160.0, cy, 68.0, 2.0, spin + 3.14, spin + 4.54, alpha(BRASS, 0.5));
+            let secs = c.online.queued_for as i64;
+            c.g.text(tr("searching"), cx, cy + 128.0, TextOpts::title(30.0));
+            c.g.text(&format!("{}:{:02}", secs / 60, secs % 60), cx, cy + 166.0, TextOpts::label(22.0).color(TEXT_DIM));
+        }
+        players_online(c, cx, r.y + r.h - 100.0);
+        let stop = widgets::button(c, "search-cancel", Rect::new(cx - 120.0, r.y + r.h - 64.0, 240.0, 64.0), Btn::new(tr("cancel")).wine().size(20.0));
+        widgets::modal_end(c);
+        if close || stop {
+            c.online.cancel_queue();
+            c.online.cancel_pending();
+            return false;
+        }
+        true
+    }
+}
+
+// ───────────────────────── private rooms ─────────────────────────
+
+pub struct RoomView {
+    t: f32,
+    code: String,
+    players: usize,
+    target_i: usize,
+    sevens: bool,
+    /// Waiting for the server to create / join.
+    waiting: bool,
+    found: Option<(f32, usize, Vec<SeatInfo>)>,
+}
+
+const TARGETS: [u32; 4] = [11, 16, 21, 31];
+
+impl RoomView {
+    pub fn new(c: &mut Ctx) -> RoomView {
+        c.online.ensure(&c.save);
+        RoomView { t: 0.0, code: String::new(), players: 2, target_i: 2, sevens: true, waiting: false, found: None }
+    }
+
+    pub fn update(&mut self, c: &mut Ctx) -> bool {
+        let dt = c.g.dt;
+        self.t += dt;
+        while let Some(e) = c.online.take_error() {
+            self.waiting = false;
+            c.toast(error_text(e), ToastKind::Bad);
+        }
+        if let Some((ft, me, seats)) = &mut self.found {
+            *ft += dt;
+            let (t, me, seats) = (*ft, *me, seats.clone());
+            if draw_vs(c, t, me, &seats) {
+                c.go(Go::Online);
+                return false;
+            }
+            return true;
+        }
+        if let Some((me, seats)) = match_waiting(c) {
+            c.sfx(Sfx::MatchFound);
+            self.found = Some((0.0, me, seats));
+            return true;
+        }
+        if c.online.room.is_some() {
+            self.waiting = false;
+        }
+        let (r, close) = widgets::modal(c, "room", 1060.0, 660.0, tr("private_room"), self.t);
+        widgets::modal_begin(c, self.t);
+        let mut leave = close;
+        if c.online.room.is_some() {
+            if self.room(c, r) {
+                c.online.leave_room();
+                leave = false;
+            }
+        } else if self.waiting || c.online.has_pending() || c.online.status != Status::Online {
+            if !connection_status(c, r.x + r.w * 0.5, r.y + r.h * 0.34) {
+                spinner(&mut c.g, r.x + r.w * 0.5, r.y + r.h * 0.4, 24.0, BRASS);
+            }
+            if widgets::button(c, "room-cancel", Rect::new(r.x + r.w * 0.5 - 120.0, r.y + r.h - 64.0, 240.0, 64.0), Btn::new(tr("cancel")).wine().size(20.0)) {
+                c.online.cancel_pending();
+                self.waiting = false;
+                leave = true;
+            }
+        } else {
+            self.lobby(c, r);
+        }
+        widgets::modal_end(c);
+        if leave {
+            c.online.leave_room();
+            c.online.cancel_pending();
+            return false;
+        }
+        true
+    }
+
+    fn lobby(&mut self, c: &mut Ctx, r: Rect) {
+        let gap = 28.0;
+        let half = (r.w - gap) * 0.5;
+        let a = Rect::new(r.x, r.y + 10.0, half, r.h - 10.0);
+        let b = Rect::new(r.x + half + gap, r.y + 10.0, half, r.h - 10.0);
+        widgets::well(&mut c.g, a, 12.0);
+        widgets::well(&mut c.g, b, 12.0);
+        // create
+        let cx = a.x + a.w * 0.5;
+        c.g.text(tr("create_room"), cx, a.y + 38.0, TextOpts::title(28.0));
+        let ix = a.x + 28.0;
+        let iw = a.w - 56.0;
+        widgets::section(c, ix, a.y + 92.0, tr("players"), iw);
+        let pl = [tr("mode_1v1"), tr("mode_2v2")];
+        if let Some(i) = widgets::segmented(c, "room-players", Rect::new(ix, a.y + 112.0, iw, 50.0), &pl, if self.players == 4 { 1 } else { 0 }) {
+            self.players = if i == 1 { 4 } else { 2 };
+        }
+        widgets::section(c, ix, a.y + 192.0, tr("points_to_win"), iw);
+        let tl: Vec<String> = TARGETS.iter().map(|t| t.to_string()).collect();
+        let tl: Vec<&str> = tl.iter().map(|s| s.as_str()).collect();
+        if let Some(i) = widgets::segmented(c, "room-target", Rect::new(ix, a.y + 212.0, iw, 50.0), &tl, self.target_i) {
+            self.target_i = i;
+        }
+        c.g.text(tr("count_sevens"), ix, a.y + 306.0, TextOpts::body(20.0, TEXT).left());
+        let mut s = self.sevens;
+        if widgets::toggle(c, "room-sevens", a.x + a.w - 64.0, a.y + 306.0, &mut s) {
+            self.sevens = s;
+        }
+        if widgets::button(c, "room-create", Rect::new(cx - 130.0, a.y + a.h - 84.0, 260.0, 64.0), Btn::new(tr("create")).brass().icon(Icon::Plus).size(20.0)) {
+            let cfg = MatchConfig { players: self.players, target: TARGETS[self.target_i], sevens: self.sevens, hand_size: 3 };
+            c.online.create_room(&c.save, cfg);
+            self.waiting = true;
+        }
+        // join
+        let cx = b.x + b.w * 0.5;
+        c.g.text(tr("join_room"), cx, b.y + 38.0, TextOpts::title(28.0));
+        let lines = c.g.wrap(tr("join_hint"), 19.0, Style::Regular, b.w - 70.0);
+        for (i, l) in lines.iter().enumerate() {
+            c.g.text(l, cx, b.y + 92.0 + i as f32 * 26.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular).center());
+        }
+        let fr = Rect::new(b.x + 60.0, b.y + 190.0, b.w - 120.0, 76.0);
+        let submit = widgets::text_field(c, "room-code", fr, &mut self.code, ROOM_CODE_LEN, "ABCDE");
+        self.code = self.code.to_uppercase();
+        let valid = clean_room_code(&self.code);
+        let go = widgets::button(c, "room-join", Rect::new(cx - 130.0, b.y + b.h - 84.0, 260.0, 64.0), Btn::new(tr("join")).felt().icon(Icon::ArrowRight).enabled(valid.is_some()).size(20.0));
+        if go || (submit && valid.is_some()) {
+            if let Some(code) = valid {
+                c.online.join_room(&c.save, code);
+                self.waiting = true;
+            }
+        }
+    }
+
+    /// Inside a room. Returns true to leave it.
+    fn room(&mut self, c: &mut Ctx, r: Rect) -> bool {
+        let Some(room) = c.online.room.clone() else { return false };
+        let cx = r.x + r.w * 0.5;
+        let host = room.host == room.you;
+        // the code to share
+        c.g.text(&up(tr("room_code")), cx, r.y + 14.0, TextOpts::caps(14.0, BRASS));
+        let cw = 340.0;
+        widgets::sheet(&mut c.g, Rect::new(cx - cw * 0.5, r.y + 32.0, cw, 76.0), 8.0);
+        let spaced: String = room.code.chars().map(|ch| format!("{ch} ")).collect();
+        c.g.text(spaced.trim_end(), cx - 22.0, r.y + 70.0, TextOpts::body(42.0, TEXT_DARK).style(Style::Display).center());
+        if widgets::icon_button(c, "room-copy", cx + cw * 0.5 - 36.0, r.y + 70.0, 46.0, Icon::Copy, BtnStyle::Dark) {
+            macroquad::miniquad::window::clipboard_set(&room.code);
+            c.toast(tr("copied"), ToastKind::Good);
+        }
+        let cfg = room.cfg;
+        let line = format!("{}  ·  {} {}  ·  {}", if cfg.players == 4 { tr("mode_2v2") } else { tr("mode_1v1") }, cfg.target, tr("points"), if cfg.sevens { tr("sevens_on") } else { tr("sevens_off") });
+        c.g.text(&line, cx, r.y + 136.0, TextOpts::body(19.0, TEXT_DIM).center());
+        // seats, two teams facing each other
+        let n = room.seats.len();
+        let sw = 210.0;
+        for (i, s) in room.seats.iter().enumerate() {
+            let team = i % 2;
+            let k = i / 2;
+            let per = n / 2;
+            let x = if team == 0 { cx - 60.0 - sw * (per - k) as f32 } else { cx + 60.0 + sw * k as f32 };
+            let tile = Rect::new(x + 8.0, r.y + 170.0, sw - 16.0, 250.0);
+            let accent = if team == 0 { TEAM_US } else { TEAM_THEM };
+            widgets::tile(&mut c.g, tile, accent, 0.0);
+            let tcx = tile.x + tile.w * 0.5;
+            match s {
+                Some(si) => {
+                    widgets::avatar(c, tcx, tile.y + 88.0, 124.0, &si.look, true);
+                    let fs = c.g.fit(&si.name, 22.0, Style::Bold, tile.w - 20.0);
+                    c.g.text(&si.name, tcx, tile.y + 176.0, TextOpts::body(fs, TEXT).style(Style::Bold).center());
+                    if si.bot {
+                        widgets::tag(&mut c.g, tcx, tile.y + 214.0, tr("computer"), hex(0x4a4238), 0.0);
+                    } else if i == room.host {
+                        widgets::tag(&mut c.g, tcx, tile.y + 214.0, tr("host"), BRASS_LO, 0.0);
+                    } else if !si.country.is_empty() {
+                        widgets::flag(c, &si.country, tcx, tile.y + 214.0, 20.0);
+                    }
+                }
+                None => {
+                    let pulse = 0.5 + 0.5 * (self.t * 2.4 + i as f32).sin();
+                    c.g.circle(tcx, tile.y + 88.0, 50.0, hexa(0x000000, 0.25));
+                    c.g.ring(tcx, tile.y + 88.0, 50.0, 1.0, alpha(BRASS, 0.2 + 0.25 * pulse));
+                    c.art.draw_fit(&mut c.g, Art::Icon(Icon::User), tcx, tile.y + 88.0, 48.0, alpha(TEXT_DIM, 0.5));
+                    c.g.text(tr("waiting"), tcx, tile.y + 176.0, TextOpts::body(19.0, alpha(TEXT_DIM, 0.6 + 0.4 * pulse)).style(Style::Italic).center());
+                }
+            }
+        }
+        c.g.text("vs", cx, r.y + 295.0, TextOpts::title(44.0).style(Style::Italic).color(BRASS_HI));
+        // actions
+        let by = r.y + r.h - 64.0;
+        let leave = widgets::button(c, "room-leave", Rect::new(r.x, by, 210.0, 64.0), Btn::new(tr("leave")).wine().icon(Icon::Exit).size(19.0));
+        let filled = room.seats.iter().filter(|s| s.is_some()).count();
+        if host {
+            let empty = filled < n;
+            if widgets::button(c, "room-bot", Rect::new(cx - 125.0, by, 250.0, 64.0), Btn::new(tr("add_bot")).icon(Icon::Robot).enabled(empty).size(19.0)) {
+                c.online.send(escova_core::protocol::ClientMsg::RoomAddBot);
+            }
+            if widgets::button(c, "room-start", Rect::new(r.x + r.w - 230.0, by, 230.0, 64.0), Btn::new(tr("start")).brass().icon(Icon::Play).enabled(filled >= 2).pulse(filled >= 2).size(20.0)) {
+                c.online.send(escova_core::protocol::ClientMsg::RoomStart);
+            }
+        } else {
+            c.g.text(tr("waiting_host"), r.x + r.w - 150.0, by + 32.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Italic).center());
+        }
+        leave
+    }
+}

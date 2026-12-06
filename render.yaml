@@ -1,0 +1,27 @@
+# Render Blueprint for the Escova 15 online server (see docs/SERVER.md).
+# Render > New > Blueprint > pick this repository. The free instance sleeps after ~15 min
+# without traffic and takes about a minute to wake up; that is expected.
+services:
+  - type: web
+    name: escova15-server
+    runtime: docker
+    plan: free
+    # Closest Render region to South America; change before the first deploy if most
+    # players are elsewhere (oregon, ohio, frankfurt, singapore).
+    region: virginia
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      # Postgres URL (Neon, Supabase, Render Postgres...). Without it accounts live in a
+      # local file that is lost whenever the instance restarts.
+      - key: DATABASE_URL
+        sync: false
+      # Microsoft Store listing, linked from the landing page (optional).
+      - key: STORE_URL
+        sync: false
+      # Address shown in the privacy policy for deletion requests.
+      - key: CONTACT_EMAIL
+        sync: false
+      - key: RUST_LOG
+        value: info

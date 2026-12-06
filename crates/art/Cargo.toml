@@ -1,0 +1,13 @@
+[package]
+name = "escova-art"
+description = "Escova 15 vector art: every icon, badge, chest, emote, flag, frame, card back and the logo, as SVG"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+resvg = { version = "0.45", default-features = false, features = ["text"] }
+# store_assets example: smaller PNGs than tiny-skia's default encoder (same png crate it uses)
+png = "0.17"

@@ -1,0 +1,233 @@
+//! The home screen: the player's own card table. A fan of menu cards on the felt leads to
+//! the Journey, quick matches, online play, the collection and the ranking; the day's
+//! challenges are pinned below it. Journey, Collection and Ranking open as pages.
+
+mod collection;
+mod journey;
+mod ranking;
+mod table;
+
+use escova_art::Icon;
+use macroquad::prelude::*;
+
+use crate::app::Ctx;
+use crate::assets::Art;
+use crate::gfx::*;
+use crate::i18n::{tr, trf};
+use crate::online::MatchMsg;
+use crate::overlays::{Overlay, ProfileView, VenueUnlock};
+use crate::scenes::Go;
+use crate::ui::anim::*;
+use crate::ui::hid;
+use crate::ui::widgets::{self, BtnStyle};
+use crate::ui::ToastKind;
+
+/// Height of the bar at the top of every page.
+pub const TOP: f32 = 92.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Table,
+    Journey,
+    Collection,
+    Ranking,
+}
+
+pub struct Home {
+    page: Page,
+    /// Page switch in progress: (target, 0..1 out, 1..2 in).
+    switching: Option<(Page, f32)>,
+    t: f32,
+    refresh_t: f32,
+    table: table::TablePage,
+    journey: journey::JourneyPage,
+    coll: collection::CollectionPage,
+    rank: ranking::RankingPage,
+}
+
+impl Home {
+    pub fn new(c: &mut Ctx) -> Home {
+        let t = c.now;
+        c.save.refresh_daily(t);
+        for it in c.save.check_unlocks() {
+            c.toast(trf("unlocked_item", &[&it.name()]), ToastKind::Reward);
+        }
+        c.mark();
+        let page = c.goto_page.take().unwrap_or(Page::Table);
+        let mut h = Home {
+            page,
+            switching: None,
+            t: 0.0,
+            refresh_t: 0.0,
+            table: table::TablePage::new(),
+            journey: journey::JourneyPage::new(),
+            coll: collection::CollectionPage::new(),
+            rank: ranking::RankingPage::new(),
+        };
+        if page == Page::Ranking {
+            h.rank.opened(c);
+        }
+        h
+    }
+
+    /// Whether this screen needs the online connection (ranking page open).
+    pub fn online_busy(&self) -> bool {
+        self.page == Page::Ranking
+    }
+
+    /// Switches page with a short fade.
+    pub fn open(&mut self, page: Page) {
+        if page != self.page && self.switching.is_none() {
+            self.switching = Some((page, 0.0));
+        }
+    }
+
+    pub fn update(&mut self, c: &mut Ctx) {
+        let dt = c.g.dt;
+        self.t += dt;
+        self.refresh_t += dt;
+        if self.refresh_t > 20.0 {
+            self.refresh_t = 0.0;
+            let t = c.now;
+            c.save.refresh_daily(t);
+        }
+        if let Some(p) = c.goto_page.take() {
+            self.open(p);
+        }
+        self.events(c);
+        // page fade
+        let mut alpha_k = 1.0;
+        if let Some((to, k)) = self.switching {
+            let nk = k + dt / 0.16;
+            if k < 1.0 && nk >= 1.0 {
+                self.page = to;
+                if to == Page::Ranking {
+                    self.rank.opened(c);
+                }
+                if to == Page::Journey {
+                    self.journey.opened();
+                }
+            }
+            self.switching = if nk >= 2.0 { None } else { Some((to, nk)) };
+            alpha_k = if nk < 1.0 { 1.0 - in_out_cubic(nk) } else { in_out_cubic(nk - 1.0) };
+        }
+        let busy = self.switching.is_some();
+        if busy {
+            c.ui.push_layer();
+            c.ui.pop_layer();
+        }
+        let nav = match self.page {
+            Page::Table => self.table.update(c, alpha_k),
+            Page::Journey => self.journey.update(c, alpha_k),
+            Page::Collection => self.coll.update(c, alpha_k),
+            Page::Ranking => self.rank.update(c, alpha_k),
+        };
+        if let Some(p) = nav {
+            self.open(p);
+        }
+        // arrivals bump the coin counter
+        for a in std::mem::take(&mut c.fx.arrivals) {
+            if a == Art::Coin {
+                c.ui.kick(hid(&("coins", "top")) ^ 2, 3.0);
+            }
+        }
+    }
+
+    /// Online messages and celebrations that arrive while on the menu.
+    fn events(&mut self, c: &mut Ctx) {
+        // a match resumed after reconnecting, or started from a room
+        let start = c.online.inbox.iter().any(|m| matches!(m, MatchMsg::Start { .. } | MatchMsg::Resume { .. }));
+        let searching = c.overlays.iter().any(|o| o.online_busy());
+        if start && !searching {
+            c.go(Go::Online);
+        }
+        // a result for a match that ended while we were away
+        while let Some(pos) = c.online.inbox.iter().position(|m| matches!(m, MatchMsg::Over(_))) {
+            if start {
+                break;
+            }
+            if let Some(MatchMsg::Over(r)) = c.online.inbox.remove(pos) {
+                if r.trophy_delta < 0 {
+                    c.toast(trf("abandoned_result", &[&(-r.trophy_delta)]), ToastKind::Bad);
+                } else if r.trophy_delta > 0 {
+                    c.toast(trf("away_win", &[&r.trophy_delta]), ToastKind::Good);
+                }
+                c.save.online.trophies = r.trophies;
+            }
+        }
+        // drop stale game events (match over / left)
+        if !start && !c.online.in_match {
+            c.online.inbox.retain(|m| matches!(m, MatchMsg::Over(_)));
+        }
+        // a new league pays its reward once
+        for (tier, coins) in c.save.check_leagues() {
+            c.toast(trf("league_reward", &[&crate::data::league_name(tier), &widgets::fmt_num(coins)]), ToastKind::Reward);
+            let from = vec2(c.g.w * 0.5, c.g.h * 0.5);
+            c.fx.fly(from, c.coins_pos, 10, Art::Coin, 40.0);
+            c.mark();
+        }
+        if c.overlays.is_empty() {
+            while let Some(e) = c.online.take_error() {
+                c.toast(crate::online::error_text(e), ToastKind::Bad);
+            }
+            if c.online.replaced {
+                c.online.replaced = false;
+                c.toast(tr("err_replaced"), ToastKind::Bad);
+            }
+            // a new Journey venue opened
+            let venue = c.save.journey.venue();
+            if venue > c.save.journey.seen_venue {
+                c.save.journey.seen_venue = venue;
+                c.mark();
+                c.push(Overlay::Venue(Box::new(VenueUnlock::new(venue))));
+            }
+        }
+    }
+}
+
+// ───────────────────────── shared pieces ─────────────────────────
+
+/// Coin counter in a recessed pill whose right edge is at `right`. Returns true if clicked.
+pub fn coin_pill(c: &mut Ctx, right: f32, cy: f32) -> bool {
+    let tw = c.g.measure(&widgets::fmt_num(c.save.coins), 22.0, Style::Black);
+    let w = (tw + 72.0).max(132.0);
+    let r = Rect::new(right - w, cy - 22.0, w, 44.0);
+    let resp = c.ui.interact(hid("coin-pill"), r, true);
+    c.g.rrect(r.x, r.y, r.w, r.h, 22.0, hexa(0x000000, 0.35 + resp.hover_t * 0.1));
+    c.g.stroke(r.x, r.y, r.w, r.h, 22.0, 1.0, alpha(BRASS, 0.35 + resp.hover_t * 0.35));
+    widgets::coins(c, "top", r.x + 10.0, cy, c.save.coins, 22.0);
+    c.coins_pos = vec2(r.x + 24.0, cy);
+    if resp.clicked {
+        c.ui.sound(crate::ui::UiSound::Tap);
+    }
+    resp.clicked
+}
+
+/// Top bar of a page: back button, serif title, optional right-side text. Returns true when
+/// going back.
+pub fn page_bar(c: &mut Ctx, title: &str) -> bool {
+    let w = c.g.w;
+    c.g.rrect(-10.0, -10.0, w + 20.0, TOP + 10.0, 0.0, Fill::v(hexa(0x0c0907, 0.75), hexa(0x0c0907, 0.35)));
+    c.g.rrect(-10.0, TOP, w + 20.0, 1.0, 0.0, Fill::h(alpha(BRASS, 0.0), alpha(BRASS, 0.35)));
+    c.g.rrect(w * 0.5, TOP, w * 0.5 + 10.0, 1.0, 0.0, Fill::h(alpha(BRASS, 0.35), alpha(BRASS, 0.0)));
+    let back = crate::app::back_button(c, "page-back");
+    c.g.text(title, w * 0.5, TOP * 0.5, TextOpts::title(36.0));
+    back || c.ui.back_pressed()
+}
+
+/// Settings and achievements buttons plus the coin pill, top right. Returns true when the
+/// coins were clicked.
+pub fn top_right(c: &mut Ctx) -> bool {
+    let w = c.g.w;
+    if widgets::icon_button(c, "home-settings", w - 46.0, TOP * 0.5, 50.0, Icon::Gear, BtnStyle::Dark) {
+        c.push(Overlay::settings_home());
+    }
+    if widgets::icon_button(c, "home-ach", w - 106.0, TOP * 0.5, 50.0, Icon::Medal, BtnStyle::Dark) {
+        c.push(Overlay::Profile(Box::new(ProfileView::achievements())));
+    }
+    let n = c.save.ach_claimable();
+    if n > 0 {
+        widgets::dot(&mut c.g, w - 88.0, TOP * 0.5 - 20.0, n);
+    }
+    coin_pill(c, w - 146.0, TOP * 0.5)
+}

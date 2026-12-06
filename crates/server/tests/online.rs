@@ -1,0 +1,1302 @@
+//! End-to-end tests: a real server on 127.0.0.1:0 with a temporary JSON store and short
+//! timings, driven by WebSocket clients that speak the protocol.
+
+mod common;
+
+use std::time::Duration;
+
+use common::*;
+use escova_core::engine::{MatchConfig, Phase};
+use escova_core::protocol::{
+    ClientMsg, ErrorCode, MatchKind, PROTOCOL_VERSION, QueueMode, Scope, ServerMsg,
+};
+use escova_core::ranking::{apply_delta, trophy_delta};
+use escova_core::rules::team_of;
+use escova_server::start;
+use futures_util::SinkExt;
+
+/// Expected (delta, trophies) after a ranked match.
+fn expect_trophies(me: i32, best: i32, opp: i32, won: bool, vs_bot: bool) -> (i32, i32) {
+    let t = apply_delta(me, best, trophy_delta(me, opp, won, vs_bot));
+    (t - me, t)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ranked_two_humans_trophies_and_persistence() {
+    let file = temp_file("ranked");
+    let server = start(test_config(file.clone())).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, None, "Alice", "BR").await;
+    let mut b = Client::login(addr, None, "Bruno", "PT").await;
+    assert_eq!(a.me.trophies, 0);
+    assert_eq!(a.token.len(), 32);
+    assert!(
+        a.token
+            .bytes()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+    );
+
+    // Two matches, so that a player with trophies can also lose some.
+    for _ in 0..2 {
+        let (ta, ba, tb, bb) = (
+            a.me.trophies,
+            a.me.best_trophies,
+            b.me.trophies,
+            b.me.best_trophies,
+        );
+        let (wa, la, streak) = (a.me.wins, a.me.losses, a.me.streak);
+        a.send(&ClientMsg::Queue {
+            mode: QueueMode::Ranked,
+        })
+        .await;
+        b.send(&ClientMsg::Queue {
+            mode: QueueMode::Ranked,
+        })
+        .await;
+        let (ka, cfg, sa, seats) = a.match_start().await;
+        let (kb, _, sb, _) = b.match_start().await;
+        assert_eq!((ka, kb), (MatchKind::Ranked, MatchKind::Ranked));
+        assert_eq!(cfg.players, 2);
+        assert_ne!(sa, sb);
+        assert!(seats.iter().all(|s| !s.bot && s.connected));
+        assert_eq!(seats[sa].name, "Alice");
+        assert_eq!(seats[sb].trophies, tb);
+
+        let (pa, pb) = tokio::join!(
+            play_match(&mut a, sa, cfg.target),
+            play_match(&mut b, sb, cfg.target)
+        );
+        let (ra, rb) = (pa.result, pb.result);
+        assert_eq!(ra.winner_team, rb.winner_team);
+        assert_eq!(ra.scores, rb.scores);
+        assert!(!ra.forfeit && !rb.forfeit);
+        assert!(ra.scores[ra.winner_team] >= 3 && ra.scores[0] != ra.scores[1]);
+        assert!(
+            pa.others
+                .iter()
+                .any(|m| matches!(m, ServerMsg::Clock { player, ms: 5000 } if *player == sa))
+        );
+
+        let a_won = ra.winner_team == team_of(sa);
+        let (da, na) = expect_trophies(ta, ba, tb, a_won, false);
+        let (db, nb) = expect_trophies(tb, bb, ta, !a_won, false);
+        assert_eq!((ra.trophy_delta, ra.trophies), (da, na));
+        assert_eq!((rb.trophy_delta, rb.trophies), (db, nb));
+        let (winner_delta, loser_delta) = if a_won { (da, db) } else { (db, da) };
+        assert!(winner_delta > 0 && loser_delta <= 0);
+
+        let me = a.me_update().await;
+        assert_eq!(me.trophies, na);
+        assert_eq!(me.best_trophies, ba.max(na));
+        assert_eq!(
+            (me.wins, me.losses),
+            if a_won { (wa + 1, la) } else { (wa, la + 1) }
+        );
+        assert_eq!(me.streak, if a_won { streak + 1 } else { 0 });
+        b.me_update().await;
+        assert_eq!(b.me.trophies, nb);
+    }
+    // somebody won something, nobody went below zero
+    assert!(a.me.trophies + b.me.trophies > 0);
+    assert!(a.me.trophies >= 0 && b.me.trophies >= 0);
+    assert_eq!(a.me.wins + a.me.losses, 2);
+
+    // The public leaderboard has both players and never leaks a token.
+    let (status, head, body) = http_get(addr, "/api/leaderboard").await;
+    assert_eq!(status, 200);
+    assert!(head.to_lowercase().contains("application/json"));
+    assert!(!body.contains(&a.token) && !body.contains(&b.token));
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(json["total"], 2);
+    assert_eq!(json["rows"][0]["pos"], 1);
+    let (_, _, body) = http_get(addr, "/api/leaderboard?country=br").await;
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        (json["country"].as_str(), json["total"].as_u64()),
+        (Some("BR"), Some(1))
+    );
+
+    // Restart on the same file: the account and its trophies are still there.
+    let (token, final_me) = (a.token.clone(), a.me.clone());
+    drop(a);
+    drop(b);
+    server.shutdown().await.unwrap();
+    let server = start(test_config(file.clone())).await.unwrap();
+    let a = Client::login(server.addr(), Some(&token), "Someone Else", "AR").await;
+    assert_eq!(a.token, token);
+    assert_eq!(
+        a.me.name, "Alice",
+        "the name only changes through SetProfile"
+    );
+    assert_eq!(a.me.country, "AR", "Hello updates the country");
+    assert_eq!(
+        (a.me.trophies, a.me.wins, a.me.losses, a.me.escovas),
+        (
+            final_me.trophies,
+            final_me.wins,
+            final_me.losses,
+            final_me.escovas
+        )
+    );
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ranked_falls_back_to_a_bot() {
+    let file = temp_file("bot");
+    let mut cfg = test_config(file.clone());
+    cfg.queue_bot_delay = Duration::from_millis(200);
+    let server = start(cfg).await.unwrap();
+    let mut c = Client::login(server.addr(), None, "Carla", "IT").await;
+    c.send(&ClientMsg::Queue {
+        mode: QueueMode::Ranked,
+    })
+    .await;
+    assert_eq!(
+        c.recv().await,
+        ServerMsg::Queued {
+            mode: QueueMode::Ranked
+        }
+    );
+    let (kind, cfg, seat, seats) = c.match_start().await;
+    assert_eq!(kind, MatchKind::Ranked);
+    let bot = &seats[1 - seat];
+    assert!(bot.bot && bot.connected, "bots are always flagged");
+    assert!((0..=60).contains(&bot.trophies));
+    assert!(escova_core::protocol::sanitize_name(&bot.name).is_some());
+    assert!(bot.look.avatar < 40 && bot.look.frame < 4 && bot.look.card_back < 14);
+    assert!(!seats[seat].bot);
+
+    let r = play_match(&mut c, seat, cfg.target).await.result;
+    let won = r.winner_team == team_of(seat);
+    let (d, t) = expect_trophies(0, 0, bot.trophies, won, true);
+    assert_eq!((r.trophy_delta, r.trophies), (d, t));
+    let me = c.me_update().await;
+    assert_eq!(me.trophies, t);
+    assert_eq!(me.wins + me.losses, 1);
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn duo_with_three_bots_finishes() {
+    let file = temp_file("duo");
+    let mut cfg = test_config(file.clone());
+    cfg.queue_bot_delay = Duration::from_millis(200);
+    let server = start(cfg).await.unwrap();
+    let mut c = Client::login(server.addr(), None, "Dora", "ES").await;
+    c.send(&ClientMsg::Queue {
+        mode: QueueMode::Duo,
+    })
+    .await;
+    assert_eq!(
+        c.recv().await,
+        ServerMsg::Queued {
+            mode: QueueMode::Duo
+        }
+    );
+    let (kind, cfg, seat, seats) = c.match_start().await;
+    assert_eq!(kind, MatchKind::Duo);
+    assert_eq!(cfg.players, 4);
+    assert_eq!(seats.iter().filter(|s| s.bot).count(), 3);
+    let mut names: Vec<String> = seats.iter().map(|s| s.name.to_lowercase()).collect();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), 4, "bot names are distinct");
+
+    let r = play_match(&mut c, seat, cfg.target).await.result;
+    assert_eq!((r.trophy_delta, r.trophies), (0, 0), "duo is casual");
+    let me = c.me_update().await;
+    assert_eq!(me.wins + me.losses, 1);
+    assert_eq!(me.wins, (r.winner_team == team_of(seat)) as u32);
+    // the player is free again
+    c.send(&ClientMsg::Queue {
+        mode: QueueMode::Duo,
+    })
+    .await;
+    assert_eq!(
+        c.recv_until(|m| matches!(m, ServerMsg::Queued { .. } | ServerMsg::Error { .. }))
+            .await,
+        ServerMsg::Queued {
+            mode: QueueMode::Duo
+        }
+    );
+    c.send(&ClientMsg::CancelQueue).await;
+    assert_eq!(c.recv().await, ServerMsg::QueueLeft);
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rooms_lobby_match_rematch_and_forfeit() {
+    let file = temp_file("rooms");
+    let server = start(test_config(file.clone())).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, None, "Ana", "BR").await;
+    let mut b = Client::login(addr, None, "Beto", "BR").await;
+    let mut e = Client::login(addr, None, "Eva", "UY").await;
+
+    let cfg = MatchConfig {
+        players: 4,
+        target: 3,
+        sevens: false,
+        hand_size: 3,
+    };
+    a.send(&ClientMsg::CreateRoom { cfg }).await;
+    let room = a.room().await;
+    assert_eq!(
+        (room.you, room.host, room.seats.len(), room.cfg),
+        (0, 0, 4, cfg)
+    );
+    assert_eq!(room.code.len(), 5);
+    assert_eq!(room.seats[0].as_ref().unwrap().name, "Ana");
+    let code = room.code.clone();
+
+    // a busy player cannot queue
+    a.send(&ClientMsg::Queue {
+        mode: QueueMode::Ranked,
+    })
+    .await;
+    a.expect_error(ErrorCode::Busy).await;
+
+    // join with a sloppy code
+    b.send(&ClientMsg::JoinRoom {
+        code: format!(" {} ", code.to_lowercase()),
+    })
+    .await;
+    let rb = b.room().await;
+    assert_eq!((rb.you, rb.host), (1, 0));
+    let ra = a.room().await;
+    assert_eq!(ra.seats[1].as_ref().unwrap().name, "Beto");
+
+    // only the host adds bots
+    b.send(&ClientMsg::RoomAddBot).await;
+    b.expect_error(ErrorCode::NotHost).await;
+    a.send(&ClientMsg::RoomAddBot).await;
+    let ra = a.room().await;
+    assert!(ra.seats[2].as_ref().unwrap().bot);
+    b.room().await;
+
+    e.send(&ClientMsg::JoinRoom {
+        code: "0O1I!".into(),
+    })
+    .await;
+    e.expect_error(ErrorCode::RoomNotFound).await;
+    let other = if code == "ZZZZZ" { "YYYYY" } else { "ZZZZZ" };
+    e.send(&ClientMsg::JoinRoom { code: other.into() }).await;
+    e.expect_error(ErrorCode::RoomNotFound).await;
+
+    // host leaves: B becomes host; A comes back into the first free seat
+    a.send(&ClientMsg::LeaveRoom).await;
+    assert_eq!(
+        a.recv_until(|m| *m == ServerMsg::RoomLeft).await,
+        ServerMsg::RoomLeft
+    );
+    let rb = b.room().await;
+    assert_eq!((rb.host, rb.you), (1, 1));
+    assert!(rb.seats[0].is_none());
+    a.send(&ClientMsg::JoinRoom { code: code.clone() }).await;
+    let ra = a.room().await;
+    assert_eq!((ra.you, ra.host), (0, 1));
+    b.room().await;
+
+    // B (host) starts: the empty seat gets a bot too
+    b.send(&ClientMsg::RoomStart).await;
+    let (ka, mcfg, sa, seats) = a.match_start().await;
+    let (_, _, sb, _) = b.match_start().await;
+    assert_eq!((ka, mcfg, sa, sb), (MatchKind::Friendly, cfg, 0, 1));
+    assert!(seats[2].bot && seats[3].bot && !seats[0].bot && !seats[1].bot);
+    e.send(&ClientMsg::JoinRoom { code: code.clone() }).await;
+    e.expect_error(ErrorCode::RoomPlaying).await;
+
+    let (pa, pb) = tokio::join!(
+        play_match(&mut a, sa, cfg.target),
+        play_match(&mut b, sb, cfg.target)
+    );
+    assert_eq!(pa.result.winner_team, pb.result.winner_team);
+    assert_eq!(pa.result.trophy_delta, 0);
+    // back in the lobby: same seats, bots kept
+    let ra = a.room().await;
+    let rb = b.room().await;
+    assert_eq!(
+        (ra.code.as_str(), ra.you, rb.you, ra.host),
+        (code.as_str(), 0, 1, 1)
+    );
+    assert!(ra.seats[2].as_ref().unwrap().bot && ra.seats[3].as_ref().unwrap().bot);
+    assert_eq!(
+        a.me.wins + a.me.losses,
+        1,
+        "friendly matches count in the statistics"
+    );
+    assert_eq!(a.me.trophies, 0);
+
+    // rematch: everybody Ready
+    a.send(&ClientMsg::Ready).await;
+    b.send(&ClientMsg::Ready).await;
+    let (k, _, sa, _) = a.match_start().await;
+    let (_, _, sb, _) = b.match_start().await;
+    assert_eq!((k, sa, sb), (MatchKind::Friendly, 0, 1));
+
+    // A forfeits: a bot takes A's seat, A leaves with a loss
+    a.send(&ClientMsg::Forfeit).await;
+    let over = a
+        .recv_until(|m| matches!(m, ServerMsg::MatchOver { .. }))
+        .await;
+    let ServerMsg::MatchOver { result } = over else {
+        unreachable!()
+    };
+    assert!(result.forfeit);
+    assert_eq!(result.winner_team, 1 - team_of(sa));
+    let me = a.me_update().await;
+    assert_eq!(me.losses + me.wins, 2);
+    assert_eq!(a.recv().await, ServerMsg::RoomLeft);
+    // A is free right away
+    a.send(&ClientMsg::Queue {
+        mode: QueueMode::Duo,
+    })
+    .await;
+    assert_eq!(
+        a.recv().await,
+        ServerMsg::Queued {
+            mode: QueueMode::Duo
+        }
+    );
+    a.send(&ClientMsg::CancelQueue).await;
+    assert_eq!(a.recv().await, ServerMsg::QueueLeft);
+
+    let pb = play_match(&mut b, sb, cfg.target).await;
+    assert!(!pb.result.forfeit);
+    let seats_msg = pb.others.iter().find_map(|m| match m {
+        ServerMsg::Seats { seats } => Some(seats.clone()),
+        _ => None,
+    });
+    let seats = seats_msg.expect("B is told that a bot took A's seat");
+    assert!(seats[0].bot && seats[0].name == "Ana");
+    // lobby again without A, B still host
+    let rb = b.room().await;
+    assert!(rb.seats[0].is_none());
+    assert_eq!((rb.host, rb.you), (1, 1));
+
+    // a full room: two humans in a two-seat room
+    let mut c = Client::login(addr, None, "Caio", "BR").await;
+    let mut d = Client::login(addr, None, "Duda", "BR").await;
+    c.send(&ClientMsg::CreateRoom {
+        cfg: MatchConfig {
+            players: 7,
+            target: 500,
+            sevens: true,
+            hand_size: 9,
+        },
+    })
+    .await;
+    let rc = c.room().await;
+    assert_eq!(
+        rc.cfg,
+        MatchConfig {
+            players: 2,
+            target: 99,
+            sevens: true,
+            hand_size: 3
+        },
+        "the config is sanitized"
+    );
+    d.send(&ClientMsg::JoinRoom {
+        code: rc.code.clone(),
+    })
+    .await;
+    d.room().await;
+    e.send(&ClientMsg::JoinRoom {
+        code: rc.code.clone(),
+    })
+    .await;
+    e.expect_error(ErrorCode::RoomFull).await;
+    // the last human leaving deletes the room
+    c.send(&ClientMsg::LeaveRoom).await;
+    assert_eq!(
+        c.recv_until(|m| *m == ServerMsg::RoomLeft).await,
+        ServerMsg::RoomLeft
+    );
+    let rd = d.room().await;
+    assert_eq!(
+        (rd.host, rd.you),
+        (1, 1),
+        "host passed to the remaining human"
+    );
+    d.send(&ClientMsg::LeaveRoom).await;
+    assert_eq!(
+        d.recv_until(|m| *m == ServerMsg::RoomLeft).await,
+        ServerMsg::RoomLeft
+    );
+    e.send(&ClientMsg::JoinRoom {
+        code: rc.code.clone(),
+    })
+    .await;
+    e.expect_error(ErrorCode::RoomNotFound).await;
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disconnect_and_resume_mid_match() {
+    let file = temp_file("resume");
+    let server = start(test_config(file.clone())).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, None, "Rita", "BR").await;
+    let mut b = Client::login(addr, None, "Rui", "PT").await;
+    a.send(&ClientMsg::Queue {
+        mode: QueueMode::Ranked,
+    })
+    .await;
+    b.send(&ClientMsg::Queue {
+        mode: QueueMode::Ranked,
+    })
+    .await;
+    let (_, cfg, sa, _) = a.match_start().await;
+    let (_, _, sb, _) = b.match_start().await;
+    let target = cfg.target;
+    let b_task = tokio::spawn(async move {
+        let played = play_match(&mut b, sb, target).await;
+        (b, played)
+    });
+
+    // play a few turns, then vanish exactly when it is our turn
+    let mut mirror = Mirror::new(sa, target);
+    let mut my_turns = 0;
+    loop {
+        if let ServerMsg::Game { ev } = a.recv().await {
+            mirror.apply(&ev);
+            if let escova_core::engine::Event::Turn { player } = ev
+                && player == sa
+            {
+                my_turns += 1;
+                if my_turns == 3 {
+                    break;
+                }
+                let (card, take) = mirror.choose();
+                a.send(&ClientMsg::Play { card, take }).await;
+            }
+            if let escova_core::engine::Event::RoundEnd { scores, .. } = ev
+                && !mirror.is_final(scores)
+            {
+                a.send(&ClientMsg::Ready).await;
+            }
+        }
+    }
+    let token = a.token.clone();
+    a.ws.close(None).await.unwrap();
+    drop(a);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    let mut a = Client::login(addr, Some(&token), "Rita", "BR").await;
+    let resume = a
+        .recv_until(|m| matches!(m, ServerMsg::Resume { .. }))
+        .await;
+    let ServerMsg::Resume {
+        kind,
+        cfg: rcfg,
+        seat,
+        seats,
+        snap,
+        clock,
+    } = resume
+    else {
+        unreachable!()
+    };
+    assert_eq!((kind, rcfg, seat), (MatchKind::Ranked, cfg, sa));
+    assert!(seats[sa].connected && seats[sb].connected);
+    assert_eq!(snap.phase, Phase::Playing);
+    assert_eq!(snap.turn, sa, "nothing happened while we were away");
+    let (mut h1, mut h2) = (snap.hand.clone(), mirror.hand.clone());
+    h1.sort();
+    h2.sort();
+    assert_eq!(h1, h2, "snapshot hand");
+    let (mut t1, mut t2) = (snap.table.clone(), mirror.table.clone());
+    t1.sort();
+    t2.sort();
+    assert_eq!(t1, t2, "snapshot table");
+    assert_eq!(snap.hand_counts[sa], snap.hand.len());
+    let clock = clock.expect("our clock is running");
+    assert_eq!(clock.player, sa);
+    assert!(clock.ms > 0 && clock.ms <= 5000);
+
+    // continue from the snapshot: it is our turn right now (the Play event updates the mirror)
+    let mirror = Mirror::from_snapshot(sa, &snap);
+    let (card, take) = mirror.choose();
+    a.send(&ClientMsg::Play { card, take }).await;
+    let pa = play_from(&mut a, mirror).await;
+    let (_, pb) = b_task.await.unwrap();
+    assert_eq!(pa.result.winner_team, pb.result.winner_team);
+    // B saw A drop and come back
+    let conn: Vec<bool> = pb
+        .others
+        .iter()
+        .filter_map(|m| match m {
+            ServerMsg::Seats { seats } => Some(seats[sa].connected),
+            _ => None,
+        })
+        .collect();
+    assert!(conn.windows(2).any(|w| w == [false, true]), "{conn:?}");
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+/// Next `MatchOver` (other messages skipped).
+async fn match_over(c: &mut Client) -> escova_core::protocol::MatchResult {
+    match c
+        .recv_until(|m| matches!(m, ServerMsg::MatchOver { .. }))
+        .await
+    {
+        ServerMsg::MatchOver { result } => result,
+        _ => unreachable!(),
+    }
+}
+
+/// Logs in again and returns the messages that arrive right after `Welcome` until the
+/// server answers a `Play` (which must fail with `NotInMatch`).
+async fn relogin_not_in_match(
+    addr: std::net::SocketAddr,
+    token: &str,
+    name: &str,
+) -> (Client, Vec<ServerMsg>) {
+    let mut c = Client::login(addr, Some(token), name, "BR").await;
+    c.send(&ClientMsg::Play {
+        card: escova_core::card::Card::from_id(0).unwrap(),
+        take: vec![],
+    })
+    .await;
+    let mut seen = Vec::new();
+    loop {
+        match c.recv().await {
+            ServerMsg::Error { code } => {
+                assert_eq!(code, ErrorCode::NotInMatch, "{name}");
+                return (c, seen);
+            }
+            ServerMsg::Online { .. } => {}
+            m => seen.push(m),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ranked_abandoned_vs_bot_is_a_forfeit_and_timeouts_autoplay() {
+    let file = temp_file("abandon");
+    let mut cfg = test_config(file.clone());
+    cfg.queue_bot_delay = Duration::from_millis(100);
+    cfg.turn_time = Duration::from_millis(300);
+    let tokens = seed(&cfg, &[("Ivo", 500)]).await;
+    let server = start(cfg).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, Some(&tokens[0]), "Ivo", "BR").await;
+    a.send(&ClientMsg::Queue {
+        mode: QueueMode::Ranked,
+    })
+    .await;
+    let (_, _, seat, seats) = a.match_start().await;
+    assert!(seats[1 - seat].bot);
+    let bot_trophies = seats[1 - seat].trophies;
+    // never play: the server must auto-play our turns (auto = true)
+    let auto = a
+        .recv_until(|m| matches!(m, ServerMsg::Game { ev: escova_core::engine::Event::Play { player, .. } } if *player == seat))
+        .await;
+    assert!(matches!(
+        auto,
+        ServerMsg::Game {
+            ev: escova_core::engine::Event::Play { auto: true, .. }
+        }
+    ));
+    drop(a);
+    // gone for longer than abandon_after (1 s) against a bot: a forfeit loss, reported
+    // right after Welcome at the next login
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    let (_first, seen) = relogin_not_in_match(addr, &tokens[0], "Ivo").await;
+    let (delta, trophies) = expect_trophies(500, 500, bot_trophies, false, true);
+    assert!(delta < 0);
+    match seen.as_slice() {
+        [ServerMsg::MatchOver { result }, ServerMsg::Me { me }] => {
+            assert!(result.forfeit);
+            assert_eq!(result.winner_team, 1 - team_of(seat));
+            assert_eq!((result.trophy_delta, result.trophies), (delta, trophies));
+            assert_eq!(
+                (me.trophies, me.losses, me.wins, me.streak),
+                (trophies, 1, 0, 0)
+            );
+        }
+        other => panic!("expected MatchOver + Me, got {other:?}"),
+    }
+    // reported once
+    let (_, seen) = relogin_not_in_match(addr, &tokens[0], "Ivo").await;
+    assert!(seen.is_empty(), "{seen:?}");
+    let mut a = Client::login(addr, Some(&tokens[0]), "Ivo", "BR").await;
+    a.send(&ClientMsg::Queue {
+        mode: QueueMode::Duo,
+    })
+    .await;
+    assert_eq!(
+        a.recv_until(|m| !matches!(m, ServerMsg::Online { .. }))
+            .await,
+        ServerMsg::Queued {
+            mode: QueueMode::Duo
+        }
+    );
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ranked_rage_quit_is_a_forfeit_for_the_quitter() {
+    let file = temp_file("ragequit");
+    let cfg = test_config(file.clone());
+    let tokens = seed(&cfg, &[("Quim", 500), ("Lia", 500)]).await;
+    let server = start(cfg.clone()).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, Some(&tokens[0]), "Quim", "BR").await;
+    let mut b = Client::login(addr, Some(&tokens[1]), "Lia", "BR").await;
+    a.send(&ClientMsg::Queue {
+        mode: QueueMode::Ranked,
+    })
+    .await;
+    b.send(&ClientMsg::Queue {
+        mode: QueueMode::Ranked,
+    })
+    .await;
+    let (_, _, sa, _) = a.match_start().await;
+    let (kind, _, sb, _) = b.match_start().await;
+    assert_eq!(kind, MatchKind::Ranked);
+    // Quim closes the game; Lia stays (without playing: turns last 5 s, the abandon
+    // time is 1 s) and wins by forfeit
+    drop(a);
+    let rb = match_over(&mut b).await;
+    assert!(rb.forfeit);
+    assert_eq!(rb.winner_team, team_of(sb));
+    assert_eq!(
+        (rb.trophy_delta, rb.trophies),
+        expect_trophies(500, 500, 500, true, false)
+    );
+    let me_b = b.me_update().await;
+    assert_eq!((me_b.wins, me_b.losses, me_b.streak), (1, 0, 1));
+
+    // Quim learns about it when he comes back
+    let (_, seen) = relogin_not_in_match(addr, &tokens[0], "Quim").await;
+    let (delta, trophies) = expect_trophies(500, 500, 500, false, false);
+    assert!(delta < 0);
+    match seen.as_slice() {
+        [ServerMsg::MatchOver { result }, ServerMsg::Me { me }] => {
+            assert!(result.forfeit);
+            assert_eq!(result.winner_team, team_of(sb));
+            assert_ne!(team_of(sa), team_of(sb));
+            assert_eq!((result.trophy_delta, result.trophies), (delta, trophies));
+            assert_eq!((me.trophies, me.losses, me.streak), (trophies, 1, 0));
+        }
+        other => panic!("expected MatchOver + Me, got {other:?}"),
+    }
+    // Lia is free again
+    b.send(&ClientMsg::Queue {
+        mode: QueueMode::Duo,
+    })
+    .await;
+    assert_eq!(
+        b.recv_until(|m| !matches!(m, ServerMsg::Online { .. }))
+            .await,
+        ServerMsg::Queued {
+            mode: QueueMode::Duo
+        }
+    );
+    server.shutdown().await.unwrap();
+    // persisted
+    let rows = stored(&cfg).await;
+    let acc = |t: &str| &rows.iter().find(|(k, _)| k == t).unwrap().1;
+    assert_eq!(acc(&tokens[0]).profile.trophies, trophies);
+    assert_eq!(acc(&tokens[0]).ranked_games, 2);
+    assert_eq!(acc(&tokens[1]).profile.trophies, rb.trophies);
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ranked_abandoned_by_both_humans_ends_silently() {
+    let file = temp_file("bothgone");
+    let cfg = test_config(file.clone());
+    let tokens = seed(&cfg, &[("Teo", 500), ("Ana", 500)]).await;
+    let server = start(cfg).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, Some(&tokens[0]), "Teo", "BR").await;
+    let mut b = Client::login(addr, Some(&tokens[1]), "Ana", "BR").await;
+    for c in [&mut a, &mut b] {
+        c.send(&ClientMsg::Queue {
+            mode: QueueMode::Ranked,
+        })
+        .await;
+    }
+    a.match_start().await;
+    b.match_start().await;
+    drop(a);
+    drop(b);
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    for (token, name) in [(&tokens[0], "Teo"), (&tokens[1], "Ana")] {
+        let (c, seen) = relogin_not_in_match(addr, token, name).await;
+        assert!(seen.is_empty(), "{name}: {seen:?}");
+        let me = &c.me;
+        assert_eq!((me.trophies, me.wins, me.losses), (500, 0, 0), "{name}");
+    }
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ranked_forfeit_and_quick_chat() {
+    let file = temp_file("forfeit");
+    let server = start(test_config(file.clone())).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, None, "Fabio", "BR").await;
+    let mut b = Client::login(addr, None, "Gina", "IT").await;
+    a.send(&ClientMsg::Forfeit).await;
+    a.expect_error(ErrorCode::NotInMatch).await;
+    a.send(&ClientMsg::Queue {
+        mode: QueueMode::Ranked,
+    })
+    .await;
+    b.send(&ClientMsg::Queue {
+        mode: QueueMode::Ranked,
+    })
+    .await;
+    let (_, _, sa, _) = a.match_start().await;
+    let (_, _, sb, _) = b.match_start().await;
+
+    // quick chat: relayed to the others, rate limited, ids < 16
+    a.send(&ClientMsg::Chat { id: 3 }).await;
+    a.send(&ClientMsg::Chat { id: 4 }).await;
+    a.send(&ClientMsg::Chat { id: 99 }).await;
+    a.send(&ClientMsg::Forfeit).await;
+    let mut chats = Vec::new();
+    let rb = loop {
+        match b.recv().await {
+            ServerMsg::Chat { seat, id } => chats.push((seat, id)),
+            ServerMsg::MatchOver { result } => break result,
+            _ => {}
+        }
+    };
+    assert_eq!(chats, vec![(sa, 3)]);
+    let ra = match a
+        .recv_until(|m| matches!(m, ServerMsg::MatchOver { .. }))
+        .await
+    {
+        ServerMsg::MatchOver { result } => result,
+        _ => unreachable!(),
+    };
+    assert!(ra.forfeit && rb.forfeit);
+    assert_eq!(ra.winner_team, team_of(sb));
+    assert_eq!(rb.winner_team, team_of(sb));
+    assert_eq!(
+        (ra.trophy_delta, ra.trophies),
+        expect_trophies(0, 0, 0, false, false)
+    );
+    assert_eq!(
+        (rb.trophy_delta, rb.trophies),
+        expect_trophies(0, 0, 0, true, false)
+    );
+    assert_eq!(rb.trophies, 30);
+    assert_eq!(a.me_update().await.losses, 1);
+    assert_eq!(b.me_update().await.wins, 1);
+    // both are free again
+    a.send(&ClientMsg::Queue {
+        mode: QueueMode::Duo,
+    })
+    .await;
+    assert_eq!(
+        a.recv().await,
+        ServerMsg::Queued {
+            mode: QueueMode::Duo
+        }
+    );
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn leaderboard_profiles_and_names() {
+    let file = temp_file("board");
+    let mut cfg = test_config(file.clone());
+    cfg.queue_bot_delay = Duration::from_millis(100);
+    let server = start(cfg).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, None, "Lia", "BR").await;
+    let mut z = Client::login(addr, None, "  zeca  ", "br").await;
+    assert_eq!((z.me.name.as_str(), z.me.country.as_str()), ("zeca", "BR"));
+    // same name, other case: digits are appended
+    let dup = Client::login(addr, None, "LIA", "AR").await;
+    assert!(
+        dup.me.name.starts_with("LIA") && dup.me.name.len() > 3,
+        "{}",
+        dup.me.name
+    );
+    // invalid name: a generated one
+    let anon = Client::login(addr, None, "<>", "").await;
+    assert!(
+        anon.me.name.starts_with("Player") && anon.me.name.len() == 10,
+        "{}",
+        anon.me.name
+    );
+
+    // unranked players are not on the board
+    a.send(&ClientMsg::Leaderboard {
+        scope: Scope::Global,
+    })
+    .await;
+    assert_eq!(
+        a.recv().await,
+        ServerMsg::Leaderboard {
+            scope: Scope::Global,
+            rows: vec![],
+            me: None,
+            total: 0
+        }
+    );
+
+    // Lia and Zeca each play one ranked match against a bot
+    for c in [&mut a, &mut z] {
+        c.send(&ClientMsg::Queue {
+            mode: QueueMode::Ranked,
+        })
+        .await;
+        let (_, cfg, seat, _) = c.match_start().await;
+        play_match(c, seat, cfg.target).await;
+        c.me_update().await;
+    }
+    let mut expected = vec![
+        (a.me.name.clone(), a.me.trophies, a.me.wins),
+        (z.me.name.clone(), z.me.trophies, z.me.wins),
+    ];
+    expected.sort_by(|x, y| {
+        y.1.cmp(&x.1)
+            .then(y.2.cmp(&x.2))
+            .then(x.0.to_lowercase().cmp(&y.0.to_lowercase()))
+    });
+
+    a.send(&ClientMsg::Leaderboard {
+        scope: Scope::Global,
+    })
+    .await;
+    let ServerMsg::Leaderboard {
+        scope,
+        rows,
+        me,
+        total,
+    } = a.recv().await
+    else {
+        panic!()
+    };
+    assert_eq!((scope, total), (Scope::Global, 2));
+    let got: Vec<(String, i32, u32)> = rows
+        .iter()
+        .map(|r| (r.name.clone(), r.trophies, r.wins))
+        .collect();
+    assert_eq!(got, expected);
+    assert_eq!(rows.iter().map(|r| r.pos).collect::<Vec<_>>(), vec![1, 2]);
+    let me = me.expect("my row");
+    assert_eq!(me.name, "Lia");
+    assert_eq!(rows[me.pos as usize - 1].name, "Lia");
+
+    a.send(&ClientMsg::Leaderboard {
+        scope: Scope::Country("br".into()),
+    })
+    .await;
+    let ServerMsg::Leaderboard {
+        scope, total, me, ..
+    } = a.recv().await
+    else {
+        panic!()
+    };
+    assert_eq!((scope, total), (Scope::Country("BR".into()), 2));
+    assert!(me.is_some());
+    a.send(&ClientMsg::Leaderboard {
+        scope: Scope::Country("AR".into()),
+    })
+    .await;
+    let ServerMsg::Leaderboard {
+        rows, me, total, ..
+    } = a.recv().await
+    else {
+        panic!()
+    };
+    assert!(rows.is_empty() && me.is_none() && total == 0);
+
+    // profiles, case-insensitive; unknown names answer BadName
+    a.send(&ClientMsg::GetProfile {
+        name: "ZECA".into(),
+    })
+    .await;
+    let ServerMsg::Profile { profile } = a.recv().await else {
+        panic!()
+    };
+    assert_eq!(profile, z.me);
+    a.send(&ClientMsg::GetProfile {
+        name: "nobody-here".into(),
+    })
+    .await;
+    a.expect_error(ErrorCode::BadName).await;
+
+    // SetProfile
+    let look = escova_core::protocol::Look {
+        avatar: 9,
+        frame: 2,
+        card_back: 5,
+        level: 12,
+    };
+    a.send(&ClientMsg::SetProfile {
+        name: "zeca".into(),
+        country: "PT".into(),
+        look: look.clone(),
+    })
+    .await;
+    a.expect_error(ErrorCode::NameTaken).await;
+    a.send(&ClientMsg::SetProfile {
+        name: "x".into(),
+        country: "PT".into(),
+        look: look.clone(),
+    })
+    .await;
+    a.expect_error(ErrorCode::BadName).await;
+    a.send(&ClientMsg::SetProfile {
+        name: "Lia Maria".into(),
+        country: "pt".into(),
+        look: look.clone(),
+    })
+    .await;
+    let me = a.me_update().await;
+    assert_eq!(
+        (me.name.as_str(), me.country.as_str(), &me.look),
+        ("Lia Maria", "PT", &look)
+    );
+    // case change of one's own name is allowed
+    a.send(&ClientMsg::SetProfile {
+        name: "LIA MARIA".into(),
+        country: "PT".into(),
+        look: me.look.clone(),
+    })
+    .await;
+    assert_eq!(a.me_update().await.name, "LIA MARIA");
+    // the old name is free now
+    z.send(&ClientMsg::SetProfile {
+        name: "Lia".into(),
+        country: "BR".into(),
+        look: z.me.look.clone(),
+    })
+    .await;
+    assert_eq!(z.me_update().await.name, "Lia");
+
+    // HTML pages
+    let (status, _, body) = http_get(addr, "/").await;
+    assert_eq!(status, 200);
+    assert!(
+        body.contains("Escova 15") && body.contains("online now") && body.contains("LIA MARIA")
+    );
+    assert!(!body.contains(&a.token));
+    let (status, head, body) = http_get(addr, "/privacy").await;
+    assert_eq!(status, 200);
+    assert!(head.to_lowercase().contains("text/html"));
+    assert!(
+        body.contains("Português")
+            && body.contains("Español")
+            && body.contains("privacy@example.com")
+    );
+    assert_eq!(http_get(addr, "/healthz").await.2, "ok");
+    assert_eq!(http_get(addr, "/nope").await.0, 404);
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn landing_links_the_store_when_configured() {
+    let file = temp_file("store");
+    let mut cfg = test_config(file.clone());
+    cfg.store_url = Some("https://apps.microsoft.com/detail/9TEST?a=1&b=\"2\"".into());
+    cfg.contact_email = "help@escova.example".into();
+    let server = start(cfg).await.unwrap();
+    let (_, _, body) = http_get(server.addr(), "/").await;
+    assert!(
+        body.contains("href=\"https://apps.microsoft.com/detail/9TEST?a=1&amp;b=&quot;2&quot;\"")
+    );
+    assert!(body.contains("No ranked matches yet"));
+    let (_, _, body) = http_get(server.addr(), "/privacy").await;
+    assert!(body.contains("mailto:help@escova.example"));
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bad_input_rate_limits_and_caps() {
+    let file = temp_file("abuse");
+    let mut cfg = test_config(file.clone());
+    cfg.hello_timeout = Duration::from_millis(500);
+    cfg.max_conns_per_ip = 8;
+    cfg.msg_rate = 10.0;
+    cfg.msg_burst = 30.0;
+    let server = start(cfg).await.unwrap();
+    let addr = server.addr();
+
+    // anything before Hello
+    let mut ws = ws_connect(addr, None).await;
+    send_ws(
+        &mut ws,
+        &ClientMsg::Queue {
+            mode: QueueMode::Ranked,
+        },
+    )
+    .await;
+    assert_eq!(
+        next_msg(&mut ws).await,
+        Some(ServerMsg::Error {
+            code: ErrorCode::NotLogged
+        })
+    );
+    send_ws(&mut ws, &ClientMsg::Ping { stamp: 1 }).await;
+    assert_eq!(next_msg(&mut ws).await, Some(ServerMsg::Pong { stamp: 1 }));
+    // no Hello in time: closed
+    assert!(closed_within(&mut ws, Duration::from_secs(3)).await);
+
+    // wrong protocol version
+    let mut ws = ws_connect(addr, None).await;
+    send_ws(
+        &mut ws,
+        &ClientMsg::Hello {
+            version: PROTOCOL_VERSION + 1,
+            token: None,
+            name: "Old".into(),
+            country: "BR".into(),
+            look: Default::default(),
+        },
+    )
+    .await;
+    assert_eq!(
+        next_msg(&mut ws).await,
+        Some(ServerMsg::Error {
+            code: ErrorCode::Version
+        })
+    );
+    assert!(closed_within(&mut ws, Duration::from_secs(3)).await);
+
+    // garbage is ignored
+    let mut c = Client::login(addr, None, "Hacker", "BR").await;
+    for junk in [
+        "garbage",
+        "{}",
+        r#"{"t":"Nope"}"#,
+        r#"{"t":"Play","card":99,"take":[]}"#,
+        r#"{"t":"Hello","version":"x"}"#,
+        r#"{"t":"JoinRoom","code":null}"#,
+    ] {
+        c.send_text(junk).await;
+    }
+    c.send_text(&format!(
+        r#"{{"t":"GetProfile","name":"{}"}}"#,
+        "a".repeat(5000)
+    ))
+    .await;
+    c.ws.send(tokio_tungstenite::tungstenite::Message::Binary(
+        vec![1u8, 2, 3].into(),
+    ))
+    .await
+    .unwrap();
+    c.send(&ClientMsg::Play {
+        card: escova_core::card::Card::from_id(5).unwrap(),
+        take: vec![],
+    })
+    .await;
+    c.expect_error(ErrorCode::NotInMatch).await;
+    c.send(&ClientMsg::Ready).await;
+    c.send(&ClientMsg::RoomStart).await;
+    c.expect_error(ErrorCode::RoomNotFound).await;
+    c.send(&ClientMsg::JoinRoom {
+        code: "AAAA".into(),
+    })
+    .await;
+    c.expect_error(ErrorCode::RoomNotFound).await;
+    c.send(&ClientMsg::LeaveRoom).await;
+    assert_eq!(c.recv().await, ServerMsg::RoomLeft);
+    c.send(&ClientMsg::Ping { stamp: 42 }).await;
+    assert_eq!(c.recv().await, ServerMsg::Pong { stamp: 42 });
+
+    // a burst above the bucket gets RateLimited but the connection survives
+    for i in 0..45 {
+        c.send(&ClientMsg::Ping { stamp: i }).await;
+    }
+    let mut pongs = 0;
+    loop {
+        match c.recv().await {
+            ServerMsg::Error {
+                code: ErrorCode::RateLimited,
+            } => break,
+            ServerMsg::Pong { .. } => pongs += 1,
+            m => panic!("{m:?}"),
+        }
+    }
+    // earlier frames (junk included) already used part of the burst
+    assert!(pongs > 0 && pongs < 45, "{pongs}");
+    tokio::time::sleep(Duration::from_millis(3100)).await;
+    c.send(&ClientMsg::Ping { stamp: 7 }).await;
+    assert_eq!(
+        c.recv_until(|m| matches!(m, ServerMsg::Pong { stamp: 7 }))
+            .await,
+        ServerMsg::Pong { stamp: 7 }
+    );
+
+    // a sustained flood is disconnected
+    for i in 0..200 {
+        if c.ws
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                format!(r#"{{"t":"Ping","stamp":{i}}}"#).into(),
+            ))
+            .await
+            .is_err()
+        {
+            break;
+        }
+    }
+    assert!(closed_within(&mut c.ws, Duration::from_secs(5)).await);
+
+    // one live session per account
+    let mut first = Client::login(addr, None, "Twice", "BR").await;
+    let second = Client::login(addr, Some(&first.token.clone()), "Twice", "BR").await;
+    assert_eq!(second.me.name, "Twice");
+    assert_eq!(
+        first
+            .recv_until(|m| matches!(m, ServerMsg::Error { .. }))
+            .await,
+        ServerMsg::Error {
+            code: ErrorCode::Replaced
+        }
+    );
+    assert!(closed_within(&mut first.ws, Duration::from_secs(3)).await);
+
+    // per-IP cap: the right-most X-Forwarded-For entry not written by one of our proxies
+    // decides the IP (the test client connects from loopback, an internal address)
+    let mut held = Vec::new();
+    for i in 0..8 {
+        // forged entries on the left are ignored, a Cloudflare edge on the right skipped
+        let xff = match i % 3 {
+            0 => "198.51.100.7",
+            1 => "203.0.113.50, 198.51.100.7",
+            _ => "203.0.113.51, 198.51.100.7, 104.22.17.40",
+        };
+        held.push(ws_connect(addr, Some(xff)).await);
+    }
+    let mut ninth = ws_connect(addr, Some("203.0.113.99, 198.51.100.7")).await;
+    assert_eq!(
+        next_msg(&mut ninth).await,
+        Some(ServerMsg::Error {
+            code: ErrorCode::ServerFull
+        })
+    );
+    // another address is still welcome
+    let mut other = ws_connect(addr, Some("198.51.100.7, 198.51.100.8")).await;
+    send_ws(&mut other, &ClientMsg::Ping { stamp: 9 }).await;
+    assert_eq!(
+        next_msg(&mut other).await,
+        Some(ServerMsg::Pong { stamp: 9 })
+    );
+    drop(held);
+
+    // still healthy
+    let (status, _, body) = http_get(addr, "/healthz").await;
+    assert_eq!((status, body.as_str()), (200, "ok"));
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn online_count_is_broadcast() {
+    let file = temp_file("online");
+    let server = start(test_config(file.clone())).await.unwrap();
+    let mut a = Client::login(server.addr(), None, "Olga", "BR").await;
+    assert_eq!(a.online, 1);
+    let _b = Client::login(server.addr(), None, "Otto", "DE").await;
+    assert_eq!(
+        a.recv_until(|m| matches!(m, ServerMsg::Online { count: 2 }))
+            .await,
+        ServerMsg::Online { count: 2 }
+    );
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+/// The real server on Postgres (runs only when `TEST_DATABASE_URL` is set; it must allow
+/// plain connections, e.g. `postgres://postgres@127.0.0.1:5432/escova_test?sslmode=disable`).
+/// Everything happens in a throwaway schema selected through the URL's `options`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_store_end_to_end() {
+    let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
+        eprintln!("TEST_DATABASE_URL not set; skipping");
+        return;
+    };
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .subsec_nanos();
+    let schema = format!("escova_it_{nanos}");
+    let (admin, conn) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .expect("connect TEST_DATABASE_URL");
+    tokio::spawn(conn);
+    admin
+        .batch_execute(&format!("CREATE SCHEMA {schema}"))
+        .await
+        .unwrap();
+    let sep = if url.contains('?') { '&' } else { '?' };
+    let mut cfg = test_config(temp_file("pg-unused"));
+    cfg.database_url = Some(format!("{url}{sep}options=-csearch_path%3D{schema}"));
+    cfg.queue_bot_delay = Duration::from_millis(100);
+
+    let result = tokio::spawn({
+        let cfg = cfg.clone();
+        let admin_schema = schema.clone();
+        async move {
+            let server = start(cfg.clone()).await.unwrap();
+            let mut p = Client::login(server.addr(), None, "Paula", "BR").await;
+            p.send(&ClientMsg::Queue {
+                mode: QueueMode::Ranked,
+            })
+            .await;
+            let (_, mcfg, seat, _) = p.match_start().await;
+            play_match(&mut p, seat, mcfg.target).await;
+            p.me_update().await;
+            p.send(&ClientMsg::SetProfile {
+                name: "Paula Pg".into(),
+                country: "BR".into(),
+                look: p.me.look.clone(),
+            })
+            .await;
+            let me = p.me_update().await;
+            // the periodic flush (300 ms in tests) writes the row
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            let (token, trophies) = (p.token.clone(), me.trophies);
+            drop(p);
+            server.shutdown().await.unwrap();
+            let server = start(cfg).await.unwrap();
+            let p = Client::login(server.addr(), Some(&token), "ignored", "BR").await;
+            assert_eq!(
+                (p.me.name.as_str(), p.me.trophies, p.me.wins + p.me.losses),
+                ("Paula Pg", trophies, 1)
+            );
+            server.shutdown().await.unwrap();
+            (admin_schema, token, trophies)
+        }
+    })
+    .await;
+    let check = match &result {
+        Ok((_, token, trophies)) => {
+            let rows = admin.query(&format!("SELECT token, name_key, trophies, data->'profile'->>'name' FROM {schema}.accounts"), &[]).await.unwrap();
+            assert_eq!(rows.len(), 1);
+            let r = &rows[0];
+            assert_eq!(r.get::<_, String>(0), *token);
+            assert_eq!(r.get::<_, String>(1), "paula pg");
+            assert_eq!(r.get::<_, i32>(2), *trophies);
+            assert_eq!(r.get::<_, String>(3), "Paula Pg");
+            true
+        }
+        Err(_) => false,
+    };
+    admin
+        .batch_execute(&format!("DROP SCHEMA {schema} CASCADE"))
+        .await
+        .unwrap();
+    assert!(check, "server run failed: {:?}", result.err());
+}

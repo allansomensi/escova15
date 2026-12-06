@@ -1,29 +1,30 @@
-//! Ranked ladder: trophies, leagues and trophy changes. Shared by the server (authoritative)
+//! Ranked ladder: rating points ("trophies" in the protocol), leagues and rating changes. Shared by the server (authoritative)
 //! and the client (display only).
 
 use serde::{Deserialize, Serialize};
 
-/// League tiers, lowest first.
+/// League tiers, lowest first, named after the deck: the four suits, then the court cards,
+/// then the seven of coins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Tier {
-    Bronze,
-    Silver,
-    Gold,
-    Platinum,
-    Diamond,
-    Master,
-    Champion,
+    Clubs,
+    Cups,
+    Swords,
+    Coins,
+    Knight,
+    King,
+    Settebello,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 7] = [Tier::Bronze, Tier::Silver, Tier::Gold, Tier::Platinum, Tier::Diamond, Tier::Master, Tier::Champion];
+    pub const ALL: [Tier; 7] = [Tier::Clubs, Tier::Cups, Tier::Swords, Tier::Coins, Tier::Knight, Tier::King, Tier::Settebello];
 
     pub fn index(self) -> usize {
         self as usize
     }
 }
 
-/// A league position: tier plus division (3 = lowest, 1 = highest; 0 for Champion).
+/// A league position: tier plus division (3 = lowest, 1 = highest; 0 for Settebello).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct League {
     pub tier: Tier,
@@ -32,25 +33,25 @@ pub struct League {
 
 /// Trophy threshold of every league step, lowest first: (tier, division, trophies).
 pub const LADDER: [(Tier, u8, i32); 19] = [
-    (Tier::Bronze, 3, 0),
-    (Tier::Bronze, 2, 100),
-    (Tier::Bronze, 1, 200),
-    (Tier::Silver, 3, 300),
-    (Tier::Silver, 2, 400),
-    (Tier::Silver, 1, 500),
-    (Tier::Gold, 3, 600),
-    (Tier::Gold, 2, 750),
-    (Tier::Gold, 1, 900),
-    (Tier::Platinum, 3, 1050),
-    (Tier::Platinum, 2, 1200),
-    (Tier::Platinum, 1, 1350),
-    (Tier::Diamond, 3, 1500),
-    (Tier::Diamond, 2, 1700),
-    (Tier::Diamond, 1, 1900),
-    (Tier::Master, 3, 2100),
-    (Tier::Master, 2, 2350),
-    (Tier::Master, 1, 2600),
-    (Tier::Champion, 0, 2850),
+    (Tier::Clubs, 3, 0),
+    (Tier::Clubs, 2, 100),
+    (Tier::Clubs, 1, 200),
+    (Tier::Cups, 3, 300),
+    (Tier::Cups, 2, 400),
+    (Tier::Cups, 1, 500),
+    (Tier::Swords, 3, 600),
+    (Tier::Swords, 2, 750),
+    (Tier::Swords, 1, 900),
+    (Tier::Coins, 3, 1050),
+    (Tier::Coins, 2, 1200),
+    (Tier::Coins, 1, 1350),
+    (Tier::Knight, 3, 1500),
+    (Tier::Knight, 2, 1700),
+    (Tier::Knight, 1, 1900),
+    (Tier::King, 3, 2100),
+    (Tier::King, 2, 2350),
+    (Tier::King, 1, 2600),
+    (Tier::Settebello, 0, 2850),
 ];
 
 /// Trophies a new account starts with.
@@ -84,7 +85,7 @@ impl League {
 
 /// Trophies can never drop below the start of the best tier reached (up to Master).
 pub fn trophy_floor(best_trophies: i32) -> i32 {
-    let tier = League::of(best_trophies).tier.min(Tier::Master);
+    let tier = League::of(best_trophies).tier.min(Tier::King);
     LADDER.iter().find(|s| s.0 == tier).map(|s| s.2).unwrap_or(0)
 }
 
@@ -108,10 +109,10 @@ mod tests {
 
     #[test]
     fn leagues() {
-        assert_eq!(League::of(0), League { tier: Tier::Bronze, division: 3 });
-        assert_eq!(League::of(299), League { tier: Tier::Bronze, division: 1 });
-        assert_eq!(League::of(300), League { tier: Tier::Silver, division: 3 });
-        assert_eq!(League::of(5000), League { tier: Tier::Champion, division: 0 });
+        assert_eq!(League::of(0), League { tier: Tier::Clubs, division: 3 });
+        assert_eq!(League::of(299), League { tier: Tier::Clubs, division: 1 });
+        assert_eq!(League::of(300), League { tier: Tier::Cups, division: 3 });
+        assert_eq!(League::of(5000), League { tier: Tier::Settebello, division: 0 });
         assert_eq!(League::of(-5).min_trophies(), 0);
         assert_eq!(League::of(950).next_trophies(), Some(1050));
         assert_eq!(League::of(3000).next_trophies(), None);

@@ -1,0 +1,185 @@
+//! Scenes (full screens) and how to build them.
+
+pub mod boot;
+pub mod home;
+pub mod onboard;
+pub mod table;
+
+use escova_core::ai::Level;
+use escova_core::engine::MatchConfig;
+use escova_core::protocol::{Look, SeatInfo};
+use escova_sound::Music;
+
+use crate::app::Ctx;
+use crate::data::{JOURNEY, STAGES_PER_VENUE, TABLES};
+use crate::progress::Mode;
+use table::{Driver, Setup, Table};
+
+/// Where to go next.
+#[derive(Clone, Debug)]
+pub enum Go {
+    Home,
+    Onboard,
+    Tutorial,
+    Journey(usize),
+    Practice(Level, MatchConfig),
+    /// Same mode again.
+    Again(Mode, MatchConfig),
+    /// An online match that the server started (seat, seats in the online inbox).
+    Online,
+}
+
+pub enum Scene {
+    Boot(Box<boot::Boot>),
+    Onboard(Box<onboard::Onboard>),
+    Home(Box<home::Home>),
+    Table(Box<Table>),
+}
+
+impl Scene {
+    pub fn update(&mut self, c: &mut Ctx) {
+        match self {
+            Scene::Boot(s) => s.update(c),
+            Scene::Onboard(s) => s.update(c),
+            Scene::Home(s) => s.update(c),
+            Scene::Table(s) => s.update(c),
+        }
+    }
+
+    pub fn music(&self) -> Option<Music> {
+        match self {
+            Scene::Boot(_) => None,
+            Scene::Table(_) => Some(Music::Battle),
+            _ => Some(Music::Menu),
+        }
+    }
+
+    pub fn is_table(&self) -> bool {
+        matches!(self, Scene::Table(_))
+    }
+
+    /// Whether online features are on screen (keeps the connection alive).
+    pub fn online_busy(&self) -> bool {
+        match self {
+            Scene::Table(t) => t.is_online(),
+            Scene::Home(h) => h.online_busy(),
+            _ => false,
+        }
+    }
+}
+
+const BOT_NAMES: [&str; 24] = [
+    "Luca", "Sofia", "Mateo", "Valentina", "Diego", "Giulia", "Rafael", "Camila", "Marco", "Lucía", "Bruno", "Alice", "Tomás", "Bianca", "Hugo", "Martina", "Enzo", "Clara", "Pablo", "Elena", "Gabriel", "Nina", "Leo", "Aurora",
+];
+
+fn bot_seat(c: &mut Ctx, name: &str, avatar: u16, frame: u16, level: u16) -> SeatInfo {
+    let back = (c.fx.rng.below(crate::data::BACKS.len())) as u16;
+    SeatInfo { name: name.to_string(), country: String::new(), look: Look { avatar, frame, card_back: back, level }, trophies: 0, bot: true, connected: true }
+}
+
+fn me_seat(c: &Ctx) -> SeatInfo {
+    SeatInfo { name: c.save.profile.name.clone(), country: c.save.profile.country.clone(), look: c.save.look(), trophies: c.save.online.trophies, bot: false, connected: true }
+}
+
+fn seed(c: &mut Ctx) -> u64 {
+    c.fx.rng.next_u64() ^ c.now
+}
+
+/// Table theme for offline matches: the player's choice or the venue's own.
+fn theme_for(c: &Ctx, venue: u8) -> u16 {
+    c.save.profile.table.unwrap_or_else(|| TABLES.iter().position(|t| t.venue == Some(venue)).unwrap_or(0) as u16)
+}
+
+pub fn build(c: &mut Ctx, go: Go) -> Scene {
+    match go {
+        Go::Home => Scene::Home(Box::new(home::Home::new(c))),
+        Go::Onboard => Scene::Onboard(Box::new(onboard::Onboard::new(c))),
+        Go::Tutorial => {
+            let seats = vec![me_seat(c), bot_seat(c, "Nino", 3, 0, 1)];
+            let s = Setup { mode: Mode::Tutorial, cfg: MatchConfig { players: 2, target: 1, sevens: true, hand_size: 3 }, me: 0, seats, driver: Driver::tutorial(), theme: 0 };
+            Scene::Table(Box::new(Table::new(c, s)))
+        }
+        Go::Journey(i) => {
+            let i = i.min(JOURNEY.len() - 1);
+            let st = &JOURNEY[i];
+            let cfg = MatchConfig { players: st.players, target: st.target, sevens: true, hand_size: 3 };
+            let venue = (i / STAGES_PER_VENUE) as u8;
+            let lvl = (venue as u16 * 3 + 2).min(60);
+            let mut seats = vec![me_seat(c)];
+            let mut levels = vec![st.level];
+            if st.players == 4 {
+                let partner = BOT_NAMES[(i * 7) % BOT_NAMES.len()];
+                let names: Vec<&str> = st.name.split(" & ").collect();
+                let (a, b) = if names.len() == 2 { (names[0].to_string(), names[1].to_string()) } else { (format!("{} I", st.name), format!("{} II", st.name)) };
+                seats.push(bot_seat(c, &a, st.avatar, st.frame, lvl));
+                seats.push(bot_seat(c, partner, (st.avatar + 5) % crate::data::AVATAR_COUNT, 1, lvl));
+                seats.push(bot_seat(c, &b, (st.avatar + 1) % crate::data::AVATAR_COUNT, st.frame, lvl));
+                levels = vec![st.level, st.level, st.level.max(Level::Medium), st.level];
+            } else {
+                seats.push(bot_seat(c, st.name, st.avatar, st.frame, lvl));
+                levels.push(st.level);
+            }
+            let sd = seed(c);
+            let driver = Driver::local(cfg, 0, levels, sd, 1, c.save.settings.offline_timer);
+            let theme = theme_for(c, venue);
+            Scene::Table(Box::new(Table::new(c, Setup { mode: Mode::Journey(i), cfg, me: 0, seats, driver, theme })))
+        }
+        Go::Practice(level, cfg) => practice(c, level, cfg),
+        Go::Again(mode, cfg) => match mode {
+            Mode::Journey(i) => build(c, Go::Journey(i)),
+            Mode::Practice(l) | Mode::Team(l) => practice(c, l, cfg),
+            _ => build(c, Go::Home),
+        },
+        Go::Online => {
+            // the server's MatchStart / Resume is at the front of the inbox
+            let mut start = None;
+            while let Some(m) = c.online.inbox.front().cloned() {
+                match m {
+                    crate::online::MatchMsg::Start { kind, cfg, seat, seats } => {
+                        c.online.inbox.pop_front();
+                        start = Some((kind, cfg, seat, seats));
+                        break;
+                    }
+                    crate::online::MatchMsg::Resume { kind, cfg, seat, seats, .. } => {
+                        // keep the Resume in the inbox: the table rebuilds from it
+                        start = Some((kind, cfg, seat, seats));
+                        break;
+                    }
+                    _ => {
+                        c.online.inbox.pop_front();
+                    }
+                }
+            }
+            let Some((kind, cfg, seat, seats)) = start else { return build(c, Go::Home) };
+            let mode = match kind {
+                escova_core::protocol::MatchKind::Ranked => Mode::Ranked,
+                escova_core::protocol::MatchKind::Duo => Mode::Duo,
+                escova_core::protocol::MatchKind::Friendly => Mode::Friendly,
+            };
+            let theme = c.save.profile.table.unwrap_or(0);
+            Scene::Table(Box::new(Table::new(c, Setup { mode, cfg, me: seat, seats, driver: Driver::online(seat), theme })))
+        }
+    }
+}
+
+fn practice(c: &mut Ctx, level: Level, cfg: MatchConfig) -> Scene {
+    let cfg = cfg.sanitized();
+    let n = cfg.players;
+    let mut seats = vec![me_seat(c)];
+    let mut names: Vec<&str> = BOT_NAMES.to_vec();
+    c.fx.rng.shuffle(&mut names);
+    for k in 1..n {
+        let av = c.fx.rng.below(crate::data::AVATAR_COUNT as usize) as u16;
+        let fr = (level.index() as u16 + c.fx.rng.below(2) as u16).min(escova_art::FRAME_COUNT - 1);
+        let lv = (c.save.level as u16 + c.fx.rng.below(5) as u16).saturating_sub(2).max(1);
+        seats.push(bot_seat(c, names[k], av, fr, lv));
+    }
+    let levels = vec![level; n];
+    let sd = seed(c);
+    let dealer = c.fx.rng.below(n);
+    let driver = Driver::local(cfg, 0, levels, sd, dealer, c.save.settings.offline_timer);
+    let venue = c.save.journey.venue();
+    let theme = theme_for(c, venue);
+    let mode = if n == 4 { Mode::Team(level) } else { Mode::Practice(level) };
+    Scene::Table(Box::new(Table::new(c, Setup { mode, cfg, me: 0, seats, driver, theme })))
+}

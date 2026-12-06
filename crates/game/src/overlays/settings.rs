@@ -1,0 +1,147 @@
+//! Settings: language, volumes, display and gameplay options, rules and credits.
+
+use escova_art::Icon;
+use macroquad::prelude::*;
+
+use super::Overlay;
+use crate::app::{version, Ctx};
+use crate::assets::Art;
+use crate::gfx::*;
+use crate::i18n::{set_lang, tr, Lang};
+use crate::scenes::Go;
+use crate::ui::hid;
+use crate::ui::widgets::{self, Btn};
+
+pub struct SettingsView {
+    t: f32,
+    /// Opened from the menus (offers the tutorial replay).
+    home: bool,
+}
+
+impl SettingsView {
+    pub fn new() -> SettingsView {
+        SettingsView { t: 0.0, home: false }
+    }
+
+    pub fn home() -> SettingsView {
+        SettingsView { t: 0.0, home: true }
+    }
+
+    pub fn update(&mut self, c: &mut Ctx) -> bool {
+        self.t += c.g.dt;
+        let (r, close) = widgets::modal(c, "settings", 1000.0, 680.0, tr("settings"), self.t);
+        widgets::modal_begin(c, self.t);
+        let gap = 28.0;
+        let col_w = (r.w - gap) * 0.5;
+        let left = Rect::new(r.x, r.y, col_w, r.h - 100.0);
+        let right = Rect::new(r.x + col_w + gap, r.y, col_w, r.h - 100.0);
+        widgets::well(&mut c.g, left, 12.0);
+        widgets::well(&mut c.g, right, 12.0);
+
+        // ── language
+        let ix = left.x + 26.0;
+        let iw = left.w - 52.0;
+        widgets::section(c, ix, left.y + 30.0, tr("language"), iw);
+        let cur = crate::i18n::lang();
+        let bw = (iw - 20.0) / 3.0;
+        for (i, l) in Lang::ALL.iter().enumerate() {
+            let br = Rect::new(ix + i as f32 * (bw + 10.0), left.y + 52.0, bw, 88.0);
+            let sel = *l == cur;
+            let resp = widgets::pressable_begin(c, hid(&("lang", i)), br, true);
+            let s = c.ui.smooth(hid(&("lang-sel", i)), if sel { 1.0 } else { 0.0 }, 14.0);
+            c.g.rrect(br.x, br.y, br.w, br.h, 8.0, hexa(0x000000, 0.18 + 0.12 * s + resp.hover_t * 0.06));
+            c.g.stroke(br.x, br.y, br.w, br.h, 8.0, if sel { 1.5 } else { 1.0 }, mix(alpha(BRASS, 0.2 + resp.hover_t * 0.3), BRASS, s));
+            widgets::flag(c, l.flag(), br.x + br.w * 0.5, br.y + 32.0, 24.0);
+            let name = l.native_name();
+            let fs = c.g.fit(name, 18.0, Style::Bold, br.w - 12.0);
+            c.g.text(name, br.x + br.w * 0.5, br.y + 66.0, TextOpts::body(fs, mix(TEXT_DIM, BRASS_HI, s)).style(Style::Bold).center());
+            widgets::pressable_end(c);
+            if resp.clicked && !sel {
+                set_lang(*l);
+                c.save.settings.lang = Some(*l);
+                c.mark();
+            }
+        }
+
+        // ── volumes
+        let mut y = left.y + 196.0;
+        widgets::section(c, ix, y, tr("sound"), iw);
+        y += 56.0;
+        for (i, (key, icon_on, icon_off)) in [("music", Icon::MusicOn, Icon::MusicOff), ("sounds", Icon::SoundOn, Icon::SoundOff)].iter().enumerate() {
+            let v = if i == 0 { c.save.settings.music } else { c.save.settings.sfx };
+            let icon = if v > 0.01 { *icon_on } else { *icon_off };
+            c.art.draw_fit(&mut c.g, Art::Icon(icon), ix + 18.0, y, 30.0, BRASS);
+            c.g.text(tr(key), ix + 48.0, y - 16.0, TextOpts::body(19.0, TEXT).style(Style::Bold).left());
+            c.g.text(&format!("{}%", (v * 100.0).round()), ix + iw, y - 16.0, TextOpts::body(17.0, TEXT_DIM).right());
+            let mut val = v;
+            if widgets::slider(c, ("vol", i), Rect::new(ix + 48.0, y + 10.0, iw - 52.0, 10.0), &mut val) {
+                if i == 0 {
+                    c.save.settings.music = val;
+                } else {
+                    c.save.settings.sfx = val;
+                }
+                c.mark();
+            }
+            y += 86.0;
+        }
+
+        // ── toggles
+        let jx = right.x + 26.0;
+        let jw = right.w - 52.0;
+        widgets::section(c, jx, right.y + 30.0, tr("options"), jw);
+        let mut y = right.y + 92.0;
+        let toggles: [(&str, &str); 4] = [("fullscreen", "fullscreen_hint"), ("value_badges", "value_badges_hint"), ("reduce_motion", "reduce_motion_hint"), ("offline_timer", "offline_timer_hint")];
+        for (i, (key, hint)) in toggles.iter().enumerate() {
+            let mut v = match i {
+                0 => c.save.settings.fullscreen,
+                1 => c.save.settings.value_badges,
+                2 => c.save.settings.reduce_motion,
+                _ => c.save.settings.offline_timer,
+            };
+            c.g.text(tr(key), jx, y - 12.0, TextOpts::body(19.0, TEXT).style(Style::Bold).left());
+            let hs = c.g.fit(tr(hint), 16.0, Style::Regular, jw - 90.0);
+            c.g.text(tr(hint), jx, y + 14.0, TextOpts::body(hs, TEXT_DIM).style(Style::Regular).left());
+            if widgets::toggle(c, ("toggle", i), jx + jw - 32.0, y, &mut v) {
+                match i {
+                    0 => {
+                        c.save.settings.fullscreen = v;
+                        set_fullscreen(v);
+                    }
+                    1 => c.save.settings.value_badges = v,
+                    2 => {
+                        c.save.settings.reduce_motion = v;
+                        c.fx.reduce_motion = v;
+                    }
+                    _ => c.save.settings.offline_timer = v,
+                }
+                c.mark();
+            }
+            if i < 3 {
+                widgets::separator(&mut c.g, jx, y + 42.0, jw);
+            }
+            y += 88.0;
+        }
+
+        // ── bottom row
+        let by = r.y + r.h - 66.0;
+        let n = if self.home { 3 } else { 2 };
+        let bw = 250.0;
+        let gap = 18.0;
+        let x0 = r.x + r.w * 0.5 - (n as f32 * bw + (n - 1) as f32 * gap) * 0.5;
+        if widgets::button(c, "set-how", Rect::new(x0, by, bw, 62.0), Btn::new(tr("how_to_play")).icon(Icon::Book).size(17.0)) {
+            c.push(Overlay::info(tr("how_to_play"), tr("rules_text")));
+        }
+        if widgets::button(c, "set-credits", Rect::new(x0 + bw + gap, by, bw, 62.0), Btn::new(tr("credits")).icon(Icon::Info).size(17.0)) {
+            let text = format!("{}\n\n{} {}", tr("credits_text"), tr("version"), version());
+            c.push(Overlay::info(tr("credits"), &text));
+        }
+        let mut leave = false;
+        if self.home && widgets::button(c, "set-tut", Rect::new(x0 + 2.0 * (bw + gap), by, bw, 62.0), Btn::new(tr("replay_tutorial")).icon(Icon::Hand).size(17.0)) {
+            c.go(Go::Tutorial);
+            leave = true;
+        }
+        c.g.text(&format!("v{}", version()), r.x + r.w + 18.0, r.y + r.h + 12.0, TextOpts::body(14.0, TEXT_FAINT).right());
+        widgets::modal_end(c);
+        !(close || leave)
+    }
+}

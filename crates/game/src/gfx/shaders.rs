@@ -1,0 +1,237 @@
+//! GLSL sources. All shaders follow macroquad's conventions (GLSL 100, `color0` in 0..255).
+//!
+//! Vertex `normal` carries per-shape parameters so thousands of shapes batch into a few
+//! draw calls.
+
+pub const VERTEX: &str = r#"#version 100
+attribute vec3 position;
+attribute vec2 texcoord;
+attribute vec4 color0;
+attribute vec4 normal;
+varying lowp vec4 v_color;
+varying highp vec2 v_uv;
+varying highp vec4 v_prm;
+uniform mat4 Model;
+uniform mat4 Projection;
+void main() {
+    gl_Position = Projection * Model * vec4(position, 1.0);
+    v_color = color0 / 255.0;
+    v_uv = texcoord;
+    v_prm = normal;
+}
+"#;
+
+/// Filled rounded rectangle. uv = local position (points, relative to the center),
+/// prm = (half width, half height, corner radius, edge softness).
+pub const SHAPE: &str = r#"#version 100
+precision highp float;
+varying lowp vec4 v_color;
+varying highp vec2 v_uv;
+varying highp vec4 v_prm;
+float sd(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + vec2(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+void main() {
+    float d = sd(v_uv, v_prm.xy, v_prm.z);
+    float f = max(v_prm.w, 0.0001);
+    float a = 1.0 - smoothstep(-f, f, d);
+    gl_FragColor = vec4(v_color.rgb, v_color.a * a);
+}
+"#;
+
+/// Rounded rectangle outline. prm = (half width, half height, radius, thickness);
+/// the band lies inside the shape edge.
+pub const STROKE: &str = r#"#version 100
+precision highp float;
+varying lowp vec4 v_color;
+varying highp vec2 v_uv;
+varying highp vec4 v_prm;
+uniform float Aa;
+float sd(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + vec2(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+void main() {
+    float d = sd(v_uv, v_prm.xy, v_prm.z);
+    float a = (1.0 - smoothstep(-Aa, Aa, d)) * smoothstep(-Aa, Aa, d + v_prm.w);
+    gl_FragColor = vec4(v_color.rgb, v_color.a * a);
+}
+"#;
+
+/// Textured card with rounded corners, a fine border and soft edge shading.
+/// uv = texture coordinates, prm = (local x, local y, half width, half height) in points.
+pub const CARD: &str = r#"#version 100
+precision highp float;
+varying lowp vec4 v_color;
+varying highp vec2 v_uv;
+varying highp vec4 v_prm;
+uniform sampler2D Texture;
+uniform float Aa;
+uniform float Edge;
+float sd(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + vec2(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+void main() {
+    float w = v_prm.z;
+    float d = sd(v_prm.xy, v_prm.zw, w * 0.14);
+    float a = 1.0 - smoothstep(-Aa, Aa, d);
+    vec4 tex = texture2D(Texture, v_uv);
+    vec3 c = tex.rgb * v_color.rgb;
+    // soft shading toward the edges, like the thickness of real card stock
+    float shade = smoothstep(-w * 0.10, 0.0, d);
+    c *= 1.0 - shade * 0.10;
+    // fine printed border
+    float bw = max(w * 0.010, Aa);
+    float line = 1.0 - smoothstep(0.0, Aa * 1.5, abs(d + w * 0.022) - bw);
+    c = mix(c, vec3(0.70, 0.62, 0.48), line * Edge);
+    // light from the top
+    c += vec3(0.05) * (1.0 - smoothstep(-v_prm.w, v_prm.w, v_prm.y)) * 0.6;
+    gl_FragColor = vec4(c, tex.a * v_color.a * a);
+}
+"#;
+
+/// Animated menu background: vertical gradient, soft diagonal pattern and vignette.
+/// uv = 0..1 across the screen.
+pub const BACKDROP: &str = r#"#version 100
+precision highp float;
+varying lowp vec4 v_color;
+varying highp vec2 v_uv;
+varying highp vec4 v_prm;
+uniform vec4 Top;
+uniform vec4 Bottom;
+uniform vec4 Accent;
+uniform float Time;
+uniform vec2 Size;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+void main() {
+    vec2 uv = v_uv;
+    vec2 px = uv * Size;
+    vec3 c = mix(Top.rgb, Bottom.rgb, smoothstep(0.0, 1.0, uv.y));
+    // fine wood grain: noise stretched along the boards
+    float g1 = noise(vec2(px.x * 0.003, px.y * 0.08));
+    float g2 = noise(vec2(px.x * 0.018, px.y * 0.32));
+    float grain = (g1 - 0.5) * 0.55 + (g2 - 0.5) * 0.22;
+    c *= 1.0 + grain * Accent.a;
+    c = mix(c, Accent.rgb, smoothstep(0.62, 0.9, g1) * 0.08 * Accent.a);
+    // warm lamp light from above
+    float lamp = exp(-pow(length((uv - vec2(0.5, -0.05)) * vec2(1.1, 1.5)), 2.0) * 1.6);
+    c += vec3(1.0, 0.82, 0.55) * lamp * 0.09;
+    // vignette
+    float v = smoothstep(1.3, 0.3, length((uv - 0.5) * vec2(1.2, 1.1)));
+    c *= mix(0.5, 1.0, v);
+    gl_FragColor = vec4(c, 1.0);
+}
+"#;
+
+/// Card table felt: woven cloth noise, light pool and vignette.
+/// uv = 0..1 across the felt rectangle.
+pub const FELT: &str = r#"#version 100
+precision highp float;
+varying lowp vec4 v_color;
+varying highp vec2 v_uv;
+varying highp vec4 v_prm;
+uniform vec4 Base;
+uniform vec4 Light;
+uniform vec4 Pattern;
+uniform vec2 Size;
+uniform float Kind;
+uniform float Radius;
+uniform float Aa;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+void main() {
+    vec2 uv = v_uv;
+    vec2 px = uv * Size;
+    vec3 c = Base.rgb;
+    // light pool in the middle of the table
+    float pool = exp(-pow(length((uv - vec2(0.5, 0.46)) * vec2(1.05, 1.35)), 2.0) * 1.6);
+    c = mix(c, Light.rgb, pool * 0.85);
+    // cloth: fine weave + low frequency mottling
+    float weave = (noise(px * 0.9) - 0.5) * 0.05 + (sin(px.x * 1.7) * sin(px.y * 1.7)) * 0.012;
+    float mottle = (noise(px * 0.012) - 0.5) * 0.08;
+    c *= 1.0 + weave + mottle;
+    // decorative pattern
+    vec2 p = px / 90.0;
+    if (Kind > 0.5 && Kind < 1.5) {
+        // diamonds
+        vec2 q = vec2(p.x + p.y, p.x - p.y) * 0.7071;
+        vec2 g = abs(fract(q) - 0.5);
+        c = mix(c, Pattern.rgb, smoothstep(0.46, 0.5, max(g.x, g.y)) * Pattern.a);
+    } else if (Kind > 1.5 && Kind < 2.5) {
+        // fine crosshatch (tweed)
+        float h1 = smoothstep(0.9, 0.98, abs(sin((p.x + p.y) * 9.42)));
+        float h2 = smoothstep(0.9, 0.98, abs(sin((p.x - p.y) * 9.42)));
+        c = mix(c, Pattern.rgb, max(h1, h2) * Pattern.a);
+    } else if (Kind > 2.5 && Kind < 3.5) {
+        // pinstripes
+        c = mix(c, Pattern.rgb, smoothstep(0.96, 0.995, abs(sin(p.x * 3.14159))) * Pattern.a);
+    } else if (Kind > 3.5) {
+        // stars
+        vec2 g = fract(p * 0.8) - 0.5;
+        vec2 cell = floor(p * 0.8);
+        float r = hash(cell);
+        float s = 1.0 - smoothstep(0.0, 0.05 + r * 0.03, length(g + vec2(r - 0.5, hash(cell + 3.1) - 0.5) * 0.5));
+        c = mix(c, Pattern.rgb, s * Pattern.a);
+    }
+    float v = smoothstep(1.0, 0.25, length((uv - vec2(0.5, 0.5)) * vec2(1.1, 1.25)));
+    c *= mix(0.45, 1.0, v);
+    // rounded corners
+    vec2 hs = Size * 0.5;
+    vec2 q = abs(px - hs) - (hs - vec2(Radius));
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - Radius;
+    float a = 1.0 - smoothstep(-Aa, Aa, d);
+    gl_FragColor = vec4(c, a * v_color.a);
+}
+"#;
+
+/// Radial light rays (reward screens). uv = local position in points, prm.x = radius.
+pub const RAYS: &str = r#"#version 100
+precision highp float;
+varying lowp vec4 v_color;
+varying highp vec2 v_uv;
+varying highp vec4 v_prm;
+uniform float Time;
+void main() {
+    float r = length(v_uv) / v_prm.x;
+    float ang = atan(v_uv.y, v_uv.x);
+    float rays = smoothstep(0.35, 0.75, sin(ang * v_prm.y + Time * v_prm.z) * 0.5 + 0.5);
+    float fade = (1.0 - smoothstep(0.15, 1.0, r));
+    float core = exp(-r * r * 9.0);
+    float a = (rays * 0.55 + core) * fade;
+    gl_FragColor = vec4(v_color.rgb, v_color.a * a);
+}
+"#;
+
+/// Texture masked by a rounded rectangle (avatars, flags, thumbnails).
+/// uv = texture coordinates, prm = (local x, local y, half width, half height) in points.
+pub const MASKED: &str = r#"#version 100
+precision highp float;
+varying lowp vec4 v_color;
+varying highp vec2 v_uv;
+varying highp vec4 v_prm;
+uniform sampler2D Texture;
+uniform float Aa;
+uniform float Round;
+float sd(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + vec2(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+void main() {
+    float r = min(v_prm.z, v_prm.w) * Round;
+    float d = sd(v_prm.xy, v_prm.zw, r);
+    float a = 1.0 - smoothstep(-Aa, Aa, d);
+    vec4 tex = texture2D(Texture, v_uv);
+    gl_FragColor = vec4(tex.rgb * v_color.rgb, tex.a * v_color.a * a);
+}
+"#;

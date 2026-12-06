@@ -1,0 +1,495 @@
+//! Immediate-mode UI: input, interaction state, per-widget animation memory, layers,
+//! scrolling and toasts. Widgets live in [`widgets`].
+
+pub mod anim;
+pub mod widgets;
+
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+
+use macroquad::prelude::*;
+
+use anim::{approach, Spring};
+
+/// Stable widget id from any hashable value.
+pub fn hid<T: Hash + ?Sized>(v: &T) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    v.hash(&mut h);
+    h.finish() | 1
+}
+
+#[derive(Default)]
+pub struct Input {
+    /// Pointer in design units.
+    pub mouse: Vec2,
+    pub prev_mouse: Vec2,
+    pub down: bool,
+    pub pressed: bool,
+    pub released: bool,
+    pub right_pressed: bool,
+    /// Where the current press started.
+    pub press_pos: Vec2,
+    /// Total distance moved during the current press.
+    pub press_travel: f32,
+    pub wheel: f32,
+    pub keys: Vec<KeyCode>,
+    pub chars: Vec<char>,
+    pub shift: bool,
+    pub ctrl: bool,
+}
+
+struct Mem {
+    v: f32,
+    spring: Spring,
+    frame: u64,
+}
+
+/// Request to play a UI sound; drained by the app each frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiSound {
+    Tap,
+    Back,
+    Tab,
+    Toggle,
+    Error,
+}
+
+pub struct Ui {
+    pub inp: Input,
+    frame: u64,
+    hot: u64,
+    next_hot: u64,
+    active: u64,
+    focus: u64,
+    mem: HashMap<u64, Mem>,
+    /// Current drawing layer (modals push a layer); only the topmost layer drawn in the
+    /// previous frame receives input.
+    layer: u32,
+    top_layer: u32,
+    top_layer_next: u32,
+    /// The current press turned into a drag/scroll: no click will fire on release.
+    pub drag_cancel: bool,
+    /// Sounds requested by widgets this frame.
+    pub sounds: Vec<UiSound>,
+    pub toasts: Vec<Toast>,
+    pub dt: f32,
+    pub time: f32,
+    /// Seconds since the pointer last moved or clicked (idle hints).
+    pub idle: f32,
+    /// Text caret blink.
+    pub caret: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Toast {
+    pub text: String,
+    pub kind: ToastKind,
+    pub t: f32,
+    pub dur: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToastKind {
+    Info,
+    Good,
+    Bad,
+    Reward,
+}
+
+/// Result of [`Ui::interact`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Resp {
+    pub hovered: bool,
+    /// Pressed down this frame.
+    pub pressed: bool,
+    /// Held down (and started on this widget).
+    pub held: bool,
+    /// Released over the widget after pressing it: a click.
+    pub clicked: bool,
+    /// Smoothed hover 0..1.
+    pub hover_t: f32,
+    /// Smoothed press 0..1.
+    pub press_t: f32,
+    pub enabled: bool,
+}
+
+impl Ui {
+    pub fn new() -> Ui {
+        Ui {
+            inp: Input::default(),
+            frame: 0,
+            hot: 0,
+            next_hot: 0,
+            active: 0,
+            focus: 0,
+            mem: HashMap::new(),
+            layer: 0,
+            top_layer: 0,
+            top_layer_next: 0,
+            drag_cancel: false,
+            sounds: vec![],
+            toasts: vec![],
+            dt: 0.016,
+            time: 0.0,
+            idle: 0.0,
+            caret: 0.0,
+        }
+    }
+
+    /// Reads input for this frame. `s` = design units → points.
+    pub fn begin(&mut self, s: f32, dt: f32) {
+        self.frame += 1;
+        self.dt = dt;
+        self.time += dt;
+        self.caret += dt;
+        let (mx, my) = mouse_position();
+        let i = &mut self.inp;
+        i.prev_mouse = i.mouse;
+        i.mouse = vec2(mx / s, my / s);
+        i.pressed = is_mouse_button_pressed(MouseButton::Left);
+        i.released = is_mouse_button_released(MouseButton::Left);
+        i.right_pressed = is_mouse_button_pressed(MouseButton::Right);
+        i.down = is_mouse_button_down(MouseButton::Left);
+        // touch input (Windows touch screens) maps to the left button
+        for t in touches() {
+            i.mouse = vec2(t.position.x / s, t.position.y / s);
+            match t.phase {
+                TouchPhase::Started => {
+                    i.pressed = true;
+                    i.down = true;
+                }
+                TouchPhase::Moved | TouchPhase::Stationary => i.down = true,
+                TouchPhase::Ended | TouchPhase::Cancelled => i.released = true,
+            }
+        }
+        if i.pressed {
+            i.press_pos = i.mouse;
+            i.press_travel = 0.0;
+            self.drag_cancel = false;
+        } else if i.down {
+            i.press_travel += (i.mouse - i.prev_mouse).length();
+        }
+        let (_, wy) = mouse_wheel();
+        i.wheel = wy.clamp(-10.0, 10.0);
+        i.keys.clear();
+        while let Some(k) = get_last_key_pressed() {
+            i.keys.push(k);
+        }
+        // get_last_key_pressed only returns one key per frame on some backends; add the
+        // keys we care about explicitly
+        for k in [KeyCode::Escape, KeyCode::Enter, KeyCode::KpEnter, KeyCode::Backspace, KeyCode::Space, KeyCode::Tab, KeyCode::Left, KeyCode::Right, KeyCode::Up, KeyCode::Down] {
+            if is_key_pressed(k) && !i.keys.contains(&k) {
+                i.keys.push(k);
+            }
+        }
+        for n in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9, KeyCode::Key0, KeyCode::F11, KeyCode::A, KeyCode::E, KeyCode::D, KeyCode::H] {
+            if is_key_pressed(n) && !i.keys.contains(&n) {
+                i.keys.push(n);
+            }
+        }
+        i.chars.clear();
+        while let Some(c) = get_char_pressed() {
+            if !c.is_control() {
+                i.chars.push(c);
+            }
+        }
+        i.shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+        i.ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
+        if i.pressed || (i.mouse - i.prev_mouse).length_squared() > 0.5 || !i.keys.is_empty() {
+            self.idle = 0.0;
+        } else {
+            self.idle += dt;
+        }
+        self.hot = self.next_hot;
+        self.next_hot = 0;
+        self.top_layer = self.top_layer_next;
+        self.top_layer_next = 0;
+        self.layer = 0;
+        if !self.inp.down && !self.inp.released {
+            self.active = 0;
+        }
+        if self.inp.pressed && self.focus != 0 {
+            // clicking anywhere drops text focus unless a text field claims it again
+            self.focus = 0;
+        }
+    }
+
+    /// End of frame bookkeeping.
+    pub fn end(&mut self) {
+        if self.inp.released {
+            self.active = 0;
+        }
+        let f = self.frame;
+        if f % 120 == 0 {
+            self.mem.retain(|_, m| f - m.frame < 600);
+        }
+        let dt = self.dt;
+        for t in &mut self.toasts {
+            t.t += dt;
+        }
+        self.toasts.retain(|t| t.t < t.dur);
+    }
+
+    // ───────────── layers ─────────────
+
+    /// Starts a modal layer: widgets drawn until [`Ui::pop_layer`] get input, everything
+    /// below stops receiving it.
+    pub fn push_layer(&mut self) {
+        self.layer += 1;
+        self.top_layer_next = self.top_layer_next.max(self.layer);
+    }
+
+    pub fn pop_layer(&mut self) {
+        self.layer = self.layer.saturating_sub(1);
+    }
+
+    /// Whether widgets in the current layer can receive input.
+    pub fn input_here(&self) -> bool {
+        self.layer >= self.top_layer
+    }
+
+    /// Whether any modal layer is open.
+    pub fn modal_open(&self) -> bool {
+        self.top_layer > 0
+    }
+
+    // ───────────── memory ─────────────
+
+    fn mem(&mut self, id: u64, init: f32) -> &mut Mem {
+        let f = self.frame;
+        let m = self.mem.entry(id).or_insert(Mem { v: init, spring: Spring::new(init), frame: f });
+        m.frame = f;
+        m
+    }
+
+    /// Exponentially smoothed value per id.
+    pub fn smooth(&mut self, id: u64, target: f32, speed: f32) -> f32 {
+        let dt = self.dt;
+        let m = self.mem(id, target);
+        m.v = approach(m.v, target, speed, dt);
+        m.v
+    }
+
+    /// Same as [`Ui::smooth`] but starting from `init` the first time.
+    pub fn smooth_from(&mut self, id: u64, init: f32, target: f32, speed: f32) -> f32 {
+        let dt = self.dt;
+        let m = self.mem(id, init);
+        m.v = approach(m.v, target, speed, dt);
+        m.v
+    }
+
+    /// Bouncy spring per id.
+    pub fn spring(&mut self, id: u64, target: f32, k: f32, d: f32) -> f32 {
+        let dt = self.dt;
+        let m = self.mem(id, target);
+        m.spring.step(target, k, d, dt)
+    }
+
+    pub fn spring_from(&mut self, id: u64, init: f32, target: f32, k: f32, d: f32) -> f32 {
+        let dt = self.dt;
+        let m = self.mem(id, init);
+        m.spring.step(target, k, d, dt)
+    }
+
+    pub fn kick(&mut self, id: u64, v: f32) {
+        self.mem(id, 0.0).spring.kick(v);
+    }
+
+    /// A value that counts toward `target` (numbers ticking up). Returns the shown value.
+    pub fn counter(&mut self, id: u64, target: f32) -> f32 {
+        let dt = self.dt;
+        let m = self.mem(id, target);
+        let diff = target - m.v;
+        if diff.abs() < 0.5 {
+            m.v = target;
+        } else {
+            let step = (diff.abs() * 4.0 * dt).max(dt * 30.0).min(diff.abs());
+            m.v += step * diff.signum();
+        }
+        m.v
+    }
+
+    /// Time accumulator per id (seconds since first asked, reset with [`Ui::reset`]).
+    pub fn age(&mut self, id: u64) -> f32 {
+        let dt = self.dt;
+        let m = self.mem(id, 0.0);
+        m.v += dt;
+        m.v
+    }
+
+    pub fn reset(&mut self, id: u64) {
+        self.mem.remove(&id);
+    }
+
+    // ───────────── interaction ─────────────
+
+    /// Hit-tests `r` and updates hover/press state for widget `id`.
+    pub fn interact(&mut self, id: u64, r: Rect, enabled: bool) -> Resp {
+        let can = enabled && self.input_here();
+        let over = can && r.contains(self.inp.mouse);
+        if over {
+            self.next_hot = id;
+        }
+        let mut resp = Resp { enabled, ..Default::default() };
+        // the last widget drawn under the pointer in the previous frame wins (top-most)
+        resp.hovered = over && (self.hot == id || self.hot == 0);
+        if resp.hovered && self.inp.pressed && self.active == 0 {
+            self.active = id;
+            resp.pressed = true;
+        }
+        resp.held = self.active == id && self.inp.down;
+        if self.active == id && self.inp.released {
+            resp.clicked = over && !self.drag_cancel;
+        }
+        let hover_target = if resp.hovered { 1.0 } else { 0.0 };
+        let press_target = if resp.held && over { 1.0 } else { 0.0 };
+        resp.hover_t = self.smooth(id ^ 0x5151, hover_target, 18.0);
+        resp.press_t = self.smooth(id ^ 0x7373, press_target, 30.0);
+        resp
+    }
+
+    /// Whether the pointer is over `r` in a layer that receives input.
+    pub fn over(&self, r: Rect) -> bool {
+        self.input_here() && r.contains(self.inp.mouse)
+    }
+
+    /// Claims the pointer (e.g. a drag in progress) so widgets under it don't react.
+    pub fn claim(&mut self, id: u64) {
+        self.active = id;
+    }
+
+    pub fn is_active(&self, id: u64) -> bool {
+        self.active == id
+    }
+
+    pub fn any_active(&self) -> bool {
+        self.active != 0
+    }
+
+    /// A press anywhere in an input layer that no widget took.
+    pub fn background_click(&self) -> bool {
+        self.input_here() && self.inp.released && self.active == 0 && !self.drag_cancel && self.inp.press_travel < 8.0
+    }
+
+    pub fn key(&self, k: KeyCode) -> bool {
+        self.input_here() && self.inp.keys.contains(&k)
+    }
+
+    /// Escape / back pressed in the current layer.
+    pub fn back_pressed(&self) -> bool {
+        self.key(KeyCode::Escape) || (self.input_here() && self.inp.right_pressed)
+    }
+
+    pub fn focus(&mut self, id: u64) {
+        self.focus = id;
+        self.caret = 0.0;
+    }
+
+    pub fn focused(&self, id: u64) -> bool {
+        self.focus == id
+    }
+
+    pub fn has_focus(&self) -> bool {
+        self.focus != 0
+    }
+
+    pub fn sound(&mut self, s: UiSound) {
+        if !self.sounds.contains(&s) {
+            self.sounds.push(s);
+        }
+    }
+
+    pub fn toast(&mut self, text: impl Into<String>, kind: ToastKind) {
+        let text = text.into();
+        if self.toasts.iter().any(|t| t.text == text && t.t < 0.5) {
+            return;
+        }
+        self.toasts.push(Toast { text, kind, t: 0.0, dur: 2.8 });
+        if self.toasts.len() > 3 {
+            self.toasts.remove(0);
+        }
+    }
+}
+
+/// Inertial scrolling for lists and maps (drag, wheel, fling, rubber band).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Scroll {
+    pub off: f32,
+    pub vel: f32,
+    dragging: bool,
+    last: f32,
+    pub max: f32,
+}
+
+impl Scroll {
+    pub fn new() -> Scroll {
+        Scroll::default()
+    }
+
+    /// Updates the scroll offset for a viewport `view` (design rect) with content of
+    /// `content` length along `vertical` (true) or horizontal axis.
+    pub fn update(&mut self, ui: &mut Ui, view: Rect, content: f32, vertical: bool) {
+        let len = if vertical { view.h } else { view.w };
+        self.max = (content - len).max(0.0);
+        let pos = if vertical { ui.inp.mouse.y } else { ui.inp.mouse.x };
+        let inside = ui.over(view);
+        if inside && ui.inp.wheel != 0.0 {
+            self.vel = 0.0;
+            self.off -= ui.inp.wheel * if ui.inp.wheel.abs() > 2.0 { 18.0 } else { 70.0 };
+        }
+        if ui.inp.pressed && inside {
+            self.dragging = true;
+            self.last = pos;
+            self.vel = 0.0;
+        }
+        if self.dragging {
+            if ui.inp.down {
+                let d = pos - self.last;
+                self.last = pos;
+                if ui.inp.press_travel > 10.0 {
+                    ui.drag_cancel = true;
+                }
+                let resist = if self.off < 0.0 || self.off > self.max { 0.45 } else { 1.0 };
+                self.off -= d * resist;
+                if ui.dt > 0.0 {
+                    self.vel = approach(self.vel, -d / ui.dt, 25.0, ui.dt);
+                }
+            } else {
+                self.dragging = false;
+            }
+        } else {
+            self.off += self.vel * ui.dt;
+            self.vel *= (-4.0 * ui.dt).exp();
+            if self.vel.abs() < 5.0 {
+                self.vel = 0.0;
+            }
+            // rubber band back into range
+            if self.off < 0.0 {
+                self.off = approach(self.off, 0.0, 14.0, ui.dt);
+                if self.off > -0.3 {
+                    self.off = 0.0;
+                }
+                self.vel = 0.0;
+            } else if self.off > self.max {
+                self.off = approach(self.off, self.max, 14.0, ui.dt);
+                if self.off < self.max + 0.3 {
+                    self.off = self.max;
+                }
+                self.vel = 0.0;
+            }
+        }
+        if !self.dragging {
+            self.off = self.off.clamp(-200.0, self.max + 200.0);
+        }
+    }
+
+    /// Scrolls so that the span `a..b` is visible.
+    pub fn reveal(&mut self, a: f32, b: f32, len: f32) {
+        if a < self.off {
+            self.off = a;
+        } else if b > self.off + len {
+            self.off = b - len;
+        }
+        self.off = self.off.clamp(0.0, self.max.max(0.0));
+    }
+}

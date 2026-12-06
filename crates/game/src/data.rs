@@ -1,0 +1,643 @@
+//! Static game content: cosmetics and how to get them, Journey venues and stages, daily
+//! challenges, achievements, leagues and the coin economy.
+
+use escova_art::Icon;
+use escova_core::ai::Level;
+use macroquad::prelude::*;
+use serde::{Deserialize, Serialize};
+
+use crate::app::Ctx;
+use crate::assets::Art;
+use crate::gfx::*;
+use crate::i18n::{tr, trf};
+
+// ───────────────────────── rarity ─────────────────────────
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Rarity {
+    Common,
+    Rare,
+    Epic,
+    Legendary,
+}
+
+impl Rarity {
+    /// Accent color (thin rules, gem dots, labels).
+    pub fn color(self) -> Color {
+        match self {
+            Rarity::Common => hex(0xb8ad94),
+            Rarity::Rare => hex(0x6f9bd8),
+            Rarity::Epic => hex(0xb48ad8),
+            Rarity::Legendary => hex(0xe2bd62),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Rarity::Common => tr("rarity_common"),
+            Rarity::Rare => tr("rarity_rare"),
+            Rarity::Epic => tr("rarity_epic"),
+            Rarity::Legendary => tr("rarity_legendary"),
+        }
+    }
+
+    /// Price in the shop.
+    pub fn price(self) -> i64 {
+        match self {
+            Rarity::Common => 400,
+            Rarity::Rare => 1200,
+            Rarity::Epic => 3000,
+            Rarity::Legendary => 7500,
+        }
+    }
+}
+
+// ───────────────────────── items ─────────────────────────
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Kind {
+    Back,
+    Table,
+    Avatar,
+    Frame,
+    Fx,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 5] = [Kind::Back, Kind::Table, Kind::Avatar, Kind::Frame, Kind::Fx];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Back => tr("kind_back"),
+            Kind::Table => tr("kind_table"),
+            Kind::Avatar => tr("kind_avatar"),
+            Kind::Frame => tr("kind_frame"),
+            Kind::Fx => tr("kind_fx"),
+        }
+    }
+
+    pub fn count(self) -> u16 {
+        match self {
+            Kind::Back => BACKS.len() as u16,
+            Kind::Table => TABLES.len() as u16,
+            Kind::Avatar => AVATAR_COUNT,
+            Kind::Frame => escova_art::FRAME_COUNT,
+            Kind::Fx => FXS.len() as u16,
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Kind::Back => Icon::Deck,
+            Kind::Table => Icon::Felt,
+            Kind::Avatar => Icon::User,
+            Kind::Frame => Icon::Ring,
+            Kind::Fx => Icon::Sparkle,
+        }
+    }
+}
+
+/// How an item is obtained.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// Owned from the start.
+    Start,
+    /// Bought in the shop for its rarity's price.
+    Shop,
+    /// Reaching this account level.
+    Level(u32),
+    /// Reaching this Journey venue.
+    Venue(u8),
+    /// Reaching this league online (0 Clubs .. 6 Settebello).
+    League(u8),
+}
+
+impl Source {
+    pub fn describe(self) -> String {
+        match self {
+            Source::Start => tr("unlock_start").to_string(),
+            Source::Shop => tr("unlock_shop").to_string(),
+            Source::Level(l) => trf("unlock_level", &[&l]),
+            Source::Venue(v) => trf("unlock_venue", &[&venue_name(v)]),
+            Source::League(t) => trf("unlock_league", &[&league_name(t)]),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Item {
+    pub kind: Kind,
+    pub id: u16,
+}
+
+impl Item {
+    pub const fn new(kind: Kind, id: u16) -> Item {
+        Item { kind, id }
+    }
+
+    pub fn rarity(self) -> Rarity {
+        match self.kind {
+            Kind::Back => BACKS.get(self.id as usize).map(|b| b.1).unwrap_or(Rarity::Common),
+            Kind::Table => TABLES.get(self.id as usize).map(|t| t.rarity).unwrap_or(Rarity::Common),
+            Kind::Avatar => avatar_rarity(self.id),
+            Kind::Frame => FRAMES.get(self.id as usize).map(|f| f.1).unwrap_or(Rarity::Common),
+            Kind::Fx => FXS.get(self.id as usize).map(|f| f.1).unwrap_or(Rarity::Common),
+        }
+    }
+
+    pub fn name(self) -> String {
+        match self.kind {
+            Kind::Back => tr(BACKS.get(self.id as usize).map(|b| b.0).unwrap_or("back_0")).to_string(),
+            Kind::Table => tr(TABLES.get(self.id as usize).map(|t| t.name).unwrap_or("venue_0")).to_string(),
+            Kind::Avatar => avatar_name(self.id),
+            Kind::Frame => tr(FRAMES.get(self.id as usize).map(|f| f.0).unwrap_or("frame_0")).to_string(),
+            Kind::Fx => tr(FXS.get(self.id as usize).map(|f| f.0).unwrap_or("fx_0")).to_string(),
+        }
+    }
+
+    pub fn source(self) -> Source {
+        match self.kind {
+            Kind::Back => match self.id {
+                0 | 1 => Source::Start,
+                12 => Source::Level(20),
+                15 => Source::League(5),
+                _ => Source::Shop,
+            },
+            Kind::Table => match TABLES.get(self.id as usize).and_then(|t| t.venue) {
+                Some(0) => Source::Start,
+                Some(v) => Source::Venue(v),
+                None => Source::Shop,
+            },
+            Kind::Avatar => match self.id {
+                0 | 3 | 6 | 9 => Source::Start,
+                _ => Source::Shop,
+            },
+            Kind::Frame => FRAMES.get(self.id as usize).map(|f| f.2).unwrap_or(Source::Start),
+            Kind::Fx => {
+                if self.id == 0 {
+                    Source::Start
+                } else {
+                    Source::Shop
+                }
+            }
+        }
+    }
+
+    /// Shop price, for items sold in the shop.
+    pub fn price(self) -> Option<i64> {
+        (self.source() == Source::Shop).then(|| self.rarity().price())
+    }
+
+    pub fn all() -> Vec<Item> {
+        Kind::ALL.iter().flat_map(|&k| (0..k.count()).map(move |i| Item::new(k, i))).collect()
+    }
+}
+
+// ───────────────────────── card backs ─────────────────────────
+
+/// Card backs: id 0 = the classic printed back, 1.. = designed backs (art id = id - 1).
+pub const BACKS: &[(&str, Rarity)] = &[
+    ("back_0", Rarity::Common),
+    ("back_1", Rarity::Common),
+    ("back_2", Rarity::Common),
+    ("back_3", Rarity::Common),
+    ("back_4", Rarity::Rare),
+    ("back_5", Rarity::Rare),
+    ("back_6", Rarity::Rare),
+    ("back_7", Rarity::Rare),
+    ("back_8", Rarity::Rare),
+    ("back_9", Rarity::Epic),
+    ("back_10", Rarity::Epic),
+    ("back_11", Rarity::Epic),
+    ("back_12", Rarity::Epic),
+    ("back_13", Rarity::Legendary),
+    ("back_14", Rarity::Legendary),
+    ("back_15", Rarity::Legendary),
+];
+
+/// Art for a card back id (None = classic photographed back).
+pub fn back_art(id: u16) -> Option<Art> {
+    if id == 0 || id as usize >= BACKS.len() { None } else { Some(Art::Back(id - 1)) }
+}
+
+// ───────────────────────── tables and venues ─────────────────────────
+
+pub struct TableDef {
+    pub name: &'static str,
+    pub rarity: Rarity,
+    /// The Journey venue this table belongs to (None = sold in the shop).
+    pub venue: Option<u8>,
+    pub felt: FeltStyle,
+    /// Wood around the felt.
+    pub rail: Color,
+    /// Accent of the venue (postcards, headers).
+    pub accent: Color,
+}
+
+const fn felt(base: u32, light: u32, pattern: u32, pa: f32, kind: f32) -> FeltStyle {
+    FeltStyle { base: hex(base), light: hex(light), pattern: hexa(pattern, pa), kind }
+}
+
+pub const TABLES: &[TableDef] = &[
+    TableDef { name: "venue_0", rarity: Rarity::Common, venue: Some(0), felt: felt(0x1b5439, 0x2a7350, 0xffffff, 0.025, 1.0), rail: hex(0x3a2418), accent: hex(0x2f7a55) },
+    TableDef { name: "venue_1", rarity: Rarity::Common, venue: Some(1), felt: felt(0x183a52, 0x245676, 0xffffff, 0.03, 3.0), rail: hex(0x2e2016), accent: hex(0x3a6a96) },
+    TableDef { name: "venue_2", rarity: Rarity::Common, venue: Some(2), felt: felt(0x521826, 0x732636, 0xf3dfa2, 0.035, 2.0), rail: hex(0x3a2214), accent: hex(0x8a2a40) },
+    TableDef { name: "venue_3", rarity: Rarity::Rare, venue: Some(3), felt: felt(0x3a1d46, 0x552b66, 0xf3dfa2, 0.04, 2.0), rail: hex(0x1a1214), accent: hex(0x6e3a86) },
+    TableDef { name: "venue_4", rarity: Rarity::Rare, venue: Some(4), felt: felt(0x621a1e, 0x82292a, 0xf3dfa2, 0.04, 1.0), rail: hex(0x4a1e12), accent: hex(0x9a2e2e) },
+    TableDef { name: "venue_5", rarity: Rarity::Rare, venue: Some(5), felt: felt(0x145452, 0x1f7672, 0xffffff, 0.03, 3.0), rail: hex(0x5a3a22), accent: hex(0x2a8a84) },
+    TableDef { name: "venue_6", rarity: Rarity::Epic, venue: Some(6), felt: felt(0x2b3a48, 0x405466, 0xffffff, 0.04, 4.0), rail: hex(0x4a3220), accent: hex(0x5a7490) },
+    TableDef { name: "venue_7", rarity: Rarity::Epic, venue: Some(7), felt: felt(0x131a31, 0x202e55, 0xf3dfa2, 0.12, 4.0), rail: hex(0x16100c), accent: hex(0x34477e) },
+    TableDef { name: "venue_8", rarity: Rarity::Epic, venue: Some(8), felt: felt(0x6a1620, 0x8e2230, 0xf3dfa2, 0.05, 2.0), rail: hex(0x3a2414), accent: hex(0xa8303c) },
+    TableDef { name: "venue_9", rarity: Rarity::Legendary, venue: Some(9), felt: felt(0x15130e, 0x2a2720, 0xe2bd62, 0.07, 1.0), rail: hex(0x2a1e10), accent: hex(0xb08a3a) },
+    TableDef { name: "table_emerald", rarity: Rarity::Rare, venue: None, felt: felt(0x0e4f42, 0x1b7562, 0xbfffe0, 0.035, 2.0), rail: hex(0x3a2a1a), accent: hex(0x1f8a70) },
+    TableDef { name: "table_bordeaux", rarity: Rarity::Epic, venue: None, felt: felt(0x44121e, 0x641c2e, 0xf3dfa2, 0.05, 1.0), rail: hex(0x24120c), accent: hex(0x80283c) },
+    TableDef { name: "table_midnight", rarity: Rarity::Legendary, venue: None, felt: felt(0x0d1322, 0x1a2644, 0xcfe0ff, 0.2, 4.0), rail: hex(0x14101a), accent: hex(0x3a4a8a) },
+];
+
+pub const VENUE_COUNT: u8 = escova_art::VENUE_COUNT;
+
+pub fn venue_name(v: u8) -> String {
+    tr(TABLES[v.min(VENUE_COUNT - 1) as usize].name).to_string()
+}
+
+/// One-line description of a venue.
+pub fn venue_blurb(v: u8) -> &'static str {
+    tr(["venue_d0", "venue_d1", "venue_d2", "venue_d3", "venue_d4", "venue_d5", "venue_d6", "venue_d7", "venue_d8", "venue_d9"][v.min(VENUE_COUNT - 1) as usize])
+}
+
+// ───────────────────────── quick chat ─────────────────────────
+
+/// Quick chat phrases (sent by index online).
+pub const CHAT: [&str; 8] = ["chat_hello", "chat_luck", "chat_nice", "chat_thanks", "chat_oops", "chat_wow", "chat_think", "chat_gg"];
+
+// ───────────────────────── avatars ─────────────────────────
+
+/// 0..12 court-card portraits (suit × jack/knight/king), 12..16 suit emblems.
+pub const AVATAR_COUNT: u16 = 16;
+
+/// Face crop of a court card: (card id, center u, center v) with a square of 0.34 × width.
+const PORTRAITS: [(u8, f32, f32); 12] = [
+    (7, 0.60, 0.215),
+    (8, 0.56, 0.18),
+    (9, 0.46, 0.21),
+    (17, 0.50, 0.22),
+    (18, 0.42, 0.185),
+    (19, 0.50, 0.19),
+    (27, 0.47, 0.20),
+    (28, 0.45, 0.19),
+    (29, 0.47, 0.21),
+    (37, 0.59, 0.22),
+    (38, 0.56, 0.195),
+    (39, 0.53, 0.20),
+];
+
+/// Suit emblem avatars: (icon, ink color, paper color).
+const SUIT_AVATARS: [(Icon, u32, u32); 4] = [
+    (Icon::SuitCoins, 0xb8862a, 0xf6eedb),
+    (Icon::SuitCups, 0x9a2a30, 0xf6eedb),
+    (Icon::SuitSwords, 0x2e4a7a, 0xf6eedb),
+    (Icon::SuitClubs, 0x2e6a3a, 0xf6eedb),
+];
+
+fn avatar_rarity(id: u16) -> Rarity {
+    let id = id % AVATAR_COUNT;
+    if id < 12 {
+        match id % 3 {
+            0 => Rarity::Common,
+            1 => Rarity::Rare,
+            _ => Rarity::Epic,
+        }
+    } else {
+        Rarity::Rare
+    }
+}
+
+fn avatar_name(id: u16) -> String {
+    let id = id % AVATAR_COUNT;
+    let suit = ["suit_coins", "suit_cups", "suit_swords", "suit_clubs"];
+    if id < 12 {
+        let who = ["court_jack", "court_knight", "court_king"][(id % 3) as usize];
+        trf(who, &[&tr(suit[(id / 3) as usize])])
+    } else {
+        trf("emblem_of", &[&tr(suit[(id - 12) as usize])])
+    }
+}
+
+/// Draws avatar `id` as a disc of diameter `d` centered at (cx, cy).
+pub fn draw_avatar(c: &mut Ctx, id: u16, cx: f32, cy: f32, d: f32) {
+    let id = id % AVATAR_COUNT;
+    if id < 12 {
+        let (card, u, v) = PORTRAITS[id as usize];
+        c.g.circle(cx, cy, d * 0.5, Fill::v(hex(0xf6eedb), hex(0xe2d4b4)));
+        if let Some(t) = c.cards.faces[card as usize].clone() {
+            let s = 0.34;
+            let hv = s * 0.5 * crate::assets::CARD_TEX_W / crate::assets::CARD_TEX_H;
+            c.g.masked(&t, [u - s * 0.5, v - hv, u + s * 0.5, v + hv], cx, cy, d, d, 1.0, WHITE);
+        }
+    } else {
+        let (icon, ink, paper) = SUIT_AVATARS[(id - 12) as usize];
+        c.g.circle(cx, cy, d * 0.5, Fill::v(hex(paper), mix(hex(paper), hex(0xc8b48a), 0.5)));
+        c.g.ring(cx, cy, d * 0.42, d * 0.012, alpha(hex(ink), 0.35));
+        c.art.draw(&mut c.g, Art::Icon(icon), cx, cy, d * 0.56, hex(ink));
+    }
+}
+
+// ───────────────────────── frames ─────────────────────────
+
+/// Avatar frames: (name, rarity, how to get it). All are earned, none are sold.
+pub const FRAMES: [(&str, Rarity, Source); 10] = [
+    ("frame_0", Rarity::Common, Source::Start),
+    ("frame_1", Rarity::Common, Source::Level(5)),
+    ("frame_2", Rarity::Rare, Source::Level(12)),
+    ("frame_3", Rarity::Rare, Source::Venue(4)),
+    ("frame_4", Rarity::Epic, Source::League(2)),
+    ("frame_5", Rarity::Epic, Source::Level(25)),
+    ("frame_6", Rarity::Epic, Source::League(3)),
+    ("frame_7", Rarity::Legendary, Source::Venue(9)),
+    ("frame_8", Rarity::Legendary, Source::League(5)),
+    ("frame_9", Rarity::Legendary, Source::League(6)),
+];
+
+// ───────────────────────── escova effects ─────────────────────────
+
+pub const FXS: &[(&str, Rarity)] = &[
+    ("fx_0", Rarity::Common),
+    ("fx_1", Rarity::Rare),
+    ("fx_2", Rarity::Rare),
+    ("fx_3", Rarity::Epic),
+    ("fx_4", Rarity::Epic),
+    ("fx_5", Rarity::Legendary),
+];
+
+/// Particle colors of each escova effect.
+pub fn fx_palette(id: u16) -> &'static [u32] {
+    match id {
+        1 => &[0xf6eedb, 0xe8dcc0, 0xffffff, 0xd9c7a0],
+        2 => &[0x3fbf8a, 0x1f8a62, 0xbff0d8, 0xf3dfa2],
+        3 => &[0xd04050, 0x9a1f2e, 0xffb8c0, 0xf3dfa2],
+        4 => &[0x6f9bd8, 0x2e4a8a, 0xd6e6ff, 0xf3dfa2],
+        5 => &[0xffffff, 0xf3dfa2, 0xd6e6ff, 0xe2bd62, 0xb48ad8],
+        _ => &[0xf3dfa2, 0xc9a24a, 0xfff6d8, 0xe2bd62],
+    }
+}
+
+// ───────────────────────── leagues ─────────────────────────
+
+pub fn league_name(tier: u8) -> String {
+    tr(["league_0", "league_1", "league_2", "league_3", "league_4", "league_5", "league_6"][tier.min(6) as usize]).to_string()
+}
+
+pub fn league_label(l: escova_core::ranking::League) -> String {
+    let t = l.tier.index() as u8;
+    if l.division > 0 {
+        let roman = ["", "I", "II", "III", "IV"][l.division.min(4) as usize];
+        format!("{} {}", league_name(t), roman)
+    } else {
+        league_name(t)
+    }
+}
+
+/// Coins for reaching a league tier for the first time.
+pub fn league_reward(tier: u8) -> i64 {
+    [0, 300, 600, 1000, 1600, 2500, 4000][tier.min(6) as usize]
+}
+
+// ───────────────────────── levels ─────────────────────────
+
+pub const MAX_LEVEL: u32 = 60;
+
+/// XP needed to go from `level` to `level + 1`.
+pub fn xp_need(level: u32) -> u32 {
+    40 + level * 20
+}
+
+/// Coins for reaching `level`.
+pub fn level_reward(level: u32) -> i64 {
+    60 + 15 * level as i64 + if level % 5 == 0 { 150 } else { 0 }
+}
+
+// ───────────────────────── journey ─────────────────────────
+
+pub const STAGES_PER_VENUE: usize = 4;
+
+pub struct Stage {
+    pub name: &'static str,
+    pub avatar: u16,
+    pub frame: u16,
+    pub level: Level,
+    pub target: u32,
+    pub players: usize,
+    /// Star 2: make this many escovas.
+    pub escovas: u32,
+    /// Star 3: win by this many points.
+    pub margin: u32,
+    /// Coins for the first win.
+    pub coins: i64,
+}
+
+const fn st(name: &'static str, avatar: u16, frame: u16, level: Level, target: u32, players: usize, escovas: u32, margin: u32, coins: i64) -> Stage {
+    Stage { name, avatar, frame, level, target, players, escovas, margin, coins }
+}
+
+use Level::{Easy as E, Hard as H, Master as M, Medium as Md};
+
+pub const JOURNEY: [Stage; 40] = [
+    // 0 Corner Café
+    st("Nico", 0, 0, E, 11, 2, 1, 3, 60),
+    st("Lola", 3, 0, E, 11, 2, 1, 4, 70),
+    st("Beppe", 6, 1, E, 11, 2, 1, 5, 80),
+    st("Tonico", 2, 1, Md, 11, 2, 2, 5, 150),
+    // 1 Harbor Tavern
+    st("Marina", 12, 1, E, 16, 2, 1, 4, 90),
+    st("Salvatore", 7, 1, Md, 16, 2, 1, 5, 100),
+    st("Rui & Pipo", 10, 1, Md, 16, 4, 2, 5, 110),
+    st("Captain Rosa", 5, 2, Md, 16, 2, 2, 6, 200),
+    // 2 Vineyard Terrace
+    st("Chiara", 4, 1, Md, 16, 2, 2, 5, 110),
+    st("Enzo", 9, 2, Md, 16, 2, 2, 6, 120),
+    st("Gemma", 13, 2, Md, 16, 2, 2, 6, 130),
+    st("Don Bacco", 8, 3, H, 16, 2, 2, 7, 240),
+    // 3 Carnival Hall
+    st("Arlecchino", 1, 2, Md, 21, 2, 2, 6, 130),
+    st("Colombina", 15, 2, H, 21, 2, 2, 7, 140),
+    st("Pierrot & Lia", 11, 3, H, 21, 4, 2, 7, 150),
+    st("Signor Domino", 14, 3, H, 21, 2, 3, 8, 280),
+    // 4 Grand Hotel
+    st("Isadora", 3, 3, H, 21, 2, 2, 7, 150),
+    st("Duarte", 1, 3, H, 21, 2, 2, 8, 160),
+    st("Concierge Lino", 6, 3, H, 21, 2, 3, 8, 170),
+    st("Count Alfonso", 2, 4, H, 21, 2, 3, 9, 320),
+    // 5 Riviera Club
+    st("Zahra", 12, 3, H, 21, 2, 2, 8, 170),
+    st("Omar", 4, 4, H, 21, 2, 3, 8, 180),
+    st("Sol & Mar", 13, 4, H, 21, 4, 3, 9, 190),
+    st("Karim", 5, 5, M, 21, 2, 3, 9, 360),
+    // 6 Mountain Lodge
+    st("Freya", 15, 4, H, 21, 2, 3, 8, 190),
+    st("Yuki", 9, 4, M, 21, 2, 3, 9, 200),
+    st("Bjorn", 7, 5, M, 21, 2, 3, 9, 210),
+    st("Madame Elsa", 8, 5, M, 21, 2, 3, 10, 400),
+    // 7 Night Express
+    st("Ash", 14, 5, M, 21, 2, 3, 9, 210),
+    st("Rex", 10, 5, M, 21, 2, 3, 10, 220),
+    st("The Night Owls", 0, 6, M, 21, 4, 3, 10, 230),
+    st("Lord Ember", 11, 6, M, 21, 2, 4, 10, 440),
+    // 8 Opera House
+    st("Luna", 3, 6, M, 31, 2, 3, 10, 230),
+    st("Orion", 1, 6, M, 31, 2, 4, 11, 240),
+    st("Stella", 6, 7, M, 31, 2, 4, 11, 250),
+    st("Maestro Astor", 5, 7, M, 31, 2, 4, 12, 480),
+    // 9 Hall of Masters
+    st("Golden Hand", 12, 7, M, 31, 2, 4, 11, 260),
+    st("The Twins", 9, 8, M, 31, 4, 4, 12, 270),
+    st("Grand Master", 8, 8, M, 31, 2, 5, 12, 280),
+    st("The Legend", 2, 9, M, 31, 2, 5, 14, 800),
+];
+
+/// Star milestones within a venue.
+pub const STAR_MILESTONES: [u32; 3] = [4, 8, 12];
+
+/// Coins for a venue's star milestone.
+pub fn venue_star_reward(venue: u8, milestone: usize) -> i64 {
+    let v = venue as i64;
+    match milestone {
+        0 => 100 + v * 40,
+        1 => 200 + v * 60,
+        _ => 350 + v * 120,
+    }
+}
+
+// ───────────────────────── daily challenges ─────────────────────────
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum QuestKind {
+    Win,
+    Play,
+    Escovas,
+    SetteBello,
+    Coins,
+    Sevens,
+    WinOnline,
+    Stars,
+    WinHard,
+    Primiera,
+}
+
+impl QuestKind {
+    pub const ALL: [QuestKind; 10] = [
+        QuestKind::Win,
+        QuestKind::Play,
+        QuestKind::Escovas,
+        QuestKind::SetteBello,
+        QuestKind::Coins,
+        QuestKind::Sevens,
+        QuestKind::WinOnline,
+        QuestKind::Stars,
+        QuestKind::WinHard,
+        QuestKind::Primiera,
+    ];
+
+    /// Possible targets (one is picked).
+    pub fn targets(self) -> &'static [u32] {
+        match self {
+            QuestKind::Win => &[2, 3],
+            QuestKind::Play => &[3, 5],
+            QuestKind::Escovas => &[3, 5, 8],
+            QuestKind::SetteBello => &[1, 2],
+            QuestKind::Coins => &[12, 20],
+            QuestKind::Sevens => &[4, 6],
+            QuestKind::WinOnline => &[1, 2],
+            QuestKind::Stars => &[2, 3],
+            QuestKind::WinHard => &[1],
+            QuestKind::Primiera => &[2, 3],
+        }
+    }
+
+    pub fn text(self, n: u32) -> String {
+        let key = match self {
+            QuestKind::Win => "q_win",
+            QuestKind::Play => "q_play",
+            QuestKind::Escovas => "q_escovas",
+            QuestKind::SetteBello => "q_settebello",
+            QuestKind::Coins => "q_coins",
+            QuestKind::Sevens => "q_sevens",
+            QuestKind::WinOnline => "q_win_online",
+            QuestKind::Stars => "q_stars",
+            QuestKind::WinHard => "q_win_hard",
+            QuestKind::Primiera => "q_primiera",
+        };
+        trf(key, &[&n])
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            QuestKind::Win => Icon::Trophy,
+            QuestKind::Play => Icon::Cards,
+            QuestKind::Escovas => Icon::Broom,
+            QuestKind::SetteBello => Icon::SetteBello,
+            QuestKind::Coins => Icon::SuitCoins,
+            QuestKind::Sevens => Icon::Sevens,
+            QuestKind::WinOnline => Icon::Globe,
+            QuestKind::Stars => Icon::Star,
+            QuestKind::WinHard => Icon::Swords,
+            QuestKind::Primiera => Icon::Primiera,
+        }
+    }
+
+    /// (coins, xp) for a target.
+    pub fn reward(self, n: u32) -> (i64, u32) {
+        let hard = matches!(self, QuestKind::WinOnline | QuestKind::WinHard | QuestKind::SetteBello);
+        let base = match self {
+            QuestKind::Play => 20,
+            QuestKind::Coins | QuestKind::Sevens => 6,
+            QuestKind::Escovas | QuestKind::Primiera => 18,
+            QuestKind::Stars => 35,
+            _ => 40,
+        } as i64;
+        let coins = (base * n as i64).clamp(60, 160) + if hard { 40 } else { 0 };
+        (coins, if hard { 40 } else { 25 })
+    }
+}
+
+// ───────────────────────── achievements ─────────────────────────
+
+pub struct AchDef {
+    pub key: &'static str,
+    /// Description, with the next tier's target as {0}.
+    pub desc: &'static str,
+    pub icon: Icon,
+    pub tiers: [u32; 3],
+}
+
+pub const ACHIEVEMENTS: &[AchDef] = &[
+    AchDef { key: "ach_sweeper", desc: "ach_sweeper_d", icon: Icon::Broom, tiers: [10, 100, 500] },
+    AchDef { key: "ach_settebello", desc: "ach_settebello_d", icon: Icon::SetteBello, tiers: [5, 50, 200] },
+    AchDef { key: "ach_wins", desc: "ach_wins_d", icon: Icon::Trophy, tiers: [10, 100, 500] },
+    AchDef { key: "ach_online", desc: "ach_online_d", icon: Icon::Swords, tiers: [5, 50, 250] },
+    AchDef { key: "ach_master", desc: "ach_master_d", icon: Icon::Crown, tiers: [1, 10, 50] },
+    AchDef { key: "ach_collector", desc: "ach_collector_d", icon: Icon::Album, tiers: [20, 40, 60] },
+    AchDef { key: "ach_stars", desc: "ach_stars_d", icon: Icon::Star, tiers: [15, 60, 120] },
+    AchDef { key: "ach_streak", desc: "ach_streak_d", icon: Icon::Flame, tiers: [3, 7, 15] },
+    AchDef { key: "ach_duo", desc: "ach_duo_d", icon: Icon::Handshake, tiers: [5, 25, 100] },
+    AchDef { key: "ach_coins", desc: "ach_coins_d", icon: Icon::SuitCoins, tiers: [100, 1000, 5000] },
+    AchDef { key: "ach_biground", desc: "ach_biground_d", icon: Icon::Target, tiers: [2, 3, 4] },
+    AchDef { key: "ach_trophies", desc: "ach_trophies_d", icon: Icon::Laurel, tiers: [400, 1200, 2400] },
+    AchDef { key: "ach_veteran", desc: "ach_veteran_d", icon: Icon::Cards, tiers: [25, 250, 1000] },
+    AchDef { key: "ach_perfect", desc: "ach_perfect_d", icon: Icon::Sparkle, tiers: [1, 5, 20] },
+    AchDef { key: "ach_level", desc: "ach_level_d", icon: Icon::Medal, tiers: [10, 30, 60] },
+    AchDef { key: "ach_globe", desc: "ach_globe_d", icon: Icon::Globe, tiers: [1, 10, 50] },
+];
+
+/// Medal metal of an achievement tier: (light, dark).
+pub fn tier_metal(tier: usize) -> (Color, Color) {
+    match tier {
+        0 => (hex(0xf0c09a), hex(0x8a4a24)),
+        1 => (hex(0xf4f4f1), hex(0x7d838e)),
+        _ => (hex(0xf6e3a6), hex(0x9a7426)),
+    }
+}
+
+/// Coins for claiming tier `t` (0..3) of an achievement.
+pub fn ach_reward(t: usize) -> i64 {
+    [150, 400, 1000][t.min(2)]
+}

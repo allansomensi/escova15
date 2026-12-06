@@ -1,64 +1,90 @@
 # Escova 15
 
-Jogo de cartas **Escova** (somar 15) em Rust, com baralho napolitano ou espanhol, interface gráfica, modos offline com bots e modo online com servidor próprio.
+Escova is the card game of fifteen, played with the 40-card Neapolitan deck. Escova 15 is a
+native desktop version written in Rust. It is set in a classic card room: green baize,
+dark walnut, antique brass and ivory paper.
 
-## Executáveis
+The main target is the Microsoft Store (MSIX, Windows 10/11 x64). The game also builds and
+runs on Linux and macOS.
 
-| Binário | Descrição |
+## The game
+
+- **Journey**: ten venues, from the Corner Café to the Hall of Masters, with four opponents
+  each. Every match has three objectives (win, a number of escovas, a winning margin), and
+  each objective is worth a star. Stars pay coin milestones in every venue, and finishing a
+  venue opens the next one, with its own table.
+- **Quick match**: play the computer at four levels (Easy, Medium, Hard, Master), 1 vs 1 or
+  2 vs 2, to 11, 16, 21 or 31 points, with or without the point for most sevens.
+- **Online**: Ranked 1 vs 1 with a rating and seven leagues named after the deck (Clubs,
+  Cups, Swords, Coins, Knight, King, Settebello); 2 vs 2 with a partner; private rooms with a
+  five-letter code, where the computer can fill empty seats. Players talk with quick-chat
+  phrases only.
+- **Tutorial**: a short guided first hand teaches the rules.
+
+### Progression
+
+There is one currency, coins. Nothing is random and nothing is sold for money.
+
+- Coins come from matches, three daily challenges (one can be replaced each day), Journey
+  star milestones, achievements and the first time you reach each league.
+- The **collection** has card backs, tables, portraits, avatar frames and escova effects,
+  sold at fixed prices by rarity. One piece is featured each day at 25% off. Some pieces
+  can't be bought; they are earned by level, by Journey venue or by league.
+- Experience levels go up to 60. There are sixteen achievements with three tiers each, and
+  a profile with statistics.
+
+The interface is in English, Brazilian Portuguese and Spanish.
+
+## Workspace
+
+| Crate | What it is |
 |---|---|
-| `escova15-gui` | O jogo, com interface gráfica (macroquad) |
-| `escova15-server` | Servidor online: salão, chat, mesas, ranking |
-| `escova15` | Versão em modo texto |
+| `crates/core` (`escova-core`) | Cards, rules, scoring, the authoritative match engine, the four-level AI, the online protocol and the rating system. |
+| `crates/art` (`escova-art`) | All vector art as SVG generated in Rust: line icons, coin, logo, app icon, league medallions, venue emblems, avatar frames, card backs, flags. |
+| `crates/sound` (`escova-sound`) | Synthesized sound effects and music. |
+| `crates/game` (`escova15`) | The game client (macroquad): rendering kit, UI kit, scenes, saves, online client. |
+| `crates/server` (`escova-server`) | The online server (axum + WebSocket): accounts, matchmaking, rooms, ranking, Postgres or file persistence. |
+
+`assets/` holds the card scans and the fonts. `packaging/windows/` has the MSIX manifest,
+the Store images and the build script.
+
+## Building and running
 
 ```bash
-cargo run --release --bin escova15-gui
-cargo run --release --bin escova15-server -- 0.0.0.0:7515 dados.json
-cargo run --release --bin escova15
+cargo run -p escova15 --release
 ```
 
-Build para Windows (a partir do Linux, com `gcc-mingw-w64-x86-64` instalado):
+On Linux the client needs the ALSA, X11 and OpenGL development packages (on Debian or
+Ubuntu: `libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev`).
+
+The client connects to `wss://escova15.onrender.com/ws` unless another address is given:
+`ESCOVA_SERVER_URL` at build time or `ESCOVA_SERVER` at run time. To play online against
+a local server:
 
 ```bash
-rustup target add x86_64-pc-windows-gnu
-cargo build --release --target x86_64-pc-windows-gnu
+cargo run -p escova-server --release
 ```
-
-No Linux, a interface gráfica precisa de `libasound2-dev` para compilar.
-
-## Regras
-
-- Baralho de 40 cartas (Ouros, Copas, Espadas, Paus).
-  - Napolitano: Ás=1, 2–7, Fante=8, Cavalo=9, Rei=10.
-  - Espanhol (sem 8 e 9): Sota (10)=8, Cavalo (11)=9, Rei (12)=10.
-- 2 jogadores ou 4 em duplas. Com 4: 3 cartas por mão (com reposição), 9 (mão única) ou 10 (todo o baralho, mesa vazia).
-- Escova de mão: se as 4 cartas iniciais da mesa somam 15 (ou 30 em dois grupos), o distribuidor marca 1 (ou 2) escovas.
-- A carta jogada mais as cartas escolhidas da mesa precisam somar exatamente 15. O jogo não sugere jogadas.
-- A carta que fez a escova fica virada, atravessada sob o monte, com metade aparecendo.
-- Pontos por rodada: escovas, maioria de cartas, maioria de ouros, Sete Belo, maioria de setes (opcional) e primeira.
-
-## Recursos
-
-- Arrastar ou clicar para jogar; atalhos de teclado.
-- Bots em 4 níveis (Fácil, Médio, Difícil, Mestre).
-- Partida rápida, torneios (8 jogadores), arenas com chefes.
-- Online: salão, chat, mesas, 20 s por jogada, reações, ranking Elo mundial / por país / entre países, mural e mensagens.
-- Perfil, 36 avatares, loja, conquistas, missões diárias, caixa de entrada.
-- Idiomas: português, espanhol, inglês. Qualidade gráfica baixa/média/alta/ultra, tela cheia.
-- Efeitos sonoros e música sintetizados pelo próprio jogo.
-
-## Estrutura
-
-- `src/` — biblioteca: cartas, regras, IA, motor de partida (`engine.rs`), protocolo e servidor online, síntese de áudio.
-- `src/bin/escova15-gui/` — interface gráfica.
-- `src/main.rs`, `src/game.rs`, `src/ui.rs` — versão de terminal.
-- `assets/` — imagens das cartas e fontes.
 
 ```bash
-cargo test --release
+ESCOVA_SERVER=ws://localhost:7515/ws cargo run -p escova15 --release
 ```
 
-## Créditos
+Run the tests:
 
-- Baralho napolitano: domínio público (Wikimedia Commons, Category:Naples deck). Ver `assets/napoletane/CREDITOS.txt`.
-- Baralho espanhol: padrão catalão moderno de B. P. Grimaud (Paris, 1860), digitalizado pela Bibliothèque nationale de France (Gallica), domínio público. Ver `assets/espanhol/CREDITOS.txt`.
-- Fontes DejaVu (licença livre, ver `assets/LICENSE-DejaVu.txt`).
+```bash
+cargo test --workspace
+```
+
+## Documentation
+
+- [docs/MS_STORE.md](docs/MS_STORE.md): building the MSIX package and publishing on the
+  Microsoft Store.
+- [docs/SERVER.md](docs/SERVER.md): the online server, its deployment on Render's free plan,
+  and the protocol.
+
+## Credits
+
+- Neapolitan playing cards by Trocche100, public domain (Wikimedia Commons).
+- Playfair Display and Source Sans 3, SIL Open Font License 1.1 (`assets/fonts`).
+- Some interface icons are adapted from Lucide, ISC License (`crates/art/LICENSE-lucide.txt`).
+- Everything else (code, art, music and sound) was made for this game.

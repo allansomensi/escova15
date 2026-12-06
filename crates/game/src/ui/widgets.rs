@@ -1,0 +1,734 @@
+//! Classic Table widgets: brass and leather buttons, dark panels with fine brass rules,
+//! ivory paper notes, thin progress bars, toggles, sliders, segmented choices, text fields,
+//! portraits and toasts. Restrained shapes: small radii, thin lines, soft shadows.
+
+use escova_art::Icon;
+use escova_core::protocol::Look;
+use macroquad::prelude::*;
+
+use super::anim::*;
+use super::{hid, Resp, ToastKind, UiSound};
+use crate::app::Ctx;
+use crate::assets::Art;
+use crate::gfx::*;
+
+// ───────────────────────── buttons ─────────────────────────
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BtnStyle {
+    /// Polished brass, dark text: the main action.
+    Brass,
+    /// Dark leather with a brass edge: secondary actions.
+    Dark,
+    /// Green baize: play / confirm.
+    Felt,
+    /// Deep wine: leave, destructive.
+    Wine,
+    /// Outline only.
+    Ghost,
+    /// Ivory paper.
+    Paper,
+}
+
+impl BtnStyle {
+    /// (top, bottom, border)
+    pub fn colors(self) -> (Color, Color, Color) {
+        match self {
+            BtnStyle::Brass => (hex(0xead08a), hex(0xb48a3c), hex(0x6e521c)),
+            BtnStyle::Dark => (hex(0x3a3129), hex(0x231d18), alpha(BRASS, 0.55)),
+            BtnStyle::Felt => (hex(0x2f7f58), hex(0x1b5539), alpha(BRASS, 0.6)),
+            BtnStyle::Wine => (hex(0x983039), hex(0x611b22), alpha(BRASS, 0.5)),
+            BtnStyle::Ghost => (hexa(0x000000, 0.0), hexa(0x000000, 0.0), alpha(BRASS, 0.6)),
+            BtnStyle::Paper => (PAPER_TOP, PAPER_BOTTOM, PAPER_LINE),
+        }
+    }
+
+    pub fn text_color(self) -> Color {
+        match self {
+            BtnStyle::Brass => hex(0x2a1d0e),
+            BtnStyle::Paper => TEXT_DARK,
+            BtnStyle::Ghost => BRASS_HI,
+            _ => TEXT,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Btn<'a> {
+    pub label: &'a str,
+    pub style: BtnStyle,
+    pub icon: Option<Icon>,
+    pub art: Option<Art>,
+    pub size: f32,
+    pub enabled: bool,
+    /// Slow shimmer to attract attention.
+    pub pulse: bool,
+    /// Second, smaller line under the label.
+    pub sub: Option<&'a str>,
+    /// Price: coin + amount (drawn instead of `sub`).
+    pub cost: Option<String>,
+    pub sound: bool,
+}
+
+impl<'a> Btn<'a> {
+    pub fn new(label: &'a str) -> Btn<'a> {
+        Btn { label, style: BtnStyle::Dark, icon: None, art: None, size: 0.0, enabled: true, pulse: false, sub: None, cost: None, sound: true }
+    }
+    pub fn style(mut self, s: BtnStyle) -> Self {
+        self.style = s;
+        self
+    }
+    pub fn brass(self) -> Self {
+        self.style(BtnStyle::Brass)
+    }
+    pub fn felt(self) -> Self {
+        self.style(BtnStyle::Felt)
+    }
+    pub fn wine(self) -> Self {
+        self.style(BtnStyle::Wine)
+    }
+    pub fn ghost(self) -> Self {
+        self.style(BtnStyle::Ghost)
+    }
+    pub fn icon(mut self, i: Icon) -> Self {
+        self.icon = Some(i);
+        self
+    }
+    pub fn art(mut self, a: Art) -> Self {
+        self.art = Some(a);
+        self
+    }
+    pub fn size(mut self, s: f32) -> Self {
+        self.size = s;
+        self
+    }
+    pub fn enabled(mut self, e: bool) -> Self {
+        self.enabled = e;
+        self
+    }
+    pub fn pulse(mut self, p: bool) -> Self {
+        self.pulse = p;
+        self
+    }
+    pub fn sub(mut self, s: &'a str) -> Self {
+        self.sub = Some(s);
+        self
+    }
+    pub fn cost(mut self, amount: i64) -> Self {
+        self.cost = Some(fmt_num(amount));
+        self
+    }
+    pub fn silent(mut self) -> Self {
+        self.sound = false;
+        self
+    }
+}
+
+/// Draws a button body (no interaction). `press` and `hover` 0..1.
+pub fn draw_button_body(g: &mut Gfx, r: Rect, style: BtnStyle, press: f32, hover: f32) {
+    let (top, bottom, border) = style.colors();
+    let rad = (r.h * 0.16).min(12.0);
+    let dy = press * 1.5;
+    if style != BtnStyle::Ghost {
+        g.soft_rect(r.x + 1.0, r.y + 4.0 - dy, r.w - 2.0, r.h, rad, 8.0, hexa(0x000000, 0.45 * (1.0 - press * 0.5)));
+    }
+    let r = Rect::new(r.x, r.y + dy, r.w, r.h);
+    let lift = hover * 0.08 - press * 0.06;
+    let (t2, b2) = if lift >= 0.0 { (lighten(top, lift), lighten(bottom, lift)) } else { (darken(top, -lift), darken(bottom, -lift)) };
+    if style == BtnStyle::Ghost {
+        g.rrect(r.x, r.y, r.w, r.h, rad, hexa(0xf3dfa2, 0.05 + hover * 0.07));
+    } else {
+        g.rrect(r.x, r.y, r.w, r.h, rad, Fill::v(t2, b2));
+    }
+    g.stroke(r.x, r.y, r.w, r.h, rad, 1.5, mix(border, BRASS_HI, hover * 0.35));
+    // fine light line along the top edge
+    if style != BtnStyle::Ghost {
+        let hl = if style == BtnStyle::Brass || style == BtnStyle::Paper { 0.55 } else { 0.14 };
+        g.rrect(r.x + rad * 0.6, r.y + 1.5, r.w - rad * 1.2, 1.2, 0.6, hexa(0xffffff, hl));
+    }
+}
+
+/// Text button. Returns true when clicked.
+pub fn button(c: &mut Ctx, id: impl std::hash::Hash, r: Rect, b: Btn) -> bool {
+    let id = hid(&("btn", hid(&id)));
+    let resp = c.ui.interact(id, r, b.enabled);
+    draw_button(c, r, &b, &resp);
+    if resp.clicked && b.sound {
+        c.ui.sound(UiSound::Tap);
+    }
+    resp.clicked
+}
+
+fn draw_button(c: &mut Ctx, r: Rect, b: &Btn, resp: &Resp) {
+    let style = b.style;
+    let (cx, cy) = (r.x + r.w * 0.5, r.y + r.h * 0.5);
+    let scale = 1.0 - resp.press_t * 0.015;
+    c.g.push_scale(scale, cx, cy);
+    if !b.enabled {
+        c.g.push_alpha(0.45);
+    }
+    draw_button_body(&mut c.g, r, style, resp.press_t, resp.hover_t);
+    if b.pulse && b.enabled {
+        // a slow sheen sweeping across
+        let p = (c.g.t * 0.45).fract();
+        if p < 0.5 {
+            let x = r.x + r.w * (p * 2.0 * 1.4 - 0.2);
+            c.g.push_clip(r.x, r.y, r.w, r.h);
+            c.g.rrect_rot(x, cy, 26.0, r.h * 2.2, 4.0, 0.35, hexa(0xffffff, if style == BtnStyle::Brass { 0.32 } else { 0.10 }));
+            c.g.pop_clip();
+        }
+    }
+    let dy = resp.press_t * 1.5;
+    let size = if b.size > 0.0 { b.size } else { (r.h * 0.34).min(26.0) };
+    let tc = style.text_color();
+    let has_sub = b.sub.is_some() || b.cost.is_some();
+    let ly = cy + dy - if has_sub { size * 0.45 } else { 0.0 };
+    let mut opts = TextOpts::caps(size, tc).track(0.08);
+    let icon_h = size * 1.25;
+    let gap = if b.label.is_empty() { 0.0 } else { size * 0.45 };
+    let has_icon = b.icon.is_some() || b.art.is_some();
+    let avail = r.w - 28.0 - if has_icon { icon_h + gap } else { 0.0 };
+    let tw0 = c.g.measure_o(b.label, &opts);
+    if tw0 > avail && tw0 > 0.0 {
+        opts.size = (size * avail / tw0).max(size * 0.55);
+    }
+    let tw = if b.label.is_empty() { 0.0 } else { c.g.measure_o(b.label, &opts) };
+    let total = tw + if has_icon { icon_h + gap } else { 0.0 };
+    let mut x = cx - total * 0.5;
+    if has_icon {
+        match (b.art, b.icon) {
+            (Some(a), _) => c.art.draw_fit(&mut c.g, a, x + icon_h * 0.5, ly, icon_h, WHITE),
+            (None, Some(i)) => c.art.draw_fit(&mut c.g, Art::Icon(i), x + icon_h * 0.5, ly, icon_h, tc),
+            _ => {}
+        }
+        x += icon_h + gap;
+    }
+    if !b.label.is_empty() {
+        c.g.text(b.label, x, ly, opts.left());
+    }
+    if let Some(amount) = &b.cost {
+        let s2 = size * 0.92;
+        let w = c.g.measure(amount, s2, Style::Black) + s2 * 1.35;
+        let x0 = cx - w * 0.5;
+        let y2 = cy + dy + size * 0.6;
+        c.art.draw_fit(&mut c.g, Art::Coin, x0 + s2 * 0.55, y2, s2 * 1.1, WHITE);
+        c.g.text(amount, x0 + s2 * 1.35, y2, TextOpts::body(s2, tc).style(Style::Black));
+    } else if let Some(sub) = b.sub {
+        let s2 = size * 0.78;
+        let fs2 = c.g.fit(sub, s2, Style::Bold, r.w - 24.0);
+        c.g.text(sub, cx, cy + dy + size * 0.62, TextOpts::body(fs2, alpha(tc, 0.75)).center());
+    }
+    if !b.enabled {
+        c.g.pop();
+    }
+    c.g.pop();
+}
+
+/// Round icon button (close, settings, back...).
+pub fn icon_button(c: &mut Ctx, id: impl std::hash::Hash, cx: f32, cy: f32, size: f32, icon: Icon, style: BtnStyle) -> bool {
+    let r = Rect::new(cx - size * 0.5, cy - size * 0.5, size, size);
+    let id = hid(&("ibtn", hid(&id)));
+    let resp = c.ui.interact(id, r, true);
+    let (top, bottom, border) = style.colors();
+    let rad = size * 0.5;
+    let dy = resp.press_t * 1.5;
+    if style != BtnStyle::Ghost {
+        c.g.circle(cx, cy + 3.0, rad + 1.0, hexa(0x000000, 0.35));
+        let lift = resp.hover_t * 0.08 - resp.press_t * 0.06;
+        c.g.circle(cx, cy + dy, rad, Fill::v(lighten(top, lift.max(0.0)), darken(bottom, (-lift).max(0.0))));
+    } else {
+        c.g.circle(cx, cy + dy, rad, hexa(0xf3dfa2, resp.hover_t * 0.08));
+    }
+    c.g.ring(cx, cy + dy, rad - 0.75, 1.5, mix(border, BRASS_HI, resp.hover_t * 0.4));
+    let tint = if style == BtnStyle::Dark || style == BtnStyle::Ghost { mix(BRASS_HI, TEXT, resp.hover_t) } else { style.text_color() };
+    c.art.draw_fit(&mut c.g, Art::Icon(icon), cx, cy + dy, size * 0.5, tint);
+    if resp.clicked {
+        c.ui.sound(if icon == Icon::Close || icon == Icon::ArrowLeft { UiSound::Back } else { UiSound::Tap });
+    }
+    resp.clicked
+}
+
+/// Flat hit area with a gentle hover lift applied to whatever the caller draws between
+/// `pressable_begin` and `pressable_end`.
+pub fn pressable_begin(c: &mut Ctx, id: u64, r: Rect, enabled: bool) -> Resp {
+    let resp = c.ui.interact(id, r, enabled);
+    let scale = 1.0 + resp.hover_t * 0.012 - resp.press_t * 0.02;
+    c.g.push_scale(scale, r.x + r.w * 0.5, r.y + r.h * 0.5);
+    if resp.clicked {
+        c.ui.sound(UiSound::Tap);
+    }
+    resp
+}
+
+pub fn pressable_end(c: &mut Ctx) {
+    c.g.pop();
+}
+
+// ───────────────────────── surfaces ─────────────────────────
+
+/// Dialog panel: charcoal leather, brass edge and a fine inner rule.
+pub fn panel(g: &mut Gfx, r: Rect) {
+    let rad = 14.0;
+    g.soft_rect(r.x - 4.0, r.y + 12.0, r.w + 8.0, r.h, rad, 30.0, hexa(0x000000, 0.6));
+    g.rrect(r.x, r.y, r.w, r.h, rad, Fill::v(PANEL_TOP, PANEL_BOTTOM));
+    g.stroke(r.x, r.y, r.w, r.h, rad, 1.5, alpha(BRASS, 0.75));
+    g.stroke(r.x + 7.0, r.y + 7.0, r.w - 14.0, r.h - 14.0, rad - 5.0, 1.0, alpha(BRASS, 0.22));
+    // lamp light on the upper part
+    g.rrect(r.x + 2.0, r.y + 2.0, r.w - 4.0, (r.h * 0.4).min(220.0), rad - 2.0, Fill::v(hexa(0xffe0a0, 0.05), hexa(0xffe0a0, 0.0)));
+}
+
+/// Recessed area inside a panel (lists, stats).
+pub fn well(g: &mut Gfx, r: Rect, rad: f32) {
+    g.rrect(r.x, r.y, r.w, r.h, rad, Fill::v(hexa(0x000000, 0.32), hexa(0x000000, 0.2)));
+    g.stroke(r.x, r.y, r.w, r.h, rad, 1.0, hexa(0x000000, 0.35));
+    g.rrect(r.x + rad, r.y + r.h - 1.0, r.w - rad * 2.0, 1.0, 0.5, hexa(0xffe8b8, 0.06));
+}
+
+/// Ivory paper (notes, detail areas).
+pub fn sheet(g: &mut Gfx, r: Rect, rad: f32) {
+    g.soft_rect(r.x, r.y + 5.0, r.w, r.h, rad, 12.0, hexa(0x000000, 0.4));
+    g.rrect(r.x, r.y, r.w, r.h, rad, Fill::v(PAPER_TOP, PAPER_BOTTOM));
+    g.stroke(r.x, r.y, r.w, r.h, rad, 1.0, alpha(PAPER_LINE, 0.8));
+    g.stroke(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.h - 12.0, (rad - 4.0).max(1.0), 1.0, alpha(PAPER_LINE, 0.45));
+}
+
+/// Raised tile (items, offers, rows). `accent` colors the edge (rarity, selection).
+pub fn tile(g: &mut Gfx, r: Rect, accent: Color, hover: f32) {
+    let rad = 10.0;
+    g.soft_rect(r.x, r.y + 4.0, r.w, r.h, rad, 10.0, hexa(0x000000, 0.4));
+    g.rrect(r.x, r.y, r.w, r.h, rad, Fill::v(lighten(SURFACE_TOP, hover * 0.05), SURFACE_BOTTOM));
+    g.stroke(r.x, r.y, r.w, r.h, rad, 1.2, mix(alpha(accent, 0.5), accent, hover));
+    g.rrect(r.x + rad, r.y + 1.0, r.w - rad * 2.0, 1.0, 0.5, hexa(0xffe8b8, 0.1));
+}
+
+/// Ornamental rule: a fine line with a small diamond in the middle.
+pub fn ornament(g: &mut Gfx, cx: f32, cy: f32, w: f32, color: Color) {
+    let half = w * 0.5;
+    g.rrect(cx - half, cy - 0.6, half - 12.0, 1.2, 0.6, Fill::h(alpha(color, 0.0), color));
+    g.rrect(cx + 12.0, cy - 0.6, half - 12.0, 1.2, 0.6, Fill::h(color, alpha(color, 0.0)));
+    g.rrect_rot(cx, cy, 7.0, 7.0, 0.5, std::f32::consts::FRAC_PI_4, color);
+    g.circle(cx - 12.0, cy, 1.6, color);
+    g.circle(cx + 12.0, cy, 1.6, color);
+}
+
+/// Serif title with an ornamental rule under it.
+pub fn heading(c: &mut Ctx, cx: f32, cy: f32, title: &str, size: f32, max_w: f32) {
+    let fs = c.g.fit(title, size, Style::Display, max_w);
+    c.g.text(title, cx, cy, TextOpts::title(fs));
+    let w = (c.g.measure(title, fs, Style::Display) + 80.0).min(max_w);
+    ornament(&mut c.g, cx, cy + fs * 0.62, w, alpha(BRASS, 0.8));
+}
+
+/// Small spaced capitals in brass with a hairline after it (section labels).
+pub fn section(c: &mut Ctx, x: f32, cy: f32, label: &str, w: f32) {
+    let o = TextOpts::caps(15.0, BRASS).left();
+    let tw = c.g.measure_o(label, &o);
+    c.g.text(label, x, cy, o);
+    if w > tw + 20.0 {
+        c.g.rrect(x + tw + 14.0, cy - 0.5, w - tw - 14.0, 1.0, 0.5, Fill::h(alpha(BRASS, 0.45), alpha(BRASS, 0.0)));
+    }
+}
+
+/// Dims the screen behind a modal.
+pub fn dim(g: &mut Gfx, a: f32) {
+    let (w, h) = (g.w, g.h);
+    g.rrect(-10.0, -10.0, w + 20.0, h + 20.0, 0.0, hexa(0x070504, 0.68 * a));
+}
+
+/// Modal dialog: dim backdrop, panel fading in, serif title and close button.
+/// `t` = seconds since opened. Returns (content rect, close requested).
+pub fn modal(c: &mut Ctx, id: &str, w: f32, h: f32, title: &str, t: f32) -> (Rect, bool) {
+    let a = out_cubic(t / 0.2);
+    dim(&mut c.g, a);
+    let cx = c.g.w * 0.5;
+    let cy = c.g.h * 0.5;
+    let r = Rect::new(cx - w * 0.5, cy - h * 0.5, w, h);
+    modal_begin(c, t);
+    panel(&mut c.g, r);
+    let mut close = false;
+    if !title.is_empty() {
+        heading(c, cx, r.y + 46.0, title, 34.0, w - 160.0);
+    }
+    if icon_button(c, (id, "close"), r.x + r.w - 38.0, r.y + 38.0, 44.0, Icon::Close, BtnStyle::Ghost) {
+        close = true;
+    }
+    modal_end(c);
+    if c.ui.back_pressed() {
+        close = true;
+        c.ui.sound(UiSound::Back);
+    }
+    let top = if title.is_empty() { 30.0 } else { 96.0 };
+    (Rect::new(r.x + 32.0, r.y + top, w - 64.0, h - top - 28.0), close)
+}
+
+/// Same transform as [`modal`] so content can be drawn inside it: pair with [`modal_end`].
+pub fn modal_begin(c: &mut Ctx, t: f32) {
+    let a = out_cubic(t / 0.2);
+    let k = 0.97 + 0.03 * out_cubic(t / 0.28);
+    let cx = c.g.w * 0.5;
+    let cy = c.g.h * 0.5;
+    c.g.push_offset(0.0, (1.0 - out_cubic(t / 0.28)) * 14.0);
+    c.g.push_scale(k, cx, cy);
+    c.g.push_alpha(a);
+}
+
+pub fn modal_end(c: &mut Ctx) {
+    c.g.pop();
+    c.g.pop();
+    c.g.pop();
+}
+
+// ───────────────────────── bars, counters, dots ─────────────────────────
+
+/// Slim progress bar. `t` 0..1.
+pub fn bar(g: &mut Gfx, r: Rect, t: f32, top: Color, bottom: Color) {
+    let rad = r.h * 0.5;
+    g.rrect(r.x, r.y, r.w, r.h, rad, hexa(0x000000, 0.4));
+    g.stroke(r.x, r.y, r.w, r.h, rad, 1.0, alpha(BRASS, 0.25));
+    let t = t.clamp(0.0, 1.0);
+    if t > 0.001 {
+        let inset = 2.0_f32.min(r.h * 0.2);
+        let fw = ((r.w - inset * 2.0) * t).max(r.h - inset * 2.0);
+        g.rrect(r.x + inset, r.y + inset, fw, r.h - inset * 2.0, rad - inset, Fill::v(top, bottom));
+        g.rrect(r.x + inset + 2.0, r.y + inset + 0.5, (fw - 4.0).max(0.0), 1.0, 0.5, hexa(0xffffff, 0.35));
+    }
+}
+
+/// Brass bar (XP, progress).
+pub fn bar_brass(g: &mut Gfx, r: Rect, t: f32) {
+    bar(g, r, t, hex(0xead08a), hex(0xb48a3c));
+}
+
+/// Bar with a centered label.
+pub fn bar_text(g: &mut Gfx, r: Rect, t: f32, top: Color, bottom: Color, label: &str) {
+    bar(g, r, t, top, bottom);
+    let fs = (r.h * 0.62).min(20.0);
+    g.text(label, r.x + r.w * 0.5, r.y + r.h * 0.5, TextOpts::label(fs).shadow(hexa(0x000000, 0.8), 1.0));
+}
+
+/// Coin counter: coin + animated amount. Returns its width.
+pub fn coins(c: &mut Ctx, id: &str, x: f32, cy: f32, value: i64, size: f32) -> f32 {
+    let hid_ = hid(&("coins", id));
+    let shown = c.ui.counter(hid_ ^ 1, value as f32);
+    let bump_ = c.ui.spring(hid_ ^ 2, 0.0, 260.0, 14.0);
+    if (shown - value as f32).abs() > 0.5 && c.ui.age(hid_ ^ 3) > 0.07 {
+        c.ui.reset(hid_ ^ 3);
+        c.ui.kick(hid_ ^ 2, 1.5);
+    }
+    let k = 1.0 + bump_ * 0.05;
+    c.g.push_scale(k, x + size * 0.6, cy);
+    c.art.draw_fit(&mut c.g, Art::Coin, x + size * 0.6, cy, size * 1.2, WHITE);
+    c.g.pop();
+    let txt = fmt_num(shown.round() as i64);
+    let w = c.g.text(&txt, x + size * 1.45, cy, TextOpts::label(size).left().color(TEXT));
+    size * 1.45 + w
+}
+
+/// Small notification marker, with an optional number.
+pub fn dot(g: &mut Gfx, cx: f32, cy: f32, n: u32) {
+    let k = 1.0 + ((g.t * 2.6).sin() * 0.5 + 0.5) * 0.06;
+    g.push_scale(k, cx, cy);
+    let r = if n > 9 { 13.0 } else { 11.0 };
+    g.circle(cx, cy + 2.0, r + 1.0, hexa(0x000000, 0.4));
+    g.circle(cx, cy, r, Fill::v(hex(0xb83a40), hex(0x7a1c24)));
+    g.ring(cx, cy, r - 0.5, 1.2, alpha(BRASS_HI, 0.8));
+    let s = if n == 0 { "!".to_string() } else if n > 99 { "99+".to_string() } else { n.to_string() };
+    g.text(&s, cx, cy, TextOpts::label(if n > 9 { 12.0 } else { 14.0 }).no_shadow());
+    g.pop();
+}
+
+/// Formats an integer with thin separators: 12 345.
+pub fn fmt_num(n: i64) -> String {
+    let neg = n < 0;
+    let s = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push('\u{202F}');
+        }
+        out.push(ch);
+    }
+    if neg { format!("-{out}") } else { out }
+}
+
+/// Formats a duration: 1h 05m, 4m 10s, 9s.
+pub fn fmt_dur(secs: i64) -> String {
+    let s = secs.max(0);
+    if s >= 86400 {
+        format!("{}d {}h", s / 86400, (s % 86400) / 3600)
+    } else if s >= 3600 {
+        format!("{}h {:02}m", s / 3600, (s % 3600) / 60)
+    } else if s >= 60 {
+        format!("{}m {:02}s", s / 60, s % 60)
+    } else {
+        format!("{s}s")
+    }
+}
+
+// ───────────────────────── toggles, sliders, choices, fields ─────────────────────────
+
+/// On/off switch. Returns true when toggled (and flips `on`).
+pub fn toggle(c: &mut Ctx, id: impl std::hash::Hash, cx: f32, cy: f32, on: &mut bool) -> bool {
+    let (w, h) = (64.0, 32.0);
+    let r = Rect::new(cx - w * 0.5, cy - h * 0.5, w, h);
+    let id = hid(&("toggle", hid(&id)));
+    let resp = c.ui.interact(id, Rect::new(r.x - 8.0, r.y - 8.0, w + 16.0, h + 16.0), true);
+    if resp.clicked {
+        *on = !*on;
+        c.ui.sound(UiSound::Toggle);
+    }
+    let t = c.ui.spring(id ^ 5, if *on { 1.0 } else { 0.0 }, 300.0, 26.0).clamp(0.0, 1.0);
+    c.g.rrect(r.x, r.y, w, h, h * 0.5, mix(hexa(0x000000, 0.45), EMERALD_DEEP, t));
+    c.g.stroke(r.x, r.y, w, h, h * 0.5, 1.2, mix(alpha(BRASS, 0.35), alpha(BRASS, 0.8), t));
+    let kx = r.x + h * 0.5 + (w - h) * t;
+    c.g.circle(kx, cy + 1.5, h * 0.5 - 4.0, hexa(0x000000, 0.35));
+    c.g.circle(kx, cy, h * 0.5 - 4.0, Fill::v(PAPER_TOP, PAPER_BOTTOM));
+    c.g.ring(kx, cy, h * 0.5 - 4.5, 1.0, alpha(BRASS_LO, 0.6));
+    resp.clicked
+}
+
+/// Horizontal slider 0..1. Returns true while the value changes.
+pub fn slider(c: &mut Ctx, id: impl std::hash::Hash, r: Rect, v: &mut f32) -> bool {
+    let id = hid(&("slider", hid(&id)));
+    let hit = Rect::new(r.x - 14.0, r.y - 16.0, r.w + 28.0, r.h + 32.0);
+    let resp = c.ui.interact(id, hit, true);
+    let mut changed = false;
+    if resp.held {
+        let nv = ((c.ui.inp.mouse.x - r.x) / r.w).clamp(0.0, 1.0);
+        if (nv - *v).abs() > 0.0001 {
+            *v = nv;
+            changed = true;
+        }
+    }
+    bar_brass(&mut c.g, r, *v);
+    let kx = r.x + r.w * *v;
+    let cy = r.y + r.h * 0.5;
+    let kr = 11.0 + resp.hover_t * 1.5 + resp.press_t * 1.5;
+    c.g.circle(kx, cy + 2.0, kr, hexa(0x000000, 0.4));
+    c.g.circle(kx, cy, kr, Fill::v(PAPER_TOP, PAPER_BOTTOM));
+    c.g.ring(kx, cy, kr - 0.75, 1.5, BRASS);
+    changed
+}
+
+/// Segmented choice (difficulty, target...). Returns the new index when changed.
+pub fn segmented(c: &mut Ctx, id: &str, r: Rect, labels: &[&str], sel: usize) -> Option<usize> {
+    let n = labels.len().max(1);
+    let w = r.w / n as f32;
+    let rad = (r.h * 0.18).min(10.0);
+    c.g.rrect(r.x, r.y, r.w, r.h, rad, hexa(0x000000, 0.35));
+    c.g.stroke(r.x, r.y, r.w, r.h, rad, 1.0, alpha(BRASS, 0.3));
+    let hid_ = hid(&("seg", id));
+    let pos = c.ui.smooth_from(hid_, sel as f32, sel as f32, 18.0);
+    let sx = r.x + 3.0 + pos * w;
+    let sr = Rect::new(sx, r.y + 3.0, w - 6.0, r.h - 6.0);
+    c.g.rrect(sr.x, sr.y, sr.w, sr.h, rad - 2.0, Fill::v(hex(0xead08a), hex(0xb48a3c)));
+    let mut out = None;
+    for (i, l) in labels.iter().enumerate() {
+        let cell = Rect::new(r.x + i as f32 * w, r.y, w, r.h);
+        let resp = c.ui.interact(hid(&(id, i)), cell, true);
+        if resp.clicked && i != sel {
+            out = Some(i);
+            c.ui.sound(UiSound::Toggle);
+        }
+        let near = 1.0 - (pos - i as f32).abs().min(1.0);
+        let col = mix(mix(TEXT_DIM, TEXT, resp.hover_t), hex(0x2a1d0e), near);
+        let fs = c.g.fit(l, (r.h * 0.36).min(19.0), Style::Black, w - 16.0);
+        c.g.text(l, cell.x + w * 0.5, cell.y + r.h * 0.5, TextOpts::caps(fs, col).track(0.06));
+    }
+    out
+}
+
+/// Single-line text field. Returns true when Enter is pressed.
+pub fn text_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, placeholder: &str) -> bool {
+    let hid_ = hid(&("field", id));
+    let resp = c.ui.interact(hid_, r, true);
+    if resp.pressed {
+        c.ui.focus(hid_);
+    }
+    let focused = c.ui.focused(hid_);
+    let mut submit = false;
+    if focused {
+        for ch in c.ui.inp.chars.clone() {
+            if value.chars().count() < max_chars && (ch.is_alphanumeric() || " _-.".contains(ch)) {
+                value.push(ch);
+                c.ui.caret = 0.0;
+            }
+        }
+        if c.ui.inp.keys.contains(&KeyCode::Backspace) {
+            value.pop();
+            c.ui.caret = 0.0;
+        }
+        if c.ui.inp.keys.contains(&KeyCode::Enter) || c.ui.inp.keys.contains(&KeyCode::KpEnter) {
+            submit = true;
+        }
+        if c.ui.inp.ctrl && is_key_pressed(KeyCode::V) {
+            if let Some(txt) = macroquad::miniquad::window::clipboard_get() {
+                for ch in txt.chars() {
+                    if value.chars().count() < max_chars && (ch.is_alphanumeric() || " _-.".contains(ch)) {
+                        value.push(ch);
+                    }
+                }
+            }
+        }
+    }
+    let rad = 8.0;
+    c.g.rrect(r.x, r.y, r.w, r.h, rad, Fill::v(hex(0x15110e), hex(0x1d1814)));
+    c.g.stroke(r.x, r.y, r.w, r.h, rad, if focused { 1.5 } else { 1.0 }, if focused { BRASS } else { mix(alpha(BRASS, 0.3), alpha(BRASS, 0.6), resp.hover_t) });
+    let fs = (r.h * 0.42).min(26.0);
+    let ty = r.y + r.h * 0.5;
+    if value.is_empty() && !focused {
+        c.g.text(placeholder, r.x + 18.0, ty, TextOpts::body(fs, TEXT_FAINT));
+    } else {
+        let w = c.g.text(value, r.x + 18.0, ty, TextOpts::body(fs, TEXT).style(Style::Black));
+        if focused && (c.ui.caret * 2.0) as i32 % 2 == 0 {
+            c.g.rrect(r.x + 20.0 + w, ty - fs * 0.55, 2.0, fs * 1.1, 1.0, BRASS_HI);
+        }
+    }
+    submit
+}
+
+/// Underlined text tab (sub-pages). Returns true when clicked.
+pub fn text_tab(c: &mut Ctx, id: impl std::hash::Hash, r: Rect, label: &str, selected: bool, badge: u32) -> bool {
+    let hid_ = hid(&("ttab", hid(&id)));
+    let resp = c.ui.interact(hid_, r, true);
+    let s = c.ui.smooth(hid_ ^ 3, if selected { 1.0 } else { 0.0 }, 14.0);
+    let col = mix(mix(TEXT_DIM, TEXT, resp.hover_t), BRASS_HI, s);
+    let o = TextOpts::caps(17.0, col);
+    let tw = c.g.measure_o(label, &o);
+    let cx = r.x + r.w * 0.5;
+    let cy = r.y + r.h * 0.5;
+    c.g.text(label, cx, cy, o);
+    let lw = (tw + 16.0) * s;
+    if lw > 1.0 {
+        c.g.rrect(cx - lw * 0.5, r.y + r.h - 3.0, lw, 2.0, 1.0, BRASS);
+    }
+    if badge > 0 {
+        dot(&mut c.g, cx + tw * 0.5 + 16.0, cy - 10.0, badge);
+    }
+    if resp.clicked && !selected {
+        c.ui.sound(UiSound::Tab);
+    }
+    resp.clicked
+}
+
+// ───────────────────────── portraits ─────────────────────────
+
+/// Player portrait: avatar image in a circle, the frame ring around it, optional level.
+pub fn avatar(c: &mut Ctx, cx: f32, cy: f32, size: f32, look: &Look, with_level: bool) {
+    let r = size * 0.5;
+    let ir = r * 0.785;
+    c.g.circle(cx, cy + size * 0.03, r * 0.96, hexa(0x000000, 0.4));
+    crate::data::draw_avatar(c, look.avatar, cx, cy, ir * 2.0);
+    c.art.draw(&mut c.g, Art::Frame(look.frame % escova_art::FRAME_COUNT), cx, cy, size, WHITE);
+    if with_level {
+        level_badge(c, cx + r * 0.7, cy + r * 0.66, size * 0.3, look.level as u32);
+    }
+}
+
+/// Account level: a small dark medallion with a brass ring and the number.
+pub fn level_badge(c: &mut Ctx, cx: f32, cy: f32, d: f32, level: u32) {
+    let r = d * 0.5;
+    c.g.circle(cx, cy + 1.5, r + 1.0, hexa(0x000000, 0.45));
+    c.g.circle(cx, cy, r, Fill::v(hex(0x2e2620), hex(0x15110e)));
+    c.g.ring(cx, cy, r - 1.0, 2.0, BRASS);
+    c.g.ring(cx, cy, r - 4.0, 0.8, alpha(BRASS, 0.4));
+    let s = level.max(1).to_string();
+    let fs = if s.len() > 1 { d * 0.44 } else { d * 0.52 };
+    c.g.text(&s, cx, cy, TextOpts::label(fs).color(BRASS_HI).no_shadow());
+}
+
+/// Country flag with rounded corners and a thin border.
+pub fn flag(c: &mut Ctx, code: &str, cx: f32, cy: f32, h: f32) {
+    let Some(art) = Art::flag(code) else { return };
+    let w = h * 1.5;
+    c.g.rrect(cx - w * 0.5 - 1.5, cy - h * 0.5 - 1.5, w + 3.0, h + 3.0, h * 0.14 + 1.5, hexa(0x000000, 0.5));
+    let px = c.g.len(w) * c.g.dpi;
+    if let Some(t) = c.art.get(art, px) {
+        let t = t.clone();
+        c.g.masked(&t, [0.0, 0.0, 1.0, 1.0], cx, cy, w, h, 0.28, WHITE);
+    }
+}
+
+/// Rating counter: laurel + number. Returns its width.
+pub fn rating(c: &mut Ctx, x: f32, cy: f32, n: i32, size: f32, align_right: bool) -> f32 {
+    let s = fmt_num(n as i64);
+    let tw = c.g.measure(&s, size, Style::Black);
+    let total = tw + size * 1.4;
+    let x0 = if align_right { x - total } else { x };
+    c.art.draw_fit(&mut c.g, Art::Icon(Icon::Laurel), x0 + size * 0.55, cy, size * 1.15, BRASS);
+    c.g.text(&s, x0 + size * 1.4, cy, TextOpts::label(size).left().color(BRASS_HI));
+    total
+}
+
+// ───────────────────────── toasts ─────────────────────────
+
+pub fn draw_toasts(c: &mut Ctx) {
+    let toasts = c.ui.toasts.clone();
+    let mut y = 120.0;
+    for t in &toasts {
+        let a_in = out_cubic(t.t / 0.25);
+        let a_out = 1.0 - smooth((t.t - (t.dur - 0.35)) / 0.35);
+        let a = a_in.min(1.0) * a_out;
+        let fs = 20.0;
+        let tw = c.g.measure(&t.text, fs, Style::Bold).min(c.g.w - 200.0);
+        let w = tw + 84.0;
+        let h = 50.0;
+        let cx = c.g.w * 0.5;
+        let yy = y - (1.0 - a_in.min(1.0)) * 16.0;
+        let (col, icon) = match t.kind {
+            ToastKind::Info => (TEXT_DIM, Icon::Info),
+            ToastKind::Good => (GOOD, Icon::Check),
+            ToastKind::Bad => (BAD, Icon::Warning),
+            ToastKind::Reward => (GOLD, Icon::Sparkle),
+        };
+        c.g.push_alpha(a.max(0.0));
+        c.g.soft_rect(cx - w * 0.5, yy - h * 0.5 + 6.0, w, h, 10.0, 14.0, hexa(0x000000, 0.5));
+        c.g.rrect(cx - w * 0.5, yy - h * 0.5, w, h, 10.0, Fill::v(PANEL_TOP, PANEL_BOTTOM));
+        c.g.stroke(cx - w * 0.5, yy - h * 0.5, w, h, 10.0, 1.2, alpha(BRASS, 0.6));
+        c.g.rrect(cx - w * 0.5 + 1.0, yy - h * 0.5 + 10.0, 2.5, h - 20.0, 1.0, col);
+        c.art.draw_fit(&mut c.g, Art::Icon(icon), cx - w * 0.5 + 34.0, yy, 26.0, col);
+        c.g.text(&t.text, cx - w * 0.5 + 58.0, yy, TextOpts::body(fs, TEXT));
+        c.g.pop();
+        y += 60.0 * a.max(0.0);
+    }
+}
+
+/// Small label tag ("NEW", "-25%").
+pub fn tag(g: &mut Gfx, cx: f32, cy: f32, label: &str, color: Color, rot: f32) {
+    let o = TextOpts::caps(13.0, TEXT).track(0.1);
+    let w = g.measure_o(label, &o) + 18.0;
+    let h = 22.0;
+    g.rrect_rot(cx, cy + 2.0, w, h, 4.0, rot, hexa(0x000000, 0.35));
+    g.rrect_rot(cx, cy, w, h, 4.0, rot, color);
+    g.stroke_rot(cx, cy, w - 4.0, h - 4.0, 3.0, rot, 0.8, hexa(0xffffff, 0.35));
+    g.text(label, cx, cy, o.rot(rot));
+}
+
+/// Journey star (filled in brass or an empty outline).
+pub fn star(c: &mut Ctx, cx: f32, cy: f32, size: f32, filled: bool) {
+    if filled {
+        c.art.draw_fit(&mut c.g, Art::Icon(Icon::Star), cx, cy, size, GOLD);
+    } else {
+        c.art.draw_fit(&mut c.g, Art::Icon(Icon::StarOutline), cx, cy, size, alpha(TEXT_DIM, 0.6));
+    }
+}
+
+/// Hairline separator.
+pub fn separator(g: &mut Gfx, x: f32, y: f32, w: f32) {
+    g.rrect(x, y, w, 1.0, 0.5, Fill::h(alpha(BRASS, 0.0), alpha(BRASS, 0.0)));
+    g.rrect(x, y, w * 0.5, 1.0, 0.5, Fill::h(alpha(BRASS, 0.0), alpha(BRASS, 0.35)));
+    g.rrect(x + w * 0.5, y, w * 0.5, 1.0, 0.5, Fill::h(alpha(BRASS, 0.35), alpha(BRASS, 0.0)));
+}
+
+/// Label + value row used in statistics lists.
+pub fn stat_row(c: &mut Ctx, r: Rect, icon: Icon, label: &str, value: &str) {
+    well(&mut c.g, r, 8.0);
+    let isz = (r.h * 0.5).min(30.0);
+    c.art.draw_fit(&mut c.g, Art::Icon(icon), r.x + 16.0 + isz * 0.5, r.y + r.h * 0.5, isz, BRASS);
+    let lx = r.x + 30.0 + isz;
+    let fs = (r.h * 0.36).min(19.0);
+    let vw = c.g.measure(value, fs * 1.15, Style::Black);
+    let fs_l = c.g.fit(label, fs, Style::Bold, r.x + r.w - 32.0 - vw - lx);
+    c.g.text(label, lx, r.y + r.h * 0.5, TextOpts::body(fs_l, TEXT_DIM));
+    c.g.text(value, r.x + r.w - 16.0, r.y + r.h * 0.5, TextOpts::label(fs * 1.15).right());
+}

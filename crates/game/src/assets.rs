@@ -1,0 +1,332 @@
+//! Textures: card faces (decoded in background threads, mipmapped) and the vector art cache
+//! (SVG rasterized on worker threads at the exact pixel size needed).
+
+use std::collections::HashMap;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+
+use escova_art::Icon;
+use macroquad::miniquad::{FilterMode as MqFilter, MipmapFilterMode};
+use macroquad::prelude::*;
+use resvg::{tiny_skia, usvg};
+
+use crate::gfx::Gfx;
+
+/// Card texture size (pixels).
+pub const CARD_TEX_W: f32 = 640.0;
+pub const CARD_TEX_H: f32 = 1000.0;
+
+const CARD_FILES: [&[u8]; 40] = [
+    include_bytes!("../../../assets/cards/coins_01.jpg"),
+    include_bytes!("../../../assets/cards/coins_02.jpg"),
+    include_bytes!("../../../assets/cards/coins_03.jpg"),
+    include_bytes!("../../../assets/cards/coins_04.jpg"),
+    include_bytes!("../../../assets/cards/coins_05.jpg"),
+    include_bytes!("../../../assets/cards/coins_06.jpg"),
+    include_bytes!("../../../assets/cards/coins_07.jpg"),
+    include_bytes!("../../../assets/cards/coins_08.jpg"),
+    include_bytes!("../../../assets/cards/coins_09.jpg"),
+    include_bytes!("../../../assets/cards/coins_10.jpg"),
+    include_bytes!("../../../assets/cards/cups_01.jpg"),
+    include_bytes!("../../../assets/cards/cups_02.jpg"),
+    include_bytes!("../../../assets/cards/cups_03.jpg"),
+    include_bytes!("../../../assets/cards/cups_04.jpg"),
+    include_bytes!("../../../assets/cards/cups_05.jpg"),
+    include_bytes!("../../../assets/cards/cups_06.jpg"),
+    include_bytes!("../../../assets/cards/cups_07.jpg"),
+    include_bytes!("../../../assets/cards/cups_08.jpg"),
+    include_bytes!("../../../assets/cards/cups_09.jpg"),
+    include_bytes!("../../../assets/cards/cups_10.jpg"),
+    include_bytes!("../../../assets/cards/swords_01.jpg"),
+    include_bytes!("../../../assets/cards/swords_02.jpg"),
+    include_bytes!("../../../assets/cards/swords_03.jpg"),
+    include_bytes!("../../../assets/cards/swords_04.jpg"),
+    include_bytes!("../../../assets/cards/swords_05.jpg"),
+    include_bytes!("../../../assets/cards/swords_06.jpg"),
+    include_bytes!("../../../assets/cards/swords_07.jpg"),
+    include_bytes!("../../../assets/cards/swords_08.jpg"),
+    include_bytes!("../../../assets/cards/swords_09.jpg"),
+    include_bytes!("../../../assets/cards/swords_10.jpg"),
+    include_bytes!("../../../assets/cards/clubs_01.jpg"),
+    include_bytes!("../../../assets/cards/clubs_02.jpg"),
+    include_bytes!("../../../assets/cards/clubs_03.jpg"),
+    include_bytes!("../../../assets/cards/clubs_04.jpg"),
+    include_bytes!("../../../assets/cards/clubs_05.jpg"),
+    include_bytes!("../../../assets/cards/clubs_06.jpg"),
+    include_bytes!("../../../assets/cards/clubs_07.jpg"),
+    include_bytes!("../../../assets/cards/clubs_08.jpg"),
+    include_bytes!("../../../assets/cards/clubs_09.jpg"),
+    include_bytes!("../../../assets/cards/clubs_10.jpg"),
+];
+const BACK_CLASSIC: &[u8] = include_bytes!("../../../assets/cards/back_classic.jpg");
+
+/// Creates a mipmapped, trilinear-filtered texture from RGBA pixels.
+pub fn texture_rgba(w: u32, h: u32, rgba: &[u8]) -> Texture2D {
+    let t = Texture2D::from_rgba8(w as u16, h as u16, rgba);
+    let id = t.raw_miniquad_id();
+    let ctx = unsafe { get_internal_gl() }.quad_context;
+    ctx.texture_generate_mipmaps(id);
+    ctx.texture_set_min_filter(id, MqFilter::Linear, MipmapFilterMode::Linear);
+    ctx.texture_set_mag_filter(id, MqFilter::Linear);
+    t
+}
+
+/// Decoded image waiting for upload.
+struct Decoded {
+    slot: usize,
+    w: u32,
+    h: u32,
+    rgba: Vec<u8>,
+}
+
+/// Card faces and backs.
+pub struct CardTextures {
+    pub faces: Vec<Option<Texture2D>>,
+    pub classic_back: Option<Texture2D>,
+    rx: Receiver<Decoded>,
+    pub loaded: usize,
+}
+
+impl CardTextures {
+    /// Starts decoding every card on background threads.
+    pub fn start() -> CardTextures {
+        let (tx, rx) = channel();
+        let jobs: Vec<(usize, &'static [u8])> =
+            CARD_FILES.iter().enumerate().map(|(i, b)| (i, *b)).chain(std::iter::once((40, BACK_CLASSIC))).collect();
+        let jobs = Arc::new(Mutex::new(jobs));
+        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 4);
+        for _ in 0..threads {
+            let jobs = jobs.clone();
+            let tx: Sender<Decoded> = tx.clone();
+            std::thread::spawn(move || {
+                loop {
+                    let job = jobs.lock().ok().and_then(|mut j| j.pop());
+                    let Some((slot, bytes)) = job else { break };
+                    if let Ok(img) = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg) {
+                        let img = img.to_rgba8();
+                        let _ = tx.send(Decoded { slot, w: img.width(), h: img.height(), rgba: img.into_raw() });
+                    }
+                }
+            });
+        }
+        CardTextures { faces: vec![None; 40], classic_back: None, rx, loaded: 0 }
+    }
+
+    /// Uploads finished decodes (a few per frame to avoid hitches).
+    pub fn poll(&mut self, budget: usize) {
+        for _ in 0..budget {
+            let Ok(d) = self.rx.try_recv() else { break };
+            let t = texture_rgba(d.w, d.h, &d.rgba);
+            if d.slot == 40 {
+                self.classic_back = Some(t);
+            } else {
+                self.faces[d.slot] = Some(t);
+            }
+            self.loaded += 1;
+        }
+    }
+
+    pub fn done(&self) -> bool {
+        self.loaded >= 41
+    }
+}
+
+// ───────────────────────── vector art ─────────────────────────
+
+/// Every piece of vector art the game draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Art {
+    Icon(Icon),
+    Coin,
+    Flag([u8; 2]),
+    League(u8),
+    Venue(u8),
+    Frame(u16),
+    Back(u16),
+    Logo,
+}
+
+impl Art {
+    pub fn flag(code: &str) -> Option<Art> {
+        let b = code.as_bytes();
+        (b.len() == 2).then(|| Art::Flag([b[0], b[1]]))
+    }
+
+    fn svg(self) -> Option<String> {
+        Some(match self {
+            Art::Icon(i) => escova_art::icon(i),
+            Art::Coin => escova_art::coin(),
+            Art::Flag(c) => escova_art::flag(std::str::from_utf8(&c).ok()?)?,
+            Art::League(t) => escova_art::league(t),
+            Art::Venue(n) => escova_art::venue(n),
+            Art::Frame(f) => escova_art::frame(f),
+            Art::Back(b) => escova_art::card_back(b),
+            Art::Logo => escova_art::logo(),
+        })
+    }
+
+    /// Width / height of the art's viewBox.
+    pub fn aspect(self) -> f32 {
+        match self {
+            Art::Icon(_) | Art::Coin | Art::League(_) | Art::Venue(_) | Art::Frame(_) => 1.0,
+            Art::Flag(_) => 1.5,
+            Art::Back(_) => 0.64,
+            Art::Logo => 1000.0 / 360.0,
+        }
+    }
+}
+
+struct Raster {
+    art: Art,
+    px: u32,
+    w: u32,
+    h: u32,
+    rgba: Vec<u8>,
+}
+
+struct Entry {
+    tex: Option<Texture2D>,
+    px: u32,
+    pending: u32,
+}
+
+/// Rasterizes SVG art on worker threads and keeps the textures.
+pub struct ArtCache {
+    map: HashMap<Art, Entry>,
+    req: Sender<(Art, u32)>,
+    rx: Receiver<Raster>,
+    pub in_flight: usize,
+}
+
+fn svg_options() -> usvg::Options<'static> {
+    let mut opt = usvg::Options::default();
+    let mut db = usvg::fontdb::Database::new();
+    db.load_font_data(include_bytes!("../../../assets/fonts/PlayfairDisplay_700Bold.ttf").to_vec());
+    db.load_font_data(include_bytes!("../../../assets/fonts/PlayfairDisplay_700Bold_Italic.ttf").to_vec());
+    db.load_font_data(include_bytes!("../../../assets/fonts/SourceSans3_700Bold.ttf").to_vec());
+    opt.fontdb = Arc::new(db);
+    opt
+}
+
+/// Renders an SVG to straight-alpha RGBA at a maximum box of `px` pixels on the long side.
+pub fn rasterize(svg: &str, opt: &usvg::Options, px: u32) -> Option<(u32, u32, Vec<u8>)> {
+    let tree = usvg::Tree::from_str(svg, opt).ok()?;
+    let size = tree.size();
+    let s = px as f32 / size.width().max(size.height());
+    let w = (size.width() * s).round().max(1.0) as u32;
+    let h = (size.height() * s).round().max(1.0) as u32;
+    let mut pm = tiny_skia::Pixmap::new(w, h)?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height()), &mut pm.as_mut());
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for p in pm.pixels() {
+        let c = p.demultiply();
+        out.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
+    }
+    Some((w, h, out))
+}
+
+impl ArtCache {
+    pub fn new() -> ArtCache {
+        let (req_tx, req_rx) = channel::<(Art, u32)>();
+        let (tx, rx) = channel();
+        let req_rx = Arc::new(Mutex::new(req_rx));
+        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 3);
+        for _ in 0..threads {
+            let req_rx = req_rx.clone();
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let opt = svg_options();
+                loop {
+                    let job = req_rx.lock().ok().and_then(|r| r.recv().ok());
+                    let Some((art, px)) = job else { break };
+                    let Some(svg) = art.svg() else { continue };
+                    if let Some((w, h, rgba)) = rasterize(&svg, &opt, px) {
+                        if tx.send(Raster { art, px, w, h, rgba }).is_err() {
+                            break;
+                        }
+                    }
+                }
+            });
+        }
+        ArtCache { map: HashMap::new(), req: req_tx, rx, in_flight: 0 }
+    }
+
+    /// Bucketed raster size for a display size in physical pixels.
+    fn bucket(px: f32) -> u32 {
+        let px = px.clamp(16.0, 2048.0);
+        // steps of ~19%: 16, 19, 23, ... keeps memory and re-rasterization low
+        let step = (px.log2() * 4.0).ceil() / 4.0;
+        2f32.powf(step).ceil() as u32
+    }
+
+    /// Asks for `art` at a display size of `px` physical pixels (long side).
+    pub fn want(&mut self, art: Art, px: f32) {
+        let b = Self::bucket(px);
+        let e = self.map.entry(art).or_insert(Entry { tex: None, px: 0, pending: 0 });
+        if e.px >= b || e.pending >= b {
+            return;
+        }
+        e.pending = b;
+        self.in_flight += 1;
+        let _ = self.req.send((art, b));
+    }
+
+    /// Returns the best texture available for `art` (requesting a sharper one if needed).
+    pub fn get(&mut self, art: Art, px: f32) -> Option<&Texture2D> {
+        self.want(art, px);
+        self.map.get(&art).and_then(|e| e.tex.as_ref())
+    }
+
+    pub fn ready(&self, art: Art) -> bool {
+        self.map.get(&art).is_some_and(|e| e.tex.is_some())
+    }
+
+    /// Uploads finished rasters.
+    pub fn poll(&mut self, budget: usize) {
+        for _ in 0..budget {
+            let Ok(r) = self.rx.try_recv() else { break };
+            self.in_flight = self.in_flight.saturating_sub(1);
+            let e = self.map.entry(r.art).or_insert(Entry { tex: None, px: 0, pending: 0 });
+            if r.px >= e.px {
+                e.tex = Some(texture_rgba(r.w, r.h, &r.rgba));
+                e.px = r.px;
+            }
+            if e.pending <= r.px {
+                e.pending = 0;
+            }
+        }
+    }
+
+    /// Draws `art` centered at (cx, cy), `h` design units tall (width from the aspect).
+    pub fn draw(&mut self, g: &mut Gfx, art: Art, cx: f32, cy: f32, h: f32, tint: Color) {
+        self.draw_rot(g, art, cx, cy, h, 0.0, tint);
+    }
+
+    pub fn draw_rot(&mut self, g: &mut Gfx, art: Art, cx: f32, cy: f32, h: f32, rot: f32, tint: Color) {
+        let w = h * art.aspect();
+        let px = g.len(w.max(h)) * g.dpi;
+        if let Some(t) = self.get(art, px) {
+            let t = t.clone();
+            g.image_rot(&t, cx, cy, w, h, rot, tint);
+        }
+    }
+
+    /// Draws art fitted inside a square of side `size` (keeping aspect).
+    pub fn draw_fit(&mut self, g: &mut Gfx, art: Art, cx: f32, cy: f32, size: f32, tint: Color) {
+        let a = art.aspect();
+        let h = if a > 1.0 { size / a } else { size };
+        self.draw(g, art, cx, cy, h, tint);
+    }
+}
+
+/// Window / taskbar icon rendered from the vector app icon.
+pub fn window_icon() -> Option<macroquad::miniquad::conf::Icon> {
+    let opt = usvg::Options::default();
+    let full = escova_art::app_icon();
+    let tiny = escova_art::app_icon_small();
+    let px = |svg: &str, n: u32| rasterize(svg, &opt, n).map(|(_, _, d)| d);
+    let small: [u8; 16 * 16 * 4] = px(&tiny, 16)?.try_into().ok()?;
+    let medium: [u8; 32 * 32 * 4] = px(&tiny, 32)?.try_into().ok()?;
+    let big: [u8; 64 * 64 * 4] = px(&full, 64)?.try_into().ok()?;
+    Some(macroquad::miniquad::conf::Icon { small, medium, big })
+}

@@ -1,0 +1,492 @@
+//! Player profile (own: editable name, country, statistics and achievements; others: public
+//! statistics) and the item detail used by the collection, with direct buying.
+
+use escova_art::Icon;
+use escova_core::protocol::{sanitize_name, PublicProfile};
+use escova_core::ranking::League;
+use escova_sound::Sfx;
+use macroquad::prelude::*;
+
+use super::{claim_feedback, draw_item};
+use crate::app::{spinner, Ctx};
+use crate::assets::Art;
+use crate::data::{self, Item, Kind, Source, ACHIEVEMENTS};
+use crate::gfx::*;
+use crate::i18n::{tr, trf, up};
+use crate::ui::anim::*;
+use crate::ui::widgets::{self, Btn, BtnStyle};
+use crate::ui::{hid, Scroll, ToastKind};
+
+pub struct ProfileView {
+    t: f32,
+    /// None = my own profile.
+    other: Option<String>,
+    tab: usize,
+    editing: bool,
+    name_buf: String,
+    picking_country: bool,
+    /// Opened only to pick the country (onboarding).
+    only_country: bool,
+    scroll: Scroll,
+}
+
+impl ProfileView {
+    pub fn mine() -> ProfileView {
+        ProfileView { t: 0.0, other: None, tab: 0, editing: false, name_buf: String::new(), picking_country: false, only_country: false, scroll: Scroll::new() }
+    }
+
+    /// My profile opened on the achievements.
+    pub fn achievements() -> ProfileView {
+        ProfileView { tab: 1, ..ProfileView::mine() }
+    }
+
+    pub fn country_only() -> ProfileView {
+        ProfileView { picking_country: true, only_country: true, ..ProfileView::mine() }
+    }
+
+    pub fn other(c: &mut Ctx, name: &str) -> ProfileView {
+        c.online.ensure(&c.save);
+        c.online.request_profile(name);
+        ProfileView { other: Some(name.to_string()), ..ProfileView::mine() }
+    }
+
+    pub fn update(&mut self, c: &mut Ctx) -> bool {
+        self.t += c.g.dt;
+        if self.picking_country {
+            return self.country_picker(c);
+        }
+        let title = match &self.other {
+            None => tr("profile").to_string(),
+            Some(n) => n.clone(),
+        };
+        let (r, close) = widgets::modal(c, "profile", 1180.0, 740.0, &title, self.t);
+        widgets::modal_begin(c, self.t);
+        let card = Rect::new(r.x, r.y, 380.0, r.h);
+        let right = Rect::new(r.x + 410.0, r.y, r.w - 410.0, r.h);
+        match self.other.clone() {
+            None => {
+                let me = PublicProfile {
+                    name: c.save.profile.name.clone(),
+                    country: c.save.profile.country.clone(),
+                    look: c.save.look(),
+                    trophies: c.save.online.trophies,
+                    best_trophies: c.save.online.best_trophies,
+                    wins: c.save.stats.wins,
+                    losses: c.save.stats.losses,
+                    escovas: c.save.stats.escovas,
+                    streak: c.save.stats.streak,
+                    best_streak: c.save.stats.best_streak,
+                    since: c.save.profile.created,
+                };
+                self.header(c, card, &me, true);
+                let tabs = [tr("statistics"), tr("achievements")];
+                let tw = 210.0;
+                for (i, l) in tabs.iter().enumerate() {
+                    let badge = if i == 1 { c.save.ach_claimable() } else { 0 };
+                    if widgets::text_tab(c, ("profile-tab", i), Rect::new(right.x + i as f32 * tw, right.y, tw, 44.0), l, self.tab == i, badge) {
+                        self.tab = i;
+                        self.scroll = Scroll::new();
+                    }
+                }
+                widgets::separator(&mut c.g, right.x, right.y + 46.0, right.w);
+                let body = Rect::new(right.x, right.y + 62.0, right.w, right.h - 62.0);
+                if self.tab == 0 {
+                    self.my_stats(c, body);
+                } else {
+                    achievements_grid(c, body, &mut self.scroll, true);
+                }
+            }
+            Some(name) => match c.online.profiles.get(&name).cloned() {
+                Some(p) => {
+                    self.header(c, card, &p, false);
+                    self.public_stats(c, right, &p);
+                }
+                None => {
+                    if c.online.status == crate::online::Status::Failed {
+                        c.g.text(tr("offline_error"), r.x + r.w * 0.5, r.y + r.h * 0.5, TextOpts::title(26.0));
+                    } else {
+                        spinner(&mut c.g, r.x + r.w * 0.5, r.y + r.h * 0.5, 26.0, BRASS);
+                    }
+                }
+            },
+        }
+        widgets::modal_end(c);
+        !close
+    }
+
+    fn header(&mut self, c: &mut Ctx, r: Rect, p: &PublicProfile, mine: bool) {
+        widgets::well(&mut c.g, r, 12.0);
+        let cx = r.x + r.w * 0.5;
+        c.g.glow(cx, r.y + 120.0, 180.0, hexa(0xffe0a0, 0.08));
+        widgets::avatar(c, cx, r.y + 122.0, 190.0, &p.look, true);
+        // name
+        let ny = r.y + 250.0;
+        if mine && self.editing {
+            let fr = Rect::new(r.x + 24.0, ny - 26.0, r.w - 48.0, 54.0);
+            let submit = widgets::text_field(c, "name-edit", fr, &mut self.name_buf, escova_core::protocol::NAME_MAX, tr("your_name"));
+            let ok = widgets::button(c, "name-ok", Rect::new(cx - 90.0, ny + 42.0, 180.0, 54.0), Btn::new(tr("save")).brass().size(18.0));
+            if submit || ok {
+                match sanitize_name(&self.name_buf) {
+                    Some(n) => {
+                        c.save.profile.name = n;
+                        self.editing = false;
+                        c.online.push_profile(&c.save);
+                        c.mark();
+                        c.sfx(Sfx::Claim);
+                    }
+                    None => c.toast(tr("bad_name"), ToastKind::Bad),
+                }
+            }
+            return;
+        }
+        let fs = c.g.fit(&p.name, 36.0, Style::Display, r.w - 90.0);
+        let nw = c.g.measure(&p.name, fs, Style::Display);
+        c.g.text(&p.name, cx, ny, TextOpts::title(fs));
+        if mine && widgets::icon_button(c, "name-pencil", cx + nw * 0.5 + 28.0, ny, 38.0, Icon::Pencil, BtnStyle::Ghost) {
+            self.editing = true;
+            self.name_buf = c.save.profile.name.clone();
+            c.ui.focus(hid(&("field", "name-edit")));
+        }
+        // country
+        let fy = ny + 46.0;
+        if !p.country.is_empty() {
+            widgets::flag(c, &p.country, cx - 26.0, fy, 24.0);
+            c.g.text(&p.country, cx + 8.0, fy, TextOpts::body(20.0, TEXT).style(Style::Black).left());
+        } else {
+            c.g.text(tr("no_country"), cx, fy, TextOpts::body(18.0, TEXT_DIM).style(Style::Italic).center());
+        }
+        if mine && widgets::icon_button(c, "country-pencil", cx + 84.0, fy, 36.0, Icon::Globe, BtnStyle::Ghost) {
+            self.picking_country = true;
+            self.t = 0.0;
+        }
+        widgets::separator(&mut c.g, r.x + 30.0, fy + 40.0, r.w - 60.0);
+        // league
+        let ly = fy + 120.0;
+        let league = League::of(p.trophies);
+        let tier = league.tier.index() as u8;
+        let played = p.best_trophies > 0 || p.wins + p.losses > 0 || !mine;
+        if played {
+            c.art.draw(&mut c.g, Art::League(tier), r.x + 92.0, ly, 112.0, WHITE);
+            c.g.text(&data::league_label(league), r.x + 160.0, ly - 18.0, TextOpts::title(24.0).left());
+            widgets::rating(c, r.x + 160.0, ly + 18.0, p.trophies, 22.0, false);
+        } else {
+            c.art.draw(&mut c.g, Art::League(0), r.x + 92.0, ly, 112.0, alpha(WHITE, 0.4));
+            let lines = c.g.wrap(tr("ranked_unplayed"), 18.0, Style::Regular, r.w - 190.0);
+            let y0 = ly - (lines.len() as f32 - 1.0) * 12.0;
+            for (i, l) in lines.iter().enumerate() {
+                c.g.text(l, r.x + 160.0, y0 + i as f32 * 24.0, TextOpts::body(18.0, TEXT_DIM).style(Style::Regular).left());
+            }
+        }
+        if p.since > 0 {
+            let days = (c.now.saturating_sub(p.since) / 86400).max(1);
+            c.g.text(&trf("playing_for", &[&days]), cx, r.y + r.h - 28.0, TextOpts::body(17.0, TEXT_FAINT).style(Style::Italic).center());
+        }
+    }
+
+    fn my_stats(&mut self, c: &mut Ctx, r: Rect) {
+        let s = c.save.stats.clone();
+        let rate = if s.matches > 0 { format!("{}%", (s.wins as f32 * 100.0 / s.matches as f32).round()) } else { "–".into() };
+        let rows: Vec<(Icon, &str, String)> = vec![
+            (Icon::Cards, tr("stat_matches"), widgets::fmt_num(s.matches as i64)),
+            (Icon::Trophy, tr("stat_wins"), widgets::fmt_num(s.wins as i64)),
+            (Icon::Target, tr("stat_winrate"), rate),
+            (Icon::Flame, tr("stat_best_streak"), s.best_streak.to_string()),
+            (Icon::Broom, tr("stat_escovas"), widgets::fmt_num(s.escovas as i64)),
+            (Icon::SetteBello, tr("stat_settebello"), widgets::fmt_num(s.settebello as i64)),
+            (Icon::Star, tr("stat_stars"), format!("{}/{}", c.save.journey.total_stars(), data::JOURNEY.len() * 3)),
+            (Icon::Laurel, tr("stat_best_rating"), widgets::fmt_num(c.save.online.best_trophies as i64)),
+            (Icon::Swords, tr("stat_online_wins"), widgets::fmt_num(s.online_wins as i64)),
+            (Icon::Coin, tr("stat_coins_earned"), widgets::fmt_num(s.coins_earned)),
+            (Icon::Album, tr("stat_collection"), format!("{}/{}", c.save.owned.len(), Item::all().len())),
+            (Icon::Clock, tr("stat_time"), widgets::fmt_dur(s.seconds_played as i64)),
+        ];
+        self.grid(c, r, &rows);
+    }
+
+    fn public_stats(&mut self, c: &mut Ctx, r: Rect, p: &PublicProfile) {
+        let total = p.wins + p.losses;
+        let rate = if total > 0 { format!("{}%", (p.wins as f32 * 100.0 / total as f32).round()) } else { "–".into() };
+        let rows: Vec<(Icon, &str, String)> = vec![
+            (Icon::Laurel, tr("rating"), widgets::fmt_num(p.trophies as i64)),
+            (Icon::Crown, tr("stat_best_rating"), widgets::fmt_num(p.best_trophies as i64)),
+            (Icon::Swords, tr("stat_online_wins"), widgets::fmt_num(p.wins as i64)),
+            (Icon::Target, tr("stat_winrate"), rate),
+            (Icon::Broom, tr("stat_escovas"), widgets::fmt_num(p.escovas as i64)),
+            (Icon::Flame, tr("stat_best_streak"), p.best_streak.to_string()),
+        ];
+        self.grid(c, r, &rows);
+    }
+
+    fn grid(&mut self, c: &mut Ctx, r: Rect, rows: &[(Icon, &str, String)]) {
+        let cols = 2;
+        let gap = 14.0;
+        let cw = (r.w - gap) / cols as f32;
+        let ch = 74.0;
+        for (i, (icon, label, value)) in rows.iter().enumerate() {
+            let x = r.x + (i % cols) as f32 * (cw + gap);
+            let y = r.y + (i / cols) as f32 * (ch + 10.0);
+            let k = out_cubic((self.t - i as f32 * 0.025) / 0.3);
+            c.g.push_alpha(k.clamp(0.0, 1.0));
+            widgets::stat_row(c, Rect::new(x, y + (1.0 - k) * 8.0, cw, ch), *icon, label, value);
+            c.g.pop();
+        }
+    }
+
+    fn country_picker(&mut self, c: &mut Ctx) -> bool {
+        let (r, close) = widgets::modal(c, "country", 1100.0, 720.0, tr("country"), self.t);
+        widgets::modal_begin(c, self.t);
+        let view = Rect::new(r.x, r.y + 4.0, r.w, r.h - 4.0);
+        let cols = 7;
+        let cw = view.w / cols as f32;
+        let ch = 92.0;
+        let list = escova_art::COUNTRIES;
+        let content = list.len().div_ceil(cols) as f32 * ch + 10.0;
+        self.scroll.update(&mut c.ui, view, content, true);
+        c.g.push_clip(view.x - 6.0, view.y, view.w + 12.0, view.h);
+        let mut picked = None;
+        for (i, code) in list.iter().enumerate() {
+            let x = view.x + (i % cols) as f32 * cw;
+            let y = view.y + (i / cols) as f32 * ch - self.scroll.off;
+            if y + ch < view.y || y > view.y + view.h {
+                continue;
+            }
+            let cell = Rect::new(x + 5.0, y + 5.0, cw - 10.0, ch - 10.0);
+            let sel = c.save.profile.country == *code;
+            let resp = widgets::pressable_begin(c, hid(&("cty", i)), cell, true);
+            c.g.rrect(cell.x, cell.y, cell.w, cell.h, 8.0, hexa(0x000000, if sel { 0.4 } else { 0.18 + resp.hover_t * 0.1 }));
+            c.g.stroke(cell.x, cell.y, cell.w, cell.h, 8.0, 1.0, if sel { BRASS } else { alpha(BRASS, 0.12 + resp.hover_t * 0.3) });
+            widgets::flag(c, code, cell.x + cell.w * 0.5, cell.y + 32.0, 28.0);
+            c.g.text(code, cell.x + cell.w * 0.5, cell.y + 66.0, TextOpts::body(16.0, if sel { BRASS_HI } else { TEXT_DIM }).style(Style::Black).center());
+            widgets::pressable_end(c);
+            if resp.clicked {
+                picked = Some(code.to_string());
+            }
+        }
+        c.g.pop_clip();
+        widgets::modal_end(c);
+        if let Some(code) = picked {
+            c.save.profile.country = code;
+            c.online.push_profile(&c.save);
+            c.mark();
+            self.picking_country = false;
+            self.scroll = Scroll::new();
+        } else if close {
+            self.picking_country = false;
+            self.scroll = Scroll::new();
+        }
+        !(self.only_country && !self.picking_country)
+    }
+}
+
+/// An engraved medal: metal disc (bronze, silver, gold, or dark iron when not earned) with
+/// the achievement's icon struck into it.
+pub fn medal(c: &mut Ctx, cx: f32, cy: f32, d: f32, icon: Icon, tier: Option<usize>) {
+    let r = d * 0.5;
+    let (light, dark) = match tier {
+        Some(t) => data::tier_metal(t),
+        None => (hex(0x4a443c), hex(0x221e1a)),
+    };
+    c.g.circle(cx, cy + d * 0.04, r, hexa(0x000000, 0.45));
+    c.g.circle(cx, cy, r, Fill::v(light, dark));
+    c.g.circle(cx, cy, r * 0.84, Fill::v(mix(dark, light, 0.35), mix(light, dark, 0.25)));
+    c.g.ring(cx, cy, r * 0.84, 1.0, alpha(darken(dark, 0.3), 0.8));
+    c.g.ring(cx, cy, r - 0.75, 1.2, alpha(lighten(light, 0.2), 0.6));
+    // milled edge
+    for k in 0..36 {
+        let a = k as f32 / 36.0 * std::f32::consts::TAU;
+        let (s, co) = a.sin_cos();
+        c.g.circle(cx + co * r * 0.92, cy + s * r * 0.92, d * 0.012, alpha(darken(dark, 0.2), 0.45));
+    }
+    let ink = if tier.is_some() { alpha(darken(dark, 0.45), 0.9) } else { alpha(hex(0x8a8070), 0.7) };
+    c.art.draw_fit(&mut c.g, Art::Icon(icon), cx, cy + 1.0, d * 0.42, alpha(lighten(light, 0.3), 0.35));
+    c.art.draw_fit(&mut c.g, Art::Icon(icon), cx, cy, d * 0.42, ink);
+}
+
+/// Achievements as medals with their three tiers and a claim button.
+pub fn achievements_grid(c: &mut Ctx, r: Rect, scroll: &mut Scroll, active: bool) {
+    let cols = (((r.w + 12.0) / 180.0).floor() as usize).clamp(3, 6);
+    let gap = 12.0;
+    let cw = (r.w - gap * (cols - 1) as f32) / cols as f32;
+    let ch = 250.0;
+    let rows = ACHIEVEMENTS.len().div_ceil(cols);
+    let content = rows as f32 * (ch + gap);
+    if active {
+        scroll.update(&mut c.ui, r, content, true);
+    }
+    c.g.push_clip(r.x - 10.0, r.y, r.w + 20.0, r.h);
+    let mut claim = None;
+    for (i, a) in ACHIEVEMENTS.iter().enumerate() {
+        let x = r.x + (i % cols) as f32 * (cw + gap);
+        let y = r.y + (i / cols) as f32 * (ch + gap) - scroll.off;
+        if y > r.y + r.h || y + ch < r.y {
+            continue;
+        }
+        let claimed = c.save.ach_claimed(i);
+        let reached = c.save.ach_reached(i);
+        let value = c.save.ach_value(i);
+        let tile = Rect::new(x, y, cw, ch);
+        widgets::tile(&mut c.g, tile, if reached > claimed { BRASS_HI } else { alpha(BRASS, 0.5) }, 0.0);
+        let mcx = x + cw * 0.5;
+        medal(c, mcx, y + 62.0, 92.0, a.icon, claimed.checked_sub(1));
+        // the three tiers
+        for s in 0..3 {
+            let sx = mcx + (s as f32 - 1.0) * 18.0;
+            if s < claimed {
+                c.g.rrect_rot(sx, y + 122.0, 8.0, 8.0, 1.0, std::f32::consts::FRAC_PI_4, BRASS);
+            } else {
+                c.g.stroke_rot(sx, y + 122.0, 7.0, 7.0, 1.0, std::f32::consts::FRAC_PI_4, 1.0, alpha(BRASS, 0.45));
+            }
+        }
+        let name = tr(a.key);
+        let fs = c.g.fit(name, 18.0, Style::Bold, cw - 16.0);
+        c.g.text(name, mcx, y + 146.0, TextOpts::body(fs, TEXT).style(Style::Bold).center());
+        let desc = trf(a.desc, &[&widgets::fmt_num(a.tiers[claimed.min(2)] as i64)]);
+        let ds = c.g.fit(&desc, 15.0, Style::Regular, cw - 20.0).max(12.0);
+        c.g.text(&desc, mcx, y + 170.0, TextOpts::body(ds, TEXT_DIM).style(Style::Regular).center());
+        if reached > claimed {
+            let br = Rect::new(x + 12.0, y + ch - 50.0, cw - 24.0, 40.0);
+            if widgets::button(c, ("ach-claim", i), br, Btn::new(tr("claim")).brass().cost(data::ach_reward(claimed)).size(14.0).pulse(true)) {
+                claim = Some((i, vec2(mcx, y + 62.0)));
+            }
+        } else {
+            let next = a.tiers[claimed.min(2)];
+            let t = if claimed >= 3 { 1.0 } else { value as f32 / next as f32 };
+            let label = if claimed >= 3 { tr("completed").to_string() } else { format!("{} / {}", widgets::fmt_num(value.min(next) as i64), widgets::fmt_num(next as i64)) };
+            widgets::bar_brass(&mut c.g, Rect::new(x + 16.0, y + ch - 44.0, cw - 32.0, 8.0), t);
+            c.g.text(&label, mcx, y + ch - 22.0, TextOpts::body(15.0, TEXT_DIM).style(Style::Bold).center());
+        }
+    }
+    c.g.pop_clip();
+    if let Some((i, at)) = claim {
+        let list = c.save.claim_ach(i);
+        claim_feedback(c, tr("achievements"), at, list);
+    }
+}
+
+// ───────────────────────── item detail ─────────────────────────
+
+pub struct ItemView {
+    t: f32,
+    item: Item,
+}
+
+pub fn equipped(c: &Ctx, it: Item) -> bool {
+    let p = &c.save.profile;
+    match it.kind {
+        Kind::Back => p.back == it.id,
+        Kind::Table => p.table == Some(it.id),
+        Kind::Avatar => p.avatar == it.id,
+        Kind::Frame => p.frame == it.id,
+        Kind::Fx => p.fx == it.id,
+    }
+}
+
+/// Equips an owned item (a table toggles between itself and the venue's own).
+pub fn equip(c: &mut Ctx, it: Item) {
+    let on = equipped(c, it);
+    let p = &mut c.save.profile;
+    match it.kind {
+        Kind::Back => p.back = it.id,
+        Kind::Table => p.table = if on { None } else { Some(it.id) },
+        Kind::Avatar => p.avatar = it.id,
+        Kind::Frame => p.frame = it.id,
+        Kind::Fx => p.fx = it.id,
+    }
+    c.sfx(Sfx::UiToggle);
+    c.online.push_profile(&c.save);
+    c.mark();
+}
+
+impl ItemView {
+    pub fn new(c: &mut Ctx, item: Item) -> ItemView {
+        if c.save.fresh.remove(&item) {
+            c.mark();
+        }
+        ItemView { t: 0.0, item }
+    }
+
+    pub fn update(&mut self, c: &mut Ctx) -> bool {
+        self.t += c.g.dt;
+        let it = self.item;
+        let rar = it.rarity();
+        let (r, close) = widgets::modal(c, "item", 720.0, 640.0, &it.name(), self.t);
+        widgets::modal_begin(c, self.t);
+        let owned = c.save.owns(it);
+        let cx = r.x + r.w * 0.5;
+        // preview on the felt of a small table
+        let pr = Rect::new(cx - 180.0, r.y + 4.0, 360.0, 300.0);
+        widgets::well(&mut c.g, pr, 12.0);
+        c.g.glow(cx, pr.y + pr.h * 0.5, 200.0, alpha(rar.color(), 0.12));
+        if !owned {
+            c.g.push_alpha(0.6);
+        }
+        draw_item(c, it, cx, pr.y + pr.h * 0.5, 250.0);
+        if !owned {
+            c.g.pop();
+        }
+        // rarity and kind
+        let y = pr.y + pr.h + 34.0;
+        let line = format!("{}  ·  {}", up(rar.name()), up(it.kind.name()));
+        c.g.text(&line, cx, y, TextOpts::caps(15.0, lighten(rar.color(), 0.2)).track(0.14));
+        let by = r.y + r.h - 70.0;
+        if owned {
+            let on = equipped(c, it);
+            let label = if on { tr("equipped") } else { tr("equip") };
+            let btn = Btn::new(label).style(if on { BtnStyle::Dark } else { BtnStyle::Felt }).icon(if on { Icon::Check } else { Icon::Hand }).enabled(!on || it.kind == Kind::Table).size(20.0);
+            if widgets::button(c, "item-equip", Rect::new(cx - 140.0, by, 280.0, 66.0), btn) {
+                equip(c, it);
+            }
+            let note = match it.kind {
+                Kind::Table if !on => tr("table_hint").to_string(),
+                Kind::Table => tr("table_unequip_hint").to_string(),
+                _ => it.source().describe(),
+            };
+            let lines = c.g.wrap(&note, 18.0, Style::Italic, r.w - 120.0);
+            for (i, l) in lines.iter().enumerate() {
+                c.g.text(l, cx, y + 44.0 + i as f32 * 26.0, TextOpts::body(18.0, TEXT_DIM).style(Style::Italic).center());
+            }
+        } else if let Some(price) = c.save.price_of(it, c.now) {
+            let full = it.price().unwrap_or(price);
+            if price < full {
+                let s = format!("{}  {}", tr("featured_today"), widgets::fmt_num(full));
+                c.g.text(&s, cx, y + 44.0, TextOpts::body(18.0, BRASS).style(Style::Italic).center());
+                let sw = c.g.measure(&widgets::fmt_num(full), 18.0, Style::Italic);
+                let tw = c.g.measure(&s, 18.0, Style::Italic);
+                c.g.rrect(cx + tw * 0.5 - sw, y + 44.0, sw, 1.2, 0.6, BRASS);
+            } else {
+                c.g.text(tr("unlock_shop"), cx, y + 44.0, TextOpts::body(18.0, TEXT_DIM).style(Style::Italic).center());
+            }
+            let afford = c.save.coins >= price;
+            let btn = Btn::new(tr("buy")).brass().cost(price).enabled(afford).size(18.0);
+            if widgets::button(c, "item-buy", Rect::new(cx - 140.0, by - 6.0, 280.0, 74.0), btn) {
+                if c.save.buy(it, c.now) {
+                    c.sfx(Sfx::Purchase);
+                    c.fx.motes(cx, pr.y + pr.h * 0.5, 260.0, 18, hexa(0xffe7a0, 0.5));
+                    c.fx.sparks(cx, pr.y + pr.h * 0.5, 18, BRASS_HI, 0.8);
+                    equip(c, it);
+                    c.toast(trf("bought_item", &[&it.name()]), ToastKind::Reward);
+                    c.mark();
+                }
+            }
+            if !afford {
+                c.g.text(&trf("need_coins", &[&widgets::fmt_num(price - c.save.coins)]), cx, by - 22.0, TextOpts::body(17.0, TEXT_FAINT).center());
+            }
+        } else {
+            let src = it.source();
+            c.art.draw_fit(&mut c.g, Art::Icon(Icon::Lock), cx, y + 48.0, 30.0, TEXT_DIM);
+            let lines = c.g.wrap(&src.describe(), 20.0, Style::Bold, r.w - 100.0);
+            for (i, l) in lines.iter().enumerate() {
+                c.g.text(l, cx, y + 88.0 + i as f32 * 28.0, TextOpts::body(20.0, TEXT).style(Style::Bold).center());
+            }
+            if let Source::Venue(_) = src {
+                if widgets::button(c, "item-journey", Rect::new(cx - 130.0, by, 260.0, 62.0), Btn::new(tr("journey")).icon(Icon::Map).size(18.0)) {
+                    c.goto_page = Some(crate::scenes::home::Page::Journey);
+                    widgets::modal_end(c);
+                    return false;
+                }
+            }
+        }
+        widgets::modal_end(c);
+        !close
+    }
+}

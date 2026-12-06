@@ -1,0 +1,651 @@
+//! Rendering kit: a resolution-independent design space, batched SDF shapes, cards,
+//! textures, backgrounds and text.
+//!
+//! Design space: the screen is `w × h` design units with `h` ≈ 900 (`w` adapts to the
+//! window's aspect ratio, never below 1280). Everything is converted to macroquad points
+//! when vertices are emitted, so text and shapes stay crisp at any size or DPI.
+
+pub mod color;
+pub mod shaders;
+pub mod text;
+
+use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation, PipelineParams, UniformType};
+use macroquad::models::Vertex;
+use macroquad::prelude::*;
+
+pub use color::*;
+pub use text::{Fonts, Style, TextOpts};
+
+/// Reference design height.
+pub const DESIGN_H: f32 = 900.0;
+/// Minimum design width (narrow windows are scaled down to keep this).
+pub const MIN_W: f32 = 1280.0;
+
+#[derive(Clone, Copy, Debug)]
+struct Xf {
+    a: f32,
+    tx: f32,
+    ty: f32,
+    alpha: f32,
+}
+
+impl Xf {
+    const ID: Xf = Xf { a: 1.0, tx: 0.0, ty: 0.0, alpha: 1.0 };
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mat {
+    Default,
+    Shape,
+    Stroke,
+    Card,
+    Additive,
+    Backdrop,
+    Felt,
+    Rays,
+    Masked,
+}
+
+/// Corner colors of a gradient fill: top-left, top-right, bottom-right, bottom-left.
+#[derive(Clone, Copy, Debug)]
+pub struct Fill(pub [Color; 4]);
+
+impl Fill {
+    pub fn solid(c: Color) -> Fill {
+        Fill([c; 4])
+    }
+    pub fn v(top: Color, bottom: Color) -> Fill {
+        Fill([top, top, bottom, bottom])
+    }
+    pub fn h(left: Color, right: Color) -> Fill {
+        Fill([left, right, right, left])
+    }
+}
+
+impl From<Color> for Fill {
+    fn from(c: Color) -> Fill {
+        Fill::solid(c)
+    }
+}
+
+/// Parameters of the table felt.
+#[derive(Clone, Copy, Debug)]
+pub struct FeltStyle {
+    pub base: Color,
+    pub light: Color,
+    pub pattern: Color,
+    pub kind: f32,
+}
+
+pub struct Gfx {
+    /// Design units → macroquad points.
+    pub s: f32,
+    /// Design width / height.
+    pub w: f32,
+    pub h: f32,
+    /// Physical pixels per point.
+    pub dpi: f32,
+    /// Seconds since start, and last frame time.
+    pub t: f32,
+    pub dt: f32,
+    stack: Vec<Xf>,
+    cur: Xf,
+    mat: Mat,
+    m_shape: Material,
+    m_stroke: Material,
+    m_card: Material,
+    m_add: Material,
+    m_backdrop: Material,
+    m_felt: Material,
+    m_rays: Material,
+    m_masked: Material,
+    pub fonts: Fonts,
+    clips: Vec<(f32, f32, f32, f32)>,
+    /// Screen shake offset applied on top of everything (design units).
+    pub shake: Vec2,
+}
+
+fn alpha_blend() -> PipelineParams {
+    PipelineParams {
+        color_blend: Some(BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::OneMinusValue(BlendValue::SourceAlpha))),
+        alpha_blend: Some(BlendState::new(Equation::Add, BlendFactor::One, BlendFactor::OneMinusValue(BlendValue::SourceAlpha))),
+        ..Default::default()
+    }
+}
+
+fn load(frag: &str, params: PipelineParams, uniforms: &[(&str, UniformType)]) -> Material {
+    load_material(
+        ShaderSource::Glsl { vertex: shaders::VERTEX, fragment: frag },
+        MaterialParams {
+            pipeline_params: params,
+            uniforms: uniforms.iter().map(|(n, t)| UniformDesc::new(n, *t)).collect(),
+            textures: vec![],
+        },
+    )
+    .unwrap_or_else(|e| panic!("shader error: {e:?}"))
+}
+
+impl Gfx {
+    pub fn new(fonts: Fonts) -> Gfx {
+        let additive = PipelineParams {
+            color_blend: Some(BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::One)),
+            alpha_blend: Some(BlendState::new(Equation::Add, BlendFactor::Zero, BlendFactor::One)),
+            ..Default::default()
+        };
+        let mut g = Gfx {
+            s: 1.0,
+            w: 1600.0,
+            h: 900.0,
+            dpi: 1.0,
+            t: 0.0,
+            dt: 0.016,
+            stack: vec![],
+            cur: Xf::ID,
+            mat: Mat::Default,
+            m_shape: load(shaders::SHAPE, alpha_blend(), &[]),
+            m_stroke: load(shaders::STROKE, alpha_blend(), &[("Aa", UniformType::Float1)]),
+            m_card: load(shaders::CARD, alpha_blend(), &[("Aa", UniformType::Float1), ("Edge", UniformType::Float1)]),
+            m_add: load(shaders::SHAPE, additive, &[]),
+            m_backdrop: load(
+                shaders::BACKDROP,
+                alpha_blend(),
+                &[
+                    ("Top", UniformType::Float4),
+                    ("Bottom", UniformType::Float4),
+                    ("Accent", UniformType::Float4),
+                    ("Time", UniformType::Float1),
+                    ("Size", UniformType::Float2),
+                ],
+            ),
+            m_felt: load(
+                shaders::FELT,
+                alpha_blend(),
+                &[
+                    ("Base", UniformType::Float4),
+                    ("Light", UniformType::Float4),
+                    ("Pattern", UniformType::Float4),
+                    ("Size", UniformType::Float2),
+                    ("Kind", UniformType::Float1),
+                    ("Radius", UniformType::Float1),
+                    ("Aa", UniformType::Float1),
+                ],
+            ),
+            m_rays: load(shaders::RAYS, additive, &[("Time", UniformType::Float1)]),
+            m_masked: load(shaders::MASKED, alpha_blend(), &[("Aa", UniformType::Float1), ("Round", UniformType::Float1)]),
+            fonts,
+            clips: vec![],
+            shake: Vec2::ZERO,
+        };
+        g.begin_frame();
+        g
+    }
+
+    /// Call at the start of every frame.
+    pub fn begin_frame(&mut self) {
+        let (sw, sh) = (screen_width(), screen_height());
+        let mut s = sh / DESIGN_H;
+        if sw / s < MIN_W {
+            s = sw / MIN_W;
+        }
+        self.s = s.max(0.05);
+        self.w = sw / self.s;
+        self.h = sh / self.s;
+        self.dpi = screen_dpi_scale();
+        self.dt = get_frame_time().min(0.1);
+        self.t += self.dt;
+        self.stack.clear();
+        self.cur = Xf { a: 1.0, tx: self.shake.x, ty: self.shake.y, alpha: 1.0 };
+        self.mat = Mat::Default;
+        gl_use_default_material();
+        let aa = 0.75 / self.dpi;
+        self.m_stroke.set_uniform("Aa", aa);
+        self.m_card.set_uniform("Aa", aa);
+        self.m_masked.set_uniform("Aa", aa);
+        self.m_card.set_uniform("Edge", 1.0f32);
+        self.m_rays.set_uniform("Time", self.t);
+    }
+
+    /// Restores the default material at the end of the frame (before macroquad's own drawing).
+    pub fn end_frame(&mut self) {
+        self.use_mat(Mat::Default);
+    }
+
+    // ───────────── transforms ─────────────
+
+    /// Translates subsequent drawing by (dx, dy) design units.
+    pub fn push_offset(&mut self, dx: f32, dy: f32) {
+        self.push_xf(1.0, dx, dy, 1.0);
+    }
+
+    /// Scales subsequent drawing by `k` around (cx, cy).
+    pub fn push_scale(&mut self, k: f32, cx: f32, cy: f32) {
+        self.push_xf(k, cx * (1.0 - k), cy * (1.0 - k), 1.0);
+    }
+
+    /// Multiplies the opacity of subsequent drawing.
+    pub fn push_alpha(&mut self, a: f32) {
+        self.push_xf(1.0, 0.0, 0.0, a);
+    }
+
+    fn push_xf(&mut self, a: f32, tx: f32, ty: f32, alpha: f32) {
+        self.stack.push(self.cur);
+        let c = self.cur;
+        self.cur = Xf { a: c.a * a, tx: c.a * tx + c.tx, ty: c.a * ty + c.ty, alpha: c.alpha * alpha };
+    }
+
+    pub fn pop(&mut self) {
+        if let Some(x) = self.stack.pop() {
+            self.cur = x;
+        }
+    }
+
+    /// Current opacity multiplier.
+    pub fn opacity(&self) -> f32 {
+        self.cur.alpha
+    }
+
+    /// Current scale multiplier (design units).
+    pub fn zoom(&self) -> f32 {
+        self.cur.a
+    }
+
+    /// Design point → screen point.
+    pub fn pt(&self, x: f32, y: f32) -> Vec2 {
+        vec2((x * self.cur.a + self.cur.tx) * self.s, (y * self.cur.a + self.cur.ty) * self.s)
+    }
+
+    /// Design length → screen points.
+    pub fn len(&self, l: f32) -> f32 {
+        l * self.cur.a * self.s
+    }
+
+    /// Screen point → design point (inverse of the current transform).
+    pub fn to_design(&self, p: Vec2) -> Vec2 {
+        vec2((p.x / self.s - self.cur.tx) / self.cur.a, (p.y / self.s - self.cur.ty) / self.cur.a)
+    }
+
+    /// Mouse position in design units, ignoring local transforms.
+    pub fn mouse(&self) -> Vec2 {
+        let (x, y) = mouse_position();
+        vec2(x / self.s, y / self.s)
+    }
+
+    fn col(&self, c: Color) -> [u8; 4] {
+        [
+            (c.r.clamp(0.0, 1.0) * 255.0) as u8,
+            (c.g.clamp(0.0, 1.0) * 255.0) as u8,
+            (c.b.clamp(0.0, 1.0) * 255.0) as u8,
+            (c.a.clamp(0.0, 1.0) * self.cur.alpha * 255.0) as u8,
+        ]
+    }
+
+    fn use_mat(&mut self, m: Mat) {
+        if self.mat == m {
+            return;
+        }
+        self.mat = m;
+        match m {
+            Mat::Default => gl_use_default_material(),
+            Mat::Shape => gl_use_material(&self.m_shape),
+            Mat::Stroke => gl_use_material(&self.m_stroke),
+            Mat::Card => gl_use_material(&self.m_card),
+            Mat::Additive => gl_use_material(&self.m_add),
+            Mat::Backdrop => gl_use_material(&self.m_backdrop),
+            Mat::Felt => gl_use_material(&self.m_felt),
+            Mat::Rays => gl_use_material(&self.m_rays),
+            Mat::Masked => gl_use_material(&self.m_masked),
+        }
+    }
+
+    fn emit(&mut self, mat: Mat, tex: Option<&Texture2D>, v: &[Vertex; 4]) {
+        self.use_mat(mat);
+        let gl = unsafe { get_internal_gl() }.quad_gl;
+        gl.texture(tex);
+        gl.draw_mode(DrawMode::Triangles);
+        gl.geometry(v, &[0, 1, 2, 0, 2, 3]);
+    }
+
+    /// Generic SDF quad. Center (cx, cy), half size (hw, hh), all in design units.
+    #[allow(clippy::too_many_arguments)]
+    fn sdf_quad(&mut self, mat: Mat, cx: f32, cy: f32, hw: f32, hh: f32, rot: f32, margin: f32, p2: f32, p3: f32, fill: Fill) {
+        if self.cur.alpha <= 0.002 {
+            return;
+        }
+        let k = self.cur.a * self.s;
+        let (phw, phh) = (hw * k, hh * k);
+        let m = margin * k;
+        let c = self.pt(cx, cy);
+        let (sn, cs) = rot.sin_cos();
+        let corners = [(-phw - m, -phh - m), (phw + m, -phh - m), (phw + m, phh + m), (-phw - m, phh + m)];
+        let prm = vec4(phw, phh, p2 * k, p3 * k);
+        let mut v = [Vertex::new(0.0, 0.0, 0.0, 0.0, 0.0, WHITE); 4];
+        for i in 0..4 {
+            let (lx, ly) = corners[i];
+            let x = c.x + lx * cs - ly * sn;
+            let y = c.y + lx * sn + ly * cs;
+            v[i] = Vertex { position: vec3(x, y, 0.0), uv: vec2(lx, ly), color: self.col(fill.0[i]), normal: prm };
+        }
+        self.emit(mat, None, &v);
+    }
+
+    // ───────────── shapes ─────────────
+
+    /// Filled rounded rectangle with crisp edges.
+    pub fn rrect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, fill: impl Into<Fill>) {
+        let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
+        let aa = 0.7 / (self.dpi * self.s * self.cur.a);
+        self.sdf_quad(Mat::Shape, x + w * 0.5, y + h * 0.5, w * 0.5, h * 0.5, 0.0, aa * 2.0, r, aa, fill.into());
+    }
+
+    /// Rotated filled rounded rectangle centered at (cx, cy).
+    #[allow(clippy::too_many_arguments)]
+    pub fn rrect_rot(&mut self, cx: f32, cy: f32, w: f32, h: f32, r: f32, rot: f32, fill: impl Into<Fill>) {
+        let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
+        let aa = 0.7 / (self.dpi * self.s * self.cur.a);
+        self.sdf_quad(Mat::Shape, cx, cy, w * 0.5, h * 0.5, rot, aa * 2.0, r, aa, fill.into());
+    }
+
+    /// Soft (blurred) rounded rectangle: shadows and glows. `soft` = blur radius.
+    #[allow(clippy::too_many_arguments)]
+    pub fn soft_rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, soft: f32, c: Color) {
+        let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
+        self.sdf_quad(Mat::Shape, x + w * 0.5, y + h * 0.5, w * 0.5, h * 0.5, 0.0, soft, r, soft, Fill::solid(c));
+    }
+
+    /// Soft shadow under a rotated card-like rectangle.
+    #[allow(clippy::too_many_arguments)]
+    pub fn soft_rect_rot(&mut self, cx: f32, cy: f32, w: f32, h: f32, r: f32, rot: f32, soft: f32, c: Color) {
+        self.sdf_quad(Mat::Shape, cx, cy, w * 0.5, h * 0.5, rot, soft, r.min(w * 0.5).min(h * 0.5), soft, Fill::solid(c));
+    }
+
+    /// Rounded rectangle outline (band inside the edge).
+    #[allow(clippy::too_many_arguments)]
+    pub fn stroke(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, thick: f32, c: impl Into<Fill>) {
+        let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
+        let aa = 1.0 / (self.dpi * self.s * self.cur.a);
+        self.sdf_quad(Mat::Stroke, x + w * 0.5, y + h * 0.5, w * 0.5, h * 0.5, 0.0, aa * 2.0, r, thick, c.into());
+    }
+
+    /// Rotated outline centered at (cx, cy).
+    #[allow(clippy::too_many_arguments)]
+    pub fn stroke_rot(&mut self, cx: f32, cy: f32, w: f32, h: f32, r: f32, rot: f32, thick: f32, c: Color) {
+        let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
+        let aa = 1.0 / (self.dpi * self.s * self.cur.a);
+        self.sdf_quad(Mat::Stroke, cx, cy, w * 0.5, h * 0.5, rot, aa * 2.0, r, thick, Fill::solid(c));
+    }
+
+    pub fn circle(&mut self, cx: f32, cy: f32, r: f32, fill: impl Into<Fill>) {
+        let aa = 0.7 / (self.dpi * self.s * self.cur.a);
+        self.sdf_quad(Mat::Shape, cx, cy, r, r, 0.0, aa * 2.0, r, aa, fill.into());
+    }
+
+    pub fn ring(&mut self, cx: f32, cy: f32, r: f32, thick: f32, c: Color) {
+        self.stroke(cx - r, cy - r, r * 2.0, r * 2.0, r, thick, c);
+    }
+
+    /// Additive soft glow disc.
+    pub fn glow(&mut self, cx: f32, cy: f32, r: f32, c: Color) {
+        self.sdf_quad(Mat::Additive, cx, cy, r * 0.5, r * 0.5, 0.0, r * 0.5, r * 0.5, r * 0.5, Fill::solid(c));
+    }
+
+    /// Additive soft glow rectangle.
+    #[allow(clippy::too_many_arguments)]
+    pub fn glow_rect(&mut self, cx: f32, cy: f32, w: f32, h: f32, r: f32, rot: f32, soft: f32, c: Color) {
+        self.sdf_quad(Mat::Additive, cx, cy, w * 0.5, h * 0.5, rot, soft, r, soft, Fill::solid(c));
+    }
+
+    /// Radial light rays (additive). `count` rays rotating at `speed` rad/s.
+    pub fn rays(&mut self, cx: f32, cy: f32, radius: f32, count: f32, speed: f32, c: Color) {
+        let k = self.cur.a * self.s;
+        let p = self.pt(cx, cy);
+        let r = radius * k;
+        let prm = vec4(r, count, speed, 0.0);
+        let corners = [(-r, -r), (r, -r), (r, r), (-r, r)];
+        let col = self.col(c);
+        let v = corners.map(|(lx, ly)| Vertex { position: vec3(p.x + lx, p.y + ly, 0.0), uv: vec2(lx, ly), color: col, normal: prm });
+        self.emit(Mat::Rays, None, &v);
+    }
+
+    /// Triangle (default material).
+    pub fn tri(&mut self, a: Vec2, b: Vec2, c: Vec2, col: Color) {
+        let (a, b, c) = (self.pt(a.x, a.y), self.pt(b.x, b.y), self.pt(c.x, c.y));
+        self.use_mat(Mat::Default);
+        draw_triangle(a, b, c, alpha(col, self.cur.alpha));
+    }
+
+    /// Thick line with round caps.
+    pub fn line(&mut self, a: Vec2, b: Vec2, thick: f32, c: Color) {
+        let d = b - a;
+        let len = d.length();
+        if len < 0.001 {
+            return;
+        }
+        let mid = (a + b) * 0.5;
+        let rot = d.y.atan2(d.x);
+        let aa = 0.7 / (self.dpi * self.s * self.cur.a);
+        self.sdf_quad(Mat::Shape, mid.x, mid.y, len * 0.5 + thick * 0.5, thick * 0.5, rot, aa * 2.0, thick * 0.5, aa, Fill::solid(c));
+    }
+
+    /// Circular arc (progress rings). Angles in radians, 0 = right, clockwise.
+    #[allow(clippy::too_many_arguments)]
+    pub fn arc(&mut self, cx: f32, cy: f32, r: f32, thick: f32, a0: f32, a1: f32, c: Color) {
+        let segs = (((a1 - a0).abs() * r * self.s * self.cur.a / 6.0).ceil() as usize).clamp(6, 160);
+        let col = alpha(c, self.cur.alpha);
+        self.use_mat(Mat::Default);
+        let (ri, ro) = (r - thick * 0.5, r + thick * 0.5);
+        for i in 0..segs {
+            let t0 = a0 + (a1 - a0) * i as f32 / segs as f32;
+            let t1 = a0 + (a1 - a0) * (i + 1) as f32 / segs as f32;
+            let p = |a: f32, rr: f32| self.pt(cx + a.cos() * rr, cy + a.sin() * rr);
+            let (p0, p1, p2, p3) = (p(t0, ri), p(t0, ro), p(t1, ro), p(t1, ri));
+            draw_triangle(p0, p1, p2, col);
+            draw_triangle(p0, p2, p3, col);
+        }
+    }
+
+    // ───────────── textures ─────────────
+
+    /// Draws a texture into the rectangle (x, y, w, h).
+    pub fn image(&mut self, tex: &Texture2D, x: f32, y: f32, w: f32, h: f32, tint: Color) {
+        self.image_rot(tex, x + w * 0.5, y + h * 0.5, w, h, 0.0, tint);
+    }
+
+    /// Draws a texture centered at (cx, cy) with rotation.
+    #[allow(clippy::too_many_arguments)]
+    pub fn image_rot(&mut self, tex: &Texture2D, cx: f32, cy: f32, w: f32, h: f32, rot: f32, tint: Color) {
+        if self.cur.alpha <= 0.002 {
+            return;
+        }
+        self.use_mat(Mat::Default);
+        let p = self.pt(cx, cy);
+        let (pw, ph) = (self.len(w), self.len(h));
+        draw_texture_ex(
+            tex,
+            p.x - pw * 0.5,
+            p.y - ph * 0.5,
+            alpha(tint, self.cur.alpha),
+            DrawTextureParams { dest_size: Some(vec2(pw, ph)), rotation: rot, ..Default::default() },
+        );
+    }
+
+    /// Draws a sub-rectangle `src` (in texture pixels) of a texture.
+    #[allow(clippy::too_many_arguments)]
+    pub fn image_src(&mut self, tex: &Texture2D, src: Rect, x: f32, y: f32, w: f32, h: f32, tint: Color) {
+        if self.cur.alpha <= 0.002 {
+            return;
+        }
+        self.use_mat(Mat::Default);
+        let p = self.pt(x, y);
+        draw_texture_ex(
+            tex,
+            p.x,
+            p.y,
+            alpha(tint, self.cur.alpha),
+            DrawTextureParams { dest_size: Some(vec2(self.len(w), self.len(h))), source: Some(src), ..Default::default() },
+        );
+    }
+
+    /// A card-shaped textured quad: rounded corners, border, edge shading.
+    /// `flip` ∈ 0..1 squeezes the card horizontally (for flip animations), `edge` toggles
+    /// the printed border line.
+    #[allow(clippy::too_many_arguments)]
+    pub fn card_quad(&mut self, tex: &Texture2D, cx: f32, cy: f32, w: f32, h: f32, rot: f32, squeeze: f32, tint: Color) {
+        if self.cur.alpha <= 0.002 {
+            return;
+        }
+        let k = self.cur.a * self.s;
+        let (hw, hh) = (w * 0.5 * k, h * 0.5 * k);
+        let sx = squeeze.clamp(0.0, 1.0);
+        let c = self.pt(cx, cy);
+        let (sn, cs) = rot.sin_cos();
+        let corners = [(-hw, -hh, 0.0, 0.0), (hw, -hh, 1.0, 0.0), (hw, hh, 1.0, 1.0), (-hw, hh, 0.0, 1.0)];
+        let col = self.col(tint);
+        let mut v = [Vertex::new(0.0, 0.0, 0.0, 0.0, 0.0, WHITE); 4];
+        for i in 0..4 {
+            let (lx, ly, u, vv) = corners[i];
+            let x = lx * sx;
+            let px = c.x + x * cs - ly * sn;
+            let py = c.y + x * sn + ly * cs;
+            v[i] = Vertex { position: vec3(px, py, 0.0), uv: vec2(u, vv), color: col, normal: vec4(lx, ly, hw, hh) };
+        }
+        self.emit(Mat::Card, Some(tex), &v);
+    }
+
+    /// Texture sub-rectangle `uv` (0..1 coordinates: u0, v0, u1, v1) drawn into a rounded
+    /// rectangle centered at (cx, cy). `round` = corner radius as a fraction of the half of
+    /// the smaller side (1.0 = circle / pill).
+    #[allow(clippy::too_many_arguments)]
+    pub fn masked(&mut self, tex: &Texture2D, uv: [f32; 4], cx: f32, cy: f32, w: f32, h: f32, round: f32, tint: Color) {
+        if self.cur.alpha <= 0.002 {
+            return;
+        }
+        let k = self.cur.a * self.s;
+        let (hw, hh) = (w * 0.5 * k, h * 0.5 * k);
+        let c = self.pt(cx, cy);
+        let col = self.col(tint);
+        let corners = [(-hw, -hh, uv[0], uv[1]), (hw, -hh, uv[2], uv[1]), (hw, hh, uv[2], uv[3]), (-hw, hh, uv[0], uv[3])];
+        let v = corners.map(|(lx, ly, u, vv)| Vertex { position: vec3(c.x + lx, c.y + ly, 0.0), uv: vec2(u, vv), color: col, normal: vec4(lx, ly, hw, hh) });
+        self.use_mat(Mat::Masked);
+        self.m_masked.set_uniform("Round", round);
+        self.emit(Mat::Masked, Some(tex), &v);
+    }
+
+    // ───────────── backgrounds ─────────────
+
+    /// Full-screen backdrop: dark wood with a warm lamp light. `accent.a` = grain strength.
+    pub fn backdrop(&mut self, top: Color, bottom: Color, accent: Color) {
+        self.use_mat(Mat::Backdrop);
+        self.m_backdrop.set_uniform("Top", vec4(top.r, top.g, top.b, 1.0));
+        self.m_backdrop.set_uniform("Bottom", vec4(bottom.r, bottom.g, bottom.b, 1.0));
+        self.m_backdrop.set_uniform("Accent", vec4(accent.r, accent.g, accent.b, accent.a));
+        self.m_backdrop.set_uniform("Time", self.t);
+        self.m_backdrop.set_uniform("Size", vec2(self.w, self.h));
+        let (sw, sh) = (screen_width(), screen_height());
+        let col = [255, 255, 255, 255];
+        let n = Vec4::ZERO;
+        let v = [
+            Vertex { position: vec3(0.0, 0.0, 0.0), uv: vec2(0.0, 0.0), color: col, normal: n },
+            Vertex { position: vec3(sw, 0.0, 0.0), uv: vec2(1.0, 0.0), color: col, normal: n },
+            Vertex { position: vec3(sw, sh, 0.0), uv: vec2(1.0, 1.0), color: col, normal: n },
+            Vertex { position: vec3(0.0, sh, 0.0), uv: vec2(0.0, 1.0), color: col, normal: n },
+        ];
+        // uniforms change per call: flush before and after
+        let gl = unsafe { get_internal_gl() }.quad_gl;
+        gl.texture(None);
+        gl.draw_mode(DrawMode::Triangles);
+        gl.geometry(&v, &[0, 1, 2, 0, 2, 3]);
+        self.use_mat(Mat::Default);
+    }
+
+    /// Table felt filling the rectangle.
+    pub fn felt(&mut self, x: f32, y: f32, w: f32, h: f32, st: &FeltStyle) {
+        self.felt_round(x, y, w, h, 0.0, st);
+    }
+
+    /// Table felt with rounded corners of radius `r` (follows the current alpha).
+    pub fn felt_round(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, st: &FeltStyle) {
+        self.use_mat(Mat::Felt);
+        let c4 = |c: Color| vec4(c.r, c.g, c.b, c.a);
+        self.m_felt.set_uniform("Base", c4(st.base));
+        self.m_felt.set_uniform("Light", c4(st.light));
+        self.m_felt.set_uniform("Pattern", c4(st.pattern));
+        self.m_felt.set_uniform("Size", vec2(w, h));
+        self.m_felt.set_uniform("Kind", st.kind);
+        self.m_felt.set_uniform("Radius", r.min(w.min(h) * 0.5));
+        self.m_felt.set_uniform("Aa", 0.75 / (self.len(1.0) * self.dpi).max(0.01));
+        let (a, b) = (self.pt(x, y), self.pt(x + w, y + h));
+        let col = self.col(WHITE);
+        let n = Vec4::ZERO;
+        let v = [
+            Vertex { position: vec3(a.x, a.y, 0.0), uv: vec2(0.0, 0.0), color: col, normal: n },
+            Vertex { position: vec3(b.x, a.y, 0.0), uv: vec2(1.0, 0.0), color: col, normal: n },
+            Vertex { position: vec3(b.x, b.y, 0.0), uv: vec2(1.0, 1.0), color: col, normal: n },
+            Vertex { position: vec3(a.x, b.y, 0.0), uv: vec2(0.0, 1.0), color: col, normal: n },
+        ];
+        let gl = unsafe { get_internal_gl() }.quad_gl;
+        gl.texture(None);
+        gl.draw_mode(DrawMode::Triangles);
+        gl.geometry(&v, &[0, 1, 2, 0, 2, 3]);
+        self.use_mat(Mat::Default);
+    }
+
+    // ───────────── clipping ─────────────
+
+    /// Restricts drawing to a design-space rectangle (combined with the current clip).
+    pub fn push_clip(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        let a = self.pt(x, y);
+        let b = self.pt(x + w, y + h);
+        let mut r = (a.x, a.y, b.x, b.y);
+        if let Some(&(px0, py0, px1, py1)) = self.clips.last() {
+            r = (r.0.max(px0), r.1.max(py0), r.2.min(px1), r.3.min(py1));
+        }
+        self.clips.push(r);
+        self.apply_clip();
+    }
+
+    pub fn pop_clip(&mut self) {
+        self.clips.pop();
+        self.apply_clip();
+    }
+
+    fn apply_clip(&mut self) {
+        let d = self.dpi;
+        let gl = unsafe { get_internal_gl() }.quad_gl;
+        match self.clips.last() {
+            Some(&(x0, y0, x1, y1)) => {
+                let w = (x1 - x0).max(0.0);
+                let h = (y1 - y0).max(0.0);
+                gl.scissor(Some(((x0 * d) as i32, (y0 * d) as i32, (w * d).ceil() as i32, (h * d).ceil() as i32)));
+            }
+            None => gl.scissor(None),
+        }
+    }
+
+    // ───────────── text ─────────────
+
+    /// Draws text; returns its width in design units.
+    pub fn text(&mut self, s: &str, x: f32, y: f32, o: TextOpts) -> f32 {
+        self.use_mat(Mat::Default);
+        text::draw(self, s, x, y, &o)
+    }
+
+    pub fn measure(&self, s: &str, size: f32, style: Style) -> f32 {
+        text::measure(self, s, size, style)
+    }
+
+    /// Width of `s` drawn with `o` (letter spacing included).
+    pub fn measure_o(&self, s: &str, o: &TextOpts) -> f32 {
+        text::measure_opts(self, s, o)
+    }
+
+    /// Word-wraps `s` into lines no wider than `max_w`.
+    pub fn wrap(&self, s: &str, size: f32, style: Style, max_w: f32) -> Vec<String> {
+        text::wrap(self, s, size, style, max_w)
+    }
+
+    /// Largest size ≤ `size` at which `s` fits in `max_w`.
+    pub fn fit(&self, s: &str, size: f32, style: Style, max_w: f32) -> f32 {
+        let w = self.measure(s, size, style);
+        if w <= max_w || w <= 0.0 { size } else { (size * max_w / w).max(size * 0.45) }
+    }
+}

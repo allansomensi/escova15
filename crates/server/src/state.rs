@@ -1,0 +1,615 @@
+//! The central server state: connections, accounts, sessions and the dispatcher for
+//! client messages. It lives behind one mutex (see [`crate::Shared`]); every method runs
+//! with the lock held and never awaits, so locks stay short. Outbound messages go into
+//! each connection's bounded channel with `try_send`; a client whose buffer is full is
+//! dropped instead of slowing everybody down.
+//!
+//! Matchmaking and rooms live in `lobby.rs`, the match runtime in `game.rs` and the
+//! leaderboard in `leaderboard.rs`; they are further `impl State` blocks.
+
+use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::extract::ws::{CloseFrame, Message};
+use escova_core::card::Rng;
+use escova_core::protocol::{
+    ClientMsg, ErrorCode, Look, MatchResult, NAME_MAX, PROTOCOL_VERSION, PublicProfile, QueueMode,
+    ServerMsg, clean_country, now_secs, sanitize_name,
+};
+use escova_core::ranking::START_TROPHIES;
+use tokio::sync::{Notify, mpsc};
+
+use crate::config::Config;
+use crate::game::Game;
+use crate::leaderboard::Board;
+use crate::lobby::{QueueEntry, Room};
+use crate::store::{Account, Row, name_key};
+
+pub type ConnId = u64;
+
+/// How long the result of a match that ended while the player was offline is kept for them.
+pub const UNSEEN_RESULT_TTL: Duration = Duration::from_secs(24 * 3600);
+
+/// One WebSocket connection.
+pub struct Conn {
+    pub ip: IpAddr,
+    pub tx: mpsc::Sender<Message>,
+    /// Wakes the connection task so it closes the socket.
+    pub kill: Arc<Notify>,
+    /// Account token once `Hello` succeeded (cleared when another login replaces it).
+    pub token: Option<String>,
+}
+
+/// What a logged-in player is doing. At most one at a time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Activity {
+    Queue(QueueMode),
+    /// In a private room's lobby.
+    Room(String),
+    /// Seated in a match (also for friendly matches started from a room).
+    Match(u64),
+}
+
+/// What the connection task should do after a message was handled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flow {
+    Continue,
+    LoggedIn,
+    Close,
+}
+
+pub fn encode(msg: &ServerMsg) -> Message {
+    Message::Text(serde_json::to_string(msg).unwrap_or_default().into())
+}
+
+pub fn error(code: ErrorCode) -> ServerMsg {
+    ServerMsg::Error { code }
+}
+
+/// Account tokens are 32 lower-case hex characters.
+pub fn is_token(s: &str) -> bool {
+    s.len() == 32
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// A fresh account token from the operating system's CSPRNG.
+pub fn new_token() -> String {
+    let mut bytes = [0u8; 16];
+    if let Err(e) = getrandom::fill(&mut bytes) {
+        // Should never happen on a supported OS; fail closed rather than issue weak tokens.
+        tracing::error!("OS random generator failed: {e}");
+        std::process::abort();
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn random_seed() -> u64 {
+    let mut b = [0u8; 8];
+    match getrandom::fill(&mut b) {
+        Ok(()) => u64::from_le_bytes(b),
+        Err(_) => Rng::from_time().next_u64(),
+    }
+}
+
+pub struct State {
+    pub cfg: Arc<Config>,
+    pub rng: Rng,
+    /// token → account
+    pub accounts: HashMap<String, Account>,
+    /// name key → token
+    pub names: HashMap<String, String>,
+    /// Accounts changed since the last flush.
+    pub dirty: HashSet<String>,
+    pub conns: HashMap<ConnId, Conn>,
+    next_conn: ConnId,
+    per_ip: HashMap<IpAddr, usize>,
+    /// Accounts created per IP: (window start, count).
+    signups: HashMap<IpAddr, (Instant, u32)>,
+    /// token → live connection (one per account)
+    pub sessions: HashMap<String, ConnId>,
+    pub activity: HashMap<String, Activity>,
+    pub ranked_queue: Vec<QueueEntry>,
+    pub duo_queue: Vec<QueueEntry>,
+    pub rooms: HashMap<String, Room>,
+    pub games: HashMap<u64, Game>,
+    pub next_game: u64,
+    pub board: Board,
+    /// Results of matches that ended while the player was offline, delivered at their
+    /// next login (kept for [`UNSEEN_RESULT_TTL`]).
+    pub unseen_results: HashMap<String, (Instant, MatchResult)>,
+    /// Connections whose outbound buffer overflowed; disconnected by [`State::reap`].
+    dead: Vec<ConnId>,
+    online_sent: u32,
+    online_at: Instant,
+    housekeeping_at: Instant,
+    pub shutting_down: bool,
+}
+
+impl State {
+    pub fn new(cfg: Arc<Config>, rows: Vec<Row>) -> State {
+        let now = Instant::now();
+        let mut st = State {
+            cfg,
+            rng: Rng::new(random_seed()),
+            accounts: HashMap::with_capacity(rows.len()),
+            names: HashMap::with_capacity(rows.len()),
+            dirty: HashSet::new(),
+            conns: HashMap::new(),
+            next_conn: 1,
+            per_ip: HashMap::new(),
+            signups: HashMap::new(),
+            sessions: HashMap::new(),
+            activity: HashMap::new(),
+            ranked_queue: Vec::new(),
+            duo_queue: Vec::new(),
+            rooms: HashMap::new(),
+            games: HashMap::new(),
+            next_game: 1,
+            board: Board::default(),
+            unseen_results: HashMap::new(),
+            dead: Vec::new(),
+            online_sent: 0,
+            online_at: now,
+            housekeeping_at: now,
+            shutting_down: false,
+        };
+        let mut rows = rows;
+        rows.sort_by_key(|(_, a)| a.profile.since);
+        for (token, mut acc) in rows {
+            if !is_token(&token) || st.accounts.contains_key(&token) {
+                continue;
+            }
+            // names must stay unique; repair a hand-edited store instead of failing
+            if st.names.contains_key(&name_key(&acc.profile.name))
+                || acc.profile.name.trim().is_empty()
+            {
+                let base = sanitize_name(&acc.profile.name).unwrap_or_else(|| "Player".to_string());
+                acc.profile.name = st.unique_name(&base);
+                st.dirty.insert(token.clone());
+            }
+            st.names.insert(name_key(&acc.profile.name), token.clone());
+            st.accounts.insert(token, acc);
+        }
+        st.board.dirty = true;
+        st
+    }
+
+    // ───────────────────────── connections ─────────────────────────
+
+    /// Admits a new connection, enforcing the per-IP and global caps.
+    pub fn register(
+        &mut self,
+        ip: IpAddr,
+        tx: mpsc::Sender<Message>,
+        kill: Arc<Notify>,
+    ) -> Result<ConnId, ErrorCode> {
+        if self.shutting_down || self.conns.len() >= self.cfg.max_conns {
+            return Err(ErrorCode::ServerFull);
+        }
+        let n = self.per_ip.entry(ip).or_insert(0);
+        if *n >= self.cfg.max_conns_per_ip {
+            return Err(ErrorCode::ServerFull);
+        }
+        *n += 1;
+        let cid = self.next_conn;
+        self.next_conn += 1;
+        self.conns.insert(
+            cid,
+            Conn {
+                ip,
+                tx,
+                kill,
+                token: None,
+            },
+        );
+        Ok(cid)
+    }
+
+    /// Forgets a connection (idempotent). A seat in a match survives for a reconnect.
+    pub fn disconnect(&mut self, cid: ConnId) {
+        let Some(conn) = self.conns.remove(&cid) else {
+            return;
+        };
+        conn.kill.notify_one();
+        if let Some(n) = self.per_ip.get_mut(&conn.ip) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                self.per_ip.remove(&conn.ip);
+            }
+        }
+        if let Some(token) = conn.token
+            && self.sessions.get(&token) == Some(&cid)
+        {
+            self.sessions.remove(&token);
+            if let Some(acc) = self.accounts.get(&token) {
+                tracing::info!(name = %acc.profile.name, "logout");
+            }
+            match self.activity.get(&token).cloned() {
+                Some(Activity::Queue(_)) => {
+                    self.queue_remove(&token);
+                    self.activity.remove(&token);
+                }
+                Some(Activity::Room(code)) => self.room_leave(&token, &code, false),
+                Some(Activity::Match(id)) => self.game_seats_changed(id),
+                None => {}
+            }
+        }
+    }
+
+    /// Disconnects the clients whose outbound buffer overflowed.
+    pub fn reap(&mut self) {
+        while let Some(cid) = self.dead.pop() {
+            if self.conns.contains_key(&cid) {
+                tracing::info!("dropping a client whose outbound buffer is full");
+            }
+            self.disconnect(cid);
+        }
+    }
+
+    /// Closes every connection (server shutdown).
+    pub fn begin_shutdown(&mut self) {
+        self.shutting_down = true;
+        let frame = Message::Close(Some(CloseFrame {
+            code: 1012,
+            reason: "server restarting".into(),
+        }));
+        for c in self.conns.values() {
+            let _ = c.tx.try_send(frame.clone());
+            c.kill.notify_one();
+        }
+    }
+
+    pub fn online(&self) -> u32 {
+        self.sessions.len() as u32
+    }
+
+    pub fn is_online(&self, token: &str) -> bool {
+        self.sessions.contains_key(token)
+    }
+
+    // ───────────────────────── sending ─────────────────────────
+
+    pub fn send(&mut self, cid: ConnId, msg: &ServerMsg) {
+        self.send_raw(cid, encode(msg));
+    }
+
+    pub fn send_raw(&mut self, cid: ConnId, m: Message) {
+        if let Some(c) = self.conns.get(&cid)
+            && c.tx.try_send(m).is_err()
+        {
+            c.kill.notify_one();
+            if !self.dead.contains(&cid) {
+                self.dead.push(cid);
+            }
+        }
+    }
+
+    /// Sends to the live session of an account, if any.
+    pub fn send_to(&mut self, token: &str, msg: &ServerMsg) {
+        if let Some(&cid) = self.sessions.get(token) {
+            self.send(cid, msg);
+        }
+    }
+
+    pub fn fail(&mut self, token: &str, code: ErrorCode) {
+        self.send_to(token, &error(code));
+    }
+
+    pub fn mark_dirty(&mut self, token: &str) {
+        self.dirty.insert(token.to_string());
+        self.board.dirty = true;
+    }
+
+    // ───────────────────────── dispatch ─────────────────────────
+
+    pub fn handle(&mut self, cid: ConnId, msg: ClientMsg) -> Flow {
+        let Some(conn) = self.conns.get(&cid) else {
+            return Flow::Close;
+        };
+        let token = conn.token.clone();
+        let flow = match msg {
+            ClientMsg::Hello {
+                version,
+                token: t,
+                name,
+                country,
+                look,
+            } => match token {
+                // already logged in on this socket: ignore the repeat
+                Some(_) => Flow::Continue,
+                None => self.hello(cid, version, t, &name, &country, look),
+            },
+            ClientMsg::Ping { stamp } => {
+                self.send(cid, &ServerMsg::Pong { stamp });
+                Flow::Continue
+            }
+            msg => {
+                match token {
+                    None => self.send(cid, &error(ErrorCode::NotLogged)),
+                    Some(t) => self.handle_player(cid, &t, msg),
+                }
+                Flow::Continue
+            }
+        };
+        self.reap();
+        flow
+    }
+
+    fn handle_player(&mut self, cid: ConnId, token: &str, msg: ClientMsg) {
+        match msg {
+            ClientMsg::SetProfile {
+                name,
+                country,
+                look,
+            } => self.set_profile(cid, token, &name, &country, look),
+            ClientMsg::Queue { mode } => self.queue_join(token, mode),
+            ClientMsg::CancelQueue => self.queue_cancel(token),
+            ClientMsg::CreateRoom { cfg } => self.room_create(token, cfg),
+            ClientMsg::JoinRoom { code } => self.room_join(token, &code),
+            ClientMsg::RoomAddBot => self.room_add_bot(token),
+            ClientMsg::RoomStart => self.room_start(token),
+            ClientMsg::LeaveRoom => self.room_leave_request(token),
+            ClientMsg::Play { card, take } => self.game_play(token, card, take),
+            ClientMsg::Chat { id } => self.game_chat(token, id),
+            ClientMsg::Ready => self.ready(token),
+            ClientMsg::Forfeit => self.game_forfeit(token),
+            ClientMsg::Leaderboard { scope } => {
+                let m = self.leaderboard_msg(scope, Some(token));
+                self.send(cid, &m);
+            }
+            ClientMsg::GetProfile { name } => {
+                // normalise like stored names (collapsed spaces, stripped symbols)
+                let key = sanitize_name(&name)
+                    .map(|n| name_key(&n))
+                    .unwrap_or_else(|| name_key(&name));
+                let found = self
+                    .names
+                    .get(&key)
+                    .and_then(|t| self.accounts.get(t))
+                    .map(|a| a.profile.clone());
+                let m = match found {
+                    Some(profile) => ServerMsg::Profile { profile },
+                    // the protocol has no "not found" code
+                    None => error(ErrorCode::BadName),
+                };
+                self.send(cid, &m);
+            }
+            ClientMsg::Hello { .. } | ClientMsg::Ping { .. } => {}
+        }
+    }
+
+    /// `Ready` means "next round" inside a match and "rematch" in a room lobby.
+    fn ready(&mut self, token: &str) {
+        match self.activity.get(token).cloned() {
+            Some(Activity::Match(id)) => self.game_ready(token, id),
+            Some(Activity::Room(code)) => self.room_ready(token, &code),
+            _ => {}
+        }
+    }
+
+    // ───────────────────────── accounts ─────────────────────────
+
+    fn hello(
+        &mut self,
+        cid: ConnId,
+        version: u32,
+        token: Option<String>,
+        name: &str,
+        country: &str,
+        look: Look,
+    ) -> Flow {
+        if version != PROTOCOL_VERSION {
+            self.send(cid, &error(ErrorCode::Version));
+            return Flow::Close;
+        }
+        if self.shutting_down {
+            self.send(cid, &error(ErrorCode::ServerFull));
+            return Flow::Close;
+        }
+        let now = now_secs();
+        let known = token.filter(|t| is_token(t) && self.accounts.contains_key(t));
+        let token = match known {
+            Some(t) => {
+                if let Some(acc) = self.accounts.get_mut(&t) {
+                    acc.profile.country = clean_country(country);
+                    acc.profile.look = look;
+                    acc.last_seen = now;
+                }
+                t
+            }
+            None => {
+                let ip = self.conns.get(&cid).map(|c| c.ip);
+                if ip.is_some_and(|ip| !self.allow_signup(ip)) {
+                    self.send(cid, &error(ErrorCode::RateLimited));
+                    return Flow::Close;
+                }
+                self.create_account(name, country, look)
+            }
+        };
+        self.mark_dirty(&token);
+
+        // one live session per account: the newest connection wins
+        let replaced = match self.sessions.insert(token.clone(), cid) {
+            Some(old) if old != cid => {
+                self.send(old, &error(ErrorCode::Replaced));
+                if let Some(c) = self.conns.get_mut(&old) {
+                    c.token = None;
+                    c.kill.notify_one();
+                }
+                true
+            }
+            _ => false,
+        };
+        if let Some(c) = self.conns.get_mut(&cid) {
+            c.token = Some(token.clone());
+        }
+        let me = self
+            .accounts
+            .get(&token)
+            .map(|a| a.profile.clone())
+            .unwrap_or_default();
+        tracing::info!(name = %me.name, replaced, "login");
+        let online = self.online();
+        self.send(
+            cid,
+            &ServerMsg::Welcome {
+                token: token.clone(),
+                me,
+                online,
+            },
+        );
+
+        // a match that ended while offline (e.g. a ranked match lost by abandonment)
+        if let Some((_, result)) = self.unseen_results.remove(&token) {
+            self.send(cid, &ServerMsg::MatchOver { result });
+            if let Some(me) = self.accounts.get(&token).map(|a| a.profile.clone()) {
+                self.send(cid, &ServerMsg::Me { me });
+            }
+        }
+
+        match self.activity.get(&token).cloned() {
+            Some(Activity::Match(id)) => self.game_resume(cid, &token, id, !replaced),
+            Some(Activity::Room(code)) => self.room_send(&code, &token),
+            Some(Activity::Queue(mode)) => self.send(cid, &ServerMsg::Queued { mode }),
+            None => {}
+        }
+        Flow::LoggedIn
+    }
+
+    fn allow_signup(&mut self, ip: IpAddr) -> bool {
+        let now = Instant::now();
+        let e = self.signups.entry(ip).or_insert((now, 0));
+        if now.duration_since(e.0) >= Duration::from_secs(3600) {
+            *e = (now, 0);
+        }
+        if e.1 >= self.cfg.new_accounts_per_ip_hour {
+            return false;
+        }
+        e.1 += 1;
+        true
+    }
+
+    fn create_account(&mut self, name: &str, country: &str, look: Look) -> String {
+        let token = loop {
+            let t = new_token();
+            if !self.accounts.contains_key(&t) {
+                break t;
+            }
+        };
+        let base =
+            sanitize_name(name).unwrap_or_else(|| format!("Player{:04}", self.rng.below(10_000)));
+        let name = self.unique_name(&base);
+        let now = now_secs();
+        let profile = PublicProfile {
+            name,
+            country: clean_country(country),
+            look,
+            trophies: START_TROPHIES,
+            best_trophies: START_TROPHIES,
+            since: now,
+            ..Default::default()
+        };
+        tracing::info!(name = %profile.name, "new account");
+        self.names.insert(name_key(&profile.name), token.clone());
+        self.accounts.insert(
+            token.clone(),
+            Account {
+                profile,
+                last_seen: now,
+                ..Default::default()
+            },
+        );
+        token
+    }
+
+    /// `base`, or `base` with digits appended when the name is taken (case-insensitive).
+    pub fn unique_name(&mut self, base: &str) -> String {
+        if !self.names.contains_key(&name_key(base)) {
+            return base.to_string();
+        }
+        for attempt in 0..400u32 {
+            let digits = 2 + (attempt / 100) as usize;
+            let suffix = format!("{:0digits$}", self.rng.below(10usize.pow(digits as u32)));
+            let stem: String = base.chars().take(NAME_MAX - digits).collect();
+            let candidate = format!("{}{suffix}", stem.trim_end());
+            if !self.names.contains_key(&name_key(&candidate)) {
+                return candidate;
+            }
+        }
+        loop {
+            let candidate = format!("Player{}", self.rng.next_u64() % 1_000_000_000);
+            if !self.names.contains_key(&name_key(&candidate)) {
+                return candidate;
+            }
+        }
+    }
+
+    fn set_profile(&mut self, cid: ConnId, token: &str, name: &str, country: &str, look: Look) {
+        let Some(name) = sanitize_name(name) else {
+            self.send(cid, &error(ErrorCode::BadName));
+            return;
+        };
+        let key = name_key(&name);
+        if self.names.get(&key).is_some_and(|owner| owner != token) {
+            self.send(cid, &error(ErrorCode::NameTaken));
+            return;
+        }
+        let Some(acc) = self.accounts.get_mut(token) else {
+            return;
+        };
+        let old_key = name_key(&acc.profile.name);
+        acc.profile.name = name;
+        acc.profile.country = clean_country(country);
+        acc.profile.look = look;
+        let me = acc.profile.clone();
+        if old_key != key {
+            self.names.remove(&old_key);
+            self.names.insert(key, token.to_string());
+        }
+        self.mark_dirty(token);
+        self.send(cid, &ServerMsg::Me { me });
+        if let Some(Activity::Room(code)) = self.activity.get(token).cloned() {
+            self.room_refresh_human(&code, token);
+        }
+    }
+
+    /// Lower-case names of everybody online (bots avoid them).
+    pub fn online_names(&self) -> HashSet<String> {
+        self.sessions
+            .keys()
+            .filter_map(|t| self.accounts.get(t))
+            .map(|a| name_key(&a.profile.name))
+            .collect()
+    }
+
+    // ───────────────────────── timers ─────────────────────────
+
+    /// Runs every `cfg.tick`: matchmaking, clocks, bots, online count.
+    pub fn tick(&mut self, now: Instant) {
+        self.tick_queues(now);
+        self.tick_games(now);
+        if now.duration_since(self.online_at) >= self.cfg.online_interval {
+            self.online_at = now;
+            let n = self.online();
+            if n != self.online_sent {
+                self.online_sent = n;
+                let m = encode(&ServerMsg::Online { count: n });
+                let cids: Vec<ConnId> = self.sessions.values().copied().collect();
+                for cid in cids {
+                    self.send_raw(cid, m.clone());
+                }
+            }
+        }
+        if now.duration_since(self.housekeeping_at) >= Duration::from_secs(60) {
+            self.housekeeping_at = now;
+            self.signups
+                .retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(3600));
+            self.unseen_results
+                .retain(|_, (at, _)| now.duration_since(*at) < UNSEEN_RESULT_TTL);
+        }
+        self.reap();
+    }
+}

@@ -1,0 +1,8 @@
+[package]
+name = "escova-sound"
+description = "Escova 15 procedural audio: every sound effect and music track is synthesized at startup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
