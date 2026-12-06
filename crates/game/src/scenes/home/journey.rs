@@ -168,9 +168,10 @@ impl JourneyPage {
                 }
             }
         }
-        let view = Rect::new(0.0, TOP, w, h - TOP);
-        self.scroll.update(&mut c.ui, view, map_h() * k + TOP, true);
-        let off = self.scroll.off - TOP;
+        // the map runs under the bar, which is translucent
+        let view = Rect::new(0.0, 0.0, w, h);
+        self.scroll.update(&mut c.ui, view, map_h() * k, true);
+        let off = self.scroll.off;
         let marker = match self.walk {
             Some((from, to, t0)) => {
                 let dur = 0.9 + (to - from).min(2.0) * 0.6;
