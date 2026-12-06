@@ -97,7 +97,11 @@ impl JourneyPage {
             for j in 0..DOTS {
                 let t = (j as f32 + 0.5) / DOTS as f32;
                 let (x, y) = map::point(n as u8, t);
-                dots.push((x, region_top(n) + y, n as f32 + t));
+                // neighbours share the overlap: each keeps its own half of it
+                let mine = (n + 1 == N || y > OVERLAP * 0.5) && (n == 0 || y < REGION_H - OVERLAP * 0.5);
+                if mine {
+                    dots.push((x, region_top(n) + y, n as f32 + t));
+                }
             }
         }
         JourneyPage { t: 0.0, scroll: Scroll::new(), placed: false, glide: None, dots, shown: [0.0; N], walk: None }
@@ -187,7 +191,7 @@ impl JourneyPage {
         self.ground(c, k, off);
         self.regions(c, k, off);
         self.sky(c, k, off);
-        self.fog(c, k, off);
+        self.fog(c, k, off, marker);
         self.trail(c, k, off, marker);
         let open = self.stops(c, k, off, marker);
         self.crest(c, k, off);
@@ -314,18 +318,20 @@ impl JourneyPage {
 
     /// Fog over the venues that are not open yet: a bank of cloud at the edge of what the
     /// player has reached, and a veil above it.
-    fn fog(&self, c: &mut Ctx, k: f32, off: f32) {
-        let cur = c.save.journey.venue() as usize;
-        if cur + 1 >= N {
+    fn fog(&self, c: &mut Ctx, k: f32, off: f32, marker: f32) {
+        // while the portrait walks into a venue that just opened, the fog lifts ahead of it
+        let cur = (c.save.journey.venue() as usize).min(marker.max(0.0) as usize);
+        let edge_map = c.ui.smooth(hid("journey-fog"), region_top(cur) + OVERLAP * 0.5, 2.5);
+        if cur + 1 >= N && edge_map <= region_top(N - 1) + OVERLAP {
             return;
         }
         let (w, h) = (c.g.w, c.g.h);
         // the edge: the overlap between the current venue and the next
-        let edge = (region_top(cur) + OVERLAP * 0.5) * k - off;
-        if edge < -200.0 {
-            // the veil above the screen only
+        let edge = edge_map * k - off;
+        if edge > h + 120.0 {
+            // everything in view is still closed
             c.g.rrect(-2.0, -2.0, w + 4.0, h + 4.0, 0.0, hexa(0x0a0806, 0.42));
-        } else if edge < h + 400.0 {
+        } else if edge > -200.0 {
             c.g.rrect(-2.0, -2.0, w + 4.0, (edge - 120.0).max(0.0) + 2.0, 0.0, hexa(0x0a0806, 0.42));
             c.g.rrect(-2.0, edge - 120.0, w + 4.0, 240.0, 0.0, Fill::v(hexa(0x0a0806, 0.42), hexa(0x0a0806, 0.0)));
             // the cloud bank, drifting
