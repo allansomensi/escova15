@@ -89,7 +89,9 @@ CREATE TABLE IF NOT EXISTS accounts (
    in git).
    Without a Blueprint: **New → Web Service**, runtime *Docker*, plan *Free*, health check
    path `/healthz`, and the same environment variables.
-3. The game connects to `wss://<service>.onrender.com/ws` (Render terminates TLS).
+3. The game connects to `wss://escova15.onrender.com/ws` (Render terminates TLS): the
+   Blueprint names the service `escova15` for that. If Render gives the service another
+   address, build the game with `ESCOVA_SERVER_URL=wss://<address>/ws`.
 
 The Dockerfile builds only `escova-server` (so none of the game's audio/graphics system
 libraries are needed) and runs it as a non-root user on `debian:stable-slim`. It uses

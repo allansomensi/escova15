@@ -3,7 +3,10 @@
 # without traffic and takes about a minute to wake up; that is expected.
 services:
   - type: web
-    name: escova15-server
+    # The service name becomes the address, https://escova15.onrender.com, which is the one
+    # the game connects to (crates/game/src/net.rs). If Render gives another address (the
+    # name taken), build the game with ESCOVA_SERVER_URL=wss://<address>/ws.
+    name: escova15
     runtime: docker
     plan: free
     # Closest Render region to South America; change before the first deploy if most
