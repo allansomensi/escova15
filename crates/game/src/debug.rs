@@ -4,7 +4,7 @@
 //!   (default 150) in the target screen.
 //! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team` — screen to open after loading.
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
-//! * `ESCOVA_OVERLAY=settings|profile|achievements|stage|practice|online|search|room|venue|item|rules|rewards`
+//! * `ESCOVA_OVERLAY=settings|profile|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
 //! * `ESCOVA_DEMO=1` — a progressed profile (levels, coins, items, stars) for screenshots.
 //!   Use it with `ESCOVA_DATA_DIR` pointing to a scratch folder.
@@ -118,6 +118,7 @@ impl Debug {
                     Overlay::Item(Box::new(ItemView::new(c, item)))
                 }
                 "rewards" => Overlay::rewards(crate::i18n::tr("daily_challenges"), vec![Reward::Coins(250), Reward::Xp(40), Reward::Item { item: Item::new(Kind::Frame, 4), dup: 0 }]),
+                "leagues" => Overlay::leagues(),
                 "rules" => Overlay::info(crate::i18n::tr("how_to_play"), crate::i18n::tr("rules_text")),
                 _ => return,
             };

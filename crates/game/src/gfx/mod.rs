@@ -378,6 +378,19 @@ impl Gfx {
         self.sdf_quad(Mat::Additive, cx, cy, w * 0.5, h * 0.5, rot, soft, r, soft, Fill::solid(c));
     }
 
+    /// Any convex quad, corners in order, each with its own color (smooth gradients between
+    /// them). Edges rely on multisampling: for trapezoids, light rays and bevels.
+    pub fn quad(&mut self, p: [(f32, f32); 4], cols: [Color; 4]) {
+        if self.cur.alpha <= 0.002 {
+            return;
+        }
+        let v = std::array::from_fn(|i| {
+            let s = self.pt(p[i].0, p[i].1);
+            Vertex { position: vec3(s.x, s.y, 0.0), uv: vec2(0.0, 0.0), color: self.col(cols[i]), normal: Vec4::ZERO }
+        });
+        self.emit(Mat::Default, None, &v);
+    }
+
     /// Circular arc (progress rings). Angles in radians, 0 = right, clockwise.
     #[allow(clippy::too_many_arguments)]
     pub fn arc(&mut self, cx: f32, cy: f32, r: f32, thick: f32, a0: f32, a1: f32, c: Color) {

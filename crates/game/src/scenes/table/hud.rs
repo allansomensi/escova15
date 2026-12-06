@@ -1,6 +1,7 @@
 //! Seat plaques, turn rings and timers, the score plaque and the action button.
 
 use escova_art::Icon;
+use escova_core::ranking::League;
 use macroquad::prelude::*;
 
 use super::*;
@@ -10,6 +11,8 @@ use crate::ui::widgets::{self, Btn, BtnStyle};
 
 const TAU: f32 = std::f32::consts::TAU;
 const TOP: f32 = -std::f32::consts::FRAC_PI_2;
+/// Height of the league emblem beside a ranked player's rating.
+const LEAGUE_BADGE: f32 = 24.0;
 
 /// Timer color as the turn runs out: brass, then amber, then wine.
 fn timer_color(f: f32) -> Color {
@@ -92,7 +95,7 @@ impl Table {
         let second = if bot_tag {
             c.g.measure_o(tr("bot"), &TextOpts::caps(11.0, TEXT_FAINT).track(0.16)) + 24.0
         } else if let Some(r) = rating {
-            c.g.measure(&widgets::fmt_num(r as i64), 13.0, Style::Black) + 13.0 * 1.4 + 6.0
+            c.g.measure(&widgets::fmt_num(r as i64), 13.0, Style::Black) + 13.0 * 1.4 + 6.0 + LEAGUE_BADGE + 4.0
         } else {
             0.0
         };
@@ -125,7 +128,15 @@ impl Table {
             c.art.draw_fit(&mut c.g, Art::Icon(Icon::Robot), ix, line2, 14.0, TEXT_FAINT);
             c.g.text(s, if leftward { dx } else { dx + 18.0 }, line2, if leftward { o.right() } else { o.left() });
         } else if let Some(r) = rating {
-            widgets::rating(c, dx, line2, r, 13.0, leftward);
+            // the league's emblem, then the rating
+            let tier = League::of(r).tier.index() as u8;
+            if leftward {
+                let rw = widgets::rating(c, dx, line2, r, 13.0, true);
+                c.art.draw(&mut c.g, Art::League(tier), dx - rw - 4.0 - LEAGUE_BADGE * 0.5, line2, LEAGUE_BADGE, WHITE);
+            } else {
+                c.art.draw(&mut c.g, Art::League(tier), dx + LEAGUE_BADGE * 0.5, line2, LEAGUE_BADGE, WHITE);
+                widgets::rating(c, dx + LEAGUE_BADGE + 4.0, line2, r, 13.0, false);
+            }
         }
 
         // portrait, with a warm light when it is this seat's turn

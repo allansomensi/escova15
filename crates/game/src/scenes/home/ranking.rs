@@ -87,9 +87,17 @@ impl RankingPage {
                 c.g.text(tr("top_league"), cx, r.y + 312.0, TextOpts::body(16.0, TEXT_DIM).style(Style::Italic).center());
             }
         }
-        // the seven leagues and their rewards
+        // the seven leagues and their rewards: the whole strip opens the league road
         let ly = r.y + 374.0;
         widgets::section(c, r.x + 24.0, ly - 22.0, tr("leagues"), r.w - 48.0);
+        let strip = Rect::new(r.x + 12.0, ly - 8.0, r.w - 24.0, 160.0);
+        let resp = c.ui.interact(hid("rank-leagues"), strip, true);
+        c.g.rrect(strip.x, strip.y, strip.w, strip.h, 10.0, hexa(0xf3dfa2, 0.03 + resp.hover_t * 0.05));
+        c.g.stroke(strip.x, strip.y, strip.w, strip.h, 10.0, 1.0, alpha(BRASS, 0.12 + resp.hover_t * 0.4));
+        if resp.clicked {
+            c.ui.sound(crate::ui::UiSound::Tap);
+            c.push(Overlay::leagues());
+        }
         let n = escova_art::LEAGUE_COUNT as usize;
         let cell = (r.w - 32.0) / n as f32;
         let best = c.save.best_tier().map(|t| t as usize);
@@ -115,7 +123,11 @@ impl RankingPage {
                 c.g.text(&compact(reward), x, ly + 108.0, TextOpts::body(12.0, if paid { TEXT_FAINT } else { BRASS }).style(Style::Black).center());
             }
         }
-        c.g.text(tr("league_rewards_hint"), cx, ly + 138.0, TextOpts::body(15.0, TEXT_FAINT).style(Style::Italic).center());
+        let more = tr("see_all_leagues");
+        let o = TextOpts::caps(13.0, alpha(BRASS_HI, 0.75 + resp.hover_t * 0.25));
+        let mw = c.g.measure_o(more, &o);
+        c.g.text(more, cx - 10.0, ly + 132.0, o);
+        c.art.draw_fit(&mut c.g, Art::Icon(Icon::ArrowRight), cx + mw * 0.5 + 4.0 + resp.hover_t * 4.0, ly + 132.0, 14.0, BRASS_HI);
         // the player's online record
         let rows = [
             (Icon::Crown, tr("stat_best_rating"), widgets::fmt_num(c.save.online.best_trophies.max(rating) as i64)),

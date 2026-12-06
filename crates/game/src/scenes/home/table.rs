@@ -154,8 +154,15 @@ impl TablePage {
         let look = c.save.look();
         widgets::avatar(c, chip.x + 33.0, cy, 62.0, &look, false);
         let name = c.save.profile.name.clone();
-        let fs = c.g.fit(&name, 21.0, Style::Bold, 170.0);
+        let ranked = c.save.online.registered || c.save.online.best_trophies > 0;
+        let fs = c.g.fit(&name, 21.0, Style::Bold, if ranked { 190.0 } else { 230.0 });
         c.g.text(&name, chip.x + 74.0, cy - 12.0, TextOpts::body(fs, TEXT).style(Style::Bold).left());
+        if ranked {
+            // the league's emblem after the name
+            let nw = c.g.measure(&name, fs, Style::Bold);
+            let tier = League::of(c.save.online.trophies).tier.index() as u8;
+            c.art.draw(&mut c.g, Art::League(tier), chip.x + 74.0 + nw + 18.0, cy - 12.0, 28.0, WHITE);
+        }
         let (have, need) = c.save.xp_progress();
         let max = c.save.level >= data::MAX_LEVEL;
         let shown = c.ui.counter(hid("home-xp"), have as f32);

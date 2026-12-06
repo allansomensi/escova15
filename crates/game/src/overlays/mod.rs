@@ -1,5 +1,6 @@
 //! Dialogs and full-screen layers drawn above any scene.
 
+mod leagues;
 mod online;
 mod play;
 mod profile;
@@ -18,6 +19,7 @@ use crate::progress::Reward;
 use crate::ui::anim::*;
 use crate::ui::widgets::{self, Btn};
 
+pub use leagues::LeagueRoad;
 pub use online::{connection_status, OnlineMenu, RoomView, Search};
 pub use play::{level_name, PracticeSetup, StageInfo, VenueUnlock};
 pub use profile::{equipped, ItemView, ProfileView};
@@ -36,6 +38,7 @@ pub enum Overlay {
     Stage(Box<StageInfo>),
     Venue(Box<VenueUnlock>),
     Info(Box<InfoView>),
+    Leagues(Box<LeagueRoad>),
 }
 
 impl Overlay {
@@ -50,6 +53,9 @@ impl Overlay {
     }
     pub fn info(title: &str, text: &str) -> Overlay {
         Overlay::Info(Box::new(InfoView { title: title.to_string(), text: text.to_string(), t: 0.0, scroll: crate::ui::Scroll::new() }))
+    }
+    pub fn leagues() -> Overlay {
+        Overlay::Leagues(Box::new(LeagueRoad::new()))
     }
     pub fn confirm(title: &str, text: &str, action: Action) -> Overlay {
         Overlay::Confirm(Box::new(Confirm { title: title.to_string(), text: text.to_string(), action, t: 0.0 }))
@@ -70,6 +76,7 @@ impl Overlay {
             Overlay::Stage(o) => o.update(c),
             Overlay::Venue(o) => o.update(c),
             Overlay::Info(o) => o.update(c),
+            Overlay::Leagues(o) => o.update(c),
         }
     }
 

@@ -343,6 +343,11 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     // online
     ("leagues", "Leagues", "Ligas", "Ligas"),
     ("league_rewards_hint", "Coins are paid the first time you reach each league", "As moedas são pagas na primeira vez que você chega a cada liga", "Las monedas se pagan la primera vez que llegas a cada liga"),
+    ("league_road_sub", "Climb from Clubs to the Settebello: every league pays once and unlocks its prizes", "Suba de Paus até o Sete Belo: cada liga paga uma vez e libera seus prêmios", "Sube de Bastos al Siete de Oros: cada liga paga una vez y desbloquea sus premios"),
+    ("league_floor_hint", "Once you reach a league, you never drop below its start (up to the King)", "Ao chegar a uma liga, você não cai mais abaixo do início dela (até o Rei)", "Al llegar a una liga, ya no bajas de su inicio (hasta el Rey)"),
+    ("league_start", "Where everyone starts", "Onde todos começam", "Donde todos empiezan"),
+    ("league_paid", "Received", "Recebido", "Recibido"),
+    ("see_all_leagues", "See all leagues", "Ver todas as ligas", "Ver todas las ligas"),
     ("league_reward", "{0} league reached: +{1} coins", "Liga {0} alcançada: +{1} moedas", "Liga {0} alcanzada: +{1} monedas"),
     ("to_next_step", "{0} rating to the next step", "Faltam {0} pontos para o próximo degrau", "Faltan {0} puntos para el siguiente escalón"),
     ("play_ranked", "Play ranked", "Jogar ranqueada", "Jugar clasificatoria"),

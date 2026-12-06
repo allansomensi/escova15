@@ -7,7 +7,7 @@ use escova_core::ranking::League;
 use escova_sound::Sfx;
 use macroquad::prelude::*;
 
-use super::{claim_feedback, draw_item};
+use super::{claim_feedback, draw_item, Overlay};
 use crate::app::{spinner, Ctx};
 use crate::assets::Art;
 use crate::data::{self, Item, Kind, Source, ACHIEVEMENTS};
@@ -184,6 +184,17 @@ impl ProfileView {
         let league = League::of(p.trophies);
         let tier = league.tier.index() as u8;
         let played = p.best_trophies > 0 || p.wins + p.losses > 0 || !mine;
+        if mine {
+            // my league opens the league road
+            let area = Rect::new(r.x + 24.0, ly - 60.0, r.w - 48.0, 120.0);
+            let resp = c.ui.interact(hid("profile-leagues"), area, true);
+            c.g.rrect(area.x, area.y, area.w, area.h, 12.0, hexa(0xf3dfa2, resp.hover_t * 0.06));
+            c.art.draw_fit(&mut c.g, Art::Icon(Icon::ArrowRight), area.x + area.w - 24.0, ly, 16.0, alpha(BRASS_HI, 0.35 + resp.hover_t * 0.65));
+            if resp.clicked {
+                c.ui.sound(crate::ui::UiSound::Tap);
+                c.push(Overlay::leagues());
+            }
+        }
         if played {
             c.art.draw(&mut c.g, Art::League(tier), r.x + 92.0, ly, 112.0, WHITE);
             c.g.text(&data::league_label(league), r.x + 160.0, ly - 18.0, TextOpts::title(24.0).left());

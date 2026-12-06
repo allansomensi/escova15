@@ -70,13 +70,16 @@ fn vs_player(c: &mut Ctx, s: &SeatInfo, cx: f32, cy: f32, size: f32) {
     let fs = c.g.fit(&s.name, 30.0, Style::Black, 340.0);
     c.g.text(&s.name, cx, cy + size * 0.64, TextOpts::label(fs).center());
     let y = cy + size * 0.64 + 40.0;
+    // flag, league emblem and rating in one centred line
     let rw = c.g.measure(&widgets::fmt_num(s.trophies as i64), 22.0, Style::Black) + 22.0 * 1.4;
     let fw = if s.country.is_empty() { 0.0 } else { 46.0 };
-    let x0 = cx - (rw + fw) * 0.5;
+    let lw = 44.0;
+    let x0 = cx - (rw + fw + lw) * 0.5;
     if !s.country.is_empty() {
         widgets::flag(c, &s.country, x0 + 16.0, y, 20.0);
     }
-    widgets::rating(c, x0 + fw, y, s.trophies, 22.0, false);
+    c.art.draw(&mut c.g, Art::League(League::of(s.trophies).tier.index() as u8), x0 + fw + 18.0, y, 38.0, WHITE);
+    widgets::rating(c, x0 + fw + lw, y, s.trophies, 22.0, false);
 }
 
 /// The versus intro shown when a match is found. Returns true when finished.
@@ -135,9 +138,20 @@ impl OnlineMenu {
         let rating = c.save.online.trophies;
         let league = League::of(rating);
         let lx = r.x + 60.0;
+        let label = data::league_label(league);
+        let lw = c.g.measure(&label, 24.0, Style::Display).max(140.0);
+        let badge = Rect::new(r.x + 6.0, r.y - 4.0, 52.0 + 52.0 + lw + 50.0, 76.0);
+        let resp = widgets::pressable_begin(c, hid("online-leagues"), badge, true);
+        c.g.rrect(badge.x, badge.y, badge.w, badge.h, 12.0, hexa(0xf3dfa2, resp.hover_t * 0.06));
+        c.g.stroke(badge.x, badge.y, badge.w, badge.h, 12.0, 1.0, alpha(BRASS, resp.hover_t * 0.5));
         c.art.draw(&mut c.g, Art::League(league.tier.index() as u8), lx, r.y + 34.0, 76.0, WHITE);
-        c.g.text(&data::league_label(league), lx + 52.0, r.y + 20.0, TextOpts::title(24.0).left());
+        c.g.text(&label, lx + 52.0, r.y + 20.0, TextOpts::title(24.0).left());
         widgets::rating(c, lx + 52.0, r.y + 52.0, rating, 20.0, false);
+        c.art.draw_fit(&mut c.g, Art::Icon(Icon::ArrowRight), badge.x + badge.w - 22.0, r.y + 34.0, 16.0, alpha(BRASS_HI, 0.5 + resp.hover_t * 0.5));
+        widgets::pressable_end(c);
+        if resp.clicked {
+            c.push(Overlay::leagues());
+        }
         widgets::online_pill(c, r.x + r.w, r.y + 34.0, Align::Right);
         // the three ways to play
         let modes: [(&str, &str, Icon); 3] = [("ranked", "ranked_desc", Icon::Laurel), ("duo", "duo_desc", Icon::Users), ("private_room", "private_room_desc", Icon::Key)];
@@ -414,6 +428,9 @@ impl RoomView {
             match s {
                 Some(si) => {
                     widgets::avatar(c, tcx, tile.y + 88.0, 124.0, &si.look, true);
+                    if !si.bot {
+                        c.art.draw(&mut c.g, Art::League(League::of(si.trophies).tier.index() as u8), tile.x + tile.w - 30.0, tile.y + 32.0, 44.0, WHITE);
+                    }
                     let fs = c.g.fit(&si.name, 22.0, Style::Bold, tile.w - 20.0);
                     c.g.text(&si.name, tcx, tile.y + 176.0, TextOpts::body(fs, TEXT).style(Style::Bold).center());
                     if si.bot {
