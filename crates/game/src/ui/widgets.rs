@@ -599,7 +599,8 @@ pub fn text_tab(c: &mut Ctx, id: impl std::hash::Hash, r: Rect, label: &str, sel
 /// Player portrait: avatar image in a circle, the frame ring around it, optional level.
 pub fn avatar(c: &mut Ctx, cx: f32, cy: f32, size: f32, look: &Look, with_level: bool) {
     let r = size * 0.5;
-    let ir = r * 0.785;
+    // the avatar disc reaches under the frame ring (78% to 97% of the radius)
+    let ir = r * 0.94;
     c.g.circle(cx, cy + size * 0.03, r * 0.96, hexa(0x000000, 0.4));
     crate::data::draw_avatar(c, look.avatar, cx, cy, ir * 2.0);
     c.art.draw(&mut c.g, Art::Frame(look.frame % escova_art::FRAME_COUNT), cx, cy, size, WHITE);

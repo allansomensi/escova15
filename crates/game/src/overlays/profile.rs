@@ -12,7 +12,7 @@ use crate::app::{spinner, Ctx};
 use crate::assets::Art;
 use crate::data::{self, Item, Kind, Source, ACHIEVEMENTS};
 use crate::gfx::*;
-use crate::i18n::{tr, trf, up};
+use crate::i18n::{tr, trf, trn, up};
 use crate::ui::anim::*;
 use crate::ui::widgets::{self, Btn, BtnStyle};
 use crate::ui::{hid, Scroll, ToastKind};
@@ -180,7 +180,7 @@ impl ProfileView {
         }
         if p.since > 0 {
             let days = (c.now.saturating_sub(p.since) / 86400).max(1);
-            c.g.text(&trf("playing_for", &[&days]), cx, r.y + r.h - 28.0, TextOpts::body(17.0, TEXT_FAINT).style(Style::Italic).center());
+            c.g.text(&trn("playing_for", days, &[&days]), cx, r.y + r.h - 28.0, TextOpts::body(17.0, TEXT_FAINT).style(Style::Italic).center());
         }
     }
 
@@ -469,7 +469,7 @@ impl ItemView {
                     c.mark();
                 }
             if !afford {
-                c.g.text(&trf("need_coins", &[&widgets::fmt_num(price - c.save.coins)]), cx, by - 22.0, TextOpts::body(17.0, TEXT_FAINT).center());
+                c.g.text(&trn("need_coins", (price - c.save.coins) as u64, &[&widgets::fmt_num(price - c.save.coins)]), cx, by - 22.0, TextOpts::body(17.0, TEXT_FAINT).center());
             }
         } else {
             let src = it.source();

@@ -11,7 +11,7 @@ use crate::app::{spinner, Ctx};
 use crate::assets::Art;
 use crate::data;
 use crate::gfx::*;
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, trf, trn};
 use crate::overlays::{connection_status, Overlay, ProfileView, Search};
 use crate::ui::widgets::{self, Btn};
 use crate::ui::{hid, Scroll};
@@ -148,7 +148,7 @@ impl RankingPage {
             }
         }
         if c.online.players_online > 0 {
-            let s = trf("players_online", &[&c.online.players_online]);
+            let s = trn("players_online", c.online.players_online as u64, &[&c.online.players_online]);
             let tw = c.g.measure(&s, 17.0, Style::Regular);
             c.g.circle(r.x + r.w - tw - 16.0, r.y + 22.0, 4.5, GOOD);
             c.g.text(&s, r.x + r.w, r.y + 22.0, TextOpts::body(17.0, TEXT_DIM).style(Style::Regular).right());

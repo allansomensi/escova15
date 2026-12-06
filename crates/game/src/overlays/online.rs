@@ -12,7 +12,7 @@ use crate::app::{spinner, Ctx};
 use crate::assets::Art;
 use crate::data;
 use crate::gfx::*;
-use crate::i18n::{tr, trf, up};
+use crate::i18n::{tr, trf, trn, up};
 use crate::online::{error_text, MatchMsg, Status};
 use crate::scenes::Go;
 use crate::ui::anim::*;
@@ -69,7 +69,7 @@ fn players_online(c: &mut Ctx, cx: f32, cy: f32) {
     if c.online.players_online == 0 {
         return;
     }
-    let s = trf("players_online", &[&c.online.players_online]);
+    let s = trn("players_online", c.online.players_online as u64, &[&c.online.players_online]);
     let w = c.g.measure(&s, 18.0, Style::Regular);
     c.g.circle(cx - w * 0.5 - 14.0, cy, 4.5, GOOD);
     c.g.text(&s, cx + 4.0, cy, TextOpts::body(18.0, TEXT_DIM).style(Style::Regular).center());

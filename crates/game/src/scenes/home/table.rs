@@ -11,7 +11,7 @@ use crate::app::Ctx;
 use crate::assets::Art;
 use crate::data::{self, Item, JOURNEY, TABLES};
 use crate::gfx::*;
-use crate::i18n::{tr, trf, up};
+use crate::i18n::{tr, trf, trn, up};
 use crate::overlays::{Action, Overlay, OnlineMenu, PracticeSetup, ProfileView, StageInfo};
 use crate::progress::secs_to_reset;
 use crate::ui::anim::*;
@@ -264,7 +264,7 @@ impl TablePage {
             Card::Quick => tr("quick_match_sub").to_string(),
             Card::Online => {
                 if c.online.players_online > 0 {
-                    trf("players_online", &[&c.online.players_online])
+                    trn("players_online", c.online.players_online as u64, &[&c.online.players_online])
                 } else {
                     tr("online_sub").to_string()
                 }

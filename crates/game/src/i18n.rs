@@ -101,6 +101,13 @@ pub fn trf(key: &'static str, args: &[&dyn std::fmt::Display]) -> String {
     s
 }
 
+/// Like [`trf`] for a count `n`: uses the `<key>_one` text when `n` is 1 and it exists.
+pub fn trn(key: &'static str, n: u64, args: &[&dyn std::fmt::Display]) -> String {
+    let one = format!("{key}_one");
+    let k = if n == 1 { table().get_key_value(one.as_str()).map(|(k, _)| *k) } else { None };
+    trf(k.unwrap_or(key), args)
+}
+
 /// Upper-cases for titles and buttons (handles accents).
 pub fn up(s: &str) -> String {
     s.to_uppercase()
@@ -136,7 +143,7 @@ mod tests {
                     stack.push(e);
                 } else if e.extension().is_some_and(|x| x == "rs") && !e.ends_with("strings.rs") {
                     let src = std::fs::read_to_string(&e).unwrap();
-                    for pat in ["tr(\"", "trf(\""] {
+                    for pat in ["tr(\"", "trf(\"", "trn(\""] {
                         let mut rest = src.as_str();
                         while let Some(i) = rest.find(pat) {
                             // skip identifiers ending in tr( such as "str("
