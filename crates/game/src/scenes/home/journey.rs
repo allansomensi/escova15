@@ -642,7 +642,7 @@ impl JourneyPage {
             c.g.circle(sx, sy, r + 4.0, Fill::v(lighten(ring, 0.1), darken(ring, 0.35)));
             c.g.circle(sx, sy, r, Fill::v(hex(0x2a221b), hex(0x14100c)));
             if unlocked {
-                let look = Look { avatar: st.avatar, frame: st.frame, card_back: 0, level: 0 };
+                let look = Look { avatar: data::stage_portrait(i), frame: st.frame, card_back: 0, level: 0 };
                 widgets::avatar(c, sx, sy, r * 2.0 - 4.0, &look, false);
             } else {
                 c.g.text(&(i % STAGES_PER_VENUE + 1).to_string(), sx, sy - 2.0, TextOpts::label(r * 0.7).color(alpha(TEXT_DIM, 0.6)));

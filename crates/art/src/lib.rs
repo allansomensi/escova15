@@ -27,6 +27,7 @@ pub mod journey;
 pub mod kit;
 pub mod leagues;
 pub mod logo;
+pub mod portraits;
 pub mod venues;
 
 #[cfg(test)]
@@ -261,6 +262,12 @@ pub fn frame(id: u16) -> String {
 // ───────────────────────── avatars (avatars.rs) ─────────────────────────
 
 pub const AVATAR_COUNT: u16 = 16;
+
+/// Portrait `id` of a Journey character (0..40 the opponents in order, 40..50 the guests),
+/// on the same canvas as [`avatar`].
+pub fn portrait(id: u16) -> String {
+    portraits::svg(id)
+}
 
 /// Player avatar `id`: one object from the card room on an enamel field. 0 Broom, 1 Fan of
 /// Cards, 2 Settebello, 3 Gold Coin, 4 Cup, 5 Sword, 6 Club, 7 Crown, 8 Knight, 9 Plumed Cap,

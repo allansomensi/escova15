@@ -105,19 +105,19 @@ pub fn build(c: &mut Ctx, go: Go) -> Scene {
             let mut levels = vec![st.level];
             if st.players == 4 {
                 let partner = if st.guest.is_empty() { BOT_NAMES[(i * 7) % BOT_NAMES.len()] } else { st.guest };
-                let partner_av = if st.guest.is_empty() { (st.avatar + 5) % crate::data::AVATAR_COUNT } else { st.guest_avatar };
+                let partner_av = if st.guest.is_empty() { (st.avatar + 5) % crate::data::AVATAR_COUNT } else { crate::data::guest_portrait(i) };
                 let names: Vec<&str> = st.name.split(" & ").collect();
                 let (a, b) = if names.len() == 2 { (names[0].to_string(), names[1].to_string()) } else { (format!("{} I", st.name), format!("{} II", st.name)) };
-                seats.push(bot_seat(c, &a, st.avatar, st.frame, lvl));
+                seats.push(bot_seat(c, &a, crate::data::stage_portrait(i), st.frame, lvl));
                 seats.push(bot_seat(c, partner, partner_av, 1, lvl));
                 seats.push(bot_seat(c, &b, (st.avatar + 1) % crate::data::AVATAR_COUNT, st.frame, lvl));
                 levels = vec![st.level, st.level, st.level.max(Level::Medium), st.level];
             } else {
-                seats.push(bot_seat(c, st.name, st.avatar, st.frame, lvl));
+                seats.push(bot_seat(c, st.name, crate::data::stage_portrait(i), st.frame, lvl));
                 levels.push(st.level);
                 if st.players == 3 {
                     // the visitor plays on their own, a little weaker than the host
-                    seats.push(bot_seat(c, st.guest, st.guest_avatar, st.frame.saturating_sub(1), lvl));
+                    seats.push(bot_seat(c, st.guest, crate::data::guest_portrait(i), st.frame.saturating_sub(1), lvl));
                     levels.push(Level::ALL[st.level.index().saturating_sub(1)]);
                 }
             }

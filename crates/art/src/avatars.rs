@@ -38,7 +38,7 @@ pub const NAMES: [&str; 16] = [
 ];
 
 #[derive(Clone, Copy)]
-enum Tex {
+pub(crate) enum Tex {
     Sunray,
     Rosette,
     Engine,
@@ -157,7 +157,7 @@ fn lum(c: &str) -> f32 {
 }
 
 /// The enamel field: full disc, light behind the object, darker edge, quiet texture.
-fn field(d: &mut String, b: &mut String, e: &str, tex: Tex) {
+pub(crate) fn field(d: &mut String, b: &mut String, e: &str, tex: Tex) {
     let light = lum(e) > 0.5;
     let (hi, lo, ink) = if light {
         (mix(e, "#ffffff", 0.45), mix(e, "#4a3418", 0.5), mix(e, "#3a2810", 0.6))
@@ -212,7 +212,7 @@ fn field(d: &mut String, b: &mut String, e: &str, tex: Tex) {
 }
 
 /// Fine brass hairline inside the frame ring and a quiet dark edge on the disc.
-fn hairline(b: &mut String) {
+pub(crate) fn hairline(b: &mut String) {
     ring(b, 100.0, 100.0, 75.4, BRASS_LINE, 2.0, 0.75);
     ring(b, 100.0, 100.0, 75.4, BRASS, 0.9, 1.0);
     ring(b, 100.0, 100.0, 74.9, BRASS_HI, 0.35, 0.6);

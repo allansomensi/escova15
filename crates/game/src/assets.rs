@@ -264,6 +264,8 @@ pub enum Art {
     Cloud(u8, bool),
     Frame(u16),
     Avatar(u16),
+    /// A Journey character's portrait.
+    Portrait(u16),
     Back(u16),
     Logo,
 }
@@ -285,6 +287,7 @@ impl Art {
             Art::Cloud(i, soft) => escova_art::journey::cloud(i, soft),
             Art::Frame(f) => escova_art::frame(f),
             Art::Avatar(a) => escova_art::avatar(a),
+            Art::Portrait(a) => escova_art::portrait(a),
             Art::Back(b) => escova_art::card_back(b),
             Art::Logo => escova_art::logo(),
         })
@@ -293,7 +296,7 @@ impl Art {
     /// Width / height of the art's viewBox.
     pub fn aspect(self) -> f32 {
         match self {
-            Art::Icon(_) | Art::Coin | Art::League(_) | Art::Venue(_) | Art::Frame(_) | Art::Avatar(_) => 1.0,
+            Art::Icon(_) | Art::Coin | Art::League(_) | Art::Venue(_) | Art::Frame(_) | Art::Avatar(_) | Art::Portrait(_) => 1.0,
             Art::Flag(_) => 1.5,
             Art::Region(_) => escova_art::journey::REGION_W / escova_art::journey::REGION_H,
             Art::Cloud(..) => escova_art::journey::CLOUD_W / escova_art::journey::CLOUD_H,

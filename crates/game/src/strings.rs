@@ -295,7 +295,7 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     ("quick_match", "Quick match", "Partida rápida", "Partida rápida"),
     ("quick_match_sub", "Against the computer", "Contra o computador", "Contra la máquina"),
     ("play_online", "Play online", "Jogar online", "Jugar en línea"),
-    ("online_sub", "Ranked, 2 vs 2 and friends", "Ranqueada, 2 x 2 e amigos", "Clasificatoria, 2 vs 2 y amigos"),
+    ("online_sub", "Ranked, 2 vs 2, 3 players, friends", "Ranqueada, 2 x 2, 3 jogadores, amigos", "Clasificatoria, 2 vs 2, 3 jugadores, amigos"),
     ("ranking", "Ranking", "Ranking", "Clasificación"),
     ("ranking_sub", "Leagues and leaderboards", "Ligas e classificação", "Ligas y clasificación"),
     ("daily_challenges", "Daily challenges", "Desafios diários", "Desafíos diarios"),

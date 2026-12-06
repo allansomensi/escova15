@@ -150,7 +150,7 @@ impl StageInfo {
         c.art.draw(&mut c.g, Art::Venue(venue), cx, card.y + card.h * 0.5, card.w * 0.86, alpha(WHITE, 0.08));
         let stage_label = trf("stage_n", &[&(self.i % STAGES_PER_VENUE + 1), &STAGES_PER_VENUE]);
         c.g.text(&stage_label, cx, card.y + 32.0, TextOpts::caps(14.0, TEXT_MUTED));
-        let look = Look { avatar: st.avatar, frame: st.frame, card_back: 0, level: (venue as u16 * 3 + 2).min(60) };
+        let look = Look { avatar: data::stage_portrait(self.i), frame: st.frame, card_back: 0, level: (venue as u16 * 3 + 2).min(60) };
         widgets::avatar(c, cx, card.y + 150.0, 170.0, &look, true);
         let fs = c.g.fit(st.name, 32.0, Style::Display, card.w - 30.0);
         c.g.text(st.name, cx, card.y + 266.0, TextOpts::body(fs, TEXT_DARK).style(Style::Display).center());
@@ -158,7 +158,7 @@ impl StageInfo {
         pips(&mut c.g, cx, card.y + 330.0, st.level.index() + 1, 4);
         if !st.guest.is_empty() {
             let gy = card.y + card.h - 92.0;
-            let look = Look { avatar: st.guest_avatar, frame: 1, card_back: 0, level: 0 };
+            let look = Look { avatar: data::guest_portrait(self.i), frame: 1, card_back: 0, level: 0 };
             widgets::avatar(c, card.x + 50.0, gy, 58.0, &look, false);
             let lines = c.g.wrap(tr(st.guest_line), 15.0, Style::Italic, card.w - 106.0);
             let top = gy - (lines.len() as f32 - 1.0) * 9.5;

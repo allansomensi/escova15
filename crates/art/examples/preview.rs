@@ -134,6 +134,10 @@ fn main() {
         let clouds = (0..escova_art::journey::CLOUDS).flat_map(|i| [(format!("cloud {i}"), escova_art::journey::cloud(i, false)), (format!("soft {i}"), escova_art::journey::cloud(i, true))]).collect();
         sheet("journey_clouds", clouds, &out, 320, &opt, escova_art::journey::CLOUD_H / escova_art::journey::CLOUD_W);
     }
+    if all || group == "portraits" {
+        let items = (0..escova_art::portraits::PORTRAIT_COUNT).map(|i| (format!("{i}"), escova_art::portrait(i))).collect();
+        sheet("portraits", items, &out, 200, &opt, 1.0);
+    }
     if all || group == "journey" {
         journey(&out, &opt);
     }
