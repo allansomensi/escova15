@@ -77,9 +77,10 @@ impl PracticeSetup {
         let oy = r.y + 300.0;
         let col = (r.w - 2.0 * 28.0) / 3.0;
         widgets::section(c, r.x, oy, tr("players"), col);
-        let pl = [tr("mode_1v1"), tr("mode_2v2")];
-        if let Some(i) = widgets::segmented(c, "pr-players", Rect::new(r.x, oy + 22.0, col, 52.0), &pl, if p.players == 4 { 1 } else { 0 }) {
-            c.save.practice.players = if i == 1 { 4 } else { 2 };
+        let pl = [tr("mode_1v1"), tr("mode_1v1v1"), tr("mode_2v2")];
+        let pi = (p.players as usize).clamp(2, 4) - 2;
+        if let Some(i) = widgets::segmented(c, "pr-players", Rect::new(r.x, oy + 22.0, col, 52.0), &pl, pi) {
+            c.save.practice.players = [2, 3, 4][i];
             c.mark();
         }
         let x2 = r.x + col + 28.0;
@@ -154,7 +155,7 @@ impl StageInfo {
         c.g.text(st.name, cx, card.y + 266.0, TextOpts::body(fs, TEXT_DARK).style(Style::Display).center());
         c.g.text(level_name(st.level), cx, card.y + 302.0, TextOpts::body(19.0, BRASS_LO).style(Style::Italic).center());
         pips(&mut c.g, cx, card.y + 330.0, st.level.index() + 1, 4);
-        let line = format!("{}  ·  {} {}", if st.players == 4 { tr("mode_2v2") } else { tr("mode_1v1") }, st.target, tr("points"));
+        let line = format!("{}  ·  {} {}", crate::data::players_label(st.players), st.target, tr("points"));
         c.g.text(&line, cx, card.y + card.h - 40.0, TextOpts::body(18.0, TEXT_MUTED).center());
         // objectives
         let ox = r.x + 330.0;

@@ -353,6 +353,15 @@ pub fn league_name(tier: u8) -> String {
     tr(["league_0", "league_1", "league_2", "league_3", "league_4", "league_5", "league_6"][tier.min(6) as usize]).to_string()
 }
 
+/// "1 vs 1", "1 vs 1 vs 1" or "2 vs 2".
+pub fn players_label(players: usize) -> &'static str {
+    crate::i18n::tr(match players {
+        3 => "mode_1v1v1",
+        4 => "mode_2v2",
+        _ => "mode_1v1",
+    })
+}
+
 pub fn league_label(l: escova_core::ranking::League) -> String {
     let t = l.tier.index() as u8;
     if l.division > 0 {

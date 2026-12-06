@@ -90,12 +90,13 @@ fn draw_vs(c: &mut Ctx, t: f32, me: usize, seats: &[SeatInfo]) -> bool {
     c.g.backdrop(hex(0x2a2019), hex(0x0d0a08), hexa(0xffffff, 0.05));
     c.g.pop();
     let n = seats.len();
-    let my_team = me % 2;
+    let side = |i: usize| escova_core::rules::side_of(i, n);
+    let my_team = side(me);
     let mut ours: Vec<&SeatInfo> = vec![&seats[me]];
-    ours.extend((0..n).filter(|&i| i != me && i % 2 == my_team).map(|i| &seats[i]));
-    let theirs: Vec<&SeatInfo> = (0..n).filter(|&i| i % 2 != my_team).map(|i| &seats[i]).collect();
+    ours.extend((0..n).filter(|&i| i != me && side(i) == my_team).map(|i| &seats[i]));
+    let theirs: Vec<&SeatInfo> = (0..n).filter(|&i| side(i) != my_team).map(|i| &seats[i]).collect();
     let slide = out_cubic((t - 0.1) / 0.6);
-    let size = if n == 4 { 160.0 } else { 220.0 };
+    let size = if n >= 3 { 160.0 } else { 220.0 };
     c.g.push_alpha(slide.clamp(0.0, 1.0));
     for (i, s) in ours.iter().enumerate() {
         let cy = if ours.len() == 1 { h * 0.44 } else { h * 0.25 + i as f32 * h * 0.4 };
@@ -132,7 +133,7 @@ impl OnlineMenu {
     pub fn update(&mut self, c: &mut Ctx) -> bool {
         self.t += c.g.dt;
         show_errors(c);
-        let (r, close) = widgets::modal(c, "online", 1060.0, 640.0, tr("play_online"), self.t);
+        let (r, close) = widgets::modal(c, "online", 1280.0, 640.0, tr("play_online"), self.t);
         widgets::modal_begin(c, self.t);
         // my standing
         let rating = c.save.online.trophies;
@@ -154,9 +155,9 @@ impl OnlineMenu {
         }
         widgets::online_pill(c, r.x + r.w, r.y + 34.0, Align::Right);
         // the three ways to play
-        let modes: [(&str, &str, Icon); 3] = [("ranked", "ranked_desc", Icon::Laurel), ("duo", "duo_desc", Icon::Users), ("private_room", "private_room_desc", Icon::Key)];
-        let gap = 22.0;
-        let cw = (r.w - gap * 2.0) / 3.0;
+        let modes: [(&str, &str, Icon); 4] = [("ranked", "ranked_desc", Icon::Laurel), ("duo", "duo_desc", Icon::Users), ("trio", "trio_desc", Icon::Handshake), ("private_room", "private_room_desc", Icon::Key)];
+        let gap = 20.0;
+        let cw = (r.w - gap * 3.0) / 4.0;
         let mut pick = None;
         for (i, (name, desc, icon)) in modes.iter().enumerate() {
             let card = Rect::new(r.x + i as f32 * (cw + gap), r.y + 96.0, cw, r.h - 110.0);
@@ -173,7 +174,7 @@ impl OnlineMenu {
             for (k, l) in lines.iter().enumerate() {
                 c.g.text(l, cx, card.y + 246.0 + k as f32 * 25.0, TextOpts::body(18.0, TEXT_DIM).style(Style::Regular).center());
             }
-            let label = if i == 2 { tr("open_room") } else { tr("find_match") };
+            let label = if i == 3 { tr("open_room") } else { tr("find_match") };
             let br = Rect::new(card.x + 26.0, card.y + card.h - 80.0, card.w - 52.0, 58.0);
             widgets::draw_button_body(&mut c.g, br, if i == 0 { BtnStyle::Brass } else { BtnStyle::Dark }, resp.press_t, resp.hover_t);
             let tc = if i == 0 { BtnStyle::Brass.text_color() } else { TEXT };
@@ -190,8 +191,8 @@ impl OnlineMenu {
                 c.push(Overlay::Search(Box::new(s)));
                 false
             }
-            Some(1) => {
-                let s = Search::new(c, QueueMode::Duo);
+            Some(i @ (1 | 2)) => {
+                let s = Search::new(c, if i == 1 { QueueMode::Duo } else { QueueMode::Trio });
                 c.push(Overlay::Search(Box::new(s)));
                 false
             }
@@ -237,7 +238,11 @@ impl Search {
             self.found = Some((0.0, me, seats));
             return true;
         }
-        let title = if self.mode == QueueMode::Ranked { tr("ranked") } else { tr("duo") };
+        let title = match self.mode {
+            QueueMode::Ranked => tr("ranked"),
+            QueueMode::Duo => tr("duo"),
+            QueueMode::Trio => tr("trio"),
+        };
         let (r, close) = widgets::modal(c, "search", 820.0, 560.0, title, self.t);
         widgets::modal_begin(c, self.t);
         let cx = r.x + r.w * 0.5;
@@ -356,9 +361,10 @@ impl RoomView {
         let ix = a.x + 28.0;
         let iw = a.w - 56.0;
         widgets::section(c, ix, a.y + 92.0, tr("players"), iw);
-        let pl = [tr("mode_1v1"), tr("mode_2v2")];
-        if let Some(i) = widgets::segmented(c, "room-players", Rect::new(ix, a.y + 112.0, iw, 50.0), &pl, if self.players == 4 { 1 } else { 0 }) {
-            self.players = if i == 1 { 4 } else { 2 };
+        let pl = [tr("mode_1v1"), tr("mode_1v1v1"), tr("mode_2v2")];
+        let pi = (self.players as usize).clamp(2, 4) - 2;
+        if let Some(i) = widgets::segmented(c, "room-players", Rect::new(ix, a.y + 112.0, iw, 50.0), &pl, pi) {
+            self.players = [2, 3, 4][i];
         }
         widgets::section(c, ix, a.y + 192.0, tr("points_to_win"), iw);
         let tl: Vec<String> = TARGETS.iter().map(|t| t.to_string()).collect();
@@ -411,18 +417,22 @@ impl RoomView {
             c.toast(tr("copied"), ToastKind::Good);
         }
         let cfg = room.cfg;
-        let line = format!("{}  ·  {} {}  ·  {}", if cfg.players == 4 { tr("mode_2v2") } else { tr("mode_1v1") }, cfg.target, tr("points"), if cfg.sevens { tr("sevens_on") } else { tr("sevens_off") });
+        let line = format!("{}  ·  {} {}  ·  {}", crate::data::players_label(cfg.players), cfg.target, tr("points"), if cfg.sevens { tr("sevens_on") } else { tr("sevens_off") });
         c.g.text(&line, cx, r.y + 136.0, TextOpts::body(19.0, TEXT_DIM).center());
         // seats, two teams facing each other
         let n = room.seats.len();
         let sw = 210.0;
         for (i, s) in room.seats.iter().enumerate() {
-            let team = i % 2;
-            let k = i / 2;
-            let per = n / 2;
-            let x = if team == 0 { cx - 60.0 - sw * (per - k) as f32 } else { cx + 60.0 + sw * k as f32 };
+            let team = escova_core::rules::side_of(i, n);
+            let x = if n == 3 {
+                cx - sw * 1.5 + sw * i as f32
+            } else {
+                let k = i / 2;
+                let per = n / 2;
+                if team == 0 { cx - 60.0 - sw * (per - k) as f32 } else { cx + 60.0 + sw * k as f32 }
+            };
             let tile = Rect::new(x + 8.0, r.y + 170.0, sw - 16.0, 250.0);
-            let accent = if team == 0 { TEAM_US } else { TEAM_THEM };
+            let accent = if team == escova_core::rules::side_of(room.you, n) { TEAM_US } else { TEAM_THEM };
             widgets::tile(&mut c.g, tile, accent, 0.0);
             let tcx = tile.x + tile.w * 0.5;
             match s {

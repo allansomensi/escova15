@@ -105,6 +105,7 @@ impl Debug {
                 "journey" => Go::Journey(it.next().and_then(|n| n.parse().ok()).unwrap_or(0)),
                 "practice" => Go::Practice(Level::Medium, MatchConfig::default()),
                 "team" => Go::Practice(Level::Medium, MatchConfig { players: 4, ..MatchConfig::default() }),
+                "trio" => Go::Practice(Level::Medium, MatchConfig { players: 3, ..MatchConfig::default() }),
                 _ => Go::Home,
             }
         });
