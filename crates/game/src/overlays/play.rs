@@ -137,7 +137,8 @@ impl StageInfo {
         let st = &JOURNEY[self.i];
         let venue = (self.i / STAGES_PER_VENUE) as u8;
         let title = data::venue_name(venue);
-        let (r, close) = widgets::modal(c, "stage", 900.0, 620.0, &title, self.t);
+        let tall = if st.guest.is_empty() { 0.0 } else { 80.0 };
+        let (r, close) = widgets::modal(c, "stage", 900.0, 620.0 + tall, &title, self.t);
         widgets::modal_begin(c, self.t);
         let unlocked = self.i <= c.save.journey.next_stage();
         let stars = c.save.journey.stars[self.i];
@@ -155,6 +156,16 @@ impl StageInfo {
         c.g.text(st.name, cx, card.y + 266.0, TextOpts::body(fs, TEXT_DARK).style(Style::Display).center());
         c.g.text(level_name(st.level), cx, card.y + 302.0, TextOpts::body(19.0, BRASS_LO).style(Style::Italic).center());
         pips(&mut c.g, cx, card.y + 330.0, st.level.index() + 1, 4);
+        if !st.guest.is_empty() {
+            let gy = card.y + card.h - 92.0;
+            let look = Look { avatar: st.guest_avatar, frame: 1, card_back: 0, level: 0 };
+            widgets::avatar(c, card.x + 50.0, gy, 58.0, &look, false);
+            let lines = c.g.wrap(tr(st.guest_line), 15.0, Style::Italic, card.w - 106.0);
+            let top = gy - (lines.len() as f32 - 1.0) * 9.5;
+            for (k, l) in lines.iter().enumerate() {
+                c.g.text(l, card.x + 88.0, top + k as f32 * 19.0, TextOpts::body(15.0, TEXT_MUTED).style(Style::Italic).left());
+            }
+        }
         let line = format!("{}  ·  {} {}", crate::data::players_label(st.players), st.target, tr("points"));
         c.g.text(&line, cx, card.y + card.h - 40.0, TextOpts::body(18.0, TEXT_MUTED).center());
         // objectives

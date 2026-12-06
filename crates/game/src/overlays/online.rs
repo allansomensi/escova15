@@ -133,7 +133,7 @@ impl OnlineMenu {
     pub fn update(&mut self, c: &mut Ctx) -> bool {
         self.t += c.g.dt;
         show_errors(c);
-        let (r, close) = widgets::modal(c, "online", 1280.0, 640.0, tr("play_online"), self.t);
+        let (r, close) = widgets::modal(c, "online", 1280.0, 690.0, tr("play_online"), self.t);
         widgets::modal_begin(c, self.t);
         // my standing
         let rating = c.save.online.trophies;

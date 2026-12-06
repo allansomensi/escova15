@@ -408,11 +408,23 @@ pub struct Stage {
     pub margin: u32,
     /// Coins for the first win.
     pub coins: i64,
+    /// A visitor at the table (empty: none): the local player's partner in 2 vs 2, or a
+    /// third player on their own.
+    pub guest: &'static str,
+    pub guest_avatar: u16,
+    /// String key of the line that introduces the guest.
+    pub guest_line: &'static str,
+}
+
+impl Stage {
+    const fn with_guest(self, guest: &'static str, guest_avatar: u16, guest_line: &'static str) -> Stage {
+        Stage { guest, guest_avatar, guest_line, ..self }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
 const fn st(name: &'static str, avatar: u16, frame: u16, level: Level, target: u32, players: usize, escovas: u32, margin: u32, coins: i64) -> Stage {
-    Stage { name, avatar, frame, level, target, players, escovas, margin, coins }
+    Stage { name, avatar, frame, level, target, players, escovas, margin, coins, guest: "", guest_avatar: 0, guest_line: "" }
 }
 
 use Level::{Easy as E, Hard as H, Master as M, Medium as Md};
@@ -421,51 +433,51 @@ pub const JOURNEY: [Stage; 40] = [
     // 0 Corner Café
     st("Nico", 0, 0, E, 11, 2, 1, 3, 60),
     st("Lola", 3, 0, E, 11, 2, 1, 4, 70),
-    st("Beppe", 6, 1, E, 11, 2, 1, 5, 80),
+    st("Beppe", 6, 1, E, 11, 3, 1, 4, 80).with_guest("Hans", 4, "guest_hans"),
     st("Tonico", 2, 1, Md, 11, 2, 2, 5, 150),
     // 1 Harbor Tavern
     st("Marina", 12, 1, E, 16, 2, 1, 4, 90),
     st("Salvatore", 7, 1, Md, 16, 2, 1, 5, 100),
-    st("Rui & Pipo", 10, 1, Md, 16, 4, 2, 5, 110),
+    st("Rui & Pipo", 10, 1, Md, 16, 4, 2, 5, 110).with_guest("Tom", 7, "guest_tom"),
     st("Captain Rosa", 5, 2, Md, 16, 2, 2, 6, 200),
     // 2 Vineyard Terrace
     st("Chiara", 4, 1, Md, 16, 2, 2, 5, 110),
     st("Enzo", 9, 2, Md, 16, 2, 2, 6, 120),
-    st("Gemma", 13, 2, Md, 16, 2, 2, 6, 130),
+    st("Gemma", 13, 2, Md, 16, 3, 2, 5, 130).with_guest("Odile", 15, "guest_odile"),
     st("Don Bacco", 8, 3, H, 16, 2, 2, 7, 240),
     // 3 Carnival Hall
     st("Arlecchino", 1, 2, Md, 21, 2, 2, 6, 130),
     st("Colombina", 15, 2, H, 21, 2, 2, 7, 140),
-    st("Pierrot & Lia", 11, 3, H, 21, 4, 2, 7, 150),
+    st("Pierrot & Lia", 11, 3, H, 21, 4, 2, 7, 150).with_guest("Bauta", 14, "guest_bauta"),
     st("Signor Domino", 14, 3, H, 21, 2, 3, 8, 280),
     // 4 Grand Hotel
     st("Isadora", 3, 3, H, 21, 2, 2, 7, 150),
-    st("Duarte", 1, 3, H, 21, 2, 2, 8, 160),
+    st("Duarte", 1, 3, H, 21, 3, 2, 6, 160).with_guest("Ada", 12, "guest_ada"),
     st("Concierge Lino", 6, 3, H, 21, 2, 3, 8, 170),
     st("Count Alfonso", 2, 4, H, 21, 2, 3, 9, 320),
     // 5 Riviera Club
     st("Zahra", 12, 3, H, 21, 2, 2, 8, 170),
     st("Omar", 4, 4, H, 21, 2, 3, 8, 180),
-    st("Sol & Mar", 13, 4, H, 21, 4, 3, 9, 190),
+    st("Sol & Mar", 13, 4, H, 21, 4, 3, 9, 190).with_guest("Leo", 5, "guest_leo"),
     st("Karim", 5, 5, M, 21, 2, 3, 9, 360),
     // 6 Mountain Lodge
     st("Freya", 15, 4, H, 21, 2, 3, 8, 190),
-    st("Yuki", 9, 4, M, 21, 2, 3, 9, 200),
+    st("Yuki", 9, 4, M, 21, 3, 3, 7, 200).with_guest("Anouk", 0, "guest_anouk"),
     st("Bjorn", 7, 5, M, 21, 2, 3, 9, 210),
     st("Madame Elsa", 8, 5, M, 21, 2, 3, 10, 400),
     // 7 Night Express
     st("Ash", 14, 5, M, 21, 2, 3, 9, 210),
     st("Rex", 10, 5, M, 21, 2, 3, 10, 220),
-    st("The Night Owls", 0, 6, M, 21, 4, 3, 10, 230),
+    st("The Night Owls", 0, 6, M, 21, 4, 3, 10, 230).with_guest("Pim", 6, "guest_pim"),
     st("Lord Ember", 11, 6, M, 21, 2, 4, 10, 440),
     // 8 Opera House
     st("Luna", 3, 6, M, 31, 2, 3, 10, 230),
-    st("Orion", 1, 6, M, 31, 2, 4, 11, 240),
+    st("Orion", 1, 6, M, 31, 3, 4, 8, 240).with_guest("Vale", 10, "guest_vale"),
     st("Stella", 6, 7, M, 31, 2, 4, 11, 250),
     st("Maestro Astor", 5, 7, M, 31, 2, 4, 12, 480),
     // 9 Hall of Masters
     st("Golden Hand", 12, 7, M, 31, 2, 4, 11, 260),
-    st("The Twins", 9, 8, M, 31, 4, 4, 12, 270),
+    st("The Twins", 9, 8, M, 31, 4, 4, 12, 270).with_guest("Aldo", 3, "guest_aldo"),
     st("Grand Master", 8, 8, M, 31, 2, 5, 12, 280),
     st("The Legend", 2, 9, M, 31, 2, 5, 14, 800),
 ];
