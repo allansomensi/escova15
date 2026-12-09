@@ -2896,20 +2896,202 @@ fn railway(c: &mut Canvas, name: &str, pts: &[(f32, f32)], bed: f32) {
     }
 }
 
-/// Night over the Serra do Mar: the deep valley with its river under the moon, forests,
-/// coffee rows on the hills, mountains, and the lights of a town.
+/// Moonlight on the folds of the land: each swell lit along its crest, dark behind it.
+fn night_swells(c: &mut Canvas) {
+    let lit = c.linb("nsw", (0.0, 0.0), (0.0, 1.0), &[(0.0, "#44587a", 0.34), (0.5, "#2c3a50", 0.14), (1.0, "#2c3a50", 0.0)]);
+    let mut crests = String::new();
+    for (x, y, w, h) in [(930.0, 330.0, 250.0, 36.0), (1500.0, 940.0, 380.0, 44.0), (1800.0, 1100.0, 260.0, 34.0), (190.0, 742.0, 300.0, 30.0), (780.0, 170.0, 220.0, 30.0), (1010.0, 880.0, 230.0, 30.0)] {
+        let top = nf!("M{} {}Q{} {} {} {}Q{} {} {} {}", x - w, y, x - w * 0.5, y - h, x, y - h, x + w * 0.5, y - h, x + w, y);
+        c.add(&with(line(&top, "#05080f", 9.0), r#"opacity=".16" transform="translate(0 -6)""#));
+        c.add(&shape(&format!("{top}{}", nf!("L{} {}L{} {}Z", x + w, y + h * 1.4, x - w, y + h * 1.4)), &lit));
+        crests += &top;
+    }
+    c.add(&with(line(&crests, "#8aa0c0", 1.4), r#"opacity=".22""#));
+}
+
+/// A granite dome of the Serra: bare rock silvered by the moon on its eastern face, dark
+/// runnels down it, scrub on its ledges and forest climbing its feet.
+fn morro(c: &mut Canvas, rng: &mut Rng, i: usize, (cx, base): (f32, f32), (w, h): (f32, f32), flip: bool) -> String {
+    const PROFILES: [&[(f32, f32)]; 3] = [
+        &[(0.0, 0.0), (0.05, 0.45), (0.14, 0.8), (0.3, 0.97), (0.45, 1.0), (0.6, 0.9), (0.72, 0.66), (0.8, 0.5), (0.9, 0.4), (0.97, 0.2), (1.0, 0.0)],
+        &[(0.0, 0.0), (0.08, 0.3), (0.2, 0.42), (0.3, 0.7), (0.4, 0.95), (0.52, 1.0), (0.66, 0.88), (0.78, 0.6), (0.9, 0.3), (1.0, 0.0)],
+        &[(0.0, 0.0), (0.1, 0.5), (0.25, 0.82), (0.45, 1.0), (0.6, 0.96), (0.8, 0.7), (0.92, 0.36), (1.0, 0.0)],
+    ];
+    let mut prof: Vec<(f32, f32)> = PROFILES[i % 3].iter().map(|&(u, v)| if flip { (1.0 - u, v) } else { (u, v) }).collect();
+    if flip {
+        prof.reverse();
+    }
+    let l0 = cx - w / 2.0;
+    let pts: Vec<(f32, f32)> = prof.iter().map(|&(u, v)| (l0 + w * u, base - h * v)).collect();
+    let hv = |u: f32| {
+        let k = prof.iter().position(|p| p.0 >= u).unwrap_or(prof.len() - 1).max(1);
+        let (a, b) = (prof[k - 1], prof[k]);
+        a.1 + (b.1 - a.1) * ((u - a.0) / (b.0 - a.0).max(1e-4)).clamp(0.0, 1.0)
+    };
+    let top = (1..pts.len() - 1).max_by(|&a, &b| prof[a].1.total_cmp(&prof[b].1)).unwrap();
+    let mut d = nf!("M{} {}", pts[0].0, pts[0].1);
+    let mut rim = String::new();
+    let mut at = pts[0];
+    for k in 1..pts.len() - 1 {
+        let end = if k == pts.len() - 2 { pts[k + 1] } else { ((pts[k].0 + pts[k + 1].0) / 2.0, (pts[k].1 + pts[k + 1].1) / 2.0) };
+        let seg = nf!("Q{} {} {} {}", pts[k].0, pts[k].1, end.0, end.1);
+        if k >= top {
+            if rim.is_empty() {
+                rim = nf!("M{} {}", at.0, at.1);
+            }
+            rim += &seg;
+        }
+        d += &seg;
+        at = end;
+    }
+    d.push('Z');
+    let haze = c.glow("#9ab0d0");
+    let rock = c.lin(&format!("mr7{i}"), (l0, 0.0), (l0 + w, 0.0), &[(0.0, "#121a2a", 1.0), (0.45, "#26324c", 1.0), (0.8, "#52668a", 1.0), (1.0, "#6e82a6", 1.0)]);
+    let foot = c.lin(&format!("mf7{i}"), (0.0, base - h * 0.7), (0.0, base), &[(0.0, "#0a1018", 0.0), (1.0, "#0a1018", 0.8)]);
+    let mut s = with(ellipse(cx, base - h * 0.2, w * 0.8, 44.0, &haze), r#"opacity=".2""#);
+    s += &shape(&d, &rock);
+    // runnels the rain has drawn down the rock, and the sheen beside them
+    let mut runs = String::new();
+    for k in 0..7 {
+        let u = 0.14 + 0.72 * (k as f32 + rng.range(0.1, 0.9)) / 7.0;
+        let (x, v) = (l0 + w * u, hv(u));
+        runs += &nf!("M{} {}q{} {} {} {}", x, base - h * v * 0.94, (x - cx) * 0.08, h * v * 0.3, (x - cx) * 0.2, h * v * rng.range(0.5, 0.7));
+    }
+    s += &with(line(&runs, "#0a101c", 4.0), r#"opacity=".24""#);
+    s += &with(line(&runs, "#9aacc8", 1.2), r#"opacity=".2" transform="translate(3.4 0)""#);
+    // scrub holding on to the ledges
+    let mut scrub = String::new();
+    for _ in 0..8 {
+        let u = rng.range(0.16, 0.84);
+        let v = hv(u) * rng.range(0.3, 0.66);
+        let r = rng.range(7.0, 16.0);
+        scrub += &blob(rng, l0 + w * u, base - h * v, r, 0.45, 7, 0.3);
+    }
+    s += &with(shape(&scrub, "#16262c"), r#"opacity=".5""#);
+    s += &shape(&d, &foot);
+    s += &with(line(&rim, "#c8d6ec", 2.2), r#"opacity=".55""#);
+    // forest climbing the lower slopes in two ranks, each with a ragged moonlit edge
+    for (rank, col) in [(1.0f32, "#0c181c"), (0.58, "#081214")] {
+        let mut skirt = nf!("M{} {}", l0 - 12.0, base + 4.0);
+        let n = (w / 20.0) as usize;
+        for k in 0..=n {
+            let u = k as f32 / n as f32;
+            let x = l0 - 12.0 + (w + 24.0) * u;
+            let top = base - h * rank * rng.range(0.16, 0.32) * (1.0 - (2.0 * u - 1.0).powi(4)).max(0.12);
+            skirt += &nf!("L{} {}a{} {} 0 0 1 {} 0", x - 9.0, top, 10.0, 8.0, 20.0);
+        }
+        skirt += &nf!("L{} {}Z", l0 + w + 12.0, base + 4.0);
+        s += &shape(&skirt, col);
+        s += &with(line(&skirt, "#3a5660", 1.5), r#"opacity=".5" transform="translate(-1 -1)""#);
+    }
+    s
+}
+
+/// A row of the village: low colonial houses wall to wall under one line of clay tiles,
+/// each with its own colour of door and shutters, some of the windows still lit.
+fn casario(c: &mut Canvas, rng: &mut Rng, x0: f32, x1: f32, y: f32) -> String {
+    const WALLS: [&str; 5] = ["#8088a0", "#8a8068", "#866a74", "#64748e", "#7c8690"];
+    const TRIMS: [&str; 5] = ["#24405e", "#5a2626", "#234a3a", "#6a5424", "#3a3050"];
+    let warm = c.glow("#ffc46a");
+    let shade = c.linb("hsh", (0.0, 0.0), (0.0, 1.0), &[(0.0, "#d0e0f8", 0.14), (0.55, "#000000", 0.0), (1.0, "#000000", 0.3)]);
+    let mut s = ground_shadow((x0 + x1) / 2.0 + 8.0, y + 3.0, (x1 - x0) * 0.54, 8.0, 0.35);
+    let (mut frames, mut panes, mut lower) = (String::new(), String::new(), String::new());
+    let mut glows = String::new();
+    let mut x = x0;
+    let mut k = (rng.next() * 5.0) as usize;
+    while x < x1 - 30.0 {
+        let mut w = rng.range(46.0, 72.0);
+        if x + w > x1 - 30.0 {
+            w = x1 - x;
+        }
+        let h = rng.range(34.0, 44.0);
+        let top = y - h;
+        let (wall, trim) = (WALLS[k % 5], TRIMS[(k * 3 + 1) % 5]);
+        let roof = mix("#5c3a30", "#1a1c2a", rng.range(0.1, 0.34));
+        let rd = 17.0;
+        s += &shape(&poly(&[(x - 2.0, top + 1.0), (x + w + 2.0, top + 1.0), (x + w - 3.0, top - rd), (x + 3.0, top - rd)]), &roof);
+        s += &with(band(&nf!("M{} {}h{}", x + 2.0, top - rd / 2.0, w - 4.0), "#000000", rd - 2.0), r#"stroke-dasharray="1 4" opacity=".28""#);
+        s += &line(&nf!("M{} {}h{}", x + 3.0, top - rd, w - 6.0), &mix(&roof, "#c8d4e8", 0.3), 1.2);
+        s += &rect(x, top, w, h, wall);
+        s += &rect(x, top, w, h, &shade);
+        s += &rect(x - 2.0, top, w + 4.0, 2.6, &mix(&roof, "#000000", 0.35));
+        s += &rect(x, y - 7.0, w, 7.0, &mix(wall, trim, 0.55));
+        s += &with(line(&nf!("M{} {}v{}", x, top, h), "#0a0e16", 1.0), r#"opacity=".5""#);
+        let n = ((w - 8.0) / 15.0) as usize;
+        let door = (rng.next() * n as f32) as usize;
+        let mut lit = 0;
+        for j in 0..n {
+            let ox = x + w * (j as f32 + 0.5) / n as f32;
+            if j == door {
+                frames += &nf!("M{} {}V{}a{} {} 0 0 1 {} 0V{}Z", ox - 6.0, y, y - 22.0, 6.0, 6.0, 12.0, y);
+                s += &shape(&nf!("M{} {}V{}a{} {} 0 0 1 {} 0V{}Z", ox - 4.5, y, y - 21.5, 4.5, 4.5, 9.0, y), trim);
+            } else {
+                let (wy, wh) = (y - 28.0, 16.0);
+                frames += &nf!("M{} {}h11v{}h-11Z", ox - 5.5, wy - 1.5, wh + 3.0);
+                if rng.next() < 0.5 {
+                    panes += &nf!("M{} {}h8v{}h-8Z", ox - 4.0, wy, wh);
+                    lower += &nf!("M{} {}h8v{}h-8Z", ox - 4.0, wy + wh * 0.45, wh * 0.55);
+                    super::note_window(y, [ox - 4.0, wy, ox + 4.0, wy + wh], true, 5);
+                    lit += 1;
+                } else {
+                    s += &rect(ox - 4.0, wy, 8.0, wh, trim);
+                    s += &line(&nf!("M{} {}v{}", ox, wy, wh), &mix(trim, "#000000", 0.4), 0.8);
+                    super::note_window(y, [ox - 4.0, wy, ox + 4.0, wy + wh], false, 9);
+                }
+            }
+        }
+        if lit > 0 {
+            glows += &with(ellipse(x + w / 2.0, y - 20.0, w * 0.6, 34.0, &warm), &format!(r#"opacity="{}""#, f(0.3 + 0.14 * lit as f32)));
+        }
+        x += w;
+        k += 1 + (rng.next() * 2.0) as usize;
+    }
+    s += &with(shape(&frames, "#c9c6c0"), r#"fill-rule="nonzero""#);
+    s += &shape(&panes, "#eeb256");
+    s += &shape(&lower, "#ffe3a0");
+    s + &glows
+}
+
+/// A hill of coffee: the rows planted along the contours, arch over arch down the slope.
+/// `first` is how far below the crest the first row runs.
+fn coffee_hill(c: &mut Canvas, i: usize, (cx, y0): (f32, f32), w: f32, rows: usize, first: f32) {
+    let hg = c.lin(&format!("cf7{i}"), (0.0, y0), (0.0, REGION_H), &[(0.0, "#26384e", 1.0), (0.5, "#1c2a3e", 1.0), (1.0, "#172234", 1.0)]);
+    let dome = nf!("M{} {}C{} {} {} {} {} {}C{} {} {} {} {} {}Z", cx - w, REGION_H, cx - w, y0 + 110.0, cx - w * 0.5, y0, cx, y0, cx + w * 0.5, y0, cx + w, y0 + 110.0, cx + w, REGION_H);
+    c.add(&with(shape(&dome, "#05080f"), r#"opacity=".4" transform="translate(0 -10)""#));
+    c.add(&shape(&dome, &hg));
+    c.add(&with(line(&nf!("M{} {}C{} {} {} {} {} {}", cx, y0, cx + w * 0.5, y0, cx + w, y0 + 110.0, cx + w, REGION_H), "#7a94b6", 1.8), r#"opacity=".4""#));
+    let mut d = String::new();
+    for k in 0..rows {
+        let q = (k as f32 + 1.0) / (rows as f32 + 1.0);
+        let ya = y0 + first + k as f32 * 24.0;
+        let depth = (ya - y0) / 110.0;
+        let hw = w * (0.3 + 0.7 * depth.min(1.0).powf(0.55)) - 26.0;
+        let drop = 8.0 + 22.0 * q;
+        d += &nf!("M{} {}Q{} {} {} {}", cx - hw, ya + drop, cx, ya - drop, cx + hw, ya + drop);
+    }
+    c.add(&with(line(&d, "#080e14", 12.0), r#"stroke-dasharray="0 13" opacity=".9""#));
+    c.add(&with(line(&d, "#1e3436", 10.0), r#"stroke-dasharray="0 13" transform="translate(0 -2)""#));
+    c.add(&with(line(&d, "#5a7a84", 4.0), r#"stroke-dasharray="0 13" opacity=".7" transform="translate(2 -5)""#));
+}
+
+/// Night over the Serra do Mar: the deep valley with its river under the moon, the granite
+/// domes, a village asleep under them, coffee on the hills and the lights of a town.
 fn valley(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
     let land = c.lin("land7", (0.0, 0.0), (0.0, REGION_H), &[(0.0, "#1e2a3a", 1.0), (0.5, "#1c283a", 1.0), (1.0, "#182234", 1.0)]);
     c.add(&rect(0.0, 0.0, REGION_W, REGION_H, &land));
     let tex = c.dabs("land7t", 220.0, 220, &["#2e4050", "#101824", "#26384a"], 9.0, 2.6, 7);
     c.add(&with(rect(0.0, 0.0, REGION_W, REGION_H, &tex), r#"opacity=".6""#));
-    // the valley floor, deep below the viaduct
-    let floor = "M0 1060C300 1040 520 1000 640 980C800 1050 1000 1100 1200 1140C1350 1180 1500 1220 1920 1180V1600H0Z";
+    night_swells(c);
+    // the valley floor, deep below the viaduct: the rim catches the moon, the slope falls dark
+    let rim = "M0 1060C300 1040 520 1000 640 980C800 1050 1000 1100 1200 1140C1350 1180 1500 1220 1920 1180";
     let vf = c.lin("vf", (0.0, 980.0), (0.0, 1600.0), &[(0.0, "#0e1622", 1.0), (0.4, "#142030", 1.0), (1.0, "#182638", 1.0)]);
-    c.add(&shape(floor, &vf));
+    c.add(&shape(&format!("{rim}V1600H0Z"), &vf));
+    c.add(&with(band(rim, "#04070c", 34.0), r#"opacity=".45" transform="translate(0 17)""#));
+    c.add(&with(line(rim, "#7a92b4", 1.8), r#"opacity=".4""#));
     // the river: from the right, under the viaduct, out at the bottom; the moon in it
     let river = "M1920 1236C1700 1250 1500 1300 1340 1290C1150 1280 980 1220 820 1200C660 1180 560 1230 600 1330C640 1430 760 1480 740 1600L860 1600C880 1470 760 1410 730 1330C700 1270 760 1240 830 1246C990 1262 1160 1330 1350 1336C1520 1342 1720 1290 1920 1290Z";
     let water = c.lin("rv", (0.0, 1180.0), (0.0, 1600.0), &[(0.0, "#2a4060", 1.0), (1.0, "#1c2c48", 1.0)]);
+    c.add(&with(shape(river, "#070b12"), r#"transform="translate(0 -6)""#));
     c.add(&shape(river, &water));
     note_water_by(in_river);
     c.add(&with(line(river, "#8aa4c8", 1.6), r#"opacity=".35""#));
@@ -2926,75 +3108,70 @@ fn valley(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
     let moon = c.radb("moon7", 0.5, 0.5, &[(0.0, "#e8f0fa", 0.7), (0.3, "#b8cce4", 0.3), (1.0, "#b8cce4", 0.0)]);
     c.add(&ellipse(1600.0, 1290.0, 150.0, 34.0, &moon));
     c.add(&ellipse(760.0, 1330.0, 50.0, 70.0, &moon));
-    // the granite domes of the Serra in the upper left, lit by the moon from the east,
-    // their feet wrapped in forest; mist lies between them
-    let haze = c.glow("#9ab0d0");
-    for (i, (cx, base, w, h)) in [(170.0, 470.0, 330.0, 330.0), (450.0, 400.0, 230.0, 250.0), (-20.0, 610.0, 260.0, 250.0), (300.0, 640.0, 250.0, 210.0), (560.0, 600.0, 120.0, 120.0)].into_iter().enumerate() {
-        let rock = c.lin(&format!("dm7{i}"), (cx - w / 2.0, 0.0), (cx + w / 2.0, 0.0), &[(0.0, "#141c2c", 1.0), (0.45, "#2a3650", 1.0), (0.8, "#5a6c8c", 1.0), (1.0, "#7a8cac", 1.0)]);
-        let (l0, r0) = (cx - w / 2.0, cx + w / 2.0);
-        let lean = w * [0.06, -0.08, 0.1, -0.04, 0.0][i];
-        let d = nf!("M{} {}C{} {} {} {} {} {}C{} {} {} {} {} {}Z", l0, base, l0 + w * 0.06, base - h * 0.8, cx - w * 0.26 + lean, base - h, cx + w * 0.02 + lean, base - h, cx + w * 0.3 + lean, base - h, r0 - w * 0.04, base - h * 0.55, r0, base);
-        let mut s = with(ellipse(cx, base - h * 0.2, w * 0.75, 40.0, &haze), r#"opacity=".2""#);
-        s += &shape(&d, &rock);
-        // exfoliation sheets: broad soft bands following the curve of the rock
-        let mut sheets = String::new();
-        for k in 1..5 {
-            let u = k as f32 / 5.0;
-            let x = l0 + w * u;
-            sheets += &nf!("M{} {}Q{} {} {} {}", x, base - h * 0.95 * (1.0 - (2.0 * u - 1.0).powi(2)).sqrt(), x + (x - cx) * 0.25, base - h * 0.4, x + (x - cx) * 0.4, base - h * 0.15);
-        }
-        s += &with(line(&sheets, "#0e1422", 5.0), r#"opacity=".22""#);
-        s += &with(line(&sheets, "#9aacc8", 1.4), r#"opacity=".22" transform="translate(4 0)""#);
-        let crest = nf!("M{} {}C{} {} {} {} {} {}", cx + w * 0.02 + lean, base - h, cx + w * 0.3 + lean, base - h, r0 - w * 0.04, base - h * 0.55, r0, base - 4.0);
-        s += &with(line(&crest, "#c8d6ec", 2.4), r#"opacity=".6""#);
-        // forest climbing the lower slopes, with a ragged moonlit upper edge
-        let mut skirt = nf!("M{} {}", l0 - 10.0, base + 4.0);
-        let n = 12;
-        for k in 0..=n {
-            let u = k as f32 / n as f32;
-            let x = l0 - 10.0 + (w + 20.0) * u;
-            let top = base - h * rng.range(0.16, 0.34) * (1.0 - (2.0 * u - 1.0).powi(4)).max(0.1);
-            skirt += &nf!("L{} {}a{} {} 0 0 1 {} 0", x - 8.0, top, 9.0, 7.0, 18.0);
-        }
-        skirt += &nf!("L{} {}Z", r0 + 10.0, base + 4.0);
-        s += &shape(&skirt, "#0a1416");
-        s += &with(line(&skirt, "#3a5660", 1.6), r#"opacity=".55" transform="translate(-1 -1)""#);
-        l.put(base, s);
+    // mist lying along the water
+    let mist = c.radb("mist7", 0.5, 0.5, &[(0.0, "#a8bcd8", 0.2), (0.6, "#a8bcd8", 0.08), (1.0, "#a8bcd8", 0.0)]);
+    for (x, y, rx, ry) in [(1010.0, 1236.0, 330.0, 44.0), (1480.0, 1300.0, 320.0, 40.0), (690.0, 1400.0, 170.0, 80.0), (1230.0, 1190.0, 260.0, 30.0), (420.0, 1120.0, 300.0, 34.0)] {
+        c.add(&ellipse(x, y, rx, ry, &mist));
     }
-    // coffee rows following the contours of the low hills: rows of round dark bushes
-    for (i, (x0, y0, x1, n)) in [(1380.0, 1300.0, 1920.0, 10), (0.0, 1380.0, 540.0, 8)].into_iter().enumerate() {
-        let hill = nf!("M{} {}C{} {} {} {} {} {}V{}H{}Z", x0, y0 + 50.0, x0 + (x1 - x0) * 0.3, y0 - 10.0, x0 + (x1 - x0) * 0.6, y0 + 70.0, x1, y0 + 20.0, REGION_H, x0);
-        let hg = c.lin(&format!("cf7{i}"), (0.0, y0), (0.0, REGION_H), &[(0.0, "#24344a", 1.0), (1.0, "#1a283a", 1.0)]);
-        c.add(&shape(&hill, &hg));
-        let mut rows = String::new();
-        for k in 0..n {
-            let y = y0 + 70.0 + k as f32 * 26.0;
-            rows += &nf!("M{} {}C{} {} {} {} {} {}", x0 + 10.0, y, x0 + (x1 - x0) * 0.3, y - 50.0, x0 + (x1 - x0) * 0.6, y + 30.0, x1, y - 20.0);
-        }
-        c.add(&with(line(&rows, "#080e14", 12.0), r#"stroke-dasharray="0 13" opacity=".9""#));
-        c.add(&with(line(&rows, "#1e3436", 10.0), r#"stroke-dasharray="0 13" transform="translate(0 -2)""#));
-        c.add(&with(line(&rows, "#5a7a84", 4.0), r#"stroke-dasharray="0 13" opacity=".7" transform="translate(2 -5)""#));
+    // coffee on the low hills, and the fazenda above its drying yard
+    coffee_hill(c, 0, (250.0, 1396.0), 330.0, 8, 34.0);
+    coffee_hill(c, 1, (1680.0, 1318.0), 400.0, 10, 92.0);
+    let palms = [royal_palm_stamp(c, 0), royal_palm_stamp(c, 1)];
+    c.add(&with(shape(&poly(&[(1596.0, 1376.0), (1764.0, 1376.0), (1780.0, 1398.0), (1580.0, 1398.0)]), "#465268"), r##"stroke="#6a7890" stroke-width="1.4""##));
+    c.add(&with(band("M1590 1387H1770", "#2e3848", 12.0), r#"stroke-dasharray="26 4" opacity=".5""#));
+    let farm = house(c, rng, 1680.0, 1370.0, 150.0, 40.0, 30.0, &Tone { wall: "#8a92a8", roof: "#5a3a34", shutter: "#24405e" }, 0.7);
+    l.put(1370.0, farm);
+    l.put(1374.0, tree(&palms[0], 1576.0, 1374.0, 0.9, false, 30.0));
+    l.put(1376.0, tree(&palms[1], 1786.0, 1376.0, 0.94, true, 30.0));
+    // the granite domes of the Serra in the upper left, lit by the moon from the east
+    for (i, (cx, base, w, h, flip)) in [(230.0, 440.0, 430.0, 310.0, false), (410.0, 512.0, 190.0, 220.0, true), (40.0, 600.0, 330.0, 250.0, false), (290.0, 668.0, 290.0, 180.0, true)].into_iter().enumerate() {
+        let m = morro(c, rng, i, (cx, base), (w, h), flip);
+        l.put(base, m);
     }
-    // the town on the hill (left) and the city beyond the station (top right)
+    // the village under the Serra: two streets of low houses, the chapel on its square
     let warm = c.glow("#ffc068");
-    let tones = [Tone { wall: "#6a6a78", roof: "#5a3a34", shutter: "#2a3440" }, Tone { wall: "#7a7064", roof: "#4e3430", shutter: "#2a3440" }, Tone { wall: "#5e6676", roof: "#563a30", shutter: "#2a3440" }];
-    for (i, (x, y)) in [(60.0, 780.0), (150.0, 820.0), (250.0, 790.0), (360.0, 840.0), (90.0, 900.0), (200.0, 930.0), (320.0, 950.0), (430.0, 920.0), (40.0, 1000.0), (140.0, 1020.0), (260.0, 1040.0)].into_iter().enumerate() {
-        let s = 0.8;
-        let h = house(c, rng, x, y, 52.0 * s, 40.0 * s, 24.0 * s, &tones[i % 3], 0.8);
-        l.put(y, h);
+    let streets = "M-20 850C100 842 220 842 290 850C320 854 350 866 372 876M-20 974C140 964 300 966 436 980M384 884C400 912 414 944 420 978";
+    c.add(&with(line(streets, "#0a0f18", 36.0), r#"opacity=".5""#));
+    c.add(&line(streets, "#2c3748", 26.0));
+    c.add(&with(ellipse(372.0, 878.0, 74.0, 28.0, "#0a0f18"), r#"opacity=".5""#));
+    c.add(&ellipse(372.0, 876.0, 70.0, 25.0, "#323e52"));
+    c.add(&with(ellipse(200.0, 900.0, 330.0, 150.0, &warm), r#"opacity=".2""#));
+    for (x0, x1, y) in [(34.0, 206.0, 768.0), (-14.0, 276.0, 828.0), (12.0, 384.0, 952.0)] {
+        let row = casario(c, rng, x0, x1, y);
+        l.put(y, row);
     }
-    c.add(&with(ellipse(240.0, 900.0, 300.0, 160.0, &warm), r#"opacity=".22""#));
-    l.put(870.0, chapel(c, 470.0, 870.0));
+    let lone = house(c, rng, 300.0, 778.0, 54.0, 36.0, 22.0, &Tone { wall: "#7a7064", roof: "#4e3430", shutter: "#2a3440" }, 0.6);
+    l.put(778.0, lone);
+    let ch = chapel(c, 0.0, 0.0);
+    l.put(850.0, place(372.0, 850.0, 0.0, 1.15, &ch));
+    for (x, y) in [(110.0, 868.0), (238.0, 868.0), (300.0, 896.0), (440.0, 892.0), (70.0, 992.0), (210.0, 990.0), (350.0, 994.0)] {
+        let pool = light_pool(c, x, y, 60.0, "#ffc070", 0.4);
+        c.add(&pool);
+        let lp = lamp_post(c, x, y, 46.0, "#1a1e28", "#ffc46a");
+        l.put(y, lp);
+    }
     distant_city(c, rng);
+    // the avenue of imperial palms that climbs from the station to the town
+    let avenue = "M1082 236C1078 320 1090 420 1150 520";
+    c.add(&with(line(avenue, "#0a0f18", 34.0), r#"opacity=".5""#));
+    c.add(&line(avenue, "#2e3a4c", 24.0));
+    c.add(&with(line(avenue, "#56647c", 1.2), r#"stroke-dasharray="10 12" opacity=".5""#));
+    for (i, (x, y)) in [(1036.0, 262.0), (1126.0, 266.0), (1046.0, 372.0), (1136.0, 376.0), (1082.0, 486.0)].into_iter().enumerate() {
+        l.put(y, tree(&palms[i % 2], x, y, 0.6 + 0.03 * i as f32, i % 2 == 0, 30.0));
+    }
+    for (x, y) in [(1100.0, 320.0), (1118.0, 436.0)] {
+        let pool = light_pool(c, x, y, 60.0, "#ffc070", 0.4);
+        c.add(&pool);
+        let lp = lamp_post(c, x, y, 46.0, "#1a1e28", "#ffc46a");
+        l.put(y, lp);
+    }
     // the forest of the Mata Atlântica: dense masses of crowns over a dark understorey,
     // royal palms rising out of them
     let crowns = [canopy_stamp(c, 0), canopy_stamp(c, 1), canopy_stamp(c, 2)];
-    let palms = [royal_palm_stamp(c, 0), royal_palm_stamp(c, 1)];
-    let busy = |x: f32, y: f32| (x > 820.0 && y > 160.0 && y < 850.0) || (x < 520.0 && y > 740.0 && y < 1080.0) || (x > 1360.0 && y > 1290.0 && y < 1560.0) || (x < 540.0 && y > 1360.0) || in_river(x, y + 10.0);
-    let groves = [(150.0, 700.0, 170.0), (640.0, 110.0, 150.0), (900.0, 60.0, 90.0), (300.0, 1200.0, 210.0), (1010.0, 1320.0, 160.0), (1650.0, 990.0, 230.0), (1860.0, 1170.0, 90.0), (1180.0, 930.0, 140.0), (1290.0, 1500.0, 100.0), (960.0, 900.0, 90.0), (500.0, 700.0, 70.0), (40.0, 1140.0, 90.0), (330.0, 450.0, 70.0), (90.0, 540.0, 60.0)];
+    let busy = |x: f32, y: f32| (x > 880.0 && y > 160.0 && y < 850.0) || (x < 520.0 && y > 740.0 && y < 1080.0) || (x > 1270.0 && y > 1300.0 && y < 1560.0) || (x < 560.0 && y > 1360.0) || in_river(x, y + 10.0);
+    let groves = [(150.0, 706.0, 150.0), (790.0, 330.0, 86.0), (300.0, 1200.0, 210.0), (1010.0, 1320.0, 160.0), (1650.0, 990.0, 230.0), (1860.0, 1170.0, 90.0), (1180.0, 930.0, 140.0), (1290.0, 1500.0, 100.0), (960.0, 900.0, 90.0), (480.0, 716.0, 60.0), (40.0, 1140.0, 90.0), (1430.0, 1140.0, 80.0), (760.0, 1100.0, 70.0)];
+    let mut under = String::new();
     for (gi, (gx, gy, gr)) in groves.into_iter().enumerate() {
-        let under = blob(rng, gx, gy - 26.0, gr * 0.95, 0.62, 14, 0.12);
-        c.add(&shape(&under, "#0a1214"));
         let k = (gr * gr / 900.0) as usize + 6;
         let mut placed: Vec<(f32, f32)> = Vec::new();
         for i in 0..k * 3 {
@@ -3007,14 +3184,18 @@ fn valley(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
             let s = depth(y) * rng.range(0.9, 1.25);
             let palm = (i + gi) % 9 == 0 && !(x > 800.0 && y < 1000.0);
             let (hw, hh) = if palm { (50.0 * s, 170.0 * s) } else { (36.0 * s, 60.0 * s) };
-            if busy(x, y) || !tr.clear(x - hw, y - hh, x + hw, y + 4.0, 4.0) || under_viaduct(tr, x, y) {
+            if busy(x, y) || in_seam(y) || !tr.clear(x - hw, y - hh, x + hw, y + 4.0, 4.0) || under_viaduct(tr, x, y) {
                 continue;
             }
             placed.push((x, y));
+            if !palm {
+                under += &blob(rng, x, y - 20.0 * s, 46.0 * s, 0.6, 8, 0.14);
+            }
             let id = if palm { &palms[i % 2] } else { &crowns[i % 3] };
             l.put(y, tree(id, x, y, s, i % 2 == 0, if palm { 30.0 } else { 0.0 }));
         }
     }
+    c.add(&shape(&under, "#0a1214"));
     for (i, (x, y)) in [(1500.0, 1200.0), (640.0, 1500.0), (1560.0, 1240.0)].into_iter().enumerate() {
         if tr.clear(x - 50.0, y - 170.0, x + 50.0, y, 6.0) && !under_viaduct(tr, x, y) {
             l.put(y, tree(&palms[i % 2], x, y, depth(y), i % 2 == 0, 30.0));
@@ -3139,17 +3320,40 @@ fn royal_palm_stamp(c: &mut Canvas, v: usize) -> String {
     })
 }
 
-/// A whitewashed chapel with a lit door and bell tower.
+/// The village chapel: a whitewashed front under a curved gable, one bell tower, the door
+/// and windows lit for the late mass.
 fn chapel(c: &mut Canvas, x: f32, y: f32) -> String {
     let warm = c.glow("#ffc068");
-    let mut s = ground_shadow(x + 10.0, y + 2.0, 50.0, 8.0, 0.4);
-    s += &rect(x - 34.0, y - 50.0, 68.0, 50.0, "#8a8c98");
-    s += &shape(&nf!("M{} {}L{} {}L{} {}Z", x - 38.0, y - 50.0, x, y - 74.0, x + 38.0, y - 50.0), "#9a9ca8");
-    s += &rect(x - 10.0, y - 96.0, 20.0, 46.0, "#9a9ca8");
-    s += &shape(&nf!("M{} {}L{} {}L{} {}Z", x - 13.0, y - 96.0, x, y - 116.0, x + 13.0, y - 96.0), "#4e3430");
-    s += &rect(x - 5.0, y - 88.0, 10.0, 12.0, "#ffd890");
-    s += &shape(&nf!("M{} {}v-20a8 8 0 0 1 16 0v20Z", x - 8.0, y), "#ffcf80");
-    s += &circle(x, y - 20.0, 50.0, &warm);
+    let (wall, trim) = ("#a4acc0", "#2e4868");
+    let mut s = ground_shadow(x + 14.0, y + 3.0, 62.0, 9.0, 0.4);
+    // the nave behind, under clay tiles
+    s += &shape(&poly(&[(x - 34.0, y - 56.0), (x + 30.0, y - 56.0), (x + 22.0, y - 80.0), (x - 26.0, y - 80.0)]), "#4a302c");
+    // the tower
+    s += &rect(x + 30.0, y - 98.0, 26.0, 98.0, &mix(wall, "#1a2234", 0.25));
+    s += &rect(x + 30.0, y - 98.0, 4.0, 98.0, &mix(wall, trim, 0.4));
+    s += &rect(x + 28.0, y - 100.0, 30.0, 4.0, &mix(wall, "#ffffff", 0.2));
+    s += &shape(&poly(&[(x + 27.0, y - 100.0), (x + 43.0, y - 128.0), (x + 59.0, y - 100.0)]), "#5a3a32");
+    s += &shape(&poly(&[(x + 43.0, y - 128.0), (x + 59.0, y - 100.0), (x + 45.0, y - 100.0)]), "#40282a");
+    s += &shape(&nf!("M{} {}v-12a4.5 4.5 0 0 1 9 0v12Z", x + 38.5, y - 74.0), "#ffd890");
+    s += &line(&nf!("M{} {}v-14M{} {}h8", x + 43.0, y - 128.0, x + 39.0, y - 137.0), "#c9a24a", 1.8);
+    // the front and its gable
+    s += &rect(x - 36.0, y - 58.0, 68.0, 58.0, wall);
+    s += &shape(&nf!("M{} {}Q{} {} {} {}Q{} {} {} {}Q{} {} {} {}Q{} {} {} {}Z", x - 38.0, y - 58.0, x - 30.0, y - 60.0, x - 26.0, y - 70.0, x - 14.0, y - 76.0, x - 2.0, y - 90.0, x + 10.0, y - 76.0, x + 22.0, y - 70.0, x + 26.0, y - 60.0, x + 34.0, y - 58.0), wall);
+    s += &line(&nf!("M{} {}h72", x - 38.0, y - 58.0), &mix(wall, trim, 0.5), 2.4);
+    s += &rect(x - 36.0, y - 58.0, 5.0, 58.0, &mix(wall, trim, 0.4));
+    s += &rect(x + 27.0, y - 58.0, 5.0, 58.0, &mix(wall, trim, 0.4));
+    s += &rect(x - 36.0, y - 6.0, 68.0, 6.0, &mix(wall, trim, 0.55));
+    s += &circle(x - 2.0, y - 70.0, 5.0, "#ffd890");
+    s += &with(circle(x - 2.0, y - 70.0, 5.0, "none"), &format!(r#"stroke="{trim}" stroke-width="1.6""#));
+    s += &line(&nf!("M{} {}v-12M{} {}h8", x - 2.0, y - 90.0, x - 6.0, y - 97.0), "#c9a24a", 1.8);
+    s += &shape(&nf!("M{} {}v-22a11 11 0 0 1 22 0v22Z", x - 13.0, y), trim);
+    s += &shape(&nf!("M{} {}v-21a8 8 0 0 1 16 0v21Z", x - 10.0, y), "#ffcf80");
+    for dx in [-25.0, 21.0] {
+        s += &shape(&nf!("M{} {}v-14a5.5 5.5 0 0 1 11 0v14Z", x + dx - 5.5, y - 28.0), trim);
+        s += &shape(&nf!("M{} {}v-13a3.5 3.5 0 0 1 7 0v13Z", x + dx - 3.5, y - 29.0), "#ffd890");
+    }
+    s += &rect(x - 18.0, y, 32.0, 3.0, "#6a7488");
+    s += &circle(x - 2.0, y - 22.0, 58.0, &warm);
     s
 }
 
