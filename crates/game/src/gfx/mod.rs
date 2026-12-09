@@ -201,12 +201,12 @@ impl Gfx {
             clips: vec![],
             shake: Vec2::ZERO,
         };
-        g.begin_frame();
+        g.begin_frame(0.0);
         g
     }
 
     /// Call at the start of every frame.
-    pub fn begin_frame(&mut self) {
+    pub fn begin_frame(&mut self, dt: f32) {
         let (sw, sh) = (screen_width(), screen_height());
         let mut s = sh / DESIGN_H;
         if sw / s < MIN_W {
@@ -216,7 +216,7 @@ impl Gfx {
         self.w = sw / self.s;
         self.h = sh / self.s;
         self.dpi = screen_dpi_scale();
-        self.dt = crate::debug::frame_time().min(0.1);
+        self.dt = dt;
         self.t += self.dt;
         self.stack.clear();
         self.fonts.begin_frame();

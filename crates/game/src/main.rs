@@ -18,6 +18,7 @@ mod i18n;
 mod net;
 mod online;
 mod overlays;
+mod pace;
 mod progress;
 mod save;
 mod scenes;
@@ -108,7 +109,7 @@ async fn main() {
         c.art.poll(6);
         c.audio.pump().await;
         c.g.shake = c.fx.shake_offset(c.g.t);
-        c.g.begin_frame();
+        c.g.begin_frame(dt);
         let s = c.g.s;
         c.ui.begin(s, dt);
 

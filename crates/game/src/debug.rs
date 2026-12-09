@@ -92,10 +92,14 @@ pub fn forgetful() -> bool {
     *ON.get_or_init(|| var("ESCOVA_SOPRO").is_some())
 }
 
-/// Seconds since the last frame: macroquad's, or a fixed step while taking screenshots.
+/// Seconds since the last frame (see [`crate::pace`]), or a fixed step while taking
+/// screenshots. Called once per frame.
 pub fn frame_time() -> f32 {
     static FIXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *FIXED.get_or_init(|| var("ESCOVA_SHOT").is_some()) { 0.05 } else { macroquad::prelude::get_frame_time() }
+    thread_local! {
+        static PACE: std::cell::RefCell<crate::pace::Pace> = Default::default();
+    }
+    if *FIXED.get_or_init(|| var("ESCOVA_SHOT").is_some()) { 0.05 } else { PACE.with(|p| p.borrow_mut().tick()) }
 }
 
 /// The seed `ESCOVA_SEED` fixes for local matches, if any.

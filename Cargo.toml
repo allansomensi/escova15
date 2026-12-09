@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/core", "crates/art", "crates/sound", "crates/server", "crates/game"]
+exclude = ["vendor"]
 default-members = ["crates/core", "crates/art", "crates/sound", "crates/server", "crates/game"]
 
 [workspace.package]
@@ -8,6 +9,10 @@ version = "0.1.4"
 edition = "2024"
 license = "Proprietary"
 repository = "https://github.com/allansomensi/escova15"
+
+# quad-snd with a Windows output that reopens itself (see vendor/quad-snd/README.md)
+[patch.crates-io]
+quad-snd = { path = "vendor/quad-snd" }
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

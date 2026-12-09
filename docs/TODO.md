@@ -2,11 +2,6 @@
 
 Planned work, in no particular order.
 
-## Rules
-
-## Bugs
-- **No sound and shaky visuals on some computers**: on some machines the game starts with no audio and with jittery, trembling graphics. On one affected computer the sound came back after closing and reopening the game, so the audio may fail only at startup (device not ready yet, or a race when opening the output).
-
 ## Economy and store
 - **Card decks in the shop**: buy whole new decks (the card faces, not only the backs), each with its own art style: traditional Italian/Spanish suits, vintage, minimalist, gold-plated and others, including the **pife deck** (the classic Brazilian French-suited deck, with hearts, diamonds, clubs and spades). Rarities and prices like the other items, a preview of every card before buying, and the chosen deck used in every match.
 
