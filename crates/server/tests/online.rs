@@ -395,11 +395,11 @@ async fn rooms_lobby_match_rematch_and_forfeit() {
         rc.cfg,
         MatchConfig {
             players: 2,
-            target: 99,
+            target: 3,
             sevens: true,
             hand_size: 3
         },
-        "the config is sanitized"
+        "the config is sanitized, and the target is the server's"
     );
     d.send(&ClientMsg::JoinRoom {
         code: rc.code.clone(),
@@ -1649,7 +1649,7 @@ async fn arena_event_scores_and_standings() {
     c.send(&ClientMsg::Queue { mode: QueueMode::Arena }).await;
     let (kind, mcfg, seat, seats) = c.match_start().await;
     assert_eq!(kind, MatchKind::Arena);
-    assert_eq!((mcfg.players, mcfg.target), (2, escova_core::protocol::ARENA_TARGET));
+    assert_eq!(mcfg.players, 2);
     assert!(seats[1 - seat].bot);
     let r = play_match(&mut c, seat, mcfg.target).await.result;
     let won = r.winner_team == team_of(seat);

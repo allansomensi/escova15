@@ -15,7 +15,7 @@ pub const CUP_SIZE: usize = 8;
 /// Rounds of a Cup: quarterfinal, semifinal, final.
 pub const CUP_ROUNDS: usize = 3;
 /// Points a Cup match is played to.
-pub const CUP_TARGET: u32 = 11;
+pub const CUP_TARGET: u32 = escova_core::engine::TARGET;
 /// Coins for winning each round of a Cup, per tier (the last one is the title).
 pub const CUP_COINS: [[i64; CUP_ROUNDS]; 4] = [[15, 25, 60], [25, 40, 100], [40, 65, 160], [60, 100, 260]];
 /// Extra experience for lifting each Cup.
@@ -23,9 +23,9 @@ pub const CUP_XP: [u32; 4] = [40, 60, 90, 140];
 
 /// Seconds of play an Arena lasts. The clock only runs during Arena matches, and the match
 /// in progress when it runs out is played to the end.
-pub const ARENA_SECONDS: f32 = 20.0 * 60.0;
-/// Points an Arena match is played to: short matches, so many fit in the window.
-pub const ARENA_TARGET: u32 = 6;
+pub const ARENA_SECONDS: f32 = 45.0 * 60.0;
+/// Points an Arena match is played to.
+pub const ARENA_TARGET: u32 = escova_core::engine::TARGET;
 /// Arena points for a win, by difficulty.
 pub const ARENA_WIN: [u32; 4] = [2, 3, 4, 6];
 /// Wins in a row from which every win earns one more point.

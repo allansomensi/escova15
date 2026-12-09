@@ -395,7 +395,8 @@ impl State {
         if self.activity.contains_key(token) {
             return self.fail(token, ErrorCode::Busy);
         }
-        let cfg = cfg.sanitized();
+        // one target for every match: the server's (15 points)
+        let cfg = MatchConfig { target: self.cfg.ranked_cfg.target, ..cfg.sanitized() };
         let code = self.new_room_code();
         let mut seats: Vec<Option<RoomSeat>> = (0..cfg.players).map(|_| None).collect();
         seats[0] = Some(self.room_human_seat(token));

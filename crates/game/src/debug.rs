@@ -443,12 +443,12 @@ fn demo(c: &mut Ctx) {
     s.stats.coins_earned = 21_400;
     s.stats.streak = 3;
     let rec = |value, days: u64, opponent: &str, target| Some(crate::save::Record { value, when: c.now.saturating_sub(days * 86400), mode: "practice".into(), opponent: opponent.into(), target });
-    s.records.escovas_match = rec(7, 12, "Don Bacco", 16);
-    s.records.escovas_round = rec(4, 3, "Lucía", 21);
-    s.records.high_score = rec(34, 20, "Maestro Astor", 31);
-    s.records.margin = rec(17, 8, "Nico", 21);
-    s.records.streak = rec(9, 5, "", 21);
-    for (t, secs) in [(11, 302), (21, 744)] {
+    s.records.escovas_match = rec(5, 12, "Don Bacco", 15);
+    s.records.escovas_round = rec(3, 3, "Lucía", 15);
+    s.records.high_score = rec(19, 20, "Maestro Astor", 15);
+    s.records.margin = rec(13, 8, "Nico", 15);
+    s.records.streak = rec(9, 5, "", 15);
+    for (t, secs) in [(15, 402)] {
         if let Some(r) = rec(secs, 2, "Enzo", t) {
             s.records.fastest.insert(t, r);
         }

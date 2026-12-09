@@ -317,15 +317,15 @@ impl ProfileView {
         c.g.pop();
     }
 
-    /// Personal bests: five record cards and the fastest win at each points target.
+    /// Personal bests: five record cards and the fastest win.
     fn my_records(&mut self, c: &mut Ctx, r: Rect) {
         use crate::progress::RecordKind;
         let rec = c.save.records.clone();
         let cards: [(Icon, RecordKind, Option<crate::save::Record>); 5] = [
-            (Icon::Broom, RecordKind::EscovasMatch, rec.escovas_match),
+            (Icon::Broom, RecordKind::EscovasMatch, rec.escovas_match.filter(|r| r.current())),
             (Icon::Sparkle, RecordKind::EscovasRound, rec.escovas_round),
-            (Icon::Target, RecordKind::HighScore, rec.high_score),
-            (Icon::Crown, RecordKind::Margin, rec.margin),
+            (Icon::Target, RecordKind::HighScore, rec.high_score.filter(|r| r.current())),
+            (Icon::Crown, RecordKind::Margin, rec.margin.filter(|r| r.current())),
             (Icon::Flame, RecordKind::Streak, rec.streak),
         ];
         let gap = 14.0;
@@ -346,26 +346,18 @@ impl ProfileView {
             record_card(c, cell, *icon, &kind.label(), value.as_deref(), &detail);
             c.g.pop();
         }
-        // the sixth slot: fastest wins, one column per points target
+        // the sixth slot: the fastest win (wins to other targets, from older versions, stay
+        // in the save but are not comparable)
         let i = cards.len();
         let x = r.x + (i % 2) as f32 * (cw + gap);
         let y = r.y + (i / 2) as f32 * (ch + 12.0);
         let k = out_cubic((self.t - i as f32 * 0.03) / 0.3).clamp(0.0, 1.0);
         c.g.push_alpha(k);
         let cell = Rect::new(x, y + (1.0 - k) * 8.0, cw, ch);
-        widgets::well(&mut c.g, cell, 8.0);
-        c.art.draw_fit(&mut c.g, Art::Icon(Icon::Hourglass), cell.x + 30.0, cell.y + 26.0, 24.0, BRASS);
-        c.g.text(&up(tr("rec_fastest")), cell.x + 54.0, cell.y + 26.0, TextOpts::caps(12.0, TEXT_DIM).left());
-        let targets = [11u32, 16, 21, 31];
-        let colw = (cell.w - 24.0) / targets.len() as f32;
-        for (j, t) in targets.iter().enumerate() {
-            let cx = cell.x + 12.0 + colw * (j as f32 + 0.5);
-            let best = rec.fastest.get(t);
-            let v = best.map(|b| widgets::fmt_dur(b.value as i64)).unwrap_or_else(|| "–".into());
-            let fs = c.g.fit(&v, 19.0, Style::Black, colw - 8.0);
-            c.g.text(&v, cx, cell.y + 64.0, TextOpts::label(fs).color(if best.is_some() { TEXT } else { TEXT_FAINT }));
-            c.g.text(&trf("rec_to", &[t]), cx, cell.y + 88.0, TextOpts::body(13.0, TEXT_FAINT).style(Style::Regular).center());
-        }
+        let best = rec.fastest.get(&escova_core::engine::TARGET);
+        let value = best.map(|b| widgets::fmt_dur(b.value as i64));
+        let detail = best.map(|b| record_detail(c, b)).unwrap_or_default();
+        record_card(c, cell, Icon::Hourglass, tr("rec_fastest"), value.as_deref(), &detail);
         c.g.pop();
         let note_y = r.y + 3.0 * (ch + 12.0) + 14.0;
         if note_y < r.y + r.h - 10.0 {

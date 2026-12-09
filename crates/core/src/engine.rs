@@ -8,6 +8,9 @@ use crate::ai::{self, Knowledge, Level};
 use crate::card::{new_deck, Card, Rng};
 use crate::rules::{find_captures, initial_table_escovas, score_round, side_of, sides, total_points, PerSide, ScoreLine, MAX_SIDES};
 
+/// Points every match is played to (the tutorial's single round aside).
+pub const TARGET: u32 = 15;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MatchConfig {
     /// 2, 3 or 4 players (4 = two teams of two).
@@ -22,7 +25,7 @@ pub struct MatchConfig {
 
 impl Default for MatchConfig {
     fn default() -> Self {
-        MatchConfig { players: 2, target: 21, sevens: true, hand_size: 3 }
+        MatchConfig { players: 2, target: TARGET, sevens: true, hand_size: 3 }
     }
 }
 

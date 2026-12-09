@@ -115,19 +115,19 @@ impl Default for Config {
             rematch_limit: 3,
             ranked_cfg: MatchConfig {
                 players: 2,
-                target: 21,
+                target: escova_core::engine::TARGET,
                 sevens: true,
                 hand_size: 3,
             },
             duo_cfg: MatchConfig {
                 players: 4,
-                target: 21,
+                target: escova_core::engine::TARGET,
                 sevens: true,
                 hand_size: 3,
             },
             trio_cfg: MatchConfig {
                 players: 3,
-                target: 21,
+                target: escova_core::engine::TARGET,
                 sevens: true,
                 hand_size: 3,
             },
@@ -140,7 +140,7 @@ impl Default for Config {
             out_buffer: 256,
             arena_cfg: MatchConfig {
                 players: 2,
-                target: escova_core::protocol::ARENA_TARGET,
+                target: escova_core::engine::TARGET,
                 sevens: true,
                 hand_size: 3,
             },

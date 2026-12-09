@@ -3,7 +3,6 @@
 Planned work, in no particular order.
 
 ## Rules
-- **Every match to 15 points**: 15 is the only target everywhere (practice, online rooms, queues, Journey stages, tournaments), so the target choice goes away. Drop 11, 16, 21 and 31 and rebalance what depended on the target (Journey star goals, quests, achievements). On a tie at the target one more round is played until someone leads: check that the screen explains the extra round. Old saves and practice settings must still load.
 - **No more "most sevens" point; only the original primiera**: remove the rule everywhere (scoring, the toggle in practice and online rooms, the room summary, server config, protocol, tests and texts in every language). Old saves and room settings must still load.
   - **Show each player's primiera at the end of every round**: every participant's four primiera cards with their values and total, the winner highlighted, and a clear note when someone is missing a suit and cannot compete.
 - **9 or 10 cards per player in 2 vs 2**: let the practice and online room setup choose 3, 9 or 10 cards per deal for doubles. The engine already supports it (`MatchConfig::hand_size`), but both setup screens always send 3.

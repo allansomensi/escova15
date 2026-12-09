@@ -659,6 +659,11 @@ impl Save {
             if value == 0 {
                 return;
             }
+            // a whole-match best from the longer matches of older versions (to 16, 21 or 31
+            // points) cannot be reached in a match to 15: the next match replaces it
+            if kind != RecordKind::EscovasRound && kind != RecordKind::Streak && slot.as_ref().is_some_and(|r| !r.current()) {
+                *slot = None;
+            }
             let better = slot.as_ref().is_none_or(|r| value > r.value);
             if better {
                 if slot.is_some() || !quiet {
@@ -801,12 +806,12 @@ mod tests {
     fn records_follow_the_best_matches() {
         let mut s = Save::default();
         let t = 1_750_000_000;
-        let o = |won, scores, escovas, seconds| Outcome { won, scores, escovas, best_round_escovas: escovas.min(2), seconds, target: 21, opponent: "Nico".into(), ..Default::default() };
+        let o = |won, scores, escovas, seconds| Outcome { won, scores, escovas, best_round_escovas: escovas.min(2), seconds, target: 15, opponent: "Nico".into(), ..Default::default() };
         // the first match sets the records without announcing them
         let r = s.record_match(Mode::Practice(Level::Easy), &o(true, [21, 9], 3, 600), t);
         assert!(r.records.is_empty());
         assert_eq!(s.records.escovas_match.as_ref().unwrap().value, 3);
-        assert_eq!(s.records.fastest[&21].value, 600);
+        assert_eq!(s.records.fastest[&15].value, 600);
         // a slower win with more escovas
         let r = s.record_match(Mode::Practice(Level::Easy), &o(true, [22, 4], 5, 700), t + 10);
         assert!(r.records.contains(&RecordKind::EscovasMatch) && r.records.contains(&RecordKind::Margin) && r.records.contains(&RecordKind::Streak));
@@ -817,9 +822,13 @@ mod tests {
         assert!(r.records.is_empty());
         let r = s.record_match(Mode::Practice(Level::Easy), &o(false, [12, 21], 1, 100), t + 30);
         assert!(r.records.is_empty());
-        assert_eq!(s.records.fastest[&21].value, 600);
+        assert_eq!(s.records.fastest[&15].value, 600);
         // the tutorial never counts
         assert!(s.update_records(Mode::Tutorial, &o(true, [1, 0], 9, 5), t).is_empty());
+        // a best from the matches to 31 points of older versions gives way to today's
+        s.records.high_score = Some(crate::save::Record { value: 34, target: 31, ..Default::default() });
+        s.record_match(Mode::Practice(Level::Easy), &o(true, [16, 9], 1, 900), t + 40);
+        assert_eq!(s.records.high_score.as_ref().map(|r| (r.value, r.target)), Some((16, 15)));
     }
 
     #[test]

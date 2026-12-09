@@ -23,7 +23,6 @@ pub fn level_name(l: Level) -> &'static str {
 
 /// Avatar shown for each difficulty: gold coin, pocket watch, sword, crown.
 pub(super) const LEVEL_AVATARS: [u16; 4] = [3, 11, 5, 7];
-const TARGETS: [u32; 4] = [11, 16, 21, 31];
 
 /// Small brass diamonds showing a strength from 1 to `of`.
 fn pips(g: &mut Gfx, cx: f32, cy: f32, n: usize, of: usize) {
@@ -124,7 +123,7 @@ impl PracticeSetup {
         }
         // table options
         let oy = r.y + 292.0;
-        let col = (r.w - 2.0 * 28.0) / 3.0;
+        let col = (r.w - 28.0) / 2.0;
         widgets::section(c, r.x, oy, tr("players"), col);
         let pl = [tr("mode_1v1"), tr("mode_1v1v1"), tr("mode_2v2")];
         let pi = p.players.clamp(2, 4) - 2;
@@ -132,16 +131,7 @@ impl PracticeSetup {
             c.save.practice.players = [2, 3, 4][i];
             c.mark();
         }
-        let x2 = r.x + col + 28.0;
-        widgets::section(c, x2, oy, tr("points_to_win"), col);
-        let tl: Vec<String> = TARGETS.iter().map(|t| t.to_string()).collect();
-        let tl: Vec<&str> = tl.iter().map(|s| s.as_str()).collect();
-        let ti = TARGETS.iter().position(|&t| t == p.target).unwrap_or(2);
-        if let Some(i) = widgets::segmented(c, "pr-target", Rect::new(x2, oy + 22.0, col, 52.0), &tl, ti) {
-            c.save.practice.target = TARGETS[i];
-            c.mark();
-        }
-        let x3 = r.x + 2.0 * (col + 28.0);
+        let x3 = r.x + col + 28.0;
         widgets::section(c, x3, oy, tr("count_sevens"), col);
         let mut s = p.sevens;
         if widgets::toggle(c, "pr-sevens", x3 + 36.0, oy + 48.0, &mut s) {
@@ -160,7 +150,7 @@ impl PracticeSetup {
         if go {
             let p = &c.save.practice;
             let level = Level::ALL[(p.level as usize).min(3)];
-            let cfg = MatchConfig { players: p.players, target: p.target, sevens: p.sevens, hand_size: 3 };
+            let cfg = MatchConfig { players: p.players, target: escova_core::engine::TARGET, sevens: p.sevens, hand_size: 3 };
             return Some(Go::Practice(level, cfg));
         }
         None
@@ -213,8 +203,7 @@ impl StageInfo {
                 c.g.text(l, card.x + 88.0, top + k as f32 * 19.0, TextOpts::body(15.0, TEXT_MUTED).style(Style::Italic).left());
             }
         }
-        let line = format!("{}  ·  {} {}", crate::data::players_label(st.players), st.target, tr("points"));
-        c.g.text(&line, cx, card.y + card.h - 40.0, TextOpts::body(18.0, TEXT_MUTED).center());
+        c.g.text(crate::data::players_label(st.players), cx, card.y + card.h - 40.0, TextOpts::body(18.0, TEXT_MUTED).center());
         // objectives
         let ox = r.x + 330.0;
         let ow = r.w - 330.0;

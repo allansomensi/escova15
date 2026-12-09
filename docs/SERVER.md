@@ -206,12 +206,12 @@ for interpretation, the server behaves as follows.
   (the longer wait of the two). After 15 s alone the opponent is a bot. Duo starts with 4
   humans, or after 15 s with bots in the missing seats; seats (and so teams 0+2 / 1+3)
   are random. Bots always have `SeatInfo.bot = true`.
-* Ranked and Duo use the default rules: target 21, sevens on, 3 cards per hand.
+* Ranked and Duo use the default rules: 15 points, sevens on, 3 cards per hand.
 
 **Arena events**
 * An event opens every 3 hours from 00:00 UTC and stays open for 90 minutes
   (`protocol::arena_event(now)` gives the current or next `(start, end)`). Arena matches
-  are 1v1 to 6 points, paired like Ranked (same trophy window, a bot after 15 s).
+  are 1v1, paired like Ranked (same trophy window, a bot after 15 s).
 * `Arena` → `Arena{info}`: the event window, whether it is open, the top 10 and the
   requester's own row (with its place) when they have played in this event.
 * `Queue{Arena}` outside an event → `Error{ArenaClosed}`. When an event closes, everyone
@@ -278,7 +278,8 @@ for interpretation, the server behaves as follows.
 
 **Private rooms**
 * `CreateRoom{cfg}`: the config is sanitized (2 or 4 players, hand size 3 or 9/10 with 4
-  players, target 1–99); the creator is host in seat 0. Every change is broadcast as
+  players); every match is played to 15 points, so the room takes the server's target whatever
+  `cfg.target` says. The creator is host in seat 0. Every change is broadcast as
   `Room{room}` with `you` set per recipient.
 * `JoinRoom{code}`: the code is upper-cased and trimmed. Takes the first empty seat, else
   replaces a bot; `RoomFull` only when every seat is human. Errors: `RoomNotFound`

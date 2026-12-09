@@ -42,10 +42,9 @@ pub const NAME_MAX: usize = 16;
 pub const ROOM_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 pub const ROOM_CODE_LEN: usize = 5;
 /// Online Arena events start every `ARENA_EVERY` seconds (from 00:00 UTC) and stay open for
-/// `ARENA_LENGTH`; matches are short, to `ARENA_TARGET` points.
+/// `ARENA_LENGTH`.
 pub const ARENA_EVERY: u64 = 3 * 3600;
 pub const ARENA_LENGTH: u64 = 90 * 60;
-pub const ARENA_TARGET: u32 = 6;
 /// Arena points for a win; from the `ARENA_STREAK_FROM`th win in a row each win is worth one more.
 pub const ARENA_WIN_POINTS: u32 = 2;
 pub const ARENA_STREAK_FROM: u32 = 3;

@@ -73,11 +73,11 @@ path and the night express runs on its line.
 ### Play offline
 
 - **Match**: play the computer at four levels (Easy, Medium, Hard, Master), 1 vs 1, three
-  players or 2 vs 2, to 11, 16, 21 or 31 points, with or without the point for most sevens.
+  players or 2 vs 2, always to 15 points, with or without the point for most sevens.
 - **Cup**: an eight-player knockout bracket (quarterfinal, semifinal, final) against the
   computer and faces from the Journey. Four cups, from Bronze to Masters, each opened by
   winning the one below; every round won pays coins and the title pays more.
-- **Arena**: as many short matches as fit in twenty minutes of play. Each win scores points
+- **Arena**: as many matches as fit in 45 minutes of play. Each win scores points
   by difficulty, and from the third win in a row every win is worth one more. Bronze, silver
   and gold medals at 8, 16 and 24 points. A paused Cup or Arena match waits for you; leaving
   it counts as a loss.
@@ -93,7 +93,7 @@ path and the night express runs on its line.
   Swords, Coins, Knight, King and Settebello. Leagues pay coins the first time you reach
   them, some unlock their own pieces, and once you reach one you never drop below it (up to
   the King).
-- **Online Arena**: 90-minute events every three hours (UTC). Short 1 vs 1 matches count
+- **Online Arena**: 90-minute events every three hours (UTC). 1 vs 1 matches count
   points for every win, more on a streak, with live standings; when an event ends, its top
   three get a podium on their profile.
 - **2 vs 2** with a partner, and **private rooms** with a five-letter code, where the

@@ -202,6 +202,13 @@ pub struct Record {
     pub target: u32,
 }
 
+impl Record {
+    /// Set in a match no longer than today's (every match is played to 15 points now).
+    pub fn current(&self) -> bool {
+        self.target <= escova_core::engine::TARGET
+    }
+}
+
 /// Personal bests, set by finished matches (never by forfeits or the tutorial).
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -231,7 +238,7 @@ pub struct PracticeCfg {
 
 impl Default for PracticeCfg {
     fn default() -> Self {
-        PracticeCfg { level: 1, target: 21, players: 2, sevens: true }
+        PracticeCfg { level: 1, target: escova_core::engine::TARGET, players: 2, sevens: true }
     }
 }
 

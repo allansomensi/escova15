@@ -1,7 +1,7 @@
 //! The online Arena: the event under way (or the next one), the standings and the way in.
 
 use escova_art::Icon;
-use escova_core::protocol::{arena_event, ArenaRow, QueueMode, ARENA_EVERY, ARENA_LENGTH, ARENA_TARGET, ARENA_WIN_POINTS};
+use escova_core::protocol::{arena_event, ArenaRow, QueueMode, ARENA_EVERY, ARENA_LENGTH, ARENA_WIN_POINTS};
 use macroquad::prelude::*;
 
 use super::{Overlay, Search};
@@ -75,7 +75,7 @@ impl ArenaView {
         // the rules
         let rules = [
             (Icon::Clock, trf("arena_online_rules_time", &[&((ARENA_LENGTH / 60) as u32), &((ARENA_EVERY / 3600) as u32)])),
-            (Icon::Swords, trf("arena_online_rules_win", &[&ARENA_WIN_POINTS, &ARENA_TARGET])),
+            (Icon::Swords, trf("arena_online_rules_win", &[&ARENA_WIN_POINTS, &escova_core::engine::TARGET])),
             (Icon::Flame, tr("arena_rules_streak").to_string()),
             (Icon::Trophy, tr("arena_online_rules_podium").to_string()),
         ];
