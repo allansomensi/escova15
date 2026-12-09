@@ -5,14 +5,8 @@ Planned work, in no particular order.
 ## Journey
 - **Every Journey venue animated**: wind in the trees and awnings, moving water (waves, glints, wakes behind boats), smoke from chimneys, flags, lamps flickering at night, people and carts on the streets. A truly living map, beautiful to look at, that makes play more immersive.
 
-## Offline
-
 ## Tournaments
 - **Tournaments offline and online**: knockout brackets and arena (play as many matches as you can in a time window, points per win and streak), with trophies on the profile.
-
-## Online
-- **Full chat between players**: free text plus emojis, with polished UI/UX (message list, input, unread badge, quick phrases kept), moderation (name/word filter already in the server, rate limit, mute a player).
-- **Instant rematch**: a "play again" button against the same opponent at the end of an online match.
 
 ## App
 - **Cloud save**: progress tied to the online account, so it carries over to another PC without losing anything.

@@ -1,6 +1,7 @@
 //! The match table: cards as animated sprites driven by engine events, player input,
 //! HUD, quick chat, round summary, results and the tutorial coach.
 
+mod chat;
 mod coach;
 pub mod driver;
 mod hud;
@@ -215,6 +216,10 @@ pub struct Table {
     pub(super) greeted: bool,
     /// What the Journey character said when the match ended (shown with the result).
     pub(super) parting: Option<(usize, &'static str)>,
+    /// Online chat: log, unread count, muted seats and the message being typed.
+    pub(super) chat: chat::ChatState,
+    /// The rematch offer after an online match.
+    pub(super) rematch: Option<chat::RematchView>,
 }
 
 pub const HAND_W: f32 = 146.0;
@@ -283,6 +288,8 @@ impl Table {
             kept_moves: u32::MAX,
             greeted: false,
             parting: None,
+            chat: Default::default(),
+            rematch: None,
         };
         let opp: Vec<String> = (0..n).filter(|&p| t.side(p) != t.my_team()).map(|p| t.seats.get(p).map(|s| s.name.clone()).unwrap_or_default()).collect();
         t.out.opponent = opp.join(" & ");
@@ -398,7 +405,24 @@ impl Table {
                     self.clock = None;
                     self.clock_tick = -1;
                 }
-                In::Chat(seat, id) => self.show_chat(c, seat, id),
+                In::Chat(seat, id) => {
+                    self.log_chat(seat, tr(CHAT[id as usize % CHAT.len()]).to_string());
+                    self.show_chat(c, seat, id);
+                }
+                In::Said(seat, text) => {
+                    self.log_chat(seat, text.clone());
+                    self.say(c, seat, text);
+                }
+                In::Rematch(o) => self.rematch_offer(o),
+                In::RematchOff => {
+                    if let Some(r) = &mut self.rematch {
+                        r.off = true;
+                    }
+                }
+                In::NewMatch => {
+                    // everybody agreed to a rematch: the next table takes the server's start
+                    c.go(crate::scenes::Go::Online);
+                }
                 In::Seats(s) => {
                     for (i, seat) in s.into_iter().enumerate() {
                         if i < self.seats.len() {
@@ -516,6 +540,9 @@ impl Table {
         }
         if let Some(r) = &mut self.result {
             r.t += dt;
+        }
+        if let Some(r) = &mut self.rematch {
+            r.left -= dt;
         }
 
         // ── draw & interact ──
@@ -1092,7 +1119,7 @@ impl Table {
 
     /// Shows a speech bubble with any text for a seat, now.
     pub(super) fn say(&mut self, c: &mut Ctx, seat: usize, text: String) {
-        if seat >= self.n() || (self.mute_chat && seat != self.me) {
+        if seat >= self.n() || self.is_muted(seat) {
             return;
         }
         self.chats.retain(|e| e.seat != seat);

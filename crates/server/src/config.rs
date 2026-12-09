@@ -57,8 +57,14 @@ pub struct Config {
     pub anim_scale: f32,
     /// Bots "think" for a random time in this range before moving.
     pub bot_think: (Duration, Duration),
-    /// Minimum time between two quick-chat messages of the same player.
+    /// Minimum time between two chat messages (quick phrases or typed) of the same player.
     pub chat_interval: Duration,
+    /// How long the players of a finished ranked, duo or trio match have to agree on a
+    /// rematch.
+    pub rematch_window: Duration,
+    /// Rematches in a row the same players may play (keeps ranked from being farmed
+    /// between friends).
+    pub rematch_limit: u32,
 
     pub ranked_cfg: MatchConfig,
     pub duo_cfg: MatchConfig,
@@ -101,6 +107,8 @@ impl Default for Config {
             anim_scale: 1.0,
             bot_think: (Duration::from_millis(900), Duration::from_millis(1800)),
             chat_interval: Duration::from_millis(1500),
+            rematch_window: Duration::from_secs(escova_core::protocol::REMATCH_SECONDS as u64),
+            rematch_limit: 3,
             ranked_cfg: MatchConfig {
                 players: 2,
                 target: 21,

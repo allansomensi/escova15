@@ -64,7 +64,16 @@ impl Table {
         if self.result.is_none() && self.mode != Mode::Tutorial {
             let p = self.chat_button_pos(w);
             let open = self.chat_open > 0.0;
-            if widgets::icon_button(c, "chat-btn", p.x, p.y, 42.0, Icon::Chat, if open { BtnStyle::Brass } else { BtnStyle::Dark }) {
+            let mut toggle = widgets::icon_button(c, "chat-btn", p.x, p.y, 42.0, Icon::Chat, if open { BtnStyle::Brass } else { BtnStyle::Dark });
+            if self.chat.unread > 0 && !open {
+                widgets::dot(&mut c.g, p.x + 16.0, p.y - 16.0, self.chat.unread);
+            }
+            // online: Enter opens the chat when no card is selected
+            let free = self.menu_open.is_none() && self.summary.is_none() && self.sel_hand.is_none() && !c.ui.modal_open() && !c.ui.has_focus();
+            if self.is_online() && !open && free && (c.ui.key(KeyCode::Enter) || c.ui.key(KeyCode::KpEnter)) {
+                toggle = true;
+            }
+            if toggle {
                 self.chat_open = if open { 0.0 } else { 0.001 };
             }
         }

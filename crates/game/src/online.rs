@@ -30,8 +30,14 @@ pub enum MatchMsg {
     Game(escova_core::engine::Event),
     Clock(usize, u32),
     Chat(usize, u16),
+    /// A typed message from a seat.
+    Said(usize, String),
     Seats(Vec<SeatInfo>),
     Over(MatchResult),
+    /// The rematch offer after the match, as it stands.
+    Rematch(RematchOffer),
+    /// The rematch is off.
+    RematchOff,
 }
 
 /// Something the player asked for that needs the connection.
@@ -146,6 +152,19 @@ impl Online {
     }
 
     // ───────────── actions ─────────────
+
+    /// Sends a typed chat message (cleaned as the server will). Returns what the others see.
+    pub fn say(&mut self, text: &str) -> Option<String> {
+        let text = clean_chat(text)?;
+        self.send(ClientMsg::Say { text: text.clone() });
+        Some(text)
+    }
+
+    /// Answers the rematch offer.
+    pub fn rematch(&mut self, accept: bool) {
+        self.idle = 0.0;
+        self.send(ClientMsg::Rematch { accept });
+    }
 
     pub fn queue(&mut self, save: &Save, mode: QueueMode) {
         self.ensure(save);
@@ -365,6 +384,9 @@ impl Online {
             ServerMsg::Game { ev } => self.inbox.push_back(MatchMsg::Game(ev)),
             ServerMsg::Clock { player, ms } => self.inbox.push_back(MatchMsg::Clock(player, ms)),
             ServerMsg::Chat { seat, id } => self.inbox.push_back(MatchMsg::Chat(seat, id)),
+            ServerMsg::Said { seat, text } => self.inbox.push_back(MatchMsg::Said(seat, text)),
+            ServerMsg::Rematch { offer } => self.inbox.push_back(MatchMsg::Rematch(offer)),
+            ServerMsg::RematchOff => self.inbox.push_back(MatchMsg::RematchOff),
             ServerMsg::Seats { seats } => self.inbox.push_back(MatchMsg::Seats(seats)),
             ServerMsg::MatchOver { result } => {
                 self.in_match = false;

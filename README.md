@@ -171,6 +171,8 @@ Store images and the package build script.
 - Playfair Display and Source Sans 3, SIL Open Font License 1.1 ([`assets/fonts`](assets/fonts)).
 - Some interface icons are adapted from Lucide, ISC License
   ([`crates/art/LICENSE-lucide.txt`](crates/art/LICENSE-lucide.txt)).
+- Chat emoji are Twemoji by Twitter, Inc. and other contributors, CC-BY 4.0
+  ([`assets/emoji`](assets/emoji)).
 - Everything else (code, art, music and sound) was made for this game.
 
 ## License

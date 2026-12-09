@@ -3,7 +3,7 @@
 use escova_core::ai::Level;
 use escova_core::card::{Card, Rng, Suit};
 use escova_core::engine::{Event, Match, MatchConfig, Phase};
-use escova_core::protocol::{ClientMsg, MatchResult, SeatInfo};
+use escova_core::protocol::{ClientMsg, MatchResult, RematchOffer, SeatInfo};
 
 use crate::app::Ctx;
 use crate::online::MatchMsg;
@@ -18,6 +18,14 @@ pub enum In {
     Seats(Vec<SeatInfo>),
     Over(MatchResult),
     Resume(Box<escova_core::engine::Snapshot>, Vec<SeatInfo>),
+    /// A typed chat message from a seat (online only, already cleaned by the server).
+    Said(usize, String),
+    /// The rematch offer changed: who has accepted and how long it stays open.
+    Rematch(RematchOffer),
+    /// The rematch offer was withdrawn (someone declined, left or it timed out).
+    RematchOff,
+    /// A new match started from this table (an accepted rematch): the scene hands over.
+    NewMatch,
     /// The server connection dropped (online only).
     Lost,
 }
@@ -133,7 +141,15 @@ impl Driver {
                                 v.push(In::Clock(k.player, k.ms));
                             }
                         }
-                        MatchMsg::Start { .. } => {}
+                        MatchMsg::Said(s, text) => v.push(In::Said(s, text)),
+                        MatchMsg::Rematch(r) => v.push(In::Rematch(r)),
+                        MatchMsg::RematchOff => v.push(In::RematchOff),
+                        start @ MatchMsg::Start { .. } => {
+                            // a rematch: leave the start for the next table to pick up
+                            c.online.inbox.push_front(start);
+                            v.push(In::NewMatch);
+                            break;
+                        }
                     }
                 }
                 let lost = !c.online.is_online() && !c.online.in_match;
@@ -192,6 +208,22 @@ impl Driver {
     pub fn chat(&mut self, c: &mut Ctx, id: u16) {
         if let Driver::Online(_) = self {
             c.online.send(ClientMsg::Chat { id });
+        }
+    }
+
+    /// Sends a typed chat message (online only). Returns the text as the others will see
+    /// it, or None if nothing was left to send.
+    pub fn say(&mut self, c: &mut Ctx, text: &str) -> Option<String> {
+        match self {
+            Driver::Online(_) => c.online.say(text),
+            Driver::Local(_) => None,
+        }
+    }
+
+    /// Accepts or declines the rematch offer (online only).
+    pub fn rematch(&mut self, c: &mut Ctx, accept: bool) {
+        if let Driver::Online(_) = self {
+            c.online.rematch(accept);
         }
     }
 

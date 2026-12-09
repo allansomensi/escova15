@@ -4,7 +4,8 @@
 //!   (default 150) in the target screen. With `ESCOVA_SHOT_EVERY=n`, also one every `n`
 //!   frames before that, as `path_<frame>.png`. Time then advances 1/20 s every frame, however
 //!   long the frame takes, so a frame number shows the same moment at any window size.
-//! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team|trio|resume` — screen to open after loading.
+//! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team|trio|resume|online` — screen to open
+//!   after loading (`online`: a made-up ranked match, with `ESCOVA_OVERLAY=chat|rematch`).
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
 //! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
@@ -97,6 +98,27 @@ pub fn window_size() -> Option<(i32, i32)> {
     Some((w.trim().parse().ok()?, h.trim().parse().ok()?)).filter(|&(w, h)| w >= 320 && h >= 240)
 }
 
+/// A ranked match against a made-up rival, fed to the online inbox as the server would
+/// (no connection: point `ESCOVA_SERVER` at a closed port so nothing is reached).
+fn fake_online(c: &mut Ctx) -> Go {
+    use crate::online::MatchMsg;
+    use escova_core::card::Rng;
+    use escova_core::engine::Match;
+    use escova_core::protocol::{Look, MatchKind, SeatInfo};
+    let cfg = MatchConfig::default();
+    let me = SeatInfo { name: c.save.profile.name.clone(), country: c.save.profile.country.clone(), look: c.save.look(), trophies: c.save.online.trophies, bot: false, connected: true };
+    let rival = SeatInfo { name: "Giulia".into(), country: "IT".into(), look: Look { avatar: 7, frame: 2, card_back: 3, level: 24 }, trophies: 1480, bot: false, connected: true };
+    c.online.in_match = true;
+    c.online.inbox.clear();
+    c.online.inbox.push_back(MatchMsg::Start { kind: MatchKind::Ranked, cfg, seat: 0, seats: vec![me, rival] });
+    let mut m = Match::new(cfg, 1);
+    let mut rng = Rng::new(seed().unwrap_or(15));
+    for e in m.start_round(&mut rng) {
+        c.online.inbox.push_back(MatchMsg::Game(e.for_viewer(Some(0))));
+    }
+    Go::Online
+}
+
 fn var(k: &str) -> Option<String> {
     std::env::var(k).ok().filter(|v| !v.is_empty())
 }
@@ -113,6 +135,7 @@ impl Debug {
                 "practice" => Go::Practice(Level::Medium, MatchConfig::default()),
                 "team" => Go::Practice(Level::Medium, MatchConfig { players: 4, ..MatchConfig::default() }),
                 "trio" => Go::Practice(Level::Medium, MatchConfig { players: 3, ..MatchConfig::default() }),
+                "online" => fake_online(c),
                 _ => Go::Home,
             }
         });
@@ -180,6 +203,14 @@ impl Debug {
             && let Some(p) = self.page.take() {
                 c.goto_page = Some(p);
             }
+        // table extras for screenshots of an online match
+        if let Scene::Table(t) = scene
+            && let Some(o) = self.overlay.as_deref()
+            && matches!(o, "chat" | "rematch")
+        {
+            t.debug_show(c, o);
+            self.overlay = None;
+        }
         if let Some(o) = self.overlay.take() {
             let ov = match o.as_str() {
                 "settings" => Overlay::settings_home(),

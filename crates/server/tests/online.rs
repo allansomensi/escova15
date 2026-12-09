@@ -881,7 +881,9 @@ async fn leaderboard_profiles_and_names() {
         rows,
         me,
         total,
-    } = a.recv().await
+    } = a
+        .recv_until(|m| matches!(m, ServerMsg::Leaderboard { .. }))
+        .await
     else {
         panic!()
     };
@@ -1299,4 +1301,148 @@ async fn postgres_store_end_to_end() {
         .await
         .unwrap();
     assert!(check, "server run failed: {:?}", result.err());
+}
+
+/// Waits for the rematch offer sent after a match.
+async fn rematch_offer(c: &mut Client) -> escova_core::protocol::RematchOffer {
+    match c
+        .recv_until(|m| matches!(m, ServerMsg::Rematch { .. } | ServerMsg::RematchOff))
+        .await
+    {
+        ServerMsg::Rematch { offer } => offer,
+        m => panic!("{}: expected a rematch offer, got {m:?}", c.me.name),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rematch_and_typed_chat() {
+    let file = temp_file("rematch");
+    let mut cfg = test_config(file.clone());
+    cfg.rematch_limit = 1;
+    let server = start(cfg).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, None, "Rita", "BR").await;
+    let mut b = Client::login(addr, None, "Sergio", "IT").await;
+
+    // first match: typed chat is cleaned, relayed with the seat and rate limited
+    for c in [&mut a, &mut b] {
+        c.send(&ClientMsg::Queue {
+            mode: QueueMode::Ranked,
+        })
+        .await;
+    }
+    let (_, cfg, sa, _) = a.match_start().await;
+    let (_, _, sb, _) = b.match_start().await;
+    a.send(&ClientMsg::Say {
+        text: "  bella   merda \n".into(),
+    })
+    .await;
+    a.send(&ClientMsg::Say {
+        text: "too soon".into(),
+    })
+    .await;
+    a.send(&ClientMsg::Say {
+        text: " \t ".into(),
+    })
+    .await;
+    let (_, pb) = tokio::join!(
+        play_match(&mut a, sa, cfg.target),
+        play_match(&mut b, sb, cfg.target)
+    );
+    let said: Vec<_> = pb
+        .others
+        .iter()
+        .filter(|m| matches!(m, ServerMsg::Said { .. }))
+        .collect();
+    assert_eq!(
+        said,
+        vec![&ServerMsg::Said {
+            seat: sa,
+            text: "bella *****".into()
+        }]
+    );
+
+    // an offer for both; one declines and it is off for the other too
+    let oa = rematch_offer(&mut a).await;
+    let ob = rematch_offer(&mut b).await;
+    assert!(oa.accepted.is_empty() && oa.ms > 0 && oa.ms <= 30_000);
+    assert_eq!(oa.accepted, ob.accepted);
+    a.send(&ClientMsg::Rematch { accept: true }).await;
+    assert_eq!(rematch_offer(&mut b).await.accepted, vec![sa]);
+    b.send(&ClientMsg::Rematch { accept: false }).await;
+    a.recv_until(|m| *m == ServerMsg::RematchOff).await;
+    // answering an offer that is gone just says so
+    a.send(&ClientMsg::Rematch { accept: true }).await;
+    a.recv_until(|m| *m == ServerMsg::RematchOff).await;
+
+    // second match: both agree and play again in the same seats
+    for c in [&mut a, &mut b] {
+        c.send(&ClientMsg::Queue {
+            mode: QueueMode::Ranked,
+        })
+        .await;
+    }
+    let (_, cfg, sa, seats) = a.match_start().await;
+    let (_, _, sb, _) = b.match_start().await;
+    tokio::join!(
+        play_match(&mut a, sa, cfg.target),
+        play_match(&mut b, sb, cfg.target)
+    );
+    rematch_offer(&mut a).await;
+    rematch_offer(&mut b).await;
+    a.send(&ClientMsg::Rematch { accept: true }).await;
+    b.send(&ClientMsg::Rematch { accept: true }).await;
+    let (ka, cfg2, sa2, seats2) = a.match_start().await;
+    let (_, _, sb2, _) = b.match_start().await;
+    assert_eq!((ka, cfg2, sa2, sb2), (MatchKind::Ranked, cfg, sa, sb));
+    assert_eq!(
+        seats2.iter().map(|s| &s.name).collect::<Vec<_>>(),
+        seats.iter().map(|s| &s.name).collect::<Vec<_>>()
+    );
+    let (ra, _) = tokio::join!(
+        play_match(&mut a, sa, cfg.target),
+        play_match(&mut b, sb, cfg.target)
+    );
+    assert!(!ra.result.forfeit);
+
+    // the limit of rematches in a row is reached: no new offer, the players are free
+    a.send(&ClientMsg::Queue {
+        mode: QueueMode::Duo,
+    })
+    .await;
+    let m = a
+        .recv_until(|m| matches!(m, ServerMsg::Rematch { .. } | ServerMsg::Queued { .. }))
+        .await;
+    assert_eq!(
+        m,
+        ServerMsg::Queued {
+            mode: QueueMode::Duo
+        }
+    );
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rematch_against_a_bot_starts_at_once() {
+    let file = temp_file("rematch-bot");
+    let mut cfg = test_config(file.clone());
+    cfg.queue_bot_delay = Duration::from_millis(100);
+    let server = start(cfg).await.unwrap();
+    let mut c = Client::login(server.addr(), None, "Ugo", "IT").await;
+    c.send(&ClientMsg::Queue {
+        mode: QueueMode::Ranked,
+    })
+    .await;
+    let (_, cfg, seat, seats) = c.match_start().await;
+    play_match(&mut c, seat, cfg.target).await;
+    let offer = rematch_offer(&mut c).await;
+    assert_eq!(offer.accepted, vec![1 - seat], "the bot always agrees");
+    c.send(&ClientMsg::Rematch { accept: true }).await;
+    let (kind, _, seat2, seats2) = c.match_start().await;
+    assert_eq!((kind, seat2), (MatchKind::Ranked, seat));
+    assert_eq!(seats2[1 - seat].name, seats[1 - seat].name);
+    assert!(seats2[1 - seat].bot);
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
 }

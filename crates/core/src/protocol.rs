@@ -9,13 +9,18 @@ use crate::card::Card;
 use crate::engine::{Event, MatchConfig, Snapshot};
 
 /// 3: three-player matches; per-side arrays have three entries.
-pub const PROTOCOL_VERSION: u32 = 3;
+/// 4: free-text chat (`Say` / `Said`) and instant rematches (`Rematch`).
+pub const PROTOCOL_VERSION: u32 = 4;
 /// Seconds per move in online matches.
 pub const TURN_SECONDS: u32 = 20;
 /// Seconds in the ranked queue before the server offers a bot opponent.
 pub const QUEUE_BOT_SECONDS: u32 = 15;
 /// Largest accepted client frame, in bytes.
 pub const MAX_FRAME: usize = 4096;
+/// Longest chat message, in characters.
+pub const CHAT_MAX: usize = 120;
+/// Seconds the players of a finished match have to agree on a rematch.
+pub const REMATCH_SECONDS: u32 = 30;
 pub const NAME_MIN: usize = 3;
 pub const NAME_MAX: usize = 16;
 /// Alphabet of private room codes (no 0/O/1/I to avoid confusion).
@@ -164,6 +169,10 @@ pub enum ClientMsg {
     Play { card: Card, take: Vec<Card> },
     /// Quick-chat phrase (index into the client's phrase list).
     Chat { id: u16 },
+    /// A chat message typed by the player (see [`clean_chat`]).
+    Say { text: String },
+    /// Answer to a rematch offer after a ranked, duo or trio match.
+    Rematch { accept: bool },
     /// Ready for the next round, or for a rematch in a friendly room.
     Ready,
     /// Leave the current match (counts as a loss in ranked).
@@ -192,12 +201,27 @@ pub enum ServerMsg {
     /// Move timer: whose turn it is and how many ms are left.
     Clock { player: usize, ms: u32 },
     Chat { seat: usize, id: u16 },
+    /// A chat message from the player at `seat`, already cleaned by the server.
+    Said { seat: usize, text: String },
+    /// The players of the match that just ended may play again together: who has agreed
+    /// so far (bots always agree) and how long the offer lasts. Sent again on each answer.
+    Rematch { offer: RematchOffer },
+    /// The rematch is off (someone declined, left or the offer ran out).
+    RematchOff,
     /// Seat changes (connection lost/back, bot took over).
     Seats { seats: Vec<SeatInfo> },
     MatchOver { result: MatchResult },
     Leaderboard { scope: Scope, rows: Vec<RankRow>, me: Option<RankRow>, total: u32 },
     Profile { profile: PublicProfile },
     Pong { stamp: u64 },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RematchOffer {
+    /// Seats that agreed.
+    pub accepted: Vec<usize>,
+    /// Milliseconds left to answer.
+    pub ms: u32,
 }
 
 pub fn now_secs() -> u64 {
@@ -228,15 +252,45 @@ pub fn sanitize_name(raw: &str) -> Option<String> {
     Some(out)
 }
 
-/// Very small multilingual blocklist for names (EN / PT / ES).
+/// Very small multilingual blocklist (EN / PT / ES / IT / FR).
+const PROFANITY: &[&str] = &[
+    "fuck", "shit", "bitch", "cunt", "nigg", "fag", "whore", "slut", "rape", "nazi", "hitler", "porra", "caralh", "buceta",
+    "puta", "viado", "cuzao", "merda", "foda", "piroca", "xoxota", "coño", "cono", "joder", "polla", "mierda", "pendej",
+    "cabron", "maricon", "verga", "chinga", "cazzo", "stronz", "vaffancul", "troia", "merde", "connard", "salope", "encule",
+];
+
+/// Words a name may not pretend to be.
+const RESERVED: &[&str] = &["admin", "moderator"];
+
+fn has_profanity(low: &str) -> bool {
+    PROFANITY.iter().any(|b| low.contains(b))
+}
+
+/// Whether a name is offensive or impersonates staff.
 pub fn is_offensive(s: &str) -> bool {
-    const BAD: &[&str] = &[
-        "fuck", "shit", "bitch", "cunt", "nigg", "fag", "whore", "slut", "rape", "nazi", "hitler", "porra", "caralh", "buceta",
-        "puta", "viado", "cuzao", "merda", "foda", "pinto", "piroca", "xoxota", "coño", "cono", "joder", "polla", "mierda",
-        "pendej", "cabron", "maricon", "verga", "chinga", "admin", "moderator",
-    ];
     let low: String = s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
-    BAD.iter().any(|b| low.contains(b))
+    has_profanity(&low) || RESERVED.iter().any(|b| low.contains(b)) || low.contains("pinto")
+}
+
+/// Cleans a chat message: no control characters, single spaces, at most [`CHAT_MAX`]
+/// characters, offensive words masked with asterisks. `None` when nothing is left.
+pub fn clean_chat(raw: &str) -> Option<String> {
+    let mut out = Vec::new();
+    for word in raw.split_whitespace() {
+        let word: String = word.chars().filter(|c| !c.is_control() && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')).collect();
+        if word.is_empty() {
+            continue;
+        }
+        let low: String = word.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+        if has_profanity(&low) {
+            out.push("*".repeat(word.chars().count().min(12)));
+        } else {
+            out.push(word);
+        }
+    }
+    let text: String = out.join(" ").chars().take(CHAT_MAX).collect();
+    let text = text.trim().to_string();
+    if text.is_empty() { None } else { Some(text) }
 }
 
 /// Upper-cases and validates a room code.
@@ -264,6 +318,19 @@ mod tests {
     }
 
     #[test]
+    fn chat_is_cleaned() {
+        assert_eq!(clean_chat("  boa   jogada!\n "), Some("boa jogada!".into()));
+        assert_eq!(clean_chat("que merda"), Some("que *****".into()));
+        assert_eq!(clean_chat("bem\u{202e}vindo"), Some("bemvindo".into()));
+        assert_eq!(clean_chat(" \t "), None);
+        assert_eq!(clean_chat(&"a".repeat(500)).unwrap().chars().count(), CHAT_MAX);
+        assert_eq!(clean_chat("😀 bravo 👏"), Some("😀 bravo 👏".into()));
+        // a name may not say admin, a message may
+        assert!(is_offensive("TheAdmin"));
+        assert_eq!(clean_chat("ask the admin"), Some("ask the admin".into()));
+    }
+
+    #[test]
     fn codes() {
         assert_eq!(clean_room_code(" ab2cd "), Some("AB2CD".into()));
         assert_eq!(clean_room_code("AB0CD"), None);
@@ -283,5 +350,8 @@ mod tests {
         assert_eq!(serde_json::from_str::<ClientMsg>(&s).unwrap(), lb);
         let q: ClientMsg = serde_json::from_str(r#"{"t":"CancelQueue"}"#).unwrap();
         assert_eq!(q, ClientMsg::CancelQueue);
+        let r = serde_json::to_string(&ServerMsg::Rematch { offer: RematchOffer { accepted: vec![1], ms: 30_000 } }).unwrap();
+        assert_eq!(r, r#"{"t":"Rematch","offer":{"accepted":[1],"ms":30000}}"#);
+        assert_eq!(serde_json::to_string(&ClientMsg::Say { text: "oi".into() }).unwrap(), r#"{"t":"Say","text":"oi"}"#);
     }
 }

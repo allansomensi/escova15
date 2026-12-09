@@ -12,6 +12,7 @@ pub mod game;
 pub mod leaderboard;
 pub mod lobby;
 pub mod proxy;
+pub mod rematch;
 pub mod state;
 pub mod store;
 pub mod web;

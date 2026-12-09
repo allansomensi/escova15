@@ -15,6 +15,7 @@ use macroquad::models::Vertex;
 use macroquad::prelude::*;
 
 use super::Gfx;
+use crate::emoji;
 
 /// Side of an atlas page, in texels.
 const PAGE: u16 = 2048;
@@ -129,6 +130,14 @@ impl Fonts {
         if let Some(g) = self.atlas.borrow().glyphs.get(&key) {
             return *g;
         }
+        if emoji::svg(ch).is_some() {
+            // a square picture sitting a little below the baseline
+            let em = px as f32;
+            let side = (em * 0.9).round().max(1.0);
+            let g = Glyph { advance: em * 1.02, xmin: (em * 0.06).round(), ymin: -(em * 0.12).round(), w: side as u16, h: side as u16, at: None };
+            self.atlas.borrow_mut().glyphs.insert(key, g);
+            return g;
+        }
         let m = self.faces[style as usize].metrics(ch, px as f32);
         let g = Glyph { advance: m.advance_width, xmin: m.xmin as f32, ymin: m.ymin as f32, w: m.width as u16, h: m.height as u16, at: None };
         self.atlas.borrow_mut().glyphs.insert(key, g);
@@ -146,8 +155,15 @@ impl Fonts {
         if g.at.is_some() || g.w == 0 || g.h == 0 {
             return g.at;
         }
-        let (m, coverage) = self.faces[style as usize].rasterize(ch, px as f32);
-        let (gw, gh) = (m.width as u16, m.height as u16);
+        // emoji: their own colors; letters: white, the coverage in alpha
+        let picture = emoji::svg(ch).and_then(|svg| emoji::raster(svg, g.w as u32)).filter(|(w, h, _)| *w == g.w as u32 && *h == g.h as u32);
+        let (coverage, gw, gh) = match &picture {
+            Some((w, h, _)) => (vec![], *w as u16, *h as u16),
+            None => {
+                let (m, cov) = self.faces[style as usize].rasterize(ch, px as f32);
+                (cov, m.width as u16, m.height as u16)
+            }
+        };
         let (cw, ch_) = (gw + PAD * 2, gh + PAD * 2);
         let a = &mut *self.atlas.borrow_mut();
         let mut spot = a.pages.iter_mut().enumerate().find_map(|(i, p)| p.alloc(cw, ch_).map(|xy| (i, xy)));
@@ -164,8 +180,16 @@ impl Fonts {
         for row in 0..ch_ as usize {
             for col in 0..cw as usize {
                 let inside = (PAD as usize..(PAD + gw) as usize).contains(&col) && (PAD as usize..(PAD + gh) as usize).contains(&row);
-                let cov = if inside { coverage[(row - PAD as usize) * gw as usize + col - PAD as usize] } else { 0 };
-                a.cell[(row * cw as usize + col) * 4 + 3] = cov;
+                let o = (row * cw as usize + col) * 4;
+                if !inside {
+                    a.cell[o + 3] = 0;
+                    continue;
+                }
+                let src = (row - PAD as usize) * gw as usize + col - PAD as usize;
+                match &picture {
+                    Some((_, _, rgba)) => a.cell[o..o + 4].copy_from_slice(&rgba[src * 4..src * 4 + 4]),
+                    None => a.cell[o + 3] = coverage[src],
+                }
             }
         }
         let ctx = unsafe { get_internal_gl() }.quad_context;
@@ -180,7 +204,7 @@ impl Fonts {
     /// Batches the glyph quads of `s` with its baseline starting at (x, y) (screen points),
     /// `px` pixels scaled by `scale`, turned by `rot` around that point.
     #[allow(clippy::too_many_arguments)]
-    fn run(&self, s: &str, x: f32, y: f32, style: Style, px: u16, scale: f32, rot: f32, color: Color) {
+    fn run(&self, s: &str, x: f32, y: f32, style: Style, px: u16, scale: f32, rot: f32, color: Color, natural: bool) {
         let dpi = macroquad::miniquad::window::dpi_scale();
         let (sn, cs) = rot.sin_cos();
         let gl = unsafe { get_internal_gl() }.quad_gl;
@@ -200,7 +224,8 @@ impl Fonts {
                 let k = 1.0 / PAGE as f32;
                 let (u0, v0, u1, v1) = (tx as f32 * k, ty as f32 * k, (tx + g.w) as f32 * k, (ty + g.h) as f32 * k);
                 let quad = [(corner(0.0, 0.0), u0, v0), (corner(w, 0.0), u1, v0), (corner(w, h), u1, v1), (corner(0.0, h), u0, v1)];
-                let v = quad.map(|((px, py), u, v)| Vertex::new(px, py, 0.0, u, v, color));
+                let col = if natural && emoji::svg(ch).is_some() { Color::new(1.0, 1.0, 1.0, color.a) } else { color };
+                let v = quad.map(|((px, py), u, v)| Vertex::new(px, py, 0.0, u, v, col));
                 gl.texture(Some(&self.atlas.borrow().pages[page as usize].tex));
                 gl.geometry(&v, &[0, 1, 2, 0, 2, 3]);
             }
@@ -417,17 +442,18 @@ pub fn draw(g: &mut Gfx, s: &str, x: f32, y: f32, o: &TextOpts) -> f32 {
     let by = anchor.y + lx * sn + ly * cs;
     let a = g.opacity();
     let k = zoom * g.s;
-    let text = |s: &str, x: f32, y: f32, c: Color| fonts.run(s, x, y, o.style, px, sc, o.rot, Color::new(c.r, c.g, c.b, c.a * a));
+    // `natural`: emoji keep their own colors (the text itself); shadows and outlines tint them
+    let text = |s: &str, x: f32, y: f32, c: Color, natural: bool| fonts.run(s, x, y, o.style, px, sc, o.rot, Color::new(c.r, c.g, c.b, c.a * a), natural);
     // letter-spaced text: one glyph run per character
-    let run = |x: f32, y: f32, c: Color| {
+    let run = |x: f32, y: f32, c: Color, natural: bool| {
         if tracking == 0.0 {
-            text(s, x, y, c);
+            text(s, x, y, c, natural);
         } else {
             let mut cx = x;
             let mut buf = [0u8; 4];
             for ch in s.chars() {
                 let t: &str = ch.encode_utf8(&mut buf);
-                text(t, cx, y, c);
+                text(t, cx, y, c, natural);
                 cx += width(t) + tracking;
             }
         }
@@ -439,10 +465,10 @@ pub fn draw(g: &mut Gfx, s: &str, x: f32, y: f32, o: &TextOpts) -> f32 {
         if ow > 0.0 {
             for i in 0..8 {
                 let ang = i as f32 * std::f32::consts::TAU / 8.0;
-                text(s, bx + ang.cos() * ow - sn * off, by + ang.sin() * ow + cs * off, sc_col);
+                text(s, bx + ang.cos() * ow - sn * off, by + ang.sin() * ow + cs * off, sc_col, false);
             }
         } else {
-            run(bx - sn * off, by + cs * off, sc_col);
+            run(bx - sn * off, by + cs * off, sc_col, false);
         }
     }
     if let Some((oc, ow)) = o.outline {
@@ -450,15 +476,15 @@ pub fn draw(g: &mut Gfx, s: &str, x: f32, y: f32, o: &TextOpts) -> f32 {
         let n = if r > 3.0 { 16 } else { 10 };
         for i in 0..n {
             let ang = i as f32 * std::f32::consts::TAU / n as f32;
-            text(s, bx + ang.cos() * r, by + ang.sin() * r, oc);
+            text(s, bx + ang.cos() * r, by + ang.sin() * r, oc, false);
         }
         if r > 3.0 {
             for i in 0..8 {
                 let ang = (i as f32 + 0.5) * std::f32::consts::TAU / 8.0;
-                text(s, bx + ang.cos() * r * 0.55, by + ang.sin() * r * 0.55, oc);
+                text(s, bx + ang.cos() * r * 0.55, by + ang.sin() * r * 0.55, oc, false);
             }
         }
     }
-    run(bx, by, o.color);
+    run(bx, by, o.color, true);
     w / g.s / zoom.max(0.0001)
 }

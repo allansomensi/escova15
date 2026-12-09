@@ -116,6 +116,9 @@ pub struct State {
     pub trio_queue: Vec<QueueEntry>,
     pub rooms: HashMap<String, Room>,
     pub games: HashMap<u64, Game>,
+    /// Rematch offers by the id of the match that ended, and the offer each player is in.
+    pub rematches: HashMap<u64, crate::rematch::Rematch>,
+    pub rematch_of: HashMap<String, u64>,
     pub next_game: u64,
     pub board: Board,
     /// Results of matches that ended while the player was offline, delivered at their
@@ -149,6 +152,8 @@ impl State {
             trio_queue: Vec::new(),
             rooms: HashMap::new(),
             games: HashMap::new(),
+            rematches: HashMap::new(),
+            rematch_of: HashMap::new(),
             next_game: 1,
             board: Board::default(),
             unseen_results: HashMap::new(),
@@ -229,6 +234,7 @@ impl State {
             if let Some(acc) = self.accounts.get(&token) {
                 tracing::info!(name = %acc.profile.name, "logout");
             }
+            self.leave_rematch(&token);
             match self.activity.get(&token).cloned() {
                 Some(Activity::Queue(_)) => {
                     self.queue_remove(&token);
@@ -347,15 +353,27 @@ impl State {
                 country,
                 look,
             } => self.set_profile(cid, token, &name, &country, look),
-            ClientMsg::Queue { mode } => self.queue_join(token, mode),
+            // moving on to something else turns a pending rematch down
+            ClientMsg::Queue { mode } => {
+                self.leave_rematch(token);
+                self.queue_join(token, mode)
+            }
             ClientMsg::CancelQueue => self.queue_cancel(token),
-            ClientMsg::CreateRoom { cfg } => self.room_create(token, cfg),
-            ClientMsg::JoinRoom { code } => self.room_join(token, &code),
+            ClientMsg::CreateRoom { cfg } => {
+                self.leave_rematch(token);
+                self.room_create(token, cfg)
+            }
+            ClientMsg::JoinRoom { code } => {
+                self.leave_rematch(token);
+                self.room_join(token, &code)
+            }
             ClientMsg::RoomAddBot => self.room_add_bot(token),
             ClientMsg::RoomStart => self.room_start(token),
             ClientMsg::LeaveRoom => self.room_leave_request(token),
             ClientMsg::Play { card, take } => self.game_play(token, card, take),
             ClientMsg::Chat { id } => self.game_chat(token, id),
+            ClientMsg::Say { text } => self.game_say(token, &text),
+            ClientMsg::Rematch { accept } => self.rematch_answer(token, accept),
             ClientMsg::Ready => self.ready(token),
             ClientMsg::Forfeit => self.game_forfeit(token),
             ClientMsg::Leaderboard { scope } => {
@@ -593,6 +611,7 @@ impl State {
     pub fn tick(&mut self, now: Instant) {
         self.tick_queues(now);
         self.tick_games(now);
+        self.tick_rematches(now);
         if now.duration_since(self.online_at) >= self.cfg.online_interval {
             self.online_at = now;
             let n = self.online();

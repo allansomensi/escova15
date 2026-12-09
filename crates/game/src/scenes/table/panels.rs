@@ -199,6 +199,8 @@ impl Table {
         if self.chat_open > 0.0 {
             if self.result.is_some() || self.mode == Mode::Tutorial {
                 self.chat_open = 0.0;
+            } else if self.is_online() {
+                self.draw_chat_panel(c);
             } else {
                 self.draw_chat_picker(c);
             }
@@ -290,9 +292,7 @@ impl Table {
         c.ui.pop_layer();
         if let Some(id) = chosen {
             self.chat_open = 0.0;
-            self.chat_cool = 2.5;
-            self.show_chat(c, self.me, id);
-            self.driver.chat(c, id);
+            self.send_phrase(c, id);
         } else if outside || back {
             self.chat_open = 0.0;
         }
@@ -499,8 +499,11 @@ impl Table {
         let body: f32 = lines.iter().map(line_h).sum();
         let parting = self.parting;
         let say_h = if parting.is_some() { 78.0 } else { 0.0 };
+        // online: room for the rematch status over the buttons
+        let can_rematch = matches!(self.mode, Mode::Ranked | Mode::Duo | Mode::Trio) && !forfeit;
+        let rm_h = if can_rematch { 34.0 } else { 0.0 };
         let pw = 620.0;
-        let ph = 232.0 + say_h + body + 104.0;
+        let ph = 232.0 + say_h + body + rm_h + 104.0;
         let r = Rect::new(w * 0.5 - pw * 0.5, ((h - ph) * 0.5).max(12.0), pw, ph);
         let cx = r.x + r.w * 0.5;
 
@@ -586,13 +589,33 @@ impl Table {
         let mut go_home = false;
         let mut again = false;
         let mut next = false;
+        let mut rematch = false;
         if ready {
             let a = out_cubic((t - at - 0.1) / 0.3);
             c.g.push_alpha(a);
+            let offer = self.rematch.clone().filter(|r| r.open());
+            if let Some((text, col, keen)) = self.rematch_status() {
+                let k = if keen { 0.75 + 0.25 * (c.g.t * 4.0).sin() } else { 1.0 };
+                c.g.push_alpha(k);
+                let fs = c.g.fit(&text, 18.0, Style::Bold, pw - 80.0);
+                c.g.text(&text, cx, by - 22.0, TextOpts::body(fs, col).center());
+                c.g.pop();
+            }
             let has_next = matches!(self.mode, Mode::Journey(i) if won && i + 1 < JOURNEY.len());
             let has_again = matches!(self.mode, Mode::Practice(_) | Mode::Journey(_) | Mode::Team(_));
             let ok = tr("continue");
-            if has_next || has_again {
+            if let Some(o) = offer {
+                if widgets::button(c, "res-ok", Rect::new(cx - 250.0, by, 236.0, 58.0), Btn::new(ok).brass().size(22.0)) {
+                    go_home = true;
+                }
+                let waiting = o.mine || o.all_in(self.n());
+                let keen = o.accepted.iter().any(|&s| s != self.me && !self.seats.get(s).is_some_and(|x| x.bot));
+                let label = if waiting { tr("rematch_wait_btn") } else { tr("rematch") };
+                let b = Btn::new(label).felt().icon(Icon::Refresh).size(22.0).enabled(!waiting).pulse(keen && !waiting);
+                if widgets::button(c, "res-rematch", Rect::new(cx + 14.0, by, 236.0, 58.0), b) {
+                    rematch = true;
+                }
+            } else if has_next || has_again {
                 if widgets::button(c, "res-ok", Rect::new(cx - 250.0, by, 236.0, 58.0), Btn::new(ok).brass().size(22.0)) {
                     go_home = true;
                 }
@@ -615,7 +638,15 @@ impl Table {
         }
         widgets::modal_end(c);
         c.ui.pop_layer();
+        if rematch && let Some(r) = &mut self.rematch {
+            r.mine = true;
+            self.driver.rematch(c, true);
+        }
         if go_home {
+            // leaving calls the rematch off for the others at once
+            if self.rematch.as_ref().is_some_and(|r| r.open()) {
+                self.driver.rematch(c, false);
+            }
             c.go(Go::Home);
         } else if again {
             c.go(Go::Again(self.mode, self.cfg));

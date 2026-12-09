@@ -58,7 +58,7 @@ pub struct Game {
     pub room: Option<String>,
     /// Trophies and bot flags when the match started (used for the trophy change).
     start_trophies: Vec<i32>,
-    start_bots: Vec<bool>,
+    pub(crate) start_bots: Vec<bool>,
     /// The human whose turn it is must move before this instant.
     deadline: Option<Instant>,
     /// The AI moves at this instant.
@@ -67,6 +67,8 @@ pub struct Game {
     round_at: Option<Instant>,
     /// Since when no attached human is connected.
     empty_since: Option<Instant>,
+    /// Rematches played in a row before this match by the same players.
+    pub rematch_round: u32,
 }
 
 impl Game {
@@ -249,6 +251,7 @@ impl State {
             bot_at: None,
             round_at: None,
             empty_since: None,
+            rematch_round: 0,
         };
         let names: Vec<String> = g
             .seats
@@ -491,12 +494,25 @@ impl State {
     }
 
     pub fn game_chat(&mut self, token: &str, id: u16) {
-        let Some(Activity::Match(gid)) = self.activity.get(token).cloned() else {
-            return self.fail(token, ErrorCode::NotInMatch);
-        };
         if id >= 16 {
             return;
         }
+        self.relay_chat(token, ServerMsg::Chat { seat: 0, id });
+    }
+
+    /// A typed message: cleaned, then relayed like a quick phrase.
+    pub fn game_say(&mut self, token: &str, text: &str) {
+        if let Some(text) = escova_core::protocol::clean_chat(text) {
+            self.relay_chat(token, ServerMsg::Said { seat: 0, text });
+        }
+    }
+
+    /// Sends a chat message (its `seat` filled in) from `token` to the other humans of
+    /// their match, at most one every `chat_interval` per player.
+    fn relay_chat(&mut self, token: &str, mut msg: ServerMsg) {
+        let Some(Activity::Match(gid)) = self.activity.get(token).cloned() else {
+            return self.fail(token, ErrorCode::NotInMatch);
+        };
         let now = Instant::now();
         let interval = self.cfg.chat_interval;
         let Some(g) = self.games.get_mut(&gid) else {
@@ -519,7 +535,11 @@ impl State {
             .filter(|&(s, _)| s != seat)
             .map(|(_, c)| c)
             .collect();
-        let m = encode(&ServerMsg::Chat { seat, id });
+        match &mut msg {
+            ServerMsg::Chat { seat: s, .. } | ServerMsg::Said { seat: s, .. } => *s = seat,
+            _ => return,
+        }
+        let m = encode(&msg);
         for cid in targets {
             self.send_raw(cid, m.clone());
         }
@@ -699,6 +719,8 @@ impl State {
         tracing::info!(id = g.id, kind = ?g.kind, scores = ?g.m.scores, forfeit = forfeiter.is_some(), results = ?log, "match over");
         if let Some(code) = &g.room {
             self.room_after_game(code, g.id, &seated);
+        } else if forfeiter.is_none() {
+            self.offer_rematch(&g);
         }
     }
 

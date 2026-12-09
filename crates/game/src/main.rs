@@ -9,6 +9,7 @@ mod audio;
 mod clipboard;
 mod data;
 mod debug;
+mod emoji;
 mod fx;
 mod gfx;
 mod i18n;

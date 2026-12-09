@@ -544,6 +544,17 @@ pub fn segmented(c: &mut Ctx, id: &str, r: Rect, labels: &[&str], sel: usize) ->
     out
 }
 
+/// Gives the text field `id` focus to keep typing where it was (no select-all), e.g. after a
+/// button inserted something into it.
+pub fn refocus_field(c: &mut Ctx, id: &str) {
+    let h = hid(&("field", id));
+    c.ui.focus(h);
+    let frame = c.ui.frame();
+    let e = c.ui.edits.entry(h).or_default();
+    e.was_focused = true;
+    e.seen = frame;
+}
+
 /// Single-line text input: caret and selection by keyboard and mouse (drag, double click for a
 /// word, triple click for all), word moves and deletes with Ctrl, clipboard, undo and redo.
 /// Returns true when Enter is pressed.
