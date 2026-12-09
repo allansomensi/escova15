@@ -393,6 +393,18 @@ impl Table {
         let dt = c.g.dt;
         self.time += dt;
         self.intro += dt;
+        // the Arena clock runs while its matches are being played
+        if matches!(self.mode, Mode::Arena(_))
+            && self.result.is_none()
+            && self.menu_open.is_none()
+            && let Some(a) = c.save.tour.arena.as_mut()
+        {
+            let before = (a.left / 10.0).ceil();
+            a.tick(dt);
+            if (a.left / 10.0).ceil() != before {
+                c.mark();
+            }
+        }
         if !self.greeted && self.intro > 1.4 {
             self.greeted = true;
             self.character_says(c, crate::data::Cue::Hello, 0.0, 1.0);

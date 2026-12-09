@@ -20,6 +20,13 @@ pub fn out_cubic(t: f32) -> f32 {
     t * t * t + 1.0
 }
 
+/// Ease out with a small overshoot (things that pop into place).
+pub fn out_back(t: f32) -> f32 {
+    let t = clamp01(t) - 1.0;
+    let c1 = 1.70158;
+    1.0 + (c1 + 1.0) * t * t * t + c1 * t * t
+}
+
 pub fn in_out_cubic(t: f32) -> f32 {
     let t = clamp01(t);
     if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) * 0.5 }

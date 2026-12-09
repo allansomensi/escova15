@@ -93,6 +93,9 @@ impl State {
             Some(_) => return self.fail(token, ErrorCode::Busy),
             None => {}
         }
+        if mode == QueueMode::Arena && !self.arena_open() {
+            return self.fail(token, ErrorCode::ArenaClosed);
+        }
         let entry = QueueEntry {
             token: token.to_string(),
             since: Instant::now(),
@@ -101,6 +104,7 @@ impl State {
             QueueMode::Ranked => self.ranked_queue.push(entry),
             QueueMode::Duo => self.duo_queue.push(entry),
             QueueMode::Trio => self.trio_queue.push(entry),
+            QueueMode::Arena => self.arena_queue.push(entry),
         }
         self.activity
             .insert(token.to_string(), Activity::Queue(mode));
@@ -119,6 +123,7 @@ impl State {
         self.ranked_queue.retain(|e| e.token != token);
         self.duo_queue.retain(|e| e.token != token);
         self.trio_queue.retain(|e| e.token != token);
+        self.arena_queue.retain(|e| e.token != token);
     }
 
     fn trophies(&self, token: &str) -> i32 {
@@ -136,19 +141,34 @@ impl State {
     }
 
     pub fn tick_queues(&mut self, now: Instant) {
-        self.match_ranked(now);
+        self.match_pairs(now, MatchKind::Ranked);
         self.match_duo(now);
+        if self.arena_open() {
+            self.match_pairs(now, MatchKind::Arena);
+        } else if !self.arena_queue.is_empty() {
+            // the event closed while they waited
+            for e in std::mem::take(&mut self.arena_queue) {
+                self.activity.remove(&e.token);
+                self.send_to(&e.token, &ServerMsg::QueueLeft);
+                self.fail(&e.token, ErrorCode::ArenaClosed);
+            }
+        }
     }
 
-    /// Pairs ranked players whose trophy difference is at most 100 + 25 per second waited
-    /// (by the longer-waiting of the two); a player alone for `queue_bot_delay` plays a bot.
-    fn match_ranked(&mut self, now: Instant) {
+    fn pair_queue(&mut self, kind: MatchKind) -> &mut Vec<QueueEntry> {
+        if kind == MatchKind::Arena { &mut self.arena_queue } else { &mut self.ranked_queue }
+    }
+
+    /// Pairs ranked (or Arena) players whose trophy difference is at most 100 + 25 per
+    /// second waited (by the longer-waiting of the two); a player alone for
+    /// `queue_bot_delay` plays a bot.
+    fn match_pairs(&mut self, now: Instant, kind: MatchKind) {
         enum Action {
             Pair(usize, usize),
             Bot(usize),
         }
         loop {
-            let q = &self.ranked_queue;
+            let q = if kind == MatchKind::Arena { &self.arena_queue } else { &self.ranked_queue };
             let mut action = None;
             for i in 0..q.len() {
                 let wait_i = now.duration_since(q[i].since);
@@ -178,16 +198,16 @@ impl State {
                 None => break,
                 Some(Action::Pair(i, j)) => {
                     let (hi, lo) = if i > j { (i, j) } else { (j, i) };
-                    let a = self.ranked_queue.remove(hi).token;
-                    let b = self.ranked_queue.remove(lo).token;
+                    let a = self.pair_queue(kind).remove(hi).token;
+                    let b = self.pair_queue(kind).remove(lo).token;
                     let mut tokens = vec![a, b];
                     self.rng.shuffle(&mut tokens);
                     let seats = tokens.iter().map(|t| self.human_seat(t)).collect();
-                    let cfg = self.cfg.ranked_cfg;
-                    self.start_game(MatchKind::Ranked, cfg, seats, None);
+                    let cfg = if kind == MatchKind::Arena { self.cfg.arena_cfg } else { self.cfg.ranked_cfg };
+                    self.start_game(kind, cfg, seats, None);
                 }
                 Some(Action::Bot(i)) => {
-                    let token = self.ranked_queue.remove(i).token;
+                    let token = self.pair_queue(kind).remove(i).token;
                     let trophies = self.trophies(&token);
                     let level = bots::level_for(trophies, &mut self.rng);
                     let human = self.human_seat(&token);
@@ -201,8 +221,8 @@ impl State {
                     } else {
                         vec![bot, human]
                     };
-                    let cfg = self.cfg.ranked_cfg;
-                    self.start_game(MatchKind::Ranked, cfg, seats, None);
+                    let cfg = if kind == MatchKind::Arena { self.cfg.arena_cfg } else { self.cfg.ranked_cfg };
+                    self.start_game(kind, cfg, seats, None);
                 }
             }
         }

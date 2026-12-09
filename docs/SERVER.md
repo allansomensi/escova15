@@ -187,6 +187,25 @@ for interpretation, the server behaves as follows.
   are random. Bots always have `SeatInfo.bot = true`.
 * Ranked and Duo use the default rules: target 21, sevens on, 3 cards per hand.
 
+**Arena events**
+* An event opens every 3 hours from 00:00 UTC and stays open for 90 minutes
+  (`protocol::arena_event(now)` gives the current or next `(start, end)`). Arena matches
+  are 1v1 to 6 points, paired like Ranked (same trophy window, a bot after 15 s).
+* `Arena` → `Arena{info}`: the event window, whether it is open, the top 10 and the
+  requester's own row (with its place) when they have played in this event.
+* `Queue{Arena}` outside an event → `Error{ArenaClosed}`. When an event closes, everyone
+  still in the Arena queue gets `QueueLeft` followed by `Error{ArenaClosed}`; a match that
+  already started is played to the end and still counts.
+* A win is worth 2 points, 3 from the third win in a row; a loss is worth nothing and
+  resets the streak. `MatchResult.arena` carries the gain, the new total and the streak
+  (omitted outside the Arena). Forfeits and abandonment work as in Ranked; there is no
+  rematch.
+* Standings are ordered by points, then wins, then fewest matches played, then who got
+  there first. The podium is awarded once the event is closed and no Arena match of it is
+  still running (at most 20 minutes after the close). Each of the top 3 gets
+  `ArenaPodium{place, points, start}` and `Me` if online; the profile (`arena_podiums`,
+  `arena_best`) is updated either way, so an offline player sees it in the next `Me`.
+
 **Matches**
 * `MatchStart` first, then the engine events as `Game{ev}` (own cards only in `Deal`).
 * `Clock{player, ms}` is sent whenever a human's turn begins (also for a disconnected

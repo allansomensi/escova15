@@ -37,6 +37,11 @@ impl ProfileView {
 
     /// My profile opened on the achievements.
     pub fn achievements() -> ProfileView {
+        ProfileView { tab: 3, ..ProfileView::mine() }
+    }
+
+    /// My profile opened on the trophy cabinet.
+    pub fn trophies() -> ProfileView {
         ProfileView { tab: 2, ..ProfileView::mine() }
     }
 
@@ -82,12 +87,14 @@ impl ProfileView {
                     streak: c.save.stats.streak,
                     best_streak: c.save.stats.best_streak,
                     since: c.save.profile.created,
+                    arena_podiums: c.save.tour.online_podiums,
+                    arena_best: c.save.tour.online_arena_best,
                 };
                 self.header(c, card, &me, true);
-                let tabs = [tr("statistics"), tr("records"), tr("achievements")];
-                let tw = right.w / 3.0;
+                let tabs = [tr("statistics"), tr("records"), tr("trophies"), tr("achievements")];
+                let tw = right.w / tabs.len() as f32;
                 for (i, l) in tabs.iter().enumerate() {
-                    let badge = if i == 2 { c.save.ach_claimable() } else { 0 };
+                    let badge = if i == 3 { c.save.ach_claimable() } else { 0 };
                     if widgets::text_tab(c, ("profile-tab", i), Rect::new(right.x + i as f32 * tw, right.y, tw, 44.0), l, self.tab == i, badge) {
                         self.tab = i;
                         self.scroll = Scroll::new();
@@ -98,6 +105,7 @@ impl ProfileView {
                 match self.tab {
                     0 => self.my_stats(c, body),
                     1 => self.my_records(c, body),
+                    2 => self.my_trophies(c, body),
                     _ => achievements_grid(c, body, &mut self.scroll, true),
                 }
             }
@@ -238,6 +246,77 @@ impl ProfileView {
         self.grid(c, r, &rows);
     }
 
+    /// The trophy cabinet: Cups won, Arena medals, online Arena podiums.
+    fn my_trophies(&mut self, c: &mut Ctx, r: Rect) {
+        use crate::tour::*;
+        let tour = c.save.tour.clone();
+        let fade = |c: &mut Ctx, i: usize, t: f32| {
+            let k = out_cubic((t - i as f32 * 0.06) / 0.35).clamp(0.0, 1.0);
+            c.g.push_alpha(k);
+        };
+        // Cups
+        widgets::section(c, r.x, r.y + 6.0, tr("cups"), r.w);
+        let cw = r.w / 4.0;
+        for tier in 0..4u8 {
+            let i = tier as usize;
+            fade(c, i, self.t);
+            let cx = r.x + cw * (i as f32 + 0.5);
+            let won = tour.cups_won[i];
+            let icon = if tier >= 3 { Icon::Crown } else { Icon::Trophy };
+            if won > 0 {
+                c.g.glow(cx, r.y + 78.0, 70.0, hexa(0xffe7a0, 0.07));
+            }
+            medal(c, cx, r.y + 78.0, 84.0, icon, (won > 0).then_some(i.min(2)));
+            if won > 1 {
+                widgets::dot(&mut c.g, cx + 30.0, r.y + 48.0, won);
+            }
+            let name = cup_name(tier);
+            let fs = c.g.fit(name, 19.0, Style::Bold, cw - 12.0);
+            c.g.text(name, cx, r.y + 138.0, TextOpts::body(fs, if won > 0 { TEXT } else { TEXT_DIM }).center());
+            let best = match tour.cup_best[i] {
+                0 => tr("cup_never").to_string(),
+                b => trf("cup_best", &[&tr(["cup_best_0", "cup_best_1", "cup_best_2", "cup_best_3"][(b - 1).min(3) as usize])]),
+            };
+            let fs = c.g.fit(&best, 15.0, Style::Bold, cw - 12.0);
+            c.g.text(&best, cx, r.y + 164.0, TextOpts::body(fs, if won > 0 { BRASS } else { TEXT_FAINT }).center());
+            c.g.pop();
+        }
+        // offline Arena
+        let ay = r.y + 210.0;
+        widgets::section(c, r.x, ay, tr("arena"), r.w);
+        let mw = r.w * 0.6 / 3.0;
+        for m in 0..3usize {
+            fade(c, 4 + m, self.t);
+            let cx = r.x + mw * (m as f32 + 0.5);
+            let n = tour.arena_medals[m];
+            medal(c, cx, ay + 62.0, 64.0, Icon::Medal, (n > 0).then_some(m));
+            c.g.text(&format!("× {n}"), cx, ay + 112.0, TextOpts::label(18.0).color(if n > 0 { BRASS_HI } else { TEXT_FAINT }));
+            c.g.pop();
+        }
+        let sx = r.x + r.w * 0.62;
+        let sw = r.w - (sx - r.x);
+        fade(c, 7, self.t);
+        widgets::stat_row(c, Rect::new(sx, ay + 26.0, sw, 50.0), Icon::Star, tr("arena_best_score"), &tour.arena_best.to_string());
+        widgets::stat_row(c, Rect::new(sx, ay + 84.0, sw, 50.0), Icon::Hourglass, tr("arenas_played"), &tour.arenas.to_string());
+        c.g.pop();
+        // online Arena
+        let oy = ay + 168.0;
+        widgets::section(c, r.x, oy, tr("online_arena"), r.w);
+        let places = [tr("place_1"), tr("place_2"), tr("place_3")];
+        for (p, label) in places.iter().enumerate() {
+            fade(c, 8 + p, self.t);
+            let cx = r.x + mw * (p as f32 + 0.5);
+            let n = tour.online_podiums[p];
+            medal(c, cx, oy + 62.0, 64.0, Icon::Laurel, (n > 0).then_some(2 - p));
+            c.g.text(&format!("{label} × {n}"), cx, oy + 112.0, TextOpts::body(16.0, if n > 0 { BRASS_HI } else { TEXT_FAINT }).center());
+            c.g.pop();
+        }
+        fade(c, 11, self.t);
+        widgets::stat_row(c, Rect::new(sx, oy + 26.0, sw, 50.0), Icon::Star, tr("arena_best_score"), &tour.online_arena_best.to_string());
+        c.g.text(tr("online_arena_hint"), sx + sw * 0.5, oy + 104.0, TextOpts::body(15.0, TEXT_FAINT).style(Style::Italic).center());
+        c.g.pop();
+    }
+
     /// Personal bests: five record cards and the fastest win at each points target.
     fn my_records(&mut self, c: &mut Ctx, r: Rect) {
         use crate::progress::RecordKind;
@@ -306,6 +385,8 @@ impl ProfileView {
             (Icon::Target, tr("stat_winrate"), rate),
             (Icon::Broom, tr("stat_escovas"), widgets::fmt_num(p.escovas as i64)),
             (Icon::Flame, tr("stat_best_streak"), p.best_streak.to_string()),
+            (Icon::Trophy, tr("arena_podiums"), format!("{} · {} · {}", p.arena_podiums[0], p.arena_podiums[1], p.arena_podiums[2])),
+            (Icon::Hourglass, tr("arena_best_score"), p.arena_best.to_string()),
         ];
         self.grid(c, r, &rows);
     }

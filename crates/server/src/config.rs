@@ -82,6 +82,10 @@ pub struct Config {
     pub new_accounts_per_ip_hour: u32,
     /// Outbound queue length per connection; a client that lets it fill up is dropped.
     pub out_buffer: usize,
+    /// Online Arena matches.
+    pub arena_cfg: MatchConfig,
+    /// Seconds added to the clock the Arena events follow (tests open or close an event).
+    pub arena_offset: i64,
 }
 
 impl Default for Config {
@@ -134,6 +138,13 @@ impl Default for Config {
             trusted_proxies: Vec::new(),
             new_accounts_per_ip_hour: 30,
             out_buffer: 256,
+            arena_cfg: MatchConfig {
+                players: 2,
+                target: escova_core::protocol::ARENA_TARGET,
+                sevens: true,
+                hand_size: 3,
+            },
+            arena_offset: 0,
         }
     }
 }

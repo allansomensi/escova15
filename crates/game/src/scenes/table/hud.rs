@@ -246,6 +246,10 @@ impl Table {
         if !round.is_empty() {
             c.g.text(&round, r.x + r.w - 16.0, fy, TextOpts::body(14.0, TEXT_DIM).right());
         }
+        // the tournament this match belongs to
+        if self.mode.tournament() || self.mode == Mode::ArenaOnline {
+            crate::overlays::table_tag(c, self.mode, Rect::new(r.x - 262.0, r.y, 250.0, 38.0));
+        }
     }
 
     pub(super) fn draw_actions(&mut self, c: &mut Ctx, can: bool) {

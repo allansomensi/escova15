@@ -79,6 +79,10 @@ pub struct Online {
     pub version_mismatch: bool,
     /// The account's cloud save.
     pub cloud: crate::cloud::Sync,
+    /// The online Arena as last reported, and when it came (seconds of this session).
+    pub arena: Option<(ArenaInfo, f64)>,
+    /// Podiums the server announced, waiting to be celebrated: (place, points).
+    pub podiums: VecDeque<(u8, u32)>,
 }
 
 /// Disconnect after this long without online activity (lets the free server sleep).
@@ -111,6 +115,8 @@ impl Online {
             replaced: false,
             version_mismatch: false,
             cloud: crate::cloud::Sync::new(),
+            arena: None,
+            podiums: VecDeque::new(),
         }
     }
 
@@ -406,6 +412,9 @@ impl Online {
             ServerMsg::RoomLeft => self.room = None,
             ServerMsg::MatchStart { kind, cfg, seat, seats } => {
                 self.queued = None;
+                if kind == MatchKind::Arena {
+                    self.send(ClientMsg::Arena);
+                }
                 self.in_match = true;
                 self.inbox.clear();
                 self.inbox.push_back(MatchMsg::Start { kind, cfg, seat, seats });
@@ -429,6 +438,14 @@ impl Online {
             ServerMsg::Seats { seats } => self.inbox.push_back(MatchMsg::Seats(seats)),
             ServerMsg::MatchOver { result } => {
                 self.in_match = false;
+                // the Arena line moves with the result, before the standings are asked again
+                if let (Some(g), Some((info, _))) = (result.arena, self.arena.as_mut())
+                    && let Some(me) = info.me.as_mut()
+                {
+                    me.points = g.points;
+                    me.streak = g.streak;
+                    me.rank = g.rank;
+                }
                 self.inbox.push_back(MatchMsg::Over(result));
             }
             ServerMsg::Leaderboard { scope, rows, me, total } => {
@@ -437,6 +454,8 @@ impl Online {
             ServerMsg::Profile { profile } => {
                 self.profiles.insert(profile.name.clone(), profile);
             }
+            ServerMsg::Arena { info } => self.arena = Some((info, self.time)),
+            ServerMsg::ArenaPodium { place, points, .. } => self.podiums.push_back((place, points)),
             ServerMsg::Cloud { save: remote } => {
                 let busy = self.in_match || self.queued.is_some() || self.room.is_some();
                 let mut out = vec![];
@@ -466,11 +485,29 @@ impl Online {
         save.online.best_trophies = save.online.best_trophies.max(me.best_trophies);
         save.online.wins = me.wins;
         save.online.losses = me.losses;
+        save.tour.online_podiums = me.arena_podiums;
+        save.tour.online_arena_best = save.tour.online_arena_best.max(me.arena_best);
         if !me.name.is_empty() && me.name != save.profile.name {
             // the server may have adjusted the name (taken / sanitized)
             save.profile.name = me.name.clone();
         }
         self.me = Some(me);
+    }
+
+    /// Asks for the Arena event and its standings (connecting if needed).
+    pub fn request_arena(&mut self, save: &Save) {
+        self.ensure(save);
+        if self.is_online() {
+            self.send(ClientMsg::Arena);
+        }
+    }
+
+    /// Server time now, by the last Arena report (falls back to this computer's clock).
+    pub fn arena_now(&self) -> u64 {
+        match &self.arena {
+            Some((info, at)) => info.now + (self.time - at).max(0.0) as u64,
+            None => escova_core::protocol::now_secs(),
+        }
     }
 
     /// Cloud save: asks the server for the account's save again (connecting if needed).
@@ -542,5 +579,6 @@ pub fn error_text(code: ErrorCode) -> &'static str {
         ErrorCode::Internal => tr("err_generic"),
         ErrorCode::BadLinkCode => tr("cloud_bad_code"),
         ErrorCode::CloudUnavailable => tr("cloud_failed"),
+        ErrorCode::ArenaClosed => tr("err_arena_closed"),
     }
 }

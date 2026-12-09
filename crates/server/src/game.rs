@@ -69,6 +69,8 @@ pub struct Game {
     empty_since: Option<Instant>,
     /// Rematches played in a row before this match by the same players.
     pub rematch_round: u32,
+    /// Start of the Arena event an Arena match counts for.
+    pub arena_event: u64,
 }
 
 impl Game {
@@ -252,6 +254,7 @@ impl State {
             round_at: None,
             empty_since: None,
             rematch_round: 0,
+            arena_event: if kind == MatchKind::Arena { escova_core::protocol::arena_event(self.arena_now()).0 } else { 0 },
         };
         let names: Vec<String> = g
             .seats
@@ -388,8 +391,8 @@ impl State {
                     s.gone_since = Some(now);
                 }
             }
-            // ranked rage-quit: gone too long while the opponent stays (or against a bot)
-            if g.kind == MatchKind::Ranked && (any_online || attached.len() == 1) {
+            // 1v1 rage-quit (ranked, Arena): gone too long while the opponent stays (or against a bot)
+            if matches!(g.kind, MatchKind::Ranked | MatchKind::Arena) && (any_online || attached.len() == 1) {
                 let quitter = attached.iter().map(|(i, _)| *i).find(|&i| {
                     g.seats[i]
                         .gone_since
@@ -551,8 +554,8 @@ impl State {
         let Some((mut g, seat)) = self.take_game(token) else {
             return;
         };
-        if g.kind == MatchKind::Ranked {
-            tracing::info!(id = g.id, seat, "ranked forfeit");
+        if matches!(g.kind, MatchKind::Ranked | MatchKind::Arena) {
+            tracing::info!(id = g.id, seat, kind = ?g.kind, "1v1 forfeit");
             self.finish_game(g, Some(seat));
             return;
         }
@@ -572,6 +575,7 @@ impl State {
                     trophy_delta: 0,
                     trophies: acc.profile.trophies,
                     forfeit: true,
+                    arena: None,
                 },
                 acc.profile.clone(),
             )
@@ -691,12 +695,18 @@ impl State {
                 p.trophies = t;
                 p.best_trophies = p.best_trophies.max(t);
             }
+            let trophies = acc.profile.trophies;
+            let arena = if g.kind == MatchKind::Arena { self.arena_record(&token, g.arena_event, won) } else { None };
             let result = MatchResult {
                 winner_team: winner,
                 scores: g.m.scores,
                 trophy_delta: delta,
-                trophies: acc.profile.trophies,
+                trophies,
                 forfeit: forfeiter.is_some(),
+                arena,
+            };
+            let Some(acc) = self.accounts.get(&token) else {
+                continue;
             };
             let me = acc.profile.clone();
             log.push(format!(
@@ -719,7 +729,8 @@ impl State {
         tracing::info!(id = g.id, kind = ?g.kind, scores = ?g.m.scores, forfeit = forfeiter.is_some(), results = ?log, "match over");
         if let Some(code) = &g.room {
             self.room_after_game(code, g.id, &seated);
-        } else if forfeiter.is_none() {
+        } else if forfeiter.is_none() && g.kind != MatchKind::Arena {
+            // in the Arena the next match is against someone new
             self.offer_rematch(&g);
         }
     }

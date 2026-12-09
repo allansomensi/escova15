@@ -1541,3 +1541,61 @@ async fn cloud_save_and_device_link() {
     server.shutdown().await.unwrap();
     let _ = std::fs::remove_file(file);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn arena_event_scores_and_standings() {
+    let file = temp_file("arena");
+    let mut cfg = test_config(file.clone());
+    cfg.queue_bot_delay = Duration::from_millis(100);
+    cfg.arena_offset = escova_server::arena::offset_for(true);
+    let server = start(cfg).await.unwrap();
+    let mut c = Client::login(server.addr(), None, "Vera", "PT").await;
+    // nobody has played yet
+    c.send(&ClientMsg::Arena).await;
+    let info = match c.recv_until(|m| matches!(m, ServerMsg::Arena { .. })).await {
+        ServerMsg::Arena { info } => info,
+        m => panic!("{m:?}"),
+    };
+    assert!(info.start <= info.now && info.now < info.end);
+    assert_eq!((info.players, info.top.len()), (0, 0));
+    assert!(info.me.is_none());
+    // a short match against a bot, no trophies at stake
+    c.send(&ClientMsg::Queue { mode: QueueMode::Arena }).await;
+    let (kind, mcfg, seat, seats) = c.match_start().await;
+    assert_eq!(kind, MatchKind::Arena);
+    assert_eq!((mcfg.players, mcfg.target), (2, escova_core::protocol::ARENA_TARGET));
+    assert!(seats[1 - seat].bot);
+    let r = play_match(&mut c, seat, mcfg.target).await.result;
+    let won = r.winner_team == team_of(seat);
+    assert_eq!(r.trophy_delta, 0);
+    let gain = r.arena.expect("an Arena result carries its points");
+    assert_eq!((gain.gained, gain.points, gain.streak, gain.rank), if won { (2, 2, 1, 1) } else { (0, 0, 0, 1) });
+    // no rematch in the Arena: the standings instead
+    c.send(&ClientMsg::Arena).await;
+    let info = match c.recv_until(|m| matches!(m, ServerMsg::Arena { .. } | ServerMsg::Rematch { .. })).await {
+        ServerMsg::Arena { info } => info,
+        m => panic!("expected the standings, got {m:?}"),
+    };
+    assert_eq!(info.players, 1);
+    let me = info.me.unwrap();
+    assert_eq!((me.rank, me.name.as_str(), me.played, me.points), (1, "Vera", 1, gain.points));
+    assert_eq!(info.top, vec![me]);
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn arena_is_closed_between_events() {
+    let file = temp_file("arena-closed");
+    let mut cfg = test_config(file.clone());
+    cfg.arena_offset = escova_server::arena::offset_for(false);
+    let server = start(cfg).await.unwrap();
+    let mut c = Client::login(server.addr(), None, "Walt", "US").await;
+    c.send(&ClientMsg::Queue { mode: QueueMode::Arena }).await;
+    c.expect_error(ErrorCode::ArenaClosed).await;
+    // and the player is free to queue for something else
+    c.send(&ClientMsg::Queue { mode: QueueMode::Ranked }).await;
+    assert_eq!(c.recv().await, ServerMsg::Queued { mode: QueueMode::Ranked });
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}

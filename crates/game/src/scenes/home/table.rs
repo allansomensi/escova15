@@ -34,7 +34,7 @@ impl Card {
     fn title(self) -> &'static str {
         match self {
             Card::Collection => tr("collection"),
-            Card::Quick => tr("quick_match"),
+            Card::Quick => tr("play_offline"),
             Card::Journey => tr("journey"),
             Card::Online => tr("play_online"),
             Card::Ranking => tr("ranking"),
@@ -272,7 +272,16 @@ impl TablePage {
                     trf("next_opponent", &[&JOURNEY[i].name])
                 }
             }
-            Card::Quick => tr("quick_match_sub").to_string(),
+            Card::Quick => {
+                // a tournament under way comes first
+                if let Some(cup) = c.save.tour.cup.as_ref().filter(|x| x.playing()) {
+                    format!("{} · {}", crate::tour::cup_name(cup.tier), crate::tour::round_name(cup.round()))
+                } else if let Some(a) = c.save.tour.arena.as_ref().filter(|a| !a.over) {
+                    format!("{} · {}", tr("arena"), crate::overlays::clock_text(a.left))
+                } else {
+                    tr("quick_match_sub").to_string()
+                }
+            }
             Card::Online => {
                 if c.online.players_online > 0 {
                     trn("players_online", c.online.players_online as u64, &[&c.online.players_online])

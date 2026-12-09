@@ -33,6 +33,28 @@ pub const NAME_MAX: usize = 16;
 /// Alphabet of private room codes (no 0/O/1/I to avoid confusion).
 pub const ROOM_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 pub const ROOM_CODE_LEN: usize = 5;
+/// Online Arena events start every `ARENA_EVERY` seconds (from 00:00 UTC) and stay open for
+/// `ARENA_LENGTH`; matches are short, to `ARENA_TARGET` points.
+pub const ARENA_EVERY: u64 = 3 * 3600;
+pub const ARENA_LENGTH: u64 = 90 * 60;
+pub const ARENA_TARGET: u32 = 6;
+/// Arena points for a win; from the `ARENA_STREAK_FROM`th win in a row each win is worth one more.
+pub const ARENA_WIN_POINTS: u32 = 2;
+pub const ARENA_STREAK_FROM: u32 = 3;
+/// Rows of the Arena standings sent to the clients.
+pub const ARENA_TOP: usize = 10;
+
+/// The Arena event that `now` falls in or after: (start, end). It is open while
+/// `start <= now < end`; the next one starts at `start + ARENA_EVERY`.
+pub fn arena_event(now: u64) -> (u64, u64) {
+    let start = now - now % ARENA_EVERY;
+    (start, start + ARENA_LENGTH)
+}
+
+/// Points for an Arena win after `streak` wins in a row.
+pub fn arena_win_points(streak: u32) -> u32 {
+    ARENA_WIN_POINTS + u32::from(streak + 1 >= ARENA_STREAK_FROM)
+}
 
 /// Cosmetics other players can see.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +84,10 @@ pub struct PublicProfile {
     pub best_streak: u32,
     /// Account creation time (unix seconds).
     pub since: u64,
+    /// Online Arena podiums: first, second and third places.
+    pub arena_podiums: [u32; 3],
+    /// Most points scored in one Arena event.
+    pub arena_best: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -72,6 +98,8 @@ pub enum QueueMode {
     Duo,
     /// Three players, each on their own, casual.
     Trio,
+    /// 1v1 in the Arena event that is open.
+    Arena,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -80,6 +108,7 @@ pub enum MatchKind {
     Duo,
     Friendly,
     Trio,
+    Arena,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,6 +148,49 @@ pub struct MatchResult {
     pub trophies: i32,
     /// The match ended because a player forfeited or left.
     pub forfeit: bool,
+    /// What an Arena match scored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arena: Option<ArenaGain>,
+}
+
+/// Arena points won by a match and the player's standing after it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArenaGain {
+    pub gained: u32,
+    pub points: u32,
+    pub streak: u32,
+    /// Place in the event's standings (1 = first).
+    pub rank: u32,
+}
+
+/// One line of the Arena standings.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArenaRow {
+    pub rank: u32,
+    pub name: String,
+    pub country: String,
+    pub look: Look,
+    pub points: u32,
+    pub wins: u32,
+    pub played: u32,
+    pub streak: u32,
+}
+
+/// The Arena event as the server sees it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArenaInfo {
+    /// Server time (unix seconds) and the event's start and end.
+    pub now: u64,
+    pub start: u64,
+    pub end: u64,
+    pub top: Vec<ArenaRow>,
+    /// The asking player's line, when they have played in this event.
+    pub me: Option<ArenaRow>,
+    /// Players with at least one match in this event.
+    pub players: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,6 +232,8 @@ pub enum ErrorCode {
     BadLinkCode,
     /// Cloud saves are not kept by this server right now, or the save is too big.
     CloudUnavailable,
+    /// The Arena is between events.
+    ArenaClosed,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -200,6 +274,8 @@ pub enum ClientMsg {
     LinkCode,
     /// Takes over the account of another device with its code (answered with `Linked`).
     Redeem { code: String },
+    /// The Arena event and its standings (answered with `Arena`).
+    Arena,
 }
 
 /// Progress kept on the server for an account: compressed by the client, opaque here.
@@ -265,6 +341,9 @@ pub enum ServerMsg {
     LinkCode { code: String, secs: u32 },
     /// The account the code belonged to: log in again with this token.
     Linked { token: String },
+    Arena { info: ArenaInfo },
+    /// An Arena event ended with the player on its podium (place 1 to 3).
+    ArenaPodium { place: u8, points: u32, start: u64 },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -366,6 +445,21 @@ mod tests {
         assert_eq!(sanitize_name("x".repeat(17).as_str()), None);
         assert_eq!(sanitize_name("<b>Ana</b>"), Some("bAnab".into()));
         assert_eq!(sanitize_name("Puta Madre"), None);
+    }
+
+    #[test]
+    fn arena_events_follow_the_clock() {
+        // 2026-12-09 12:16 UTC: inside the 12:00 event
+        let t = 1_796_818_560;
+        let (start, end) = arena_event(t);
+        assert_eq!(start % ARENA_EVERY, 0);
+        assert!(start <= t && t < end && end - start == ARENA_LENGTH);
+        // after the end, the same event until the next one starts
+        assert_eq!(arena_event(end + 5), (start, end));
+        assert_eq!(arena_event(start + ARENA_EVERY).0, start + ARENA_EVERY);
+        assert_eq!(arena_win_points(0), ARENA_WIN_POINTS);
+        assert_eq!(arena_win_points(ARENA_STREAK_FROM - 2), ARENA_WIN_POINTS);
+        assert_eq!(arena_win_points(ARENA_STREAK_FROM - 1), ARENA_WIN_POINTS + 1);
     }
 
     #[test]

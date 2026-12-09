@@ -3,7 +3,7 @@
 
 use escova_art::Icon;
 use escova_core::engine::MatchConfig;
-use escova_core::protocol::{clean_room_code, QueueMode, SeatInfo, ROOM_CODE_LEN};
+use escova_core::protocol::{clean_room_code, ErrorCode, QueueMode, SeatInfo, ROOM_CODE_LEN};
 use escova_core::ranking::League;
 use escova_sound::Sfx;
 use macroquad::prelude::*;
@@ -12,7 +12,7 @@ use crate::app::{spinner, Ctx};
 use crate::assets::Art;
 use crate::data;
 use crate::gfx::*;
-use crate::i18n::{tr, up};
+use crate::i18n::{tr, trf, up};
 use crate::online::{error_text, MatchMsg, Status};
 use crate::scenes::Go;
 use crate::ui::anim::*;
@@ -133,7 +133,7 @@ impl OnlineMenu {
     pub fn update(&mut self, c: &mut Ctx) -> bool {
         self.t += c.g.dt;
         show_errors(c);
-        let (r, close) = widgets::modal(c, "online", 1280.0, 690.0, tr("play_online"), self.t);
+        let (r, close) = widgets::modal(c, "online", 1440.0, 690.0, tr("play_online"), self.t);
         widgets::modal_begin(c, self.t);
         // my standing
         let rating = c.save.online.trophies;
@@ -155,9 +155,19 @@ impl OnlineMenu {
         }
         widgets::online_pill(c, r.x + r.w, r.y + 34.0, Align::Right);
         // the three ways to play
-        let modes: [(&str, &str, Icon); 4] = [("ranked", "ranked_desc", Icon::Laurel), ("duo", "duo_desc", Icon::Users), ("trio", "trio_desc", Icon::Handshake), ("private_room", "private_room_desc", Icon::Key)];
+        let modes: [(&str, &str, Icon); 5] = [
+            ("ranked", "ranked_desc", Icon::Laurel),
+            ("online_arena", "arena_desc", Icon::Hourglass),
+            ("duo", "duo_desc", Icon::Users),
+            ("trio", "trio_desc", Icon::Handshake),
+            ("private_room", "private_room_desc", Icon::Key),
+        ];
         let gap = 20.0;
-        let cw = (r.w - gap * 3.0) / 4.0;
+        let cw = (r.w - gap * 4.0) / 5.0;
+        // the Arena tile tells whether an event is on
+        let now = c.online.arena_now();
+        let (start, end) = escova_core::protocol::arena_event(now);
+        let arena_open = now < end;
         let mut pick = None;
         for (i, (name, desc, icon)) in modes.iter().enumerate() {
             let card = Rect::new(r.x + i as f32 * (cw + gap), r.y + 96.0, cw, r.h - 110.0);
@@ -174,7 +184,16 @@ impl OnlineMenu {
             for (k, l) in lines.iter().enumerate() {
                 c.g.text(l, cx, card.y + 246.0 + k as f32 * 25.0, TextOpts::body(18.0, TEXT_DIM).style(Style::Regular).center());
             }
-            let label = if i == 3 { tr("open_room") } else { tr("find_match") };
+            if i == 1 {
+                let (txt, col) = if arena_open {
+                    (trf("arena_ends_short", &[&widgets::fmt_dur((end - now) as i64)]), BRASS_HI)
+                } else {
+                    (trf("arena_next_short", &[&widgets::fmt_dur((start + escova_core::protocol::ARENA_EVERY - now) as i64)]), TEXT_DIM)
+                };
+                let fs = c.g.fit(&txt, 16.0, Style::Bold, card.w - 30.0);
+                c.g.text(&txt, cx, card.y + card.h - 104.0, TextOpts::body(fs, col).center());
+            }
+            let label = if i == 4 { tr("open_room") } else if i == 1 { tr("arena_enter") } else { tr("find_match") };
             let br = Rect::new(card.x + 26.0, card.y + card.h - 80.0, card.w - 52.0, 58.0);
             widgets::draw_button_body(&mut c.g, br, if i == 0 { BtnStyle::Brass } else { BtnStyle::Dark }, resp.press_t, resp.hover_t);
             let tc = if i == 0 { BtnStyle::Brass.text_color() } else { TEXT };
@@ -191,8 +210,13 @@ impl OnlineMenu {
                 c.push(Overlay::Search(Box::new(s)));
                 false
             }
-            Some(i @ (1 | 2)) => {
-                let s = Search::new(c, if i == 1 { QueueMode::Duo } else { QueueMode::Trio });
+            Some(1) => {
+                let v = super::ArenaView::new(c);
+                c.push(Overlay::Arena(Box::new(v)));
+                false
+            }
+            Some(i @ (2 | 3)) => {
+                let s = Search::new(c, if i == 2 { QueueMode::Duo } else { QueueMode::Trio });
                 c.push(Overlay::Search(Box::new(s)));
                 false
             }
@@ -223,7 +247,16 @@ impl Search {
     pub fn update(&mut self, c: &mut Ctx) -> bool {
         let dt = c.g.dt;
         self.t += dt;
-        show_errors(c);
+        let mut shut = false;
+        while let Some(e) = c.online.take_error() {
+            // the Arena closed before a match was found
+            shut |= e == ErrorCode::ArenaClosed;
+            c.toast(error_text(e), ToastKind::Bad);
+        }
+        if shut && self.found.is_none() {
+            c.online.cancel_pending();
+            return false;
+        }
         if let Some((ft, me, seats)) = &mut self.found {
             *ft += dt;
             let (t, me, seats) = (*ft, *me, seats.clone());
@@ -242,6 +275,7 @@ impl Search {
             QueueMode::Ranked => tr("ranked"),
             QueueMode::Duo => tr("duo"),
             QueueMode::Trio => tr("trio"),
+            QueueMode::Arena => tr("online_arena"),
         };
         let (r, close) = widgets::modal(c, "search", 820.0, 560.0, title, self.t);
         widgets::modal_begin(c, self.t);

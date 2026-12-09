@@ -29,6 +29,19 @@ pub enum Go {
     Online,
     /// The paused offline match.
     Resume,
+    /// The player's next match in the Cup.
+    Cup,
+    /// The next match of the Arena.
+    Arena,
+    /// Back on the menu, looking for an online match at once.
+    Search(escova_core::protocol::QueueMode),
+}
+
+impl Go {
+    /// Starts a new offline match (and so replaces the paused one).
+    pub fn new_offline(&self) -> bool {
+        matches!(self, Go::Tutorial | Go::Journey(_) | Go::Practice(..) | Go::Again(..) | Go::Cup | Go::Arena)
+    }
 }
 
 pub enum Scene {
@@ -66,7 +79,7 @@ impl Scene {
     }
 }
 
-const BOT_NAMES: [&str; 24] = [
+pub const BOT_NAMES: [&str; 24] = [
     "Luca", "Sofia", "Mateo", "Valentina", "Diego", "Giulia", "Rafael", "Camila", "Marco", "Lucía", "Bruno", "Alice", "Tomás", "Bianca", "Hugo", "Martina", "Enzo", "Clara", "Pablo", "Elena", "Gabriel", "Nina", "Leo", "Aurora",
 ];
 
@@ -89,8 +102,15 @@ fn theme_for(c: &Ctx, venue: u8) -> u16 {
 }
 
 pub fn build(c: &mut Ctx, go: Go) -> Scene {
-    // a new offline match takes the place of the paused one
-    if matches!(go, Go::Tutorial | Go::Journey(_) | Go::Practice(..) | Go::Again(..)) {
+    // a new offline match takes the place of the paused one; a paused tournament match
+    // given up that way counts as lost
+    if go.new_offline() {
+        if let Some(s) = crate::suspend::load()
+            && s.mode.tournament()
+        {
+            c.save.tour_forfeit(s.mode, s.score());
+            c.mark();
+        }
         c.drop_suspended();
     }
     match go {
@@ -146,8 +166,18 @@ pub fn build(c: &mut Ctx, go: Go) -> Scene {
         Go::Again(mode, cfg) => match mode {
             Mode::Journey(i) => build(c, Go::Journey(i)),
             Mode::Practice(l) | Mode::Team(l) => practice(c, l, cfg),
+            Mode::Cup(_) => build(c, Go::Cup),
+            Mode::Arena(_) => build(c, Go::Arena),
             _ => build(c, Go::Home),
         },
+        Go::Search(mode) => {
+            let home = build(c, Go::Home);
+            let s = crate::overlays::Search::new(c, mode);
+            c.push(crate::overlays::Overlay::Search(Box::new(s)));
+            home
+        }
+        Go::Cup => cup_match(c),
+        Go::Arena => arena_match(c),
         Go::Online => {
             // the server's MatchStart / Resume is at the front of the inbox
             let mut start = None;
@@ -174,6 +204,7 @@ pub fn build(c: &mut Ctx, go: Go) -> Scene {
                 escova_core::protocol::MatchKind::Duo => Mode::Duo,
                 escova_core::protocol::MatchKind::Trio => Mode::Trio,
                 escova_core::protocol::MatchKind::Friendly => Mode::Friendly,
+                escova_core::protocol::MatchKind::Arena => Mode::ArenaOnline,
             };
             let theme = c.save.profile.table.unwrap_or(0);
             Scene::Table(Box::new(Table::new(c, Setup { mode, cfg, me: seat, seats, driver: Driver::online(seat), theme })))
@@ -205,4 +236,38 @@ fn practice(c: &mut Ctx, level: Level, cfg: MatchConfig) -> Scene {
     let theme = theme_for(c, venue);
     let mode = if n == 4 { Mode::Team(level) } else { Mode::Practice(level) };
     Scene::Table(Box::new(Table::new(c, Setup { mode, cfg, me: 0, seats, driver, theme })))
+}
+
+/// The player's match in the round of the Cup being played.
+fn cup_match(c: &mut Ctx) -> Scene {
+    let Some((tier, level, e)) = c.save.tour.cup.as_ref().and_then(|cup| cup.opponent().map(|o| (cup.tier, cup.level(), cup.entrants[o as usize].clone()))) else {
+        return build(c, Go::Home);
+    };
+    let cfg = MatchConfig { players: 2, target: crate::tour::CUP_TARGET, sevens: true, hand_size: 3 };
+    let seats = vec![me_seat(c), bot_seat(c, &e.name, e.avatar, e.frame, e.level)];
+    let sd = seed(c);
+    let dealer = c.fx.rng.below(2);
+    let driver = Driver::local(cfg, 0, vec![level; 2], sd, dealer, c.save.settings.offline_timer);
+    // each Cup is played on the table of a venue, the higher the tier the grander
+    let venue = (tier * 3).min(c.save.journey.venue().max(tier));
+    let theme = theme_for(c, venue);
+    Scene::Table(Box::new(Table::new(c, Setup { mode: Mode::Cup(level), cfg, me: 0, seats, driver, theme })))
+}
+
+/// The next match of the Arena: a new opponent each time.
+fn arena_match(c: &mut Ctx) -> Scene {
+    let Some(level) = c.save.tour.arena.as_ref().filter(|a| !a.over && !a.time_up()).map(|a| a.level()) else {
+        return build(c, Go::Home);
+    };
+    let cfg = MatchConfig { players: 2, target: crate::tour::ARENA_TARGET, sevens: true, hand_size: 3 };
+    let name = *c.fx.rng.pick(&BOT_NAMES);
+    let av = c.fx.rng.below(crate::data::AVATAR_COUNT as usize) as u16;
+    let fr = (level.index() as u16 * 2 + c.fx.rng.below(2) as u16).min(escova_art::FRAME_COUNT - 1);
+    let lv = (c.save.level as u16 + c.fx.rng.below(7) as u16).saturating_sub(3).max(1);
+    let seats = vec![me_seat(c), bot_seat(c, name, av, fr, lv)];
+    let sd = seed(c);
+    let dealer = c.fx.rng.below(2);
+    let driver = Driver::local(cfg, 0, vec![level; 2], sd, dealer, c.save.settings.offline_timer);
+    let theme = theme_for(c, c.save.journey.venue());
+    Scene::Table(Box::new(Table::new(c, Setup { mode: Mode::Arena(level), cfg, me: 0, seats, driver, theme })))
 }

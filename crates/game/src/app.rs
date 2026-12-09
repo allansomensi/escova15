@@ -101,9 +101,20 @@ impl Ctx {
     }
 
     pub fn go(&mut self, to: Go) {
-        if self.next.is_none() {
-            self.next = Some(to);
+        if self.next.is_some() {
+            return;
         }
+        // a paused tournament match would be given up: ask first
+        if to.new_offline()
+            && let Some(s) = crate::suspend::load()
+            && s.mode.tournament()
+        {
+            let what = if matches!(s.mode, crate::progress::Mode::Cup(_)) { crate::i18n::tr("cup") } else { crate::i18n::tr("arena") };
+            let text = crate::i18n::trf("tour_replace_q", &[&what]);
+            self.push(Overlay::confirm(crate::i18n::tr("tour_paused"), &text, crate::overlays::Action::Replace(Box::new(to))));
+            return;
+        }
+        self.next = Some(to);
     }
 
     pub fn push(&mut self, o: Overlay) {

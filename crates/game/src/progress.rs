@@ -52,6 +52,10 @@ pub struct MatchRewards {
     pub quests_done: Vec<usize>,
     /// Personal records this match set.
     pub records: Vec<RecordKind>,
+    /// What a Cup match changed in the bracket.
+    pub cup: Option<crate::tour::CupStep>,
+    /// What an Arena match scored.
+    pub arena: Option<crate::tour::ArenaStep>,
 }
 
 /// The personal records kept on the records page.
@@ -91,6 +95,12 @@ pub enum Mode {
     Friendly,
     /// Offline 2v2 against bots.
     Team(Level),
+    /// A match of the offline Cup (the bracket is in the save).
+    Cup(Level),
+    /// A match of the offline Arena.
+    Arena(Level),
+    /// A match of the online Arena event.
+    ArenaOnline,
 }
 
 impl Mode {
@@ -103,11 +113,28 @@ impl Mode {
             Mode::Duo => "duo",
             Mode::Trio => "trio",
             Mode::Friendly => "friendly",
+            Mode::Cup(_) => "cup",
+            Mode::Arena(_) => "arena",
+            Mode::ArenaOnline => "arena_online",
         }
     }
 
     pub fn online(self) -> bool {
-        matches!(self, Mode::Ranked | Mode::Duo | Mode::Trio | Mode::Friendly)
+        matches!(self, Mode::Ranked | Mode::Duo | Mode::Trio | Mode::Friendly | Mode::ArenaOnline)
+    }
+
+    /// A match that belongs to an offline tournament.
+    pub fn tournament(self) -> bool {
+        matches!(self, Mode::Cup(_) | Mode::Arena(_))
+    }
+
+    /// Difficulty of the bots in an offline match.
+    pub fn level(self) -> Option<Level> {
+        match self {
+            Mode::Practice(l) | Mode::Team(l) | Mode::Cup(l) | Mode::Arena(l) => Some(l),
+            Mode::Journey(i) => JOURNEY.get(i).map(|s| s.level),
+            _ => None,
+        }
     }
 }
 
@@ -436,15 +463,11 @@ impl Save {
             s.losses += 1;
             s.streak = 0;
         }
-        let level = match mode {
-            Mode::Practice(l) | Mode::Team(l) => Some(l),
-            Mode::Journey(i) => Some(JOURNEY[i].level),
-            _ => None,
-        };
+        let level = mode.level();
         if o.won && level == Some(Level::Master) {
             s.master_wins += 1;
         }
-        let hard_win = o.won && (level.is_some_and(|l| l >= Level::Hard) || matches!(mode, Mode::Ranked | Mode::Duo | Mode::Trio));
+        let hard_win = o.won && (level.is_some_and(|l| l >= Level::Hard) || matches!(mode, Mode::Ranked | Mode::Duo | Mode::Trio | Mode::ArenaOnline));
         if hard_win {
             s.hard_wins += 1;
         }
@@ -487,7 +510,7 @@ impl Save {
         // base rewards
         let (coins, xp): (i64, u32) = match mode {
             Mode::Tutorial => (150, 30),
-            Mode::Practice(l) | Mode::Team(l) => {
+            Mode::Practice(l) | Mode::Team(l) | Mode::Cup(l) | Mode::Arena(l) => {
                 let k = (o.scores[0].max(o.scores[1]) as f32 / 21.0).clamp(0.6, 1.5);
                 let g = [10, 20, 32, 48][l.index()] as f32 * k;
                 let x = [8, 12, 18, 25][l.index()] as f32 * k;
@@ -501,7 +524,7 @@ impl Save {
             Mode::Ranked => {
                 if o.won { (45, 25) } else { (10, 10) }
             }
-            Mode::Duo | Mode::Trio => {
+            Mode::Duo | Mode::Trio | Mode::ArenaOnline => {
                 if o.won { (35, 18) } else { (8, 8) }
             }
             Mode::Friendly => (10, 10),
@@ -533,6 +556,31 @@ impl Save {
             }
             r.stars_after = self.journey.stars[i];
         }
+        // tournaments
+        match mode {
+            Mode::Cup(_) => {
+                if let Some(step) = self.tour.cup.as_mut().and_then(|c| c.record(o.won, o.scores)) {
+                    r.coins += step.coins;
+                    r.xp += step.xp;
+                    if self.tour.cup.as_ref().is_some_and(|c| c.finished()) {
+                        self.tour.cup_ended();
+                    }
+                    r.cup = Some(step);
+                }
+            }
+            Mode::Arena(_) => {
+                if let Some(a) = self.tour.arena.as_mut() {
+                    let step = a.record(o.won);
+                    r.coins += step.coins;
+                    if step.over {
+                        let a = a.clone();
+                        self.tour.arena_ended(&a);
+                    }
+                    r.arena = Some(step);
+                }
+            }
+            _ => {}
+        }
         self.add_coins(r.coins);
         let (levels, level_coins) = self.add_xp(r.xp);
         r.levels = levels;
@@ -555,6 +603,46 @@ impl Save {
             self.history.pop_back();
         }
         r
+    }
+
+    /// A tournament match given up (left, or replaced by another match): a lost match in
+    /// the Cup, a lost match and a broken streak in the Arena. Nothing else is recorded.
+    pub fn tour_forfeit(&mut self, mode: Mode, scores: [u32; 2]) {
+        match mode {
+            Mode::Cup(_) => {
+                let ended = self.tour.cup.as_mut().and_then(|c| c.record(false, scores)).is_some();
+                if ended {
+                    self.tour.cup_ended();
+                }
+            }
+            Mode::Arena(_) => {
+                if let Some(a) = self.tour.arena.as_mut() {
+                    let step = a.record(false);
+                    if step.over {
+                        let a = a.clone();
+                        self.tour.arena_ended(&a);
+                        self.add_coins(step.coins);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Ends an Arena whose time ran out with no match left to finish. Returns its pay.
+    pub fn arena_close(&mut self) -> Option<crate::tour::ArenaStep> {
+        let a = self.tour.arena.as_mut()?;
+        if a.over || !a.time_up() {
+            return None;
+        }
+        a.over = true;
+        let medal = crate::tour::arena_medal(a.points);
+        let coins = a.points as i64 * crate::tour::ARENA_COINS_PER_POINT + medal.map(|m| crate::tour::ARENA_MEDAL_COINS[m as usize]).unwrap_or(0);
+        let step = crate::tour::ArenaStep { total: a.points, streak: a.streak, over: true, medal, coins, ..Default::default() };
+        let a = a.clone();
+        self.tour.arena_ended(&a);
+        self.add_coins(coins);
+        Some(step)
     }
 
     /// Keeps the personal bests up to date. Returns the records this match broke (a record

@@ -1,12 +1,14 @@
 //! Dialogs and full-screen layers drawn above any scene.
 
 mod album;
+mod arena;
 mod cloud;
 mod leagues;
 mod online;
 mod play;
 mod profile;
 mod settings;
+mod tour;
 
 use escova_art::Icon;
 use escova_sound::Sfx;
@@ -22,12 +24,14 @@ use crate::ui::anim::*;
 use crate::ui::widgets::{self, Btn};
 
 pub use album::Album;
+pub use arena::ArenaView;
 pub use cloud::{CloudChoice, CloudView};
 pub use leagues::LeagueRoad;
 pub use online::{connection_status, OnlineMenu, RoomView, Search};
 pub use play::{PracticeSetup, StageInfo, VenueUnlock};
-pub use profile::{equipped, ItemView, ProfileView};
+pub use profile::{equipped, medal, ItemView, ProfileView};
 pub use settings::SettingsView;
+pub use tour::{clock_text, table_tag};
 
 pub enum Overlay {
     Rewards(RewardsView),
@@ -36,6 +40,7 @@ pub enum Overlay {
     Item(Box<ItemView>),
     Confirm(Box<Confirm>),
     Online(Box<OnlineMenu>),
+    Arena(Box<ArenaView>),
     Search(Box<Search>),
     Room(Box<RoomView>),
     Practice(Box<PracticeSetup>),
@@ -83,6 +88,7 @@ impl Overlay {
             Overlay::Item(o) => o.update(c),
             Overlay::Confirm(o) => o.update(c),
             Overlay::Online(o) => o.update(c),
+            Overlay::Arena(o) => o.update(c),
             Overlay::Search(o) => o.update(c),
             Overlay::Room(o) => o.update(c),
             Overlay::Practice(o) => o.update(c),
@@ -97,7 +103,7 @@ impl Overlay {
     }
 
     pub fn online_busy(&self) -> bool {
-        matches!(self, Overlay::Online(_) | Overlay::Search(_) | Overlay::Room(_) | Overlay::Cloud(_) | Overlay::CloudChoice(_))
+        matches!(self, Overlay::Online(_) | Overlay::Arena(_) | Overlay::Search(_) | Overlay::Room(_) | Overlay::Cloud(_) | Overlay::CloudChoice(_))
     }
 }
 
@@ -297,6 +303,8 @@ pub enum Action {
     Resume,
     /// Open the download page of a new version.
     Update(String),
+    /// Start another match, giving up the paused tournament match.
+    Replace(Box<crate::scenes::Go>),
 }
 
 impl Action {
@@ -306,6 +314,7 @@ impl Action {
             Action::Quit => tr("quit"),
             Action::Resume => tr("resume"),
             Action::Update(_) => tr("download"),
+            Action::Replace(_) => tr("play"),
             _ => tr("confirm"),
         }
     }
@@ -359,6 +368,11 @@ pub fn perform(c: &mut Ctx, a: Action) {
         Action::Quit => c.quit = true,
         Action::Resume => c.go(crate::scenes::Go::Resume),
         Action::Update(url) => crate::update::open_url(&url),
+        Action::Replace(to) => {
+            if c.next.is_none() {
+                c.next = Some(*to);
+            }
+        }
     }
 }
 

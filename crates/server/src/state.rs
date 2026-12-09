@@ -115,6 +115,7 @@ pub struct State {
     pub ranked_queue: Vec<QueueEntry>,
     pub duo_queue: Vec<QueueEntry>,
     pub trio_queue: Vec<QueueEntry>,
+    pub arena_queue: Vec<QueueEntry>,
     pub rooms: HashMap<String, Room>,
     pub games: HashMap<u64, Game>,
     /// Rematch offers by the id of the match that ended, and the offer each player is in.
@@ -158,6 +159,7 @@ impl State {
             ranked_queue: Vec::new(),
             duo_queue: Vec::new(),
             trio_queue: Vec::new(),
+            arena_queue: Vec::new(),
             rooms: HashMap::new(),
             games: HashMap::new(),
             rematches: HashMap::new(),
@@ -406,6 +408,10 @@ impl State {
                     None => error(ErrorCode::BadName),
                 };
                 self.send(cid, &m);
+            }
+            ClientMsg::Arena => {
+                let info = self.arena_info(token);
+                self.send(cid, &ServerMsg::Arena { info });
             }
             ClientMsg::LinkCode => self.link_code(cid, token),
             ClientMsg::Redeem { code } => self.redeem(cid, token, &code),
@@ -704,6 +710,7 @@ impl State {
             self.link_codes.retain(|_, (_, exp)| *exp > now);
             self.link_fails
                 .retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(3600));
+            self.arena_award();
         }
         self.reap();
     }

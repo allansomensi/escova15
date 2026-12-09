@@ -96,6 +96,9 @@ enum Line {
     Coins,
     Xp,
     Journey(usize),
+    Cup,
+    Arena,
+    OnlineArena,
     Rating,
     Unlocked,
     Challenges,
@@ -468,6 +471,16 @@ impl Table {
         if let Mode::Journey(i) = self.mode {
             lines.push(Line::Journey(i.min(JOURNEY.len() - 1)));
         }
+        if rw.cup.is_some() {
+            lines.push(Line::Cup);
+        }
+        if rw.arena.is_some() {
+            lines.push(Line::Arena);
+        }
+        let online_arena = self.server_result.as_ref().and_then(|r| r.arena);
+        if self.mode == Mode::ArenaOnline && online_arena.is_some() {
+            lines.push(Line::OnlineArena);
+        }
         if self.mode == Mode::Ranked || (matches!(self.mode, Mode::Duo | Mode::Trio) && delta != 0) {
             lines.push(Line::Rating);
         }
@@ -574,7 +587,7 @@ impl Table {
                 let k = out_cubic(appear / 0.35);
                 c.g.push_alpha(k);
                 c.g.push_offset(0.0, (1.0 - k) * 8.0);
-                Self::result_line(c, *l, row, appear, &rw, delta, rating);
+                Self::result_line(c, *l, row, appear, &rw, delta, rating, online_arena);
                 c.g.pop();
                 c.g.pop();
             } else {
@@ -590,6 +603,7 @@ impl Table {
         let mut again = false;
         let mut next = false;
         let mut rematch = false;
+        let mut tour_go = None;
         if ready {
             let a = out_cubic((t - at - 0.1) / 0.3);
             c.g.push_alpha(a);
@@ -601,6 +615,19 @@ impl Table {
                 c.g.text(&text, cx, by - 22.0, TextOpts::body(fs, col).center());
                 c.g.pop();
             }
+            // the tournament goes on
+            let tour_next = match self.mode {
+                Mode::Cup(_) if let Some(cup) = c.save.tour.cup.as_ref().filter(|x| x.playing()) => Some((crate::tour::round_name(cup.round()), Go::Cup)),
+                Mode::Arena(_) if c.save.tour.arena.as_ref().is_some_and(|a| !a.over && !a.time_up()) => Some((tr("arena_next"), Go::Arena)),
+                Mode::ArenaOnline if {
+                    let now = c.online.arena_now();
+                    now < escova_core::protocol::arena_event(now).1
+                } =>
+                {
+                    Some((tr("arena_next"), Go::Search(escova_core::protocol::QueueMode::Arena)))
+                }
+                _ => None,
+            };
             let has_next = matches!(self.mode, Mode::Journey(i) if won && i + 1 < JOURNEY.len());
             let has_again = matches!(self.mode, Mode::Practice(_) | Mode::Journey(_) | Mode::Team(_));
             let ok = tr("continue");
@@ -614,6 +641,13 @@ impl Table {
                 let b = Btn::new(label).felt().icon(Icon::Refresh).size(22.0).enabled(!waiting).pulse(keen && !waiting);
                 if widgets::button(c, "res-rematch", Rect::new(cx + 14.0, by, 236.0, 58.0), b) {
                     rematch = true;
+                }
+            } else if let Some((label, to)) = tour_next {
+                if widgets::button(c, "res-ok", Rect::new(cx - 250.0, by, 236.0, 58.0), Btn::new(ok).size(22.0)) {
+                    go_home = true;
+                }
+                if widgets::button(c, "res-again", Rect::new(cx + 14.0, by, 236.0, 58.0), Btn::new(label).felt().icon(Icon::ArrowRight).size(22.0).pulse(t > at + 1.5)) {
+                    tour_go = Some(to);
                 }
             } else if has_next || has_again {
                 if widgets::button(c, "res-ok", Rect::new(cx - 250.0, by, 236.0, 58.0), Btn::new(ok).brass().size(22.0)) {
@@ -648,6 +682,8 @@ impl Table {
                 self.driver.rematch(c, false);
             }
             c.go(Go::Home);
+        } else if let Some(to) = tour_go {
+            c.go(to);
         } else if again {
             c.go(Go::Again(self.mode, self.cfg));
         } else if next && let Mode::Journey(i) = self.mode {
@@ -676,7 +712,7 @@ impl Table {
 
     /// Draws one line of the results ledger. `appear` = seconds since it appeared.
     #[allow(clippy::too_many_arguments)]
-    fn result_line(c: &mut Ctx, l: Line, r: Rect, appear: f32, rw: &MatchRewards, delta: i32, rating: i32) {
+    fn result_line(c: &mut Ctx, l: Line, r: Rect, appear: f32, rw: &MatchRewards, delta: i32, rating: i32, online_arena: Option<escova_core::protocol::ArenaGain>) {
         let first = appear < c.g.dt + 0.0001;
         let cy = r.y + 26.0;
         let lx = r.x + 40.0;
@@ -814,6 +850,69 @@ impl Table {
                     widgets::separator(&mut c.g, r.x, r.y + r.h - 1.0, r.w);
                 }
             }
+            Line::Cup => {
+                let Some(step) = rw.cup else { return };
+                if first && step.won {
+                    c.sfx(if step.champion { Sfx::LevelUp } else { Sfx::Star });
+                    c.fx.motes(r.x + 14.0, cy, 90.0, if step.champion { 18 } else { 8 }, alpha(BRASS_HI, 0.55));
+                }
+                let icon = if step.tier >= 3 { Icon::Crown } else { Icon::Trophy };
+                crate::overlays::medal(c, r.x + 14.0, cy, 30.0, icon, Some((step.tier as usize).min(2)));
+                let what = format!("{} · {}", crate::tour::cup_name(step.tier), crate::tour::round_name(step.round));
+                label(c, &what, cy);
+                let lw = c.g.measure_o(&crate::i18n::up(&what), &TextOpts::caps(13.0, TEXT_DIM).track(0.14));
+                let s = if step.champion {
+                    tr("cup_champion").to_string()
+                } else if step.won {
+                    tr("cup_through").to_string()
+                } else {
+                    tr("cup_eliminated").to_string()
+                };
+                let fs = c.g.fit(&s, 18.0, Style::Bold, right - lx - lw - 24.0);
+                c.g.text(&s, right, cy, TextOpts::body(fs, if step.won { BRASS_HI } else { TEXT_DIM }).right());
+                widgets::separator(&mut c.g, r.x, r.y + r.h - 1.0, r.w);
+            }
+            Line::Arena => {
+                let Some(step) = rw.arena else { return };
+                if first && step.gained > 0 {
+                    c.sfx(Sfx::Star);
+                }
+                c.art.draw_fit(&mut c.g, Art::Icon(Icon::Hourglass), r.x + 14.0, cy, 24.0, BRASS_HI);
+                label(c, tr("arena"), cy);
+                let total = trf("arena_pts", &[&step.total]);
+                let s = if step.over {
+                    format!("{} · {}", tr("arena_over"), total)
+                } else if step.gained > 0 {
+                    format!("+{} · {}", step.gained, total)
+                } else {
+                    total
+                };
+                let mut x = right;
+                c.g.text(&s, x, cy, TextOpts::body(18.0, if step.gained > 0 { BRASS_HI } else { TEXT_DIM }).right());
+                x -= c.g.measure(&s, 18.0, Style::Bold) + 14.0;
+                if step.bonus {
+                    c.art.draw_fit(&mut c.g, Art::Icon(Icon::Flame), x, cy, 18.0, hex(0xe39a3b));
+                }
+                widgets::separator(&mut c.g, r.x, r.y + r.h - 1.0, r.w);
+            }
+            Line::OnlineArena => {
+                let Some(g) = online_arena else { return };
+                if first && g.gained > 0 {
+                    c.sfx(Sfx::Star);
+                }
+                c.art.draw_fit(&mut c.g, Art::Icon(Icon::Hourglass), r.x + 14.0, cy, 24.0, BRASS_HI);
+                label(c, tr("online_arena"), cy);
+                let total = trf("arena_pts", &[&g.points]);
+                let place = trf("arena_place", &[&g.rank]);
+                let s = if g.gained > 0 { format!("+{} · {} · {}", g.gained, total, place) } else { format!("{total} · {place}") };
+                let mut x = right;
+                c.g.text(&s, x, cy, TextOpts::body(18.0, if g.gained > 0 { BRASS_HI } else { TEXT_DIM }).right());
+                x -= c.g.measure(&s, 18.0, Style::Bold) + 14.0;
+                if g.gained > escova_core::protocol::ARENA_WIN_POINTS {
+                    c.art.draw_fit(&mut c.g, Art::Icon(Icon::Flame), x, cy, 18.0, hex(0xe39a3b));
+                }
+                widgets::separator(&mut c.g, r.x, r.y + r.h - 1.0, r.w);
+            }
             Line::Records => {
                 if first {
                     c.sfx(Sfx::Star);
@@ -915,6 +1014,8 @@ impl Table {
                 tr("skip_tutorial_q")
             } else if self.is_online() {
                 tr("forfeit_q")
+            } else if self.mode.tournament() {
+                tr("tour_leave_q")
             } else {
                 tr("leave_q")
             };
@@ -969,6 +1070,11 @@ impl Table {
                 }
             }
             _ => {
+                if self.mode.tournament() {
+                    let sc = self.duel(&self.scores);
+                    c.save.tour_forfeit(self.mode, sc);
+                    c.mark();
+                }
                 c.drop_suspended();
                 c.go(Go::Home);
             }

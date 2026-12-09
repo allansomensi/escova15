@@ -214,6 +214,12 @@ impl Home {
         if !start && !c.online.in_match {
             c.online.inbox.retain(|m| matches!(m, MatchMsg::Over(_)));
         }
+        // a podium in an online Arena event that ended
+        while let Some((place, points)) = c.online.podiums.pop_front() {
+            c.toast(trf("arena_podium_toast", &[&place, &points]), ToastKind::Reward);
+            c.sfx(escova_sound::Sfx::LevelUp);
+            c.fx.confetti(c.g.w * 0.5, c.g.h * 0.3, 60, crate::data::fx_palette(0), 0.8);
+        }
         // a new league pays its reward once
         for (tier, coins) in c.save.check_leagues() {
             c.toast(trf("league_reward", &[&crate::data::league_name(tier), &widgets::fmt_num(coins)]), ToastKind::Reward);
@@ -234,6 +240,13 @@ impl Home {
             if c.save.owns(legend) && c.save.hints.insert("legend_gift".into()) {
                 c.mark();
                 c.push(Overlay::rewards(tr("legend_gift"), vec![crate::progress::Reward::Item { item: legend, dup: 0 }]));
+            }
+            // the end of a Cup or an Arena, shown once
+            let cup_end = c.save.tour.cup.as_ref().is_some_and(|x| x.unseen);
+            let arena_end = c.save.tour.arena.as_ref().is_some_and(|a| a.over && !a.shown);
+            if (cup_end || arena_end) && self.t > 0.5 {
+                c.push(Overlay::Practice(Box::new(crate::overlays::PracticeSetup::at(if cup_end { 1 } else { 2 }))));
+                return;
             }
             // a new Journey venue opened
             let venue = c.save.journey.venue();

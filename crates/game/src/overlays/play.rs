@@ -22,7 +22,7 @@ pub fn level_name(l: Level) -> &'static str {
 }
 
 /// Avatar shown for each difficulty: gold coin, pocket watch, sword, crown.
-const LEVEL_AVATARS: [u16; 4] = [3, 11, 5, 7];
+pub(super) const LEVEL_AVATARS: [u16; 4] = [3, 11, 5, 7];
 const TARGETS: [u32; 4] = [11, 16, 21, 31];
 
 /// Small brass diamonds showing a strength from 1 to `of`.
@@ -41,24 +41,73 @@ fn pips(g: &mut Gfx, cx: f32, cy: f32, n: usize, of: usize) {
 
 pub struct PracticeSetup {
     t: f32,
+    /// 0 a single match, 1 the Cup, 2 the Arena.
+    tab: usize,
+    tabs: super::tour::TourTabs,
 }
 
 impl PracticeSetup {
     pub fn new() -> PracticeSetup {
-        PracticeSetup { t: 0.0 }
+        PracticeSetup::at(0)
+    }
+
+    /// Opens on a tab: 0 a single match, 1 the Cup, 2 the Arena.
+    pub fn at(tab: usize) -> PracticeSetup {
+        let mut tabs = super::tour::TourTabs::default();
+        tabs.arena_level = 1;
+        PracticeSetup { t: 0.0, tab: tab.min(2), tabs }
     }
 
     pub fn update(&mut self, c: &mut Ctx) -> bool {
         self.t += c.g.dt;
-        let (r, close) = widgets::modal(c, "practice", 1000.0, 660.0, tr("quick_match"), self.t);
+        let (r, close) = widgets::modal(c, "practice", 1060.0, 730.0, tr("play_offline"), self.t);
         widgets::modal_begin(c, self.t);
+        // tabs
+        let labels = [tr("tab_match"), tr("cup"), tr("arena")];
+        let tw = r.w / labels.len() as f32;
+        for (i, l) in labels.iter().enumerate() {
+            let busy = match i {
+                1 => c.save.tour.cup.as_ref().is_some_and(|cup| cup.playing() || cup.unseen),
+                2 => c.save.tour.arena.as_ref().is_some_and(|a| !a.over || !a.shown),
+                _ => false,
+            };
+            if widgets::text_tab(c, ("practice-tab", i), Rect::new(r.x + i as f32 * tw, r.y - 14.0, tw, 44.0), l, self.tab == i, u32::from(busy)) && self.tab != i {
+                self.tab = i;
+                c.ui.sound(crate::ui::UiSound::Tab);
+            }
+        }
+        let body = Rect::new(r.x, r.y + 46.0, r.w, r.h - 46.0);
+        let go = match self.tab {
+            0 => self.single(c, body),
+            1 => self.tabs.cup(c, body, self.t),
+            _ => {
+                if let Some(a) = c.save.tour.arena.as_mut()
+                    && a.over
+                    && !a.shown
+                {
+                    a.shown = true;
+                    c.mark();
+                }
+                self.tabs.arena(c, body, self.t)
+            }
+        };
+        widgets::modal_end(c);
+        if let Some(go) = go {
+            c.go(go);
+            return false;
+        }
+        !close
+    }
+
+    /// A single match: opponents, table and points.
+    fn single(&mut self, c: &mut Ctx, r: Rect) -> Option<Go> {
         let p = c.save.practice.clone();
-        c.g.text(tr("practice_hint"), r.x + r.w * 0.5, r.y + 12.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Italic).center());
+        c.g.text(tr("practice_hint"), r.x + r.w * 0.5, r.y + 6.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Italic).center());
         // opponents by strength
         let gap = 18.0;
         let tw = (r.w - 3.0 * gap) / 4.0;
         for (i, l) in Level::ALL.iter().enumerate() {
-            let tile = Rect::new(r.x + i as f32 * (tw + gap), r.y + 44.0, tw, 220.0);
+            let tile = Rect::new(r.x + i as f32 * (tw + gap), r.y + 36.0, tw, 220.0);
             let sel = p.level as usize == i;
             let resp = widgets::pressable_begin(c, hid(&("lvl", i)), tile, true);
             let s = c.ui.smooth(hid(&("lvl-sel", i)), if sel { 1.0 } else { 0.0 }, 14.0);
@@ -74,7 +123,7 @@ impl PracticeSetup {
             }
         }
         // table options
-        let oy = r.y + 300.0;
+        let oy = r.y + 292.0;
         let col = (r.w - 2.0 * 28.0) / 3.0;
         widgets::section(c, r.x, oy, tr("players"), col);
         let pl = [tr("mode_1v1"), tr("mode_1v1v1"), tr("mode_2v2")];
@@ -107,16 +156,14 @@ impl PracticeSetup {
         c.art.draw_fit(&mut c.g, Art::Coin, nx + 12.0, oy + 124.0, 26.0, WHITE);
         c.g.text(note, nx + 36.0, oy + 124.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular));
         let play = tr("play");
-        let go = widgets::button(c, "pr-go", Rect::new(r.x + r.w * 0.5 - 150.0, r.y + r.h - 76.0, 300.0, 76.0), Btn::new(play).felt().icon(Icon::Play).size(26.0));
-        widgets::modal_end(c);
+        let go = widgets::button(c, "pr-go", Rect::new(r.x + r.w * 0.5 - 170.0, r.y + r.h - 72.0, 340.0, 72.0), Btn::new(play).felt().icon(Icon::Play).size(24.0));
         if go {
             let p = &c.save.practice;
             let level = Level::ALL[(p.level as usize).min(3)];
             let cfg = MatchConfig { players: p.players, target: p.target, sevens: p.sevens, hand_size: 3 };
-            c.go(Go::Practice(level, cfg));
-            return false;
+            return Some(Go::Practice(level, cfg));
         }
-        !close
+        None
     }
 }
 

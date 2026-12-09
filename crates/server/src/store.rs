@@ -33,6 +33,8 @@ pub struct Account {
     pub ranked_games: u32,
     /// Last login (unix seconds).
     pub last_seen: u64,
+    /// The line of the last Arena event played.
+    pub arena: crate::arena::ArenaEntry,
 }
 
 /// Case-insensitive key that makes names unique.
@@ -552,6 +554,7 @@ mod tests {
             games: 1,
             ranked_games: 1,
             last_seen: 2,
+            ..Default::default()
         }
     }
 

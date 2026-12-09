@@ -6,6 +6,7 @@
 //! and once more on shutdown.
 #![forbid(unsafe_code)]
 
+pub mod arena;
 pub mod bots;
 pub mod config;
 pub mod game;
@@ -104,6 +105,11 @@ pub async fn start(mut cfg: Config) -> Result<Server, String> {
     cfg.trio_cfg = escova_core::engine::MatchConfig {
         players: 3,
         ..cfg.trio_cfg
+    }
+    .sanitized();
+    cfg.arena_cfg = escova_core::engine::MatchConfig {
+        players: 2,
+        ..cfg.arena_cfg
     }
     .sanitized();
     let store = Store::open(&cfg).await?;

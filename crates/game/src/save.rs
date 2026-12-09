@@ -266,6 +266,8 @@ pub struct Save {
     pub updates: crate::update::Updates,
     /// What this device knows of the account's cloud save.
     pub cloud: crate::cloud::CloudMeta,
+    /// Cups, Arenas and the trophies they gave.
+    pub tour: crate::tour::Tournaments,
 }
 
 impl Default for Save {
@@ -293,6 +295,7 @@ impl Default for Save {
             records: Records::default(),
             updates: Default::default(),
             cloud: Default::default(),
+            tour: Default::default(),
         };
         s.fix();
         s

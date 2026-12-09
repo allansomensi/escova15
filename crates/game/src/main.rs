@@ -23,6 +23,7 @@ mod save;
 mod scenes;
 mod screen;
 mod suspend;
+mod tour;
 mod ui;
 mod update;
 

@@ -165,6 +165,23 @@ impl Debug {
                 "team" => Go::Practice(Level::Medium, MatchConfig { players: 4, ..MatchConfig::default() }),
                 "trio" => Go::Practice(Level::Medium, MatchConfig { players: 3, ..MatchConfig::default() }),
                 "online" => fake_online(c),
+                "cup" => {
+                    // a Silver Cup at its semifinal
+                    let me = crate::tour::Entrant { name: c.save.profile.name.clone(), level: c.save.level as u16, ..Default::default() };
+                    let mut cup = crate::tour::Cup::new(1, c.save.journey.venue(), me, 77, c.now);
+                    cup.record(true, [11, 6]);
+                    c.save.tour.start_cup(cup);
+                    Go::Cup
+                }
+                "arena" => {
+                    let mut a = crate::tour::Arena::new(1, c.now);
+                    for won in [true, true, true] {
+                        a.record(won);
+                    }
+                    a.tick(9.0 * 60.0);
+                    c.save.tour.arena = Some(a);
+                    Go::Arena
+                }
                 _ => Go::Home,
             }
         });
@@ -265,6 +282,7 @@ impl Debug {
                 "stage" => Overlay::Stage(Box::new(StageInfo::new(c.save.journey.next_stage()))),
                 "practice" => Overlay::Practice(Box::new(PracticeSetup::new())),
                 "online" => Overlay::Online(Box::new(OnlineMenu::new(c))),
+                "arena_online" => Overlay::Arena(Box::new(crate::overlays::ArenaView::new(c))),
                 "search" => Overlay::Search(Box::new(Search::new(c, escova_core::protocol::QueueMode::Ranked))),
                 "room" => Overlay::Room(Box::new(RoomView::new(c))),
                 "venue" => Overlay::Venue(Box::new(VenueUnlock::new(4))),
@@ -294,6 +312,53 @@ impl Debug {
                     theirs.stats.matches += 64;
                     let remote = escova_core::protocol::CloudSave { rev: 3, at: c.now.saturating_sub(2 * 86400), data: crate::cloud::pack(&theirs).map(|p| p.0).unwrap_or_default() };
                     Overlay::cloud_choice(remote, &c.save)
+                }
+                "offline" => Overlay::Practice(Box::new(crate::overlays::PracticeSetup::at(0))),
+                "cup_choice" => {
+                    c.save.tour.cups_won[0] = 2;
+                    c.save.tour.cups_won[1] = 1;
+                    Overlay::Practice(Box::new(crate::overlays::PracticeSetup::at(1)))
+                }
+                "cup" | "cup_won" => {
+                    // a Cup in its semifinal, or won
+                    let me = crate::tour::Entrant { name: c.save.profile.name.clone(), avatar: c.save.profile.avatar, frame: c.save.profile.frame, level: c.save.level as u16, power: 0 };
+                    let mut cup = crate::tour::Cup::new(2, c.save.journey.venue(), me, 77, c.now);
+                    cup.record(true, [11, 6]);
+                    if o == "cup_won" {
+                        cup.record(true, [12, 9]);
+                        cup.record(true, [11, 4]);
+                    }
+                    c.save.tour.start_cup(cup);
+                    if o == "cup_won" {
+                        c.save.tour.cup_ended();
+                    }
+                    Overlay::Practice(Box::new(crate::overlays::PracticeSetup::at(1)))
+                }
+                "arena" => Overlay::Practice(Box::new(crate::overlays::PracticeSetup::at(2))),
+                "arena_live" | "arena_over" => {
+                    let mut a = crate::tour::Arena::new(2, c.now);
+                    for won in [true, true, false, true, true, true] {
+                        a.record(won);
+                    }
+                    a.tick(crate::tour::ARENA_SECONDS - 7.0 * 60.0 - 23.0);
+                    if o == "arena_over" {
+                        a.tick(1e4);
+                        a.record(true);
+                        a.shown = true;
+                    }
+                    c.save.tour.arena = Some(a);
+                    Overlay::Practice(Box::new(crate::overlays::PracticeSetup::at(2)))
+                }
+                "trophies" => {
+                    let t = &mut c.save.tour;
+                    t.cups_won = [3, 2, 1, 0];
+                    t.cup_best = [4, 4, 4, 2];
+                    t.arena_medals = [2, 1, 1];
+                    t.arenas = 6;
+                    t.arena_best = 27;
+                    t.online_podiums = [1, 0, 2];
+                    t.online_arena_best = 19;
+                    Overlay::Profile(Box::new(ProfileView::trophies()))
                 }
                 "album" => Overlay::Album(Box::new(crate::overlays::Album::new(c))),
                 "quit" => Overlay::confirm(crate::i18n::tr("quit_game"), crate::i18n::tr("quit_q"), Action::Quit),
