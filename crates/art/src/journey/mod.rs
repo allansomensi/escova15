@@ -51,23 +51,46 @@ pub const GROUND: [&str; 10] = [
     "#120d0a", // Hall of Masters, Caserta: royal night, gold on black
 ];
 
-/// Where the path crosses the bottom edge of the even regions (the odd ones are mirrored). It
-/// leaves their top edge at the mirror of this, `REGION_W - ENTRY`, which is where the
-/// mirrored region above takes it up: the seam falls on the long, nearly straight runs
-/// between two bends, so the road carries on across it as one road.
-pub const ENTRY: f32 = 640.0;
+/// Where the road crosses each seam of the map (map x): `SEAM[n]` is where it enters region
+/// `n` at its bottom edge, `SEAM[n + 1]` where it leaves at the top and the region above
+/// takes it up. The seams fall on long, nearly straight runs between two bends, so the road
+/// carries on across them as one road.
+pub const SEAM: [f32; 11] = [640.0, 1300.0, 600.0, 1250.0, 690.0, 1320.0, 620.0, 1270.0, 670.0, 1290.0, 640.0];
+
+/// The line the road takes through each venue, so that no two climb alike: its two bends
+/// (x, y, lean of the road there, in radians from upright) and how wide it swings out of
+/// each. As laid in an even region; the odd ones are mirrored.
+const BENDS: [[f32; 8]; 10] = [
+    [560.0, 1240.0, 0.0, 1360.0, 800.0, 0.0, 1.0, 1.0],
+    [470.0, 1300.0, -0.5, 1410.0, 860.0, 0.25, 0.85, 1.1],
+    [700.0, 1180.0, 0.8, 1320.0, 760.0, 0.35, 1.1, 0.8],
+    [520.0, 1290.0, 0.0, 1430.0, 840.0, -0.3, 0.9, 1.25],
+    [610.0, 1200.0, 0.3, 1310.0, 790.0, 0.0, 0.62, 0.66],
+    [540.0, 1270.0, -0.25, 1390.0, 830.0, 0.2, 1.05, 1.05],
+    [470.0, 1190.0, -0.45, 1330.0, 770.0, 0.45, 0.9, 1.0],
+    [590.0, 1260.0, 0.4, 1400.0, 850.0, 0.1, 1.2, 0.85],
+    [640.0, 1230.0, -0.2, 1300.0, 780.0, 0.3, 0.62, 1.0],
+    [550.0, 1250.0, 0.1, 1370.0, 810.0, 0.0, 1.0, 1.0],
+];
 
 /// The path through region `n`: three cubic segments from the bottom edge to the top edge,
 /// swinging left first in even regions and right first in odd ones, upright where it meets
 /// the edges. Region coordinates (y down).
 pub fn path(n: u8) -> [[(f32, f32); 4]; 3] {
-    let (b, t) = (ENTRY, REGION_W - ENTRY);
+    let i = (n as usize).min(9);
+    let even = n.is_multiple_of(2);
+    let side = |x: f32| if even { x } else { REGION_W - x };
+    let (b, t) = (side(SEAM[i]), side(SEAM[i + 1]));
+    let [x1, y1, a1, x2, y2, a2, s1, s2] = BENDS[i];
+    // the way the road heads at each bend, and how far its curve reaches from there
+    let (d1, d2) = ((a1.sin(), -a1.cos()), (a2.sin(), -a2.cos()));
+    let (l0, l1, l2, l3) = ((REGION_H - y1) * 0.5, (y1 - y2) * 0.5 * s1, (y1 - y2) * 0.55 * s2, y2 * 0.35 * s2);
     let p = [
-        [(b, 1600.0), (b, 1440.0), (560.0, 1420.0), (560.0, 1240.0)],
-        [(560.0, 1240.0), (560.0, 1020.0), (1360.0, 1040.0), (1360.0, 800.0)],
-        [(1360.0, 800.0), (1360.0, 520.0), (t, 300.0), (t, 0.0)],
+        [(b, REGION_H), (b, REGION_H - (REGION_H - y1) * 0.45), (x1 - d1.0 * l0, y1 - d1.1 * l0), (x1, y1)],
+        [(x1, y1), (x1 + d1.0 * l1, y1 + d1.1 * l1), (x2 - d2.0 * l2, y2 - d2.1 * l2), (x2, y2)],
+        [(x2, y2), (x2 + d2.0 * l3, y2 + d2.1 * l3), (t, y2 * 0.375), (t, 0.0)],
     ];
-    if n.is_multiple_of(2) { p } else { p.map(|s| s.map(|(x, y)| (REGION_W - x, y))) }
+    if even { p } else { p.map(|s| s.map(|(x, y)| (REGION_W - x, y))) }
 }
 
 /// The path as SVG path data.

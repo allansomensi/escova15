@@ -2868,7 +2868,7 @@ fn genoa_town(sc: &mut Scene) {
     };
     cathedral(sc, 330.0, 600.0);
     // the cathedral square: a fountain, palms, fish stalls; nets drying on the quay
-    fountain(sc, 400.0, 760.0);
+    fountain(sc, 330.0, 770.0);
     for (x, y, h) in [(250.0, 700.0, 190.0), (540.0, 690.0, 170.0), (300.0, 960.0, 200.0)] {
         if sc.fits([x - 60.0, y - h - 40.0, x + 60.0, y], [x - 8.0, y - 6.0, x + 8.0, y], 0.0) {
             palm(sc, x, y, h);
