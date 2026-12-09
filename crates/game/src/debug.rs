@@ -84,6 +84,12 @@ pub fn seed() -> Option<u64> {
     var("ESCOVA_SEED").and_then(|v| v.trim().parse().ok())
 }
 
+/// Route position `ESCOVA_MAP_AT` puts the Journey map's camera on (e.g. 3.5: the middle of
+/// the fourth venue), if any.
+pub fn map_at() -> Option<f32> {
+    var("ESCOVA_MAP_AT").and_then(|v| v.trim().parse().ok())
+}
+
 /// The window size `ESCOVA_WINDOW` asks for, if any.
 pub fn window_size() -> Option<(i32, i32)> {
     let v = var("ESCOVA_WINDOW")?;
@@ -199,6 +205,7 @@ impl Debug {
                 }
                 "rewards" => Overlay::rewards(crate::i18n::tr("daily_challenges"), vec![Reward::Coins(250), Reward::Xp(40), Reward::Item { item: Item::new(Kind::Frame, 4), dup: 0 }]),
                 "leagues" => Overlay::leagues(),
+                "album" => Overlay::Album(Box::new(crate::overlays::Album::new(c))),
                 "quit" => Overlay::confirm(crate::i18n::tr("quit_game"), crate::i18n::tr("quit_q"), Action::Quit),
                 "rules" => Overlay::info(crate::i18n::tr("how_to_play"), crate::i18n::tr("rules_text")),
                 _ => return,

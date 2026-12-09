@@ -186,8 +186,8 @@ pub struct Table {
     pub(super) server_result: Option<MatchResult>,
     pub(super) game_over: Option<(usize, PerSide<u32>)>,
     pub(super) recorded: bool,
-    /// Speech bubbles on screen: (seat, phrase index into `data::CHAT`, age; negative = delayed).
-    pub(super) chats: Vec<(usize, u16, f32)>,
+    /// Speech bubbles on screen.
+    pub(super) chats: Vec<Bubble>,
     /// Quick chat picker: seconds since opened (0 = closed).
     pub(super) chat_open: f32,
     pub(super) chat_cool: f32,
@@ -211,6 +211,10 @@ pub struct Table {
     pub(super) clock_pending: Option<(usize, f32)>,
     /// `moves` of the local driver when the match was last kept for pause and resume.
     pub(super) kept_moves: u32,
+    /// The Journey character said hello.
+    pub(super) greeted: bool,
+    /// What the Journey character said when the match ended (shown with the result).
+    pub(super) parting: Option<(usize, &'static str)>,
 }
 
 pub const HAND_W: f32 = 146.0;
@@ -277,6 +281,8 @@ impl Table {
             play_from: 0,
             clock_pending: None,
             kept_moves: u32::MAX,
+            greeted: false,
+            parting: None,
         };
         let opp: Vec<String> = (0..n).filter(|&p| t.side(p) != t.my_team()).map(|p| t.seats.get(p).map(|s| s.name.clone()).unwrap_or_default()).collect();
         t.out.opponent = opp.join(" & ");
@@ -377,6 +383,10 @@ impl Table {
         let dt = c.g.dt;
         self.time += dt;
         self.intro += dt;
+        if !self.greeted && self.intro > 1.4 {
+            self.greeted = true;
+            self.character_says(c, crate::data::Cue::Hello, 0.0, 1.0);
+        }
         // input from the driver
         let idle = self.idle() && self.queue.is_empty() && self.summary.is_none() && self.result.is_none() && self.menu_open.is_none() && !self.coach.as_ref().is_some_and(|c| c.blocking());
         let incoming = self.driver.poll(c, dt, idle);
@@ -491,15 +501,15 @@ impl Table {
         self.banners.retain(|b| b.t < b.dur);
         let mut pops = 0;
         for e in &mut self.chats {
-            if e.2 < 0.0 && e.2 + dt >= 0.0 {
+            if e.age < 0.0 && e.age + dt >= 0.0 {
                 pops += 1;
             }
-            e.2 += dt;
+            e.age += dt;
         }
         if pops > 0 {
             c.sfx_vol(Sfx::ChatPop, 0.6);
         }
-        self.chats.retain(|e| e.2 < CHAT_LIFE);
+        self.chats.retain(|e| e.age < e.life);
         self.chat_cool = (self.chat_cool - dt).max(0.0);
         if let Some(s) = &mut self.summary {
             s.t += dt;
@@ -583,6 +593,7 @@ impl Table {
         self.time = s.time;
         self.round_escovas = s.round_escovas;
         self.kept_moves = 0;
+        self.greeted = true;
         let snap = s.m.snapshot(Some(s.me));
         self.resume(c, snap);
         c.suspend = Some(s.clone());
@@ -714,7 +725,17 @@ impl Table {
                     if player == self.me {
                         self.note_capture(&all, escova as u32);
                     }
-                    if escova {
+                    if self.journey_stage().is_some() {
+                        // Journey characters answer in their own words
+                        let theirs = self.character_seats().contains(&player);
+                        if escova && theirs {
+                            self.character_from(c, player, crate::data::Cue::Escova, d - 0.4, 0.8);
+                        } else if escova && self.side(player) == self.my_team() {
+                            self.character_says(c, crate::data::Cue::Hurt, d - 0.4, 0.7);
+                        } else if sb && theirs {
+                            self.character_from(c, player, crate::data::Cue::Sette, cap + 0.8, 0.85);
+                        }
+                    } else if escova {
                         self.bot_reaction(c, player, Reaction::Escova);
                     } else if sb && self.side(player) == self.my_team() {
                         self.bot_reaction(c, player, Reaction::SetteBello);
@@ -741,6 +762,16 @@ impl Table {
                     self.out.primiera += 1;
                 }
                 self.out.best_round_escovas = self.out.best_round_escovas.max(self.round_escovas);
+                // the character's mood after the round (unless the match is over)
+                if let Some(&seat) = self.character_seats().first() {
+                    let (theirs, mine) = (scores[self.side(seat)], scores[mt]);
+                    let top = *scores.iter().max().unwrap_or(&0);
+                    let over = top >= self.cfg.target && scores.iter().filter(|&&x| x == top).count() == 1;
+                    if !over && theirs != mine {
+                        let cue = if theirs > mine { crate::data::Cue::Lead } else { crate::data::Cue::Behind };
+                        self.character_says(c, cue, 0.0, 0.5);
+                    }
+                }
                 dur = 0.5;
             }
             Event::GameEnd { winner, scores } => {
@@ -970,6 +1001,11 @@ impl Table {
         }
         self.clock = None;
         self.chat_open = 0.0;
+        if let (Some(stage), Some(&seat)) = (self.journey_stage(), self.character_seats().first()) {
+            let cue = if won { crate::data::Cue::Lose } else { crate::data::Cue::Win };
+            let v = c.fx.rng.below(crate::data::LINE_VARIANTS);
+            self.parting = Some((seat, crate::data::line(stage, cue, v))).filter(|p| !p.1.is_empty());
+        }
         self.result = Some(ResultView { won, scores, rewards, rating_delta: delta, rating, forfeit, t: 0.0 });
     }
 
@@ -1051,21 +1087,64 @@ impl Table {
 
     /// Shows a quick chat bubble for a seat (`id` indexes `data::CHAT`).
     pub(super) fn show_chat(&mut self, c: &mut Ctx, seat: usize, id: u16) {
+        self.say(c, seat, tr(CHAT[id as usize % CHAT.len()]).to_string());
+    }
+
+    /// Shows a speech bubble with any text for a seat, now.
+    pub(super) fn say(&mut self, c: &mut Ctx, seat: usize, text: String) {
         if seat >= self.n() || (self.mute_chat && seat != self.me) {
             return;
         }
-        self.chats.retain(|e| e.0 != seat);
-        self.chats.push((seat, id % CHAT.len() as u16, 0.0));
+        self.chats.retain(|e| e.seat != seat);
+        self.chats.push(Bubble::new(seat, text, 0.0));
         c.sfx_vol(Sfx::ChatPop, 0.6);
     }
 
     /// Queues a bubble that appears after `delay` seconds (computer players).
-    fn say_later(&mut self, seat: usize, id: u16, delay: f32) {
-        if self.mute_chat {
+    fn say_later(&mut self, seat: usize, text: String, delay: f32) {
+        if self.mute_chat || seat >= self.n() {
             return;
         }
-        self.chats.retain(|e| e.0 != seat);
-        self.chats.push((seat, id, -delay));
+        self.chats.retain(|e| e.seat != seat);
+        self.chats.push(Bubble::new(seat, text, -delay));
+    }
+
+    /// The Journey stage being played, if any.
+    pub(super) fn journey_stage(&self) -> Option<usize> {
+        match self.mode {
+            Mode::Journey(i) => Some(i.min(crate::data::JOURNEY.len() - 1)),
+            _ => None,
+        }
+    }
+
+    /// Seats held by the Journey stage's character (two for a pair, none outside the Journey).
+    pub(super) fn character_seats(&self) -> Vec<usize> {
+        if self.journey_stage().is_none() {
+            return vec![];
+        }
+        match self.n() {
+            4 => vec![(self.me + 1) % 4, (self.me + 3) % 4],
+            _ => vec![(self.me + 1) % self.n()],
+        }
+    }
+
+    /// The character comments on a moment, with probability `chance`, after `delay` seconds.
+    fn character_says(&mut self, c: &mut Ctx, cue: crate::data::Cue, delay: f32, chance: f32) {
+        if let Some(&seat) = self.character_seats().first() {
+            self.character_from(c, seat, cue, delay, chance);
+        }
+    }
+
+    fn character_from(&mut self, c: &mut Ctx, seat: usize, cue: crate::data::Cue, delay: f32, chance: f32) {
+        let Some(stage) = self.journey_stage() else { return };
+        if c.fx.rng.unit() > chance {
+            return;
+        }
+        let v = c.fx.rng.below(crate::data::LINE_VARIANTS);
+        let text = crate::data::line(stage, cue, v);
+        if !text.is_empty() {
+            self.say_later(seat, text.to_string(), delay.max(0.0));
+        }
     }
 
     /// Computer players now and then react to the local side's escovas and sette bello
@@ -1097,7 +1176,7 @@ impl Table {
         } else {
             return;
         };
-        self.say_later(who, id, 1.4);
+        self.say_later(who, tr(CHAT[id as usize % CHAT.len()]).to_string(), 1.4);
     }
 
     // ───────────── playing ─────────────
@@ -1164,8 +1243,26 @@ pub(super) fn team_color(mine: bool) -> Color {
     if mine { TEAM_US } else { TEAM_THEM }
 }
 
-/// How long a speech bubble stays (seconds).
+/// How long a quick chat bubble stays (seconds).
 pub(super) const CHAT_LIFE: f32 = 2.6;
+
+/// A speech bubble next to a seat's portrait.
+#[derive(Clone, Debug)]
+pub(super) struct Bubble {
+    pub seat: usize,
+    pub text: String,
+    /// Seconds shown; negative while it waits to appear.
+    pub age: f32,
+    /// Seconds it stays, longer for longer texts.
+    pub life: f32,
+}
+
+impl Bubble {
+    fn new(seat: usize, text: String, age: f32) -> Bubble {
+        let life = (CHAT_LIFE + text.chars().count().saturating_sub(18) as f32 * 0.06).min(6.0);
+        Bubble { seat, text, age, life }
+    }
+}
 
 // indices into `data::CHAT` used by the computer players
 const CHAT_NICE: u16 = 2;

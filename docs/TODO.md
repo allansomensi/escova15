@@ -4,10 +4,6 @@ Planned work, in no particular order.
 
 ## Journey
 - **Every Journey venue animated**: wind in the trees and awnings, moving water (waves, glints, wakes behind boats), smoke from chimneys, flags, lamps flickering at night, people and carts on the streets. A truly living map, beautiful to look at, that makes play more immersive.
-- **Map secrets**: chests and coins hidden in the scenery, collected by clicking them (part of the living map).
-
-- **Character album**: every Journey opponent you beat joins an album with their portrait, a short story and a catchphrase.
-- **Character lines during matches**: Journey characters comment and tease during play, each with their own personality.
 
 ## Offline
 

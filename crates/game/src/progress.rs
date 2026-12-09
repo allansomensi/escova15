@@ -303,6 +303,7 @@ impl Save {
             "ach_perfect" => s.perfect_wins,
             "ach_level" => self.level,
             "ach_globe" => self.countries_met.len() as u32,
+            "ach_secrets" => self.journey.secrets.len() as u32,
             _ => 0,
         }
     }
@@ -389,6 +390,16 @@ impl Save {
         }
         self.journey.milestones.insert(venue as u16 * 3 + m as u16);
         let g = venue_star_reward(venue, m);
+        self.add_coins(g);
+        vec![Reward::Coins(g)]
+    }
+
+    /// Collects secret `i` of the Journey map, if its venue is open and it is still there.
+    pub fn find_secret(&mut self, i: usize) -> Vec<Reward> {
+        if i >= SECRET_COUNT || secret(i).0 > self.journey.venue() || !self.journey.secrets.insert(i as u16) {
+            return vec![];
+        }
+        let g = secret_coins(i);
         self.add_coins(g);
         vec![Reward::Coins(g)]
     }
@@ -675,6 +686,27 @@ mod tests {
         let r = s.claim_milestone(0, 2);
         assert_eq!(r, vec![Reward::Coins(venue_star_reward(0, 2))]);
         assert!(s.claim_milestone(0, 2).is_empty());
+    }
+
+    #[test]
+    fn secrets_are_found_once_in_open_venues() {
+        let mut s = Save::default();
+        s.fix();
+        let coins = s.coins;
+        // venue 1 is closed: its secrets cannot be taken yet
+        assert!(s.find_secret(SECRETS_PER_VENUE).is_empty());
+        let got = s.find_secret(0);
+        assert_eq!(got, vec![Reward::Coins(secret_coins(0))]);
+        assert_eq!(s.coins, coins + secret_coins(0));
+        assert!(s.find_secret(0).is_empty(), "a chest is only full once");
+        assert!(s.find_secret(SECRET_COUNT).is_empty());
+        assert!(secret_coins(0) > secret_coins(1), "the chest holds more than a purse");
+        assert_eq!(s.ach_value(ACHIEVEMENTS.iter().position(|a| a.key == "ach_secrets").unwrap()), 1);
+        // every spot is in the open middle of its region, clear of the faded seams
+        for i in 0..SECRET_COUNT {
+            let (_, (x, y), _) = secret(i);
+            assert!((60.0..1860.0).contains(&x) && (250.0..1440.0).contains(&y), "secret {i}");
+        }
     }
 
     #[test]

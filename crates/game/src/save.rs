@@ -105,6 +105,10 @@ pub struct Journey {
     pub seen_venue: u8,
     /// Next stage when the Journey's map was last shown (the portrait walks on from there).
     pub seen_stage: u16,
+    /// Journey characters whose album page was opened.
+    pub album_seen: BTreeSet<u16>,
+    /// Secrets found on the map (see [`crate::data::secret`]).
+    pub secrets: BTreeSet<u16>,
 }
 
 impl Journey {
@@ -130,6 +134,11 @@ impl Journey {
 
     pub fn finished(&self) -> bool {
         self.cleared.iter().all(|&c| c)
+    }
+
+    /// Characters met (stage won) whose album page is still unread.
+    pub fn album_new(&self) -> u32 {
+        self.cleared.iter().enumerate().filter(|&(i, &c)| c && !self.album_seen.contains(&(i as u16))).count() as u32
     }
 
     pub fn total_stars(&self) -> u32 {

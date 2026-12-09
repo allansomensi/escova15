@@ -191,9 +191,9 @@ impl Table {
     // ───────────── quick chat ─────────────
 
     pub(super) fn draw_chats(&mut self, c: &mut Ctx) {
-        for (seat, id, t) in self.chats.clone() {
-            if t >= 0.0 {
-                self.draw_bubble(c, seat, id, t);
+        for b in self.chats.clone() {
+            if b.age >= 0.0 {
+                self.draw_bubble(c, &b);
             }
         }
         if self.chat_open > 0.0 {
@@ -205,15 +205,19 @@ impl Table {
         }
     }
 
-    /// Ivory speech bubble next to a seat's portrait.
-    fn draw_bubble(&mut self, c: &mut Ctx, seat: usize, id: u16, t: f32) {
+    /// Ivory speech bubble next to a seat's portrait; long texts wrap on a few lines.
+    fn draw_bubble(&mut self, c: &mut Ctx, b: &super::Bubble) {
+        let (seat, t) = (b.seat, b.age);
         let w = c.g.w;
         let p = self.avatar_pos(w, seat);
         let rad = self.avatar_size(seat) * 0.5;
-        let text = tr(CHAT[id as usize % CHAT.len()]);
         let fs = 19.0;
-        let bw = c.g.measure(text, fs, Style::Bold) + 36.0;
-        let bh = 42.0;
+        let max_w = 320.0;
+        let lines = c.g.wrap(&b.text, fs, Style::Bold, max_w);
+        let lh = 25.0;
+        let tw = lines.iter().map(|l| c.g.measure(l, fs, Style::Bold)).fold(0.0f32, f32::max);
+        let bw = tw + 36.0;
+        let bh = 42.0 + (lines.len().max(1) - 1) as f32 * lh;
         // (left, top, tail under the bubble, tail x)
         let (x, y, below) = match self.rel(seat) {
             // mine sits over the name plaque, clear of the chat button
@@ -224,7 +228,7 @@ impl Table {
         };
         let tx = if self.rel(seat) == 1 { x + bw - 24.0 } else { x + 24.0 };
         let fin = out_cubic(t / 0.3);
-        let fout = 1.0 - smooth((t - (CHAT_LIFE - 0.4)) / 0.4);
+        let fout = 1.0 - smooth((t - (b.life - 0.4)) / 0.4);
         // slides away from the portrait as it appears
         let dy = (1.0 - fin) * if below { 8.0 } else { -8.0 };
         c.g.push_alpha((fin * fout).max(0.0));
@@ -236,7 +240,9 @@ impl Table {
         c.g.rrect(x, y, bw, bh, 8.0, Fill::v(PAPER_TOP, PAPER_BOTTOM));
         c.g.stroke(x, y, bw, bh, 8.0, 1.0, PAPER_LINE);
         tail_joint(&mut c.g, tx, ty, 13.0, below, fill);
-        c.g.text(text, x + bw * 0.5, y + bh * 0.5, TextOpts::body(fs, TEXT_DARK).center());
+        for (k, l) in lines.iter().enumerate() {
+            c.g.text(l, x + bw * 0.5, y + 21.0 + k as f32 * lh, TextOpts::body(fs, TEXT_DARK).center());
+        }
         c.g.pop();
         c.g.pop();
     }
@@ -491,8 +497,10 @@ impl Table {
             _ => 0.5,
         };
         let body: f32 = lines.iter().map(line_h).sum();
+        let parting = self.parting;
+        let say_h = if parting.is_some() { 78.0 } else { 0.0 };
         let pw = 620.0;
-        let ph = 232.0 + body + 104.0;
+        let ph = 232.0 + say_h + body + 104.0;
         let r = Rect::new(w * 0.5 - pw * 0.5, ((h - ph) * 0.5).max(12.0), pw, ph);
         let cx = r.x + r.w * 0.5;
 
@@ -530,9 +538,31 @@ impl Table {
             c.g.pop();
         }
         widgets::separator(&mut c.g, r.x + 40.0, r.y + 214.0, r.w - 80.0);
-        // reward lines, one after the other
+        // the Journey character's parting words
         let mut y = r.y + 228.0;
         let mut at = 0.9;
+        if let Some((seat, line)) = parting {
+            let k = out_cubic((t - 0.6) / 0.4);
+            if k > 0.0 {
+                c.g.push_alpha(k);
+                let look = self.seats.get(seat).map(|s| s.look.clone()).unwrap_or_default();
+                let (px, py) = (r.x + 78.0, y + 32.0);
+                widgets::avatar(c, px, py, 52.0, &look, false);
+                let tx = px + 44.0;
+                let o = TextOpts::body(17.0, TEXT).style(Style::Italic).left();
+                let text = format!("“{line}”");
+                let wrapped = c.g.wrap(&text, 17.0, Style::Italic, r.x + r.w - 48.0 - tx);
+                let lh = 22.0;
+                let top = py - (wrapped.len() as f32 - 1.0) * lh * 0.5;
+                for (i, l) in wrapped.iter().take(3).enumerate() {
+                    c.g.text(l, tx, top + i as f32 * lh, o.clone());
+                }
+                c.g.pop();
+            }
+            y += say_h;
+            at += 0.3;
+        }
+        // reward lines, one after the other
         for l in &lines {
             let lh = line_h(l);
             let appear = t - at;
@@ -826,7 +856,7 @@ impl Table {
                 self.mute_chat = !self.mute_chat;
                 if self.mute_chat {
                     let me = self.me;
-                    self.chats.retain(|e| e.0 == me);
+                    self.chats.retain(|e| e.seat == me);
                 }
             }
             y += 64.0;

@@ -504,16 +504,194 @@ pub const JOURNEY: [Stage; 40] = [
     st("The Legend", 2, 9, M, 31, 2, 5, 14, 800),
 ];
 
+// ───────────────────────── characters ─────────────────────────
+
+/// How a Journey opponent talks at the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Persona {
+    Warm,
+    Proud,
+    Stern,
+    Playful,
+    Sly,
+    Elegant,
+    Gruff,
+    Sage,
+}
+
+impl Persona {
+    #[cfg(test)]
+    pub const ALL: [Persona; 8] = [Persona::Warm, Persona::Proud, Persona::Stern, Persona::Playful, Persona::Sly, Persona::Elegant, Persona::Gruff, Persona::Sage];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Persona::Warm => "warm",
+            Persona::Proud => "proud",
+            Persona::Stern => "stern",
+            Persona::Playful => "playful",
+            Persona::Sly => "sly",
+            Persona::Elegant => "elegant",
+            Persona::Gruff => "gruff",
+            Persona::Sage => "sage",
+        }
+    }
+
+    /// The trait shown in the album.
+    pub fn name(self) -> &'static str {
+        crate::i18n::tr_dyn(&format!("persona_{}", self.key()))
+    }
+}
+
+/// Moments a Journey character comments on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cue {
+    /// The match starts.
+    Hello,
+    /// They swept the table.
+    Escova,
+    /// The player swept the table.
+    Hurt,
+    /// They took the settebello.
+    Sette,
+    /// They lead after a round.
+    Lead,
+    /// They trail after a round.
+    Behind,
+    /// They won the match.
+    Win,
+    /// They lost the match.
+    Lose,
+}
+
+impl Cue {
+    #[cfg(test)]
+    pub const ALL: [Cue; 8] = [Cue::Hello, Cue::Escova, Cue::Hurt, Cue::Sette, Cue::Lead, Cue::Behind, Cue::Win, Cue::Lose];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Cue::Hello => "hello",
+            Cue::Escova => "escova",
+            Cue::Hurt => "hurt",
+            Cue::Sette => "sette",
+            Cue::Lead => "lead",
+            Cue::Behind => "behind",
+            Cue::Win => "win",
+            Cue::Lose => "lose",
+        }
+    }
+}
+
+/// Variants written for every persona and cue.
+pub const LINE_VARIANTS: usize = 2;
+
+/// What the opponent of Journey stage `stage` says at a moment (`variant` picks a wording).
+pub fn line(stage: usize, cue: Cue, variant: usize) -> &'static str {
+    let p = PERSONAS[stage.min(PERSONAS.len() - 1)];
+    crate::i18n::tr_dyn(&format!("line_{}_{}_{}", p.key(), cue.key(), variant % LINE_VARIANTS))
+}
+
+/// The album page of the opponent of stage `stage`: a short story and a catchphrase.
+pub fn character_story(stage: usize) -> &'static str {
+    crate::i18n::tr_dyn(&format!("char_story_{stage}"))
+}
+
+pub fn character_quote(stage: usize) -> &'static str {
+    crate::i18n::tr_dyn(&format!("char_quote_{stage}"))
+}
+
+use Persona::{Elegant as PE, Gruff as PG, Playful as PP, Proud as PR, Sage as PS, Sly as PY, Stern as PT, Warm as PW};
+
+/// Each Journey opponent's way of talking, in stage order.
+pub const PERSONAS: [Persona; 40] = [
+    PP, PW, PG, PY, // Corner Café
+    PW, PG, PP, PT, // Harbor Tavern
+    PW, PP, PS, PR, // Vineyard Terrace
+    PP, PE, PW, PY, // Carnival Hall
+    PE, PY, PW, PR, // Grand Hotel
+    PS, PP, PW, PE, // Riviera Club
+    PP, PS, PG, PT, // Mountain Lodge
+    PG, PY, PP, PR, // Night Express
+    PE, PP, PR, PT, // Opera House
+    PR, PY, PT, PS, // Hall of Masters
+];
+
 /// Star milestones within a venue.
 pub const STAR_MILESTONES: [u32; 3] = [4, 8, 12];
 
 /// Coins for a venue's star milestone.
+/// What is hidden in the scenery of a Journey venue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecretKind {
+    /// A purse of coins tucked away somewhere.
+    Purse,
+    /// The venue's treasure chest.
+    Chest,
+}
+
+/// Secrets hidden on each venue's map.
+pub const SECRETS_PER_VENUE: usize = 3;
+
+/// Where the secrets of each venue hide, in region units: the chest first, then two purses.
+/// Each spot is on open ground in the region's art, away from the road and its stops.
+const SECRET_SPOTS: [[(f32, f32); SECRETS_PER_VENUE]; VENUE_COUNT as usize] = [
+    [(248.0, 1305.0), (1320.0, 1175.0), (818.0, 893.0)],   // by the church lawn, the harbor crates, the little garden
+    [(308.0, 660.0), (1470.0, 1240.0), (1110.0, 1372.0)],  // under the market palm, by the warehouse, on the beach
+    [(300.0, 720.0), (1275.0, 1358.0), (1822.0, 450.0)],   // by the well, under the pines, behind the chapel
+    [(840.0, 1260.0), (1050.0, 900.0), (750.0, 1080.0)],   // by the bandstand, on the square, among the flower beds
+    [(150.0, 945.0), (840.0, 1350.0), (1770.0, 930.0)],    // in the hotel garden, by the obelisk, in the park
+    [(1035.0, 1328.0), (780.0, 645.0), (225.0, 810.0)],    // by the bandstand, in the palm park, on the hill path
+    [(143.0, 728.0), (1725.0, 1320.0), (960.0, 270.0)],    // by the woodpile, by the frozen pond, in the pines
+    [(1035.0, 450.0), (360.0, 840.0), (1590.0, 1320.0)],   // by the signal box, in the village, by the river
+    [(1200.0, 1350.0), (375.0, 900.0), (1575.0, 780.0)],   // by the fountain, among the parked cars, before the cathedral
+    [(660.0, 1350.0), (1020.0, 810.0), (1680.0, 1170.0)],  // by the long pool, by the fountain, behind the hedges
+];
+
+/// Secret `i` (venue * 3 + slot): its venue, its spot in that region and what it is.
+pub fn secret(i: usize) -> (u8, (f32, f32), SecretKind) {
+    let (v, s) = (i / SECRETS_PER_VENUE, i % SECRETS_PER_VENUE);
+    let kind = if s == 0 { SecretKind::Chest } else { SecretKind::Purse };
+    (v as u8, SECRET_SPOTS[v][s], kind)
+}
+
+pub const SECRET_COUNT: usize = SECRETS_PER_VENUE * VENUE_COUNT as usize;
+
+/// Coins found in secret `i`: chests hold more, and the treasure grows up the map.
+pub fn secret_coins(i: usize) -> i64 {
+    let (v, _, kind) = secret(i);
+    let v = v as i64;
+    match kind {
+        SecretKind::Purse => 25 + v * 15,
+        SecretKind::Chest => 100 + v * 50,
+    }
+}
+
 pub fn venue_star_reward(venue: u8, milestone: usize) -> i64 {
     let v = venue as i64;
     match milestone {
         0 => 100 + v * 40,
         1 => 200 + v * 60,
         _ => 350 + v * 120,
+    }
+}
+
+#[cfg(test)]
+mod character_tests {
+    use super::*;
+
+    #[test]
+    fn every_character_has_texts() {
+        for i in 0..JOURNEY.len() {
+            assert!(crate::i18n::has(&format!("char_story_{i}")), "story {i}");
+            assert!(crate::i18n::has(&format!("char_quote_{i}")), "quote {i}");
+        }
+        for p in Persona::ALL {
+            assert!(crate::i18n::has(&format!("persona_{}", p.key())), "persona {p:?}");
+            for c in Cue::ALL {
+                for v in 0..LINE_VARIANTS {
+                    assert!(crate::i18n::has(&format!("line_{}_{}_{v}", p.key(), c.key())), "line {p:?} {c:?} {v}");
+                }
+            }
+        }
     }
 }
 
@@ -636,6 +814,7 @@ pub const ACHIEVEMENTS: &[AchDef] = &[
     AchDef { key: "ach_perfect", desc: "ach_perfect_d", icon: Icon::Sparkle, tiers: [1, 5, 20] },
     AchDef { key: "ach_level", desc: "ach_level_d", icon: Icon::Medal, tiers: [10, 30, 60] },
     AchDef { key: "ach_globe", desc: "ach_globe_d", icon: Icon::Globe, tiers: [1, 10, 50] },
+    AchDef { key: "ach_secrets", desc: "ach_secrets_d", icon: Icon::Key, tiers: [3, 15, 30] },
 ];
 
 /// Medal metal of an achievement tier: (light, dark).

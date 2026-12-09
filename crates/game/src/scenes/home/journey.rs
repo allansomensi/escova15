@@ -19,7 +19,7 @@ use crate::gfx::*;
 use crate::i18n::{tr, trf, up};
 use crate::overlays::{claim_feedback, Overlay, StageInfo};
 use crate::ui::anim::*;
-use crate::ui::widgets::{self, Btn};
+use crate::ui::widgets::{self, Btn, BtnStyle};
 use crate::ui::{hid, Scroll};
 
 /// Venues, from the foot of the map.
@@ -123,6 +123,8 @@ pub struct JourneyPage {
     /// Map height of the edge of the open venues (eased as it moves up); above it the map
     /// sinks into the dark.
     frontier: f32,
+    /// Secrets just found, with when: a chest opens, a purse lifts away.
+    found: Vec<(usize, f32)>,
 }
 
 impl JourneyPage {
@@ -139,7 +141,7 @@ impl JourneyPage {
                 }
             }
         }
-        JourneyPage { t: 0.0, scroll: Scroll::new(), placed: false, glide: None, dots, shown: [0.0; N], walk: None, follow: false, frontier: -1e4 }
+        JourneyPage { t: 0.0, scroll: Scroll::new(), placed: false, glide: None, dots, shown: [0.0; N], walk: None, follow: false, frontier: -1e4, found: vec![] }
     }
 
     /// Glides to the next opponent next time the page is drawn.
@@ -180,7 +182,9 @@ impl JourneyPage {
             let next = c.save.journey.next_stage();
             let seen = c.save.journey.seen_stage as usize;
             let target = if c.save.journey.finished() { JOURNEY.len() } else { next };
-            if seen < target {
+            if let Some(u) = crate::debug::map_at() {
+                self.scroll.off = self.focus(c, u);
+            } else if seen < target {
                 let from = route(seen.max(target.saturating_sub(3)));
                 self.walk = Some((from, here, 1.0));
                 self.follow = true;
@@ -253,6 +257,7 @@ impl JourneyPage {
         self.life(c, k, off);
         self.sky(c, k, off);
         self.mist(c, k, off);
+        self.secrets(c, k, off);
         self.trail(c, k, off, marker);
         let open = self.stops(c, k, off, marker);
         self.crest(c, k, off);
@@ -270,6 +275,15 @@ impl JourneyPage {
         let tw = c.g.measure(&s, 22.0, Style::Black);
         widgets::star(c, w - 60.0 - tw - 22.0, TOP * 0.5, 26.0, true);
         c.g.text(&s, w - 60.0, TOP * 0.5, TextOpts::label(22.0).right());
+        // the album of the characters met on the way
+        let ax = w - 60.0 - tw - 86.0;
+        if widgets::icon_button(c, "journey-album", ax, TOP * 0.5, 50.0, Icon::Album, BtnStyle::Dark) {
+            c.push(Overlay::Album(Box::new(crate::overlays::Album::new(c))));
+        }
+        let fresh = c.save.journey.album_new();
+        if fresh > 0 {
+            widgets::dot(&mut c.g, ax + 18.0, TOP * 0.5 - 20.0, fresh);
+        }
         if let Some(i) = open {
             c.push(Overlay::Stage(Box::new(StageInfo::new(i))));
         }
@@ -580,6 +594,75 @@ impl JourneyPage {
         }
     }
 
+    /// The chests and purses hidden in the scenery of the open venues: a glint now and then
+    /// gives them away, a click collects them.
+    fn secrets(&mut self, c: &mut Ctx, k: f32, off: f32) {
+        let h = c.g.h;
+        let open_venue = c.save.journey.venue();
+        let mut took = None;
+        for i in 0..data::SECRET_COUNT {
+            let (v, (x, y), kind) = data::secret(i);
+            if v > open_venue {
+                continue;
+            }
+            let my = region_top(v as usize) + y;
+            let (sx, sy) = (x * k, my * k - off);
+            if sy < -80.0 || sy > h + 80.0 {
+                continue;
+            }
+            let (tint, drain) = self.shade(my);
+            let lit = |col: Color| alpha(dim(col, tint), col.a * (1.0 - drain));
+            let chest = kind == data::SecretKind::Chest;
+            let s = if chest { 38.0 } else { 26.0 } * k.max(0.7);
+            let found = c.save.journey.secrets.contains(&(i as u16));
+            let anim = self.found.iter().find(|f| f.0 == i).map(|f| ((self.t - f.1) / 0.5).clamp(0.0, 1.0));
+            if found && !chest && anim.is_none_or(|a| a >= 1.0) {
+                continue;
+            }
+            let id = hid(&("journey-secret", i));
+            let hit = Rect::new(sx - s * 0.9, sy - s * 1.2, s * 1.8, s * 1.6);
+            let resp = c.ui.interact(id, hit, !found);
+            let hover = resp.hover_t;
+            // a soft shadow on the ground
+            c.g.soft_rect(sx - s * 0.6, sy - s * 0.12, s * 1.2, s * 0.28, s * 0.14, 6.0 * k, lit(hexa(0x000000, 0.35)));
+            if chest {
+                let open = if found { anim.unwrap_or(1.0) } else { 0.0 };
+                draw_chest(c, sx, sy, s, open, hover, &lit);
+            } else {
+                let lift = anim.unwrap_or(0.0);
+                c.g.push_alpha(1.0 - lift);
+                draw_purse(c, sx, sy - lift * s * 1.2, s, hover, &lit);
+                c.g.pop();
+            }
+            if !found {
+                // a glint every few seconds, out of step with the others
+                let period = 4.5 + 3.0 * hash01(i as u64 * 31 + 7);
+                let ph = (self.t + hash01(i as u64 * 31 + 3) * period).rem_euclid(period);
+                let tw = (1.0 - (ph / 0.7 - 0.5).abs() * 2.0).max(0.0).max(hover * 0.7);
+                if tw > 0.0 {
+                    let (gx, gy) = (sx + s * 0.32, sy - s * if chest { 0.78 } else { 0.7 });
+                    let col = hexa(0xfff2c4, tw * (1.0 - drain));
+                    c.g.glow(gx, gy, s * 1.1, hexa(0xffe7a0, 0.35 * tw * (1.0 - drain)));
+                    let len = s * (0.35 + 0.25 * tw);
+                    c.g.rrect_rot(gx, gy, len, 2.0, 1.0, self.t * 0.8, col);
+                    c.g.rrect_rot(gx, gy, len, 2.0, 1.0, self.t * 0.8 + std::f32::consts::FRAC_PI_2, col);
+                }
+            }
+            if resp.clicked {
+                took = Some((i, vec2(sx, sy - s * 0.5)));
+            }
+        }
+        if let Some((i, at)) = took {
+            let list = c.save.find_secret(i);
+            if !list.is_empty() {
+                self.found.push((i, self.t));
+                let chest = data::secret(i).2 == data::SecretKind::Chest;
+                c.fx.sparks(at.x, at.y, if chest { 28 } else { 14 }, BRASS_HI, 0.9);
+                claim_feedback(c, if chest { tr("secret_chest") } else { tr("secret_purse") }, at, list);
+            }
+        }
+    }
+
     /// The route walked so far, gilded dots along the path up to the portrait, then the road
     /// ahead in faint ones, up to the bank of cloud at the edge of the open venues.
     fn trail(&self, c: &mut Ctx, k: f32, off: f32, marker: f32) {
@@ -753,6 +836,16 @@ impl JourneyPage {
         let fs = c.g.fit(&name, 27.0, Style::Display, r.w - 110.0);
         c.g.text(&name, r.x + 24.0, r.y + 60.0, TextOpts::title(fs).left());
         c.g.text(data::venue_place(v), r.x + 24.0, r.y + 90.0, TextOpts::body(16.0, TEXT_DIM).style(Style::Italic).left());
+        // the secrets of this venue found so far (a hint that there are some)
+        if !locked {
+            let n = (0..data::SECRETS_PER_VENUE).filter(|&j| c.save.journey.secrets.contains(&((v as usize * data::SECRETS_PER_VENUE + j) as u16))).count();
+            let label = format!("{n}/{}", data::SECRETS_PER_VENUE);
+            let tx = r.x + r.w - 24.0;
+            let tw = c.g.measure(&label, 15.0, Style::Bold);
+            let ident = |col: Color| col;
+            draw_chest(c, tx - tw - 16.0, r.y + 98.0, 20.0, if n == data::SECRETS_PER_VENUE { 1.0 } else { 0.0 }, 0.0, &ident);
+            c.g.text(&label, tx, r.y + 90.0, TextOpts::body(15.0, if n == data::SECRETS_PER_VENUE { BRASS_HI } else { TEXT_DIM }).style(Style::Bold).right());
+        }
         // the story of this stop of the game's history, once the player has reached it
         let book = Btn::new("").icon(if locked { Icon::Lock } else { Icon::Book }).size(20.0).enabled(!locked);
         if widgets::button(c, ("journey-story", v), Rect::new(r.x + r.w - 76.0, r.y + 20.0, 56.0, 56.0), book) && !locked {
@@ -846,4 +939,54 @@ fn vignette(c: &mut Ctx) {
     c.g.rrect(-2.0, -2.0, side, h + 4.0, 0.0, Fill::h(dark, clear));
     c.g.rrect(w - side + 2.0, -2.0, side, h + 4.0, 0.0, Fill::h(clear, dark));
     c.g.rrect(-2.0, h - 170.0, w + 4.0, 172.0, 0.0, Fill::v(clear, hexa(0x06040a, 0.3)));
+}
+
+/// A small iron-bound chest standing at (x, y) (its base), `open` 0..1 as the lid swings back.
+fn draw_chest(c: &mut Ctx, x: f32, y: f32, s: f32, open: f32, hover: f32, lit: &dyn Fn(Color) -> Color) {
+    let (w, bh) = (s, s * 0.52);
+    let wood = Fill::v(lit(hex(0x9a5f2e)), lit(hex(0x5a3218)));
+    let band = lit(mix(hex(0xc9a24a), hex(0xffe7a0), hover * 0.6));
+    // body
+    c.g.rrect(x - w * 0.5, y - bh, w, bh, s * 0.06, wood);
+    if open > 0.0 {
+        // the inside, then the lid standing back
+        c.g.rrect(x - w * 0.46, y - bh - s * 0.02, w * 0.92, s * 0.1, s * 0.04, lit(hex(0x2a170a)));
+        let lh = s * 0.3 * (1.0 - open * 0.55);
+        c.g.rrect(x - w * 0.5, y - bh - lh - s * 0.04, w, lh, s * 0.08, Fill::v(lit(hex(0x6a3c1c)), lit(hex(0x4a2810))));
+        c.g.rrect(x - w * 0.5, y - bh - lh - s * 0.04, w, s * 0.05, s * 0.02, band);
+    } else {
+        // the rounded lid with its brass edge and lock
+        c.g.rrect(x - w * 0.5, y - bh - s * 0.3, w, s * 0.34, s * 0.14, Fill::v(lit(hex(0xb4733a)), lit(hex(0x7a4520))));
+        c.g.rrect(x - w * 0.5, y - bh - s * 0.02, w, s * 0.06, s * 0.02, band);
+        c.g.rrect(x - s * 0.08, y - bh - s * 0.06, s * 0.16, s * 0.18, s * 0.03, band);
+        c.g.circle(x, y - bh + s * 0.05, s * 0.025, lit(hex(0x2a1a0a)));
+    }
+    // straps
+    for dx in [-0.32, 0.32] {
+        c.g.rrect(x + w * dx - s * 0.04, y - bh - if open > 0.0 { 0.0 } else { s * 0.28 }, s * 0.08, bh + if open > 0.0 { 0.0 } else { s * 0.28 }, s * 0.02, band);
+    }
+    c.g.rrect(x - w * 0.5, y - s * 0.06, w, s * 0.06, s * 0.02, alpha(band, band.a * 0.8));
+}
+
+/// A cloth purse of coins, tied at the neck, sitting at (x, y) (its base).
+fn draw_purse(c: &mut Ctx, x: f32, y: f32, s: f32, hover: f32, lit: &dyn Fn(Color) -> Color) {
+    let cloth = |k: f32| lit(mix(mix(hex(0xb98a52), hex(0x6e4a26), k), hex(0xe0b884), hover * 0.4));
+    // two coins spilled beside it
+    for (dx, dy) in [(0.5, -0.06), (0.7, -0.02)] {
+        c.g.circle(x + s * dx, y + s * dy - s * 0.02, s * 0.11, lit(hex(0x8a6420)));
+        c.g.circle(x + s * dx, y + s * dy - s * 0.04, s * 0.1, Fill::v(lit(hex(0xffe08a)), lit(hex(0xc9962e))));
+    }
+    // the sack: wide and slumped at the bottom, narrowing to the neck
+    let (bw, bh) = (s * 0.86, s * 0.6);
+    c.g.rrect(x - bw * 0.5, y - bh, bw, bh, bh * 0.48, Fill::v(cloth(0.0), cloth(1.0)));
+    c.g.quad([(x - bw * 0.36, y - bh * 0.82), (x + bw * 0.36, y - bh * 0.82), (x + s * 0.1, y - bh - s * 0.12), (x - s * 0.1, y - bh - s * 0.12)], [cloth(0.1), cloth(0.1), cloth(0.25), cloth(0.25)]);
+    // the frilled top above the tie
+    for (dx, r) in [(-0.13, 0.09), (0.13, 0.09), (0.0, 0.1)] {
+        c.g.circle(x + s * dx, y - bh - s * 0.2, s * r, Fill::v(cloth(0.0), cloth(0.45)));
+    }
+    let tie = lit(mix(hex(0xc9a24a), hex(0xffe7a0), hover * 0.6));
+    c.g.rrect(x - s * 0.15, y - bh - s * 0.14, s * 0.3, s * 0.07, s * 0.03, tie);
+    // a coin stitched on the front
+    c.g.circle(x, y - bh * 0.45, s * 0.12, Fill::v(lit(hex(0xffe08a)), lit(hex(0xb88a2a))));
+    c.g.ring(x, y - bh * 0.45, s * 0.12, 1.0, lit(hex(0x7a5a1a)));
 }
