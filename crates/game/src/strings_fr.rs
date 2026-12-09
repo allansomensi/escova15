@@ -41,6 +41,7 @@ pub const S: &[(&str, &str)] = &[
     ("your_name", "Votre nom"),
     ("bad_name", "Le nom doit compter de 3 à 16 lettres ou chiffres"),
     ("name_changed", "Vous êtes désormais {0}"),
+    ("rename_online", "Connectez-vous à Internet pour changer de nom"),
     ("unlocked_item", "Débloqué : {0}"),
     ("ranked", "Classée"),
     ("duo", "2 vs 2"),

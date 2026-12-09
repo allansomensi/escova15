@@ -57,6 +57,10 @@ pub struct Online {
     pub error: Option<String>,
     pub me: Option<PublicProfile>,
     pub players_online: u32,
+    /// The name asked of the server and not answered yet (a paid change of name).
+    pub renaming: Option<String>,
+    /// How the last change of name ended, until the profile screen reads it.
+    pub renamed: Option<bool>,
     pub queued: Option<QueueMode>,
     pub queued_for: f32,
     pub room: Option<RoomInfo>,
@@ -97,6 +101,8 @@ impl Online {
             error: None,
             me: None,
             players_online: 0,
+            renaming: None,
+            renamed: None,
             queued: None,
             queued_for: 0.0,
             room: None,
@@ -150,6 +156,7 @@ impl Online {
         self.net = None;
         self.cloud.on_closed();
         self.status = Status::Offline;
+        self.renaming = None;
         self.queued = None;
         self.room = None;
         self.pending = None;
@@ -248,6 +255,13 @@ impl Online {
         if self.is_online() {
             self.send(ClientMsg::SetProfile { name: save.profile.name.clone(), country: save.profile.country.clone(), look: save.look() });
         }
+    }
+
+    /// Asks the server for a new name. The coins are charged when it accepts (`renamed`).
+    pub fn request_rename(&mut self, save: &Save, name: String) {
+        self.send(ClientMsg::SetProfile { name: name.clone(), country: save.profile.country.clone(), look: save.look() });
+        self.renaming = Some(name);
+        self.renamed = None;
     }
 
     pub fn cancel_pending(&mut self) {
@@ -403,6 +417,10 @@ impl Online {
                     ErrorCode::RateLimited if self.cloud.on_rate_limited(save) => return,
                     _ => {}
                 }
+                if matches!(code, ErrorCode::NameTaken | ErrorCode::BadName) && self.renaming.take().is_some() {
+                    // refused: nothing was charged and the name stays
+                    self.renamed = Some(false);
+                }
                 if matches!(code, ErrorCode::RoomNotFound | ErrorCode::RoomFull | ErrorCode::RoomPlaying) {
                     self.pending = None;
                 }
@@ -495,6 +513,11 @@ impl Online {
     }
 
     fn apply_me(&mut self, me: PublicProfile, save: &mut Save) {
+        // the server took the new name: only now it is paid for
+        if self.renaming.is_some() && !me.name.is_empty() && me.name != save.online.name {
+            self.renaming = None;
+            self.renamed = Some(save.rename(me.name.clone()));
+        }
         save.online.name = me.name.clone();
         save.online.trophies = me.trophies;
         save.online.best_trophies = save.online.best_trophies.max(me.best_trophies);

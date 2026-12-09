@@ -146,7 +146,19 @@ impl ProfileView {
             if widgets::button(c, "name-cancel", Rect::new(cx - 156.0, by, 140.0, 66.0), Btn::new(tr("cancel")).size(17.0)) {
                 self.editing = false;
             }
-            let save = Btn::new(tr("save")).brass().cost(price).enabled(changed && afford).size(17.0);
+            // the server's answer to a change of name
+            match c.online.renamed.take() {
+                Some(true) => {
+                    self.editing = false;
+                    c.mark();
+                    c.sfx(Sfx::Purchase);
+                    c.toast(trf("name_changed", &[&c.save.profile.name]), ToastKind::Reward);
+                    return;
+                }
+                Some(false) | None => {}
+            }
+            let waiting = c.online.renaming.is_some();
+            let save = Btn::new(tr("save")).brass().cost(price).enabled(changed && afford && !waiting).size(17.0);
             let ok = widgets::button(c, "name-ok", Rect::new(cx + 6.0, by, 150.0, 66.0), save);
             if !afford {
                 let short = (price - c.save.coins) as u64;
@@ -157,6 +169,14 @@ impl ProfileView {
                     None => c.toast(tr("bad_name"), ToastKind::Bad),
                     Some(_) if !changed => self.editing = false,
                     Some(_) if !afford => c.toast(trn("need_coins", (price - c.save.coins) as u64, &[&widgets::fmt_num(price - c.save.coins)]), ToastKind::Bad),
+                    Some(_) if waiting => {}
+                    // an online account's name is the server's to give: it is charged when
+                    // the server accepts it (a taken name costs nothing)
+                    Some(n) if c.online.is_online() => c.online.request_rename(&c.save, n),
+                    Some(_) if c.save.online.token.is_some() => {
+                        c.online.ensure(&c.save);
+                        c.toast(tr("rename_online"), ToastKind::Bad);
+                    }
                     Some(n) => {
                         if c.save.rename(n) {
                             self.editing = false;

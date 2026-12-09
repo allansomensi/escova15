@@ -8,7 +8,6 @@ Planned work, in no particular order.
 
 ## Bugs
 - **No sound and shaky visuals on some computers**: on some machines the game starts with no audio and with jittery, trembling graphics. On one affected computer the sound came back after closing and reopening the game, so the audio may fail only at startup (device not ready yet, or a race when opening the output).
-- **Renaming to a taken name loses the coins**: the profile screen charges the coins, changes the local name and shows "You are now X" before the server answers. When the server refuses (name taken), the coins are not refunded and the local name stays wrong until the next login. Charge and confirm only after the server accepts, or refund on refusal.
 
 ## Economy and store
 - **Much harder economy**: coins must be earned, not showered. Cut match, level, challenge, achievement and Journey payouts, raise shop prices (above all Epic and Legendary) and the rename price, and make duplicates pay less, so that every purchase is a real goal that takes days of play. Balance it with a simulation of a typical player's earnings per hour and per day, and adjust the existing saves fairly.
