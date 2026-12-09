@@ -104,7 +104,7 @@ Escova 15
 ```text
 Escova 15 is the classic card game of fifteen, set in an old-fashioned card room: green baize, dark walnut, antique brass and ivory paper.
 
-Play a card from your hand and capture the table cards that add up to exactly 15 with it. Take every card on the table at once and score an ESCOVA! Brought by Italian immigrants to southern Brazil and the River Plate, the game is played with the 40-card Neapolitan deck and is still a family favourite there.
+Play a card from your hand and capture the table cards that add up to exactly 15 with it. Take every card on the table at once and score a SCOPA! Brought by Italian immigrants to southern Brazil and the River Plate, the game is played with the 40-card Neapolitan deck and is still a family favourite there.
 
 JOURNEY
 Climb an illustrated map through the history of the game, in ten venues: from a corner café in 1880s Naples, through the harbour of Genoa, the vineyards of southern Brazil, Rio's carnival and Buenos Aires in the twenties, to the Riviera, a snowy mountain lodge, a night train, the opera in Milan and, at the summit, the royal palace of Caserta. Forty opponents, three stars to win against each, and a page of the game's history in every venue.
@@ -119,10 +119,10 @@ ONLINE
 • Quick-chat phrases only, no free-text chat.
 
 COLLECTION AND PROGRESSION
-One currency, earned by playing: matches, daily challenges, Journey stars, achievements and leagues. Spend it on card backs, tables, avatars, frames and escova effects. Nothing is random and nothing is sold for money.
+One currency, earned by playing: matches, daily challenges, Journey stars, achievements and leagues. Spend it on card backs, tables, avatars, frames and scopa effects. Nothing is random and nothing is sold for money.
 
 EASY TO LEARN, DEEP TO MASTER
-A guided hand teaches everything the first time, and the full rules are always one tap away: escovas, most cards, most coins, the settebello, most sevens and the primiera.
+A guided hand teaches everything the first time, and the full rules are always one tap away: scopas, most cards, most coins, the settebello, most sevens and the primiera.
 
 Free, no ads, no purchases. Play offline whenever you like; the internet is only used for online play. In English, Portuguese, Spanish, Italian and French.
 ```
@@ -137,7 +137,7 @@ Quick matches against the computer at four levels, from Easy to Master
 Ranked online play with seven leagues, from Clubs to the Settebello
 Online 2 vs 2 with random partners
 Private rooms with a code to play with friends
-Collect card backs, tables, avatars, frames and escova effects
+Collect card backs, tables, avatars, frames and scopa effects
 Daily challenges, achievements and levels
 Guided tutorial and the full rules always at hand
 The 40-card Neapolitan deck
@@ -149,7 +149,7 @@ In English, Portuguese, Spanish, Italian and French
 ### Short description
 
 ```text
-The classic card game of fifteen. Capture the table cards, score escovas and climb an illustrated Journey from Naples to the royal palace of Caserta. Play the computer, ranked online or with friends. Free, no ads, no purchases.
+The classic card game of fifteen. Capture the table cards, score scopas and climb an illustrated Journey from Naples to the royal palace of Caserta. Play the computer, ranked online or with friends. Free, no ads, no purchases.
 ```
 
 ### Keywords
