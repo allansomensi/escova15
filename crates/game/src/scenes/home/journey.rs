@@ -642,8 +642,8 @@ impl JourneyPage {
         }
     }
 
-    /// The chests and purses hidden in the scenery of the open venues: a glint now and then
-    /// gives them away, a click collects them.
+    /// The chests and purses hidden in the scenery of the open venues: small, tucked beside
+    /// something, given away only by a faint glint once in a long while; a click collects them.
     fn secrets(&mut self, c: &mut Ctx, k: f32, off: f32) {
         let h = c.g.h;
         let open_venue = c.save.journey.venue();
@@ -661,14 +661,16 @@ impl JourneyPage {
             let (tint, drain) = self.shade(my);
             let lit = |col: Color| alpha(dim(col, tint), col.a * (1.0 - drain));
             let chest = kind == data::SecretKind::Chest;
-            let s = if chest { 38.0 } else { 26.0 } * k.max(0.7);
+            let s = if chest { 25.0 } else { 17.0 } * k.max(0.7);
             let found = c.save.journey.secrets.contains(&(i as u16));
             let anim = self.found.iter().find(|f| f.0 == i).map(|f| ((self.t - f.1) / 0.5).clamp(0.0, 1.0));
             if found && !chest && anim.is_none_or(|a| a >= 1.0) {
                 continue;
             }
             let id = hid(&("journey-secret", i));
-            let hit = Rect::new(sx - s * 0.9, sy - s * 1.2, s * 1.8, s * 1.6);
+            // the target stays a fingertip wide however small the thing is drawn
+            let (hw, hh) = ((s * 0.9).max(20.0), (s * 0.8).max(18.0));
+            let hit = Rect::new(sx - hw, sy - s * 0.4 - hh, hw * 2.0, hh * 2.0);
             let resp = c.ui.interact(id, hit, !found);
             let hover = resp.hover_t;
             // a soft shadow on the ground
@@ -683,14 +685,14 @@ impl JourneyPage {
                 c.g.pop();
             }
             if !found {
-                // a glint every few seconds, out of step with the others
-                let period = 4.5 + 3.0 * hash01(i as u64 * 31 + 7);
+                // a brief glint once in a long while, out of step with the others
+                let period = 13.0 + 9.0 * hash01(i as u64 * 31 + 7);
                 let ph = (self.t + hash01(i as u64 * 31 + 3) * period).rem_euclid(period);
-                let tw = (1.0 - (ph / 0.7 - 0.5).abs() * 2.0).max(0.0).max(hover * 0.7);
+                let tw = ((1.0 - (ph / 0.5 - 0.5).abs() * 2.0).max(0.0) * 0.7).max(hover * 0.8);
                 if tw > 0.0 {
                     let (gx, gy) = (sx + s * 0.32, sy - s * if chest { 0.78 } else { 0.7 });
                     let col = hexa(0xfff2c4, tw * (1.0 - drain));
-                    c.g.glow(gx, gy, s * 1.1, hexa(0xffe7a0, 0.35 * tw * (1.0 - drain)));
+                    c.g.glow(gx, gy, s * 1.1, hexa(0xffe7a0, 0.3 * tw * (1.0 - drain)));
                     let len = s * (0.35 + 0.25 * tw);
                     c.g.rrect_rot(gx, gy, len, 2.0, 1.0, self.t * 0.8, col);
                     c.g.rrect_rot(gx, gy, len, 2.0, 1.0, self.t * 0.8 + std::f32::consts::FRAC_PI_2, col);

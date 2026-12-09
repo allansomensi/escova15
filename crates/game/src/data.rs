@@ -632,18 +632,18 @@ pub enum SecretKind {
 pub const SECRETS_PER_VENUE: usize = 3;
 
 /// Where the secrets of each venue hide, in region units: the chest first, then two purses.
-/// Each spot is on open ground in the region's art, away from the road and its stops.
+/// Each spot is tucked beside something in the region's art, away from the road and its stops.
 const SECRET_SPOTS: [[(f32, f32); SECRETS_PER_VENUE]; VENUE_COUNT as usize] = [
-    [(248.0, 1305.0), (1320.0, 1175.0), (818.0, 893.0)],   // by the church lawn, the harbor crates, the little garden
-    [(308.0, 660.0), (1640.0, 1425.0), (1110.0, 1372.0)],  // under the market palm, on the quay, on the beach
-    [(300.0, 720.0), (1275.0, 1358.0), (1822.0, 450.0)],   // by the well, under the pines, behind the chapel
-    [(840.0, 1260.0), (1050.0, 900.0), (1100.0, 1290.0)],  // by the bandstand, on the square, past the last houses
-    [(150.0, 945.0), (840.0, 1350.0), (1770.0, 930.0)],    // in the hotel garden, by the obelisk, in the park
-    [(1035.0, 1328.0), (780.0, 645.0), (225.0, 810.0)],    // by the bandstand, in the palm park, on the hill path
-    [(143.0, 728.0), (1725.0, 1320.0), (960.0, 270.0)],    // by the woodpile, by the frozen pond, in the pines
-    [(1035.0, 450.0), (360.0, 840.0), (1590.0, 1320.0)],   // by the signal box, in the village, by the river
-    [(1200.0, 1350.0), (375.0, 900.0), (1575.0, 780.0)],   // by the fountain, among the parked cars, before the cathedral
-    [(660.0, 1350.0), (1020.0, 810.0), (1680.0, 1170.0)],  // by the long pool, by the fountain, behind the hedges
+    [(1064.0, 1293.0), (686.0, 743.0), (1736.0, 543.0)],   // behind the market stalls, under a café table, in the orange grove
+    [(1064.0, 907.0), (257.0, 843.0), (1586.0, 1407.0)],   // among the casks on the quay, under the lighthouse pine, on the shipyard timber
+    [(1050.0, 1164.0), (1807.0, 386.0), (143.0, 1186.0)],  // between the haystacks, behind the chapel, by the barn
+    [(1657.0, 1229.0), (250.0, 550.0), (255.0, 1052.0)],   // in the garden, under the palm of the old square, on top of the Sugarloaf
+    [(143.0, 1000.0), (1114.0, 1379.0), (1790.0, 845.0)],  // at the foot of the palm, under a jacaranda, in a flower bed
+    [(236.0, 793.0), (1643.0, 374.0), (1050.0, 1214.0)],   // under the pine among the flowers, by the tennis court, in the bandstand garden
+    [(1696.0, 1232.0), (1486.0, 857.0), (322.0, 1212.0)],  // by the boathouse, behind the market stalls, by a woodpile
+    [(1679.0, 1385.0), (1064.0, 471.0), (214.0, 671.0)],   // on the drying yard, by the signal box, in the forest
+    [(356.0, 962.0), (1000.0, 1407.0), (1840.0, 640.0)],   // at Leonardo's feet, by a clipped tree, on the cathedral steps
+    [(190.0, 1304.0), (1836.0, 1300.0), (716.0, 786.0)],   // among the yew cones, behind a statue, under the cypresses
 ];
 
 /// Secret `i` (venue * 3 + slot): its venue, its spot in that region and what it is.
