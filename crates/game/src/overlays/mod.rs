@@ -28,7 +28,7 @@ pub use arena::ArenaView;
 pub use cloud::{CloudChoice, CloudView};
 pub use leagues::LeagueRoad;
 pub use online::{connection_status, OnlineMenu, RoomView, Search};
-pub use play::{PracticeSetup, StageInfo, VenueUnlock};
+pub use play::{PracticeSetup, StageInfo, VenueUnlock, HANDS};
 pub use profile::{equipped, medal, ItemView, ProfileView};
 pub use settings::SettingsView;
 pub use tour::{clock_text, table_tag};

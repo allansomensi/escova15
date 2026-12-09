@@ -30,7 +30,7 @@ pub fn test_config(data_file: PathBuf) -> Config {
     let fast = |players| MatchConfig {
         players,
         target: 3,
-        sevens: true,
+        sevens: false,
         hand_size: 3,
     };
     Config {

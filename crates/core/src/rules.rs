@@ -110,13 +110,14 @@ pub enum ScoreKind {
     Coins,
     /// The seven of coins.
     SetteBello,
-    /// Most sevens (optional rule).
+    /// Most sevens: a point of older versions, no longer scored (kept so their paused
+    /// matches still load).
     Sevens,
     Primiera,
 }
 
 /// A line of the round score. `values` holds each side's number (escovas, cards, coins,
-/// 1/0 for the seven of coins, sevens, primiera points; -1 = no primiera).
+/// 1/0 for the seven of coins, primiera points; -1 = no primiera).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ScoreLine {
     pub kind: ScoreKind,
@@ -136,7 +137,7 @@ fn majority(v: &[usize]) -> PerSide<u32> {
 }
 
 /// The round's score lines for `sides` sides (2 or 3).
-pub fn score_round(captured: &PerSide<Vec<Card>>, escovas: PerSide<u32>, sides: usize, count_sevens: bool) -> Vec<ScoreLine> {
+pub fn score_round(captured: &PerSide<Vec<Card>>, escovas: PerSide<u32>, sides: usize) -> Vec<ScoreLine> {
     let sides = sides.clamp(2, MAX_SIDES);
     let mut lines = Vec::new();
     let per = |f: &dyn Fn(usize) -> usize| -> Vec<usize> { (0..sides).map(f).collect() };
@@ -151,10 +152,6 @@ pub fn score_round(captured: &PerSide<Vec<Card>>, escovas: PerSide<u32>, sides: 
     lines.push(line(ScoreKind::Coins, &o, majority(&o)));
     let b = per(&|t| captured[t].iter().any(|c| c.is_settebello()) as usize);
     lines.push(line(ScoreKind::SetteBello, &b, std::array::from_fn(|i| b.get(i).copied().unwrap_or(0) as u32)));
-    if count_sevens {
-        let s = per(&|t| captured[t].iter().filter(|c| c.rank == 7).count());
-        lines.push(line(ScoreKind::Sevens, &s, majority(&s)));
-    }
     let p: Vec<Option<u32>> = (0..sides).map(|t| primiera(&captured[t])).collect();
     // only sides with all four suits compete; 0 stands for "no primiera" below them
     let points = if p.iter().any(|x| x.is_some()) { majority(&p.iter().map(|x| x.map(|v| v as usize + 1).unwrap_or(0)).collect::<Vec<_>>()) } else { [0; MAX_SIDES] };
@@ -224,9 +221,10 @@ mod tests {
         let deck = new_deck();
         let a: Vec<Card> = deck.iter().copied().filter(|c| c.suit == Coins || c.rank == 7).collect();
         let b: Vec<Card> = deck.iter().copied().filter(|c| !(c.suit == Coins || c.rank == 7)).collect();
-        let lines = score_round(&[a, b, vec![]], [2, 1, 0], 2, true);
-        // A: 2 escovas + coins + settebello + sevens + primiera (B has no coins); cards 13 x 27 → B
-        assert_eq!(total_points(&lines), [6, 2, 0]);
+        let lines = score_round(&[a, b, vec![]], [2, 1, 0], 2);
+        // A: 2 escovas + coins + settebello + primiera (B has no coins); cards 13 x 27 → B
+        assert_eq!(total_points(&lines), [5, 2, 0]);
+        assert!(lines.iter().all(|l| l.kind != ScoreKind::Sevens), "most sevens is no longer a point");
     }
 
     #[test]
@@ -235,14 +233,12 @@ mod tests {
         let coins: Vec<Card> = deck.iter().copied().filter(|c| c.suit == Coins).collect();
         let cups: Vec<Card> = deck.iter().copied().filter(|c| c.suit == Cups).collect();
         let rest: Vec<Card> = deck.iter().copied().filter(|c| c.suit == Swords || c.suit == Clubs).collect();
-        let lines = score_round(&[coins, cups, rest], [0, 1, 1], 3, true);
+        let lines = score_round(&[coins, cups, rest], [0, 1, 1], 3);
         let line = |k| lines.iter().find(|l| l.kind == k).unwrap().points;
         assert_eq!(line(ScoreKind::Escovas), [0, 1, 1]);
         assert_eq!(line(ScoreKind::Cards), [0, 0, 1]);
         assert_eq!(line(ScoreKind::Coins), [1, 0, 0]);
         assert_eq!(line(ScoreKind::SetteBello), [1, 0, 0]);
-        // sevens: 1, 1, 2
-        assert_eq!(line(ScoreKind::Sevens), [0, 0, 1]);
         // nobody has all four suits
         assert_eq!(line(ScoreKind::Primiera), [0, 0, 0]);
     }

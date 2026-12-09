@@ -206,7 +206,7 @@ for interpretation, the server behaves as follows.
   (the longer wait of the two). After 15 s alone the opponent is a bot. Duo starts with 4
   humans, or after 15 s with bots in the missing seats; seats (and so teams 0+2 / 1+3)
   are random. Bots always have `SeatInfo.bot = true`.
-* Ranked and Duo use the default rules: 15 points, sevens on, 3 cards per hand.
+* Ranked and Duo use the default rules: 15 points, 3 cards per hand.
 
 **Arena events**
 * An event opens every 3 hours from 00:00 UTC and stays open for 90 minutes

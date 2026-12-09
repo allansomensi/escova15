@@ -385,7 +385,7 @@ async fn rooms_lobby_match_rematch_and_forfeit() {
         cfg: MatchConfig {
             players: 7,
             target: 500,
-            sevens: true,
+            sevens: false,
             hand_size: 9,
         },
     })
@@ -396,7 +396,7 @@ async fn rooms_lobby_match_rematch_and_forfeit() {
         MatchConfig {
             players: 2,
             target: 3,
-            sevens: true,
+            sevens: false,
             hand_size: 3
         },
         "the config is sanitized, and the target is the server's"

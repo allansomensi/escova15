@@ -17,7 +17,9 @@ pub struct MatchConfig {
     pub players: usize,
     /// Points needed to win.
     pub target: u32,
-    /// Count the "most sevens" point.
+    /// The "most sevens" point of older versions: no longer scored, always `false` (the
+    /// field stays so old saves and messages still load).
+    #[serde(default)]
     pub sevens: bool,
     /// Cards per player on each deal (3; with 4 players also 9 or 10).
     pub hand_size: usize,
@@ -25,7 +27,7 @@ pub struct MatchConfig {
 
 impl Default for MatchConfig {
     fn default() -> Self {
-        MatchConfig { players: 2, target: TARGET, sevens: true, hand_size: 3 }
+        MatchConfig { players: 2, target: TARGET, sevens: false, hand_size: 3 }
     }
 }
 
@@ -38,6 +40,7 @@ impl MatchConfig {
             self.hand_size = 3;
         }
         self.target = self.target.clamp(1, 99);
+        self.sevens = false;
         self
     }
 
@@ -441,7 +444,7 @@ impl Match {
             self.captured[self.side(who)].extend(cards.iter().copied());
             ev.push(Event::Leftovers { player: who, cards });
         }
-        let lines = score_round(&self.captured, self.escovas, self.sides(), self.cfg.sevens);
+        let lines = score_round(&self.captured, self.escovas, self.sides());
         let pts = total_points(&lines);
         for (s, p) in self.scores.iter_mut().zip(pts) {
             *s += p;
@@ -618,7 +621,7 @@ mod tests {
     fn games_finish() {
         for seed in 0..30 {
             for (players, hs) in [(2, 3), (3, 3), (4, 3), (4, 9), (4, 10)] {
-                let cfg = MatchConfig { players, target: 21, sevens: seed % 2 == 0, hand_size: hs };
+                let cfg = MatchConfig { players, target: 21, sevens: false, hand_size: hs };
                 let m = run_game(cfg, seed, &Level::ALL);
                 let w = m.winner().expect("a winner");
                 assert!(m.scores[w] >= 21);
@@ -688,7 +691,7 @@ mod tests {
     fn stronger_ai_beats_weaker() {
         let mut wins = [0, 0];
         for seed in 0..120 {
-            let cfg = MatchConfig { players: 2, target: 11, sevens: true, hand_size: 3 };
+            let cfg = MatchConfig { players: 2, target: 11, sevens: false, hand_size: 3 };
             let m = run_game(cfg, 1000 + seed, &[Level::Master, Level::Easy]);
             wins[if m.scores[0] > m.scores[1] { 0 } else { 1 }] += 1;
         }

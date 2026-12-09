@@ -314,7 +314,8 @@ pub struct RoomView {
     t: f32,
     code: String,
     players: usize,
-    sevens: bool,
+    /// Cards per player (2 vs 2 only): 3, 9 or 10.
+    hand: usize,
     /// Waiting for the server to create / join.
     waiting: bool,
     found: Option<(f32, usize, Vec<SeatInfo>)>,
@@ -324,7 +325,7 @@ pub struct RoomView {
 impl RoomView {
     pub fn new(c: &mut Ctx) -> RoomView {
         c.online.ensure(&c.save);
-        RoomView { t: 0.0, code: String::new(), players: 2, sevens: true, waiting: false, found: None }
+        RoomView { t: 0.0, code: String::new(), players: 2, hand: 3, waiting: false, found: None }
     }
 
     pub fn update(&mut self, c: &mut Ctx) -> bool {
@@ -398,13 +399,16 @@ impl RoomView {
         if let Some(i) = widgets::segmented(c, "room-players", Rect::new(ix, a.y + 112.0, iw, 50.0), &pl, pi) {
             self.players = [2, 3, 4][i];
         }
-        c.g.text(tr("count_sevens"), ix, a.y + 226.0, TextOpts::body(20.0, TEXT).left());
-        let mut s = self.sevens;
-        if widgets::toggle(c, "room-sevens", a.x + a.w - 64.0, a.y + 226.0, &mut s) {
-            self.sevens = s;
+        if self.players == 4 {
+            let hands = crate::overlays::HANDS;
+            widgets::section(c, ix, a.y + 192.0, tr("cards_each"), iw);
+            let hi = hands.iter().position(|&h| h == self.hand).unwrap_or(0);
+            if let Some(i) = widgets::segmented(c, "room-hand", Rect::new(ix, a.y + 212.0, iw, 50.0), &["3", "9", "10"], hi) {
+                self.hand = hands[i];
+            }
         }
         if widgets::button(c, "room-create", Rect::new(cx - 130.0, a.y + a.h - 84.0, 260.0, 64.0), Btn::new(tr("create")).brass().icon(Icon::Plus).size(20.0)) {
-            let cfg = MatchConfig { players: self.players, target: escova_core::engine::TARGET, sevens: self.sevens, hand_size: 3 };
+            let cfg = MatchConfig { players: self.players, target: escova_core::engine::TARGET, sevens: false, hand_size: self.hand }.sanitized();
             c.online.create_room(&c.save, cfg);
             self.waiting = true;
         }
@@ -443,7 +447,7 @@ impl RoomView {
             c.toast(tr("copied"), ToastKind::Good);
         }
         let cfg = room.cfg;
-        let line = format!("{}  ·  {}", crate::data::players_label(cfg.players), if cfg.sevens { tr("sevens_on") } else { tr("sevens_off") });
+        let line = if cfg.hand_size == 3 { crate::data::players_label(cfg.players).to_string() } else { format!("{}  ·  {}", crate::data::players_label(cfg.players), trf("cards_each_n", &[&cfg.hand_size])) };
         c.g.text(&line, cx, r.y + 136.0, TextOpts::body(19.0, TEXT_DIM).center());
         // seats, two teams facing each other
         let n = room.seats.len();

@@ -116,19 +116,19 @@ impl Default for Config {
             ranked_cfg: MatchConfig {
                 players: 2,
                 target: escova_core::engine::TARGET,
-                sevens: true,
+                sevens: false,
                 hand_size: 3,
             },
             duo_cfg: MatchConfig {
                 players: 4,
                 target: escova_core::engine::TARGET,
-                sevens: true,
+                sevens: false,
                 hand_size: 3,
             },
             trio_cfg: MatchConfig {
                 players: 3,
                 target: escova_core::engine::TARGET,
-                sevens: true,
+                sevens: false,
                 hand_size: 3,
             },
             msg_rate: 10.0,
@@ -141,7 +141,7 @@ impl Default for Config {
             arena_cfg: MatchConfig {
                 players: 2,
                 target: escova_core::engine::TARGET,
-                sevens: true,
+                sevens: false,
                 hand_size: 3,
             },
             arena_offset: 0,

@@ -69,7 +69,7 @@ impl Driver {
     /// The tutorial: a stacked first deal that teaches a capture, the sette bello and an
     /// escova, then normal play against an easy opponent.
     pub fn tutorial() -> Driver {
-        let cfg = MatchConfig { players: 2, target: 1, sevens: true, hand_size: 3 };
+        let cfg = MatchConfig { players: 2, target: 1, sevens: false, hand_size: 3 };
         let mut d = Local { m: Match::new(cfg, 1), me: 0, levels: vec![Level::Easy, Level::Easy], rng: Rng::new(15), out: vec![], think: 0.0, script: vec![], started: true, ready_for_next: false, clock: None, timer: false, moves: 0 };
         let c = |rank: u8, suit: Suit| Card { rank, suit };
         let mut ev = d.m.start_round(&mut d.rng);

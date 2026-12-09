@@ -3,9 +3,7 @@
 Planned work, in no particular order.
 
 ## Rules
-- **No more "most sevens" point; only the original primiera**: remove the rule everywhere (scoring, the toggle in practice and online rooms, the room summary, server config, protocol, tests and texts in every language). Old saves and room settings must still load.
-  - **Show each player's primiera at the end of every round**: every participant's four primiera cards with their values and total, the winner highlighted, and a clear note when someone is missing a suit and cannot compete.
-- **9 or 10 cards per player in 2 vs 2**: let the practice and online room setup choose 3, 9 or 10 cards per deal for doubles. The engine already supports it (`MatchConfig::hand_size`), but both setup screens always send 3.
+- **Show each player's primiera at the end of every round**: every participant's four primiera cards with their values and total, the winner highlighted, and a clear note when someone is missing a suit and cannot compete.
 - **Sopro in the tutorial**: the rule is in the game and in the rules text; the guided first hand does not show it yet.
 
 ## Bugs

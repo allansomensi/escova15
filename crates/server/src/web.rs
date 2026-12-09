@@ -166,7 +166,7 @@ async fn landing(State(app): State<Arc<Shared>>) -> Response {
 <li>The 40-card Neapolitan deck; Ace = 1 up to King = 10.</li>
 <li>Your card plus the cards you take from the table must add up to 15.</li>
 <li>Clearing the table is an <em>escova</em>: one point each.</li>
-<li>Points for most cards, most coins, the seven of coins, most sevens and the <em>primiera</em>.</li>
+<li>Points for most cards, most coins, the seven of coins and the <em>primiera</em>.</li>
 <li>Ranked 1v1 with trophies and leagues, Arena events every three hours, 2v2 with random partners, or private rooms with friends.</li>
 </ul></section>
 <section class="panel"><h2>Top 10</h2>{table}</section>

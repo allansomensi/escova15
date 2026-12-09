@@ -45,7 +45,7 @@ COLEÇÃO E PROGRESSO
 Uma única moeda, ganha jogando: partidas, desafios diários, estrelas da Jornada, conquistas e ligas. Com ela você monta a sua coleção de versos de cartas, mesas, avatares, molduras e efeitos de escova. Nada é sorteado e nada é vendido por dinheiro.
 
 FEITO PARA APRENDER E PARA JOGAR SÉRIO
-Uma mão guiada ensina tudo na primeira vez, e as regras completas ficam sempre à mão: escovas, mais cartas, mais ouros, sete belo, mais setes e a primeira.
+Uma mão guiada ensina tudo na primeira vez, e as regras completas ficam sempre à mão: escovas, mais cartas, mais ouros, sete belo e a primeira.
 
 Gratuito, sem anúncios e sem compras. Jogue offline quando quiser; a internet só é usada no modo online. Em português, inglês, espanhol, italiano e francês.
 ```
@@ -124,7 +124,7 @@ COLLECTION AND PROGRESSION
 One currency, earned by playing: matches, daily challenges, Journey stars, achievements and leagues. Spend it on card backs, tables, avatars, frames and scopa effects. Nothing is random and nothing is sold for money.
 
 EASY TO LEARN, DEEP TO MASTER
-A guided hand teaches everything the first time, and the full rules are always one tap away: scopas, most cards, most coins, the settebello, most sevens and the primiera.
+A guided hand teaches everything the first time, and the full rules are always one tap away: scopas, most cards, most coins, the settebello and the primiera.
 
 Free, no ads, no purchases. Play offline whenever you like; the internet is only used for online play. In English, Portuguese, Spanish, Italian and French.
 ```
@@ -203,7 +203,7 @@ COLECCIÓN Y PROGRESO
 Una sola moneda, ganada jugando: partidas, desafíos diarios, estrellas de la Travesía, logros y ligas. Con ella reúnes reversos de cartas, mesas, avatares, marcos y efectos de escoba. Nada es al azar y nada se vende por dinero.
 
 FÁCIL DE APRENDER, PROFUNDO PARA DOMINAR
-Una mano guiada lo enseña todo la primera vez, y las reglas completas están siempre a mano: escobas, más cartas, más oros, el siete de oros, más sietes y la primera.
+Una mano guiada lo enseña todo la primera vez, y las reglas completas están siempre a mano: escobas, más cartas, más oros, el siete de oros y la primera.
 
 Gratis, sin anuncios y sin compras. Juega sin conexión cuando quieras; internet solo se usa en el modo en línea. En español, portugués, inglés, italiano y francés.
 ```
@@ -282,7 +282,7 @@ COLLEZIONE E PROGRESSI
 Un'unica moneta, che guadagni giocando: partite, sfide del giorno, stelle del Viaggio, obiettivi e leghe. Spendila in dorsi, tavoli, avatar, cornici ed effetti scopa. Niente è lasciato al caso e niente si compra con soldi veri.
 
 FACILE DA IMPARARE, TUTTO DA SCOPRIRE
-Una mano guidata ti insegna tutto la prima volta, e le regole complete sono sempre a portata di mano: scope, più carte, più denari, settebello, più sette e primiera.
+Una mano guidata ti insegna tutto la prima volta, e le regole complete sono sempre a portata di mano: scope, più carte, più denari, settebello e primiera.
 
 Gratis, senza pubblicità e senza acquisti. Gioca offline quando vuoi; internet serve solo per giocare online. In italiano, inglese, portoghese, spagnolo e francese.
 ```
@@ -361,7 +361,7 @@ COLLECTION ET PROGRESSION
 Une seule monnaie, gagnée en jouant : parties, défis du jour, étoiles du Voyage, succès et ligues. Dépensez-la en dos de cartes, tables, avatars, cadres et effets de scopa. Rien n'est laissé au hasard et rien ne s'achète avec de l'argent réel.
 
 FACILE À APPRENDRE, RICHE À MAÎTRISER
-Une main guidée vous apprend tout la première fois, et les règles complètes sont toujours à portée de main : scopas, le plus de cartes, le plus de deniers, le settebello, le plus de sept et la primiera.
+Une main guidée vous apprend tout la première fois, et les règles complètes sont toujours à portée de main : scopas, le plus de cartes, le plus de deniers, le settebello et la primiera.
 
 Gratuit, sans publicité et sans achats. Jouez hors ligne quand vous voulez ; Internet ne sert qu'au jeu en ligne. En français, anglais, portugais, espagnol et italien.
 ```

@@ -73,7 +73,7 @@ path and the night express runs on its line.
 ### Play offline
 
 - **Match**: play the computer at four levels (Easy, Medium, Hard, Master), 1 vs 1, three
-  players or 2 vs 2, always to 15 points, with or without the point for most sevens.
+  players or 2 vs 2, always to 15 points; 2 vs 2 may deal 3, 9 or 10 cards to each player.
 - **Cup**: an eight-player knockout bracket (quarterfinal, semifinal, final) against the
   computer and faces from the Journey. Four cups, from Bronze to Masters, each opened by
   winning the one below; every round won pays coins and the title pays more.
@@ -139,7 +139,7 @@ There is one currency, coins. Nothing is random and nothing is sold for money.
 - **Dealing.** Everyone gets 3 cards, and 3 more whenever hands run out, until the deck is
   empty. The cards left on the table go to the last player who captured.
 - **Round points.** 1 point each for most cards, most coins, the 7 of Coins (*settebello*),
-  most sevens (optional) and the *primiera*. Ties score nothing.
+  and the *primiera*. Ties score nothing.
 - **Primiera.** Take your best card of each suit: 7 = 21, 6 = 18, Ace = 16, 5 = 15, 4 = 14,
   3 = 13, 2 = 12, face cards = 10. The higher total wins the point; you need all four suits to
   compete.

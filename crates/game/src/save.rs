@@ -233,12 +233,15 @@ pub struct PracticeCfg {
     pub level: u8,
     pub target: u32,
     pub players: usize,
+    /// The "most sevens" point of older versions (no longer a rule; kept so they load).
     pub sevens: bool,
+    /// Cards dealt to each player in 2 vs 2: 3, 9 or 10.
+    pub hand: usize,
 }
 
 impl Default for PracticeCfg {
     fn default() -> Self {
-        PracticeCfg { level: 1, target: escova_core::engine::TARGET, players: 2, sevens: true }
+        PracticeCfg { level: 1, target: escova_core::engine::TARGET, players: 2, sevens: false, hand: 3 }
     }
 }
 

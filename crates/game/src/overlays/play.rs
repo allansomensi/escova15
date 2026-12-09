@@ -131,14 +131,16 @@ impl PracticeSetup {
             c.save.practice.players = [2, 3, 4][i];
             c.mark();
         }
-        let x3 = r.x + col + 28.0;
-        widgets::section(c, x3, oy, tr("count_sevens"), col);
-        let mut s = p.sevens;
-        if widgets::toggle(c, "pr-sevens", x3 + 36.0, oy + 48.0, &mut s) {
-            c.save.practice.sevens = s;
-            c.mark();
+        // 2 vs 2 may deal the whole deck at once
+        if p.players == 4 {
+            let x3 = r.x + col + 28.0;
+            widgets::section(c, x3, oy, tr("cards_each"), col);
+            let hi = HANDS.iter().position(|&h| h == p.hand).unwrap_or(0);
+            if let Some(i) = widgets::segmented(c, "pr-hand", Rect::new(x3, oy + 22.0, col, 52.0), &["3", "9", "10"], hi) {
+                c.save.practice.hand = HANDS[i];
+                c.mark();
+            }
         }
-        c.g.text(if s { tr("on") } else { tr("off") }, x3 + 82.0, oy + 48.0, TextOpts::body(19.0, TEXT_DIM).left());
         // rewards note
         let note = tr("practice_rewards");
         let nw = c.g.measure(note, 19.0, Style::Regular) + 36.0;
@@ -150,12 +152,15 @@ impl PracticeSetup {
         if go {
             let p = &c.save.practice;
             let level = Level::ALL[(p.level as usize).min(3)];
-            let cfg = MatchConfig { players: p.players, target: escova_core::engine::TARGET, sevens: p.sevens, hand_size: 3 };
+            let cfg = MatchConfig { players: p.players, target: escova_core::engine::TARGET, sevens: false, hand_size: p.hand }.sanitized();
             return Some(Go::Practice(level, cfg));
         }
         None
     }
 }
+
+/// Cards per player a 2 vs 2 match may deal.
+pub const HANDS: [usize; 3] = [3, 9, 10];
 
 // ───────────────────────── Journey stage ─────────────────────────
 

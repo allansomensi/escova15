@@ -142,13 +142,13 @@ pub fn build(c: &mut Ctx, go: Go) -> Scene {
         Go::Onboard => Scene::Onboard(Box::new(onboard::Onboard::new(c))),
         Go::Tutorial => {
             let seats = vec![me_seat(c), bot_seat(c, "Nino", 3, 0, 1)];
-            let s = Setup { mode: Mode::Tutorial, cfg: MatchConfig { players: 2, target: 1, sevens: true, hand_size: 3 }, me: 0, seats, driver: Driver::tutorial(), theme: 0 };
+            let s = Setup { mode: Mode::Tutorial, cfg: MatchConfig { players: 2, target: 1, sevens: false, hand_size: 3 }, me: 0, seats, driver: Driver::tutorial(), theme: 0 };
             Scene::Table(Box::new(Table::new(c, s)))
         }
         Go::Journey(i) => {
             let i = i.min(JOURNEY.len() - 1);
             let st = &JOURNEY[i];
-            let cfg = MatchConfig { players: st.players, target: st.target, sevens: true, hand_size: 3 };
+            let cfg = MatchConfig { players: st.players, target: st.target, sevens: false, hand_size: 3 };
             let venue = (i / STAGES_PER_VENUE) as u8;
             let lvl = (venue as u16 * 3 + 2).min(60);
             let mut seats = vec![me_seat(c)];
@@ -257,7 +257,7 @@ fn cup_match(c: &mut Ctx) -> Scene {
     let Some((tier, level, e)) = c.save.tour.cup.as_ref().and_then(|cup| cup.opponent().map(|o| (cup.tier, cup.level(), cup.entrants[o as usize].clone()))) else {
         return build(c, Go::Home);
     };
-    let cfg = MatchConfig { players: 2, target: crate::tour::CUP_TARGET, sevens: true, hand_size: 3 };
+    let cfg = MatchConfig { players: 2, target: crate::tour::CUP_TARGET, sevens: false, hand_size: 3 };
     let seats = vec![me_seat(c), bot_seat(c, &e.name, e.avatar, e.frame, e.level)];
     let sd = seed(c);
     let dealer = c.fx.rng.below(2);
@@ -273,7 +273,7 @@ fn arena_match(c: &mut Ctx) -> Scene {
     let Some(level) = c.save.tour.arena.as_ref().filter(|a| !a.over && !a.time_up()).map(|a| a.level()) else {
         return build(c, Go::Home);
     };
-    let cfg = MatchConfig { players: 2, target: crate::tour::ARENA_TARGET, sevens: true, hand_size: 3 };
+    let cfg = MatchConfig { players: 2, target: crate::tour::ARENA_TARGET, sevens: false, hand_size: 3 };
     let name = *c.fx.rng.pick(&BOT_NAMES);
     let av = c.fx.rng.below(crate::data::AVATAR_COUNT as usize) as u16;
     let fr = (level.index() as u16 * 2 + c.fx.rng.below(2) as u16).min(escova_art::FRAME_COUNT - 1);

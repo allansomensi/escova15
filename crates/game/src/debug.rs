@@ -4,7 +4,7 @@
 //!   (default 150) in the target screen. With `ESCOVA_SHOT_EVERY=n`, also one every `n`
 //!   frames before that, as `path_<frame>.png`. Time then advances 1/20 s every frame, however
 //!   long the frame takes, so a frame number shows the same moment at any window size.
-//! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team|trio|resume|online` — screen to open
+//! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team[:9|:10]|trio|resume|online` — screen to open
 //!   after loading (`online`: a made-up ranked match, with `ESCOVA_OVERLAY=chat|rematch`).
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
 //! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit|cloud|cloud_choice`
@@ -195,7 +195,7 @@ impl Debug {
                 "tutorial" => Go::Tutorial,
                 "journey" => Go::Journey(it.next().and_then(|n| n.parse().ok()).unwrap_or(0)),
                 "practice" => Go::Practice(Level::Medium, MatchConfig::default()),
-                "team" => Go::Practice(Level::Medium, MatchConfig { players: 4, ..MatchConfig::default() }),
+                "team" => Go::Practice(Level::Medium, MatchConfig { players: 4, hand_size: it.next().and_then(|n| n.parse().ok()).unwrap_or(3), ..MatchConfig::default() }),
                 "trio" => Go::Practice(Level::Medium, MatchConfig { players: 3, ..MatchConfig::default() }),
                 "online" => fake_online(c),
                 "cup" => {
