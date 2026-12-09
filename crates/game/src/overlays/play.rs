@@ -132,14 +132,11 @@ impl PracticeSetup {
             c.mark();
         }
         // 2 vs 2 may deal the whole deck at once
-        if p.players == 4 {
-            let x3 = r.x + col + 28.0;
-            widgets::section(c, x3, oy, tr("cards_each"), col);
-            let hi = HANDS.iter().position(|&h| h == p.hand).unwrap_or(0);
-            if let Some(i) = widgets::segmented(c, "pr-hand", Rect::new(x3, oy + 22.0, col, 52.0), &["3", "9", "10"], hi) {
-                c.save.practice.hand = HANDS[i];
-                c.mark();
-            }
+        let x3 = r.x + col + 28.0;
+        widgets::section(c, x3, oy, tr("cards_each"), col);
+        if let Some(h) = hand_choice(c, "pr-hand", Rect::new(x3, oy + 22.0, col, 52.0), p.players, p.hand) {
+            c.save.practice.hand = h;
+            c.mark();
         }
         // rewards note
         let note = tr("practice_rewards");
@@ -161,6 +158,22 @@ impl PracticeSetup {
 
 /// Cards per player a 2 vs 2 match may deal.
 pub const HANDS: [usize; 3] = [3, 9, 10];
+
+/// The cards-per-player choice of a match setup: 3, 9 or 10 in 2 vs 2, and a plain "3"
+/// (with what 2 vs 2 offers) for the other tables. Returns the new hand size when changed.
+pub fn hand_choice(c: &mut Ctx, id: &str, r: Rect, players: usize, hand: usize) -> Option<usize> {
+    if players == 4 {
+        let hi = HANDS.iter().position(|&h| h == hand).unwrap_or(0);
+        return widgets::segmented(c, id, r, &["3", "9", "10"], hi).map(|i| HANDS[i]);
+    }
+    let rad = (r.h * 0.18).min(10.0);
+    c.g.rrect(r.x, r.y, r.w, r.h, rad, hexa(0x000000, 0.22));
+    c.g.stroke(r.x, r.y, r.w, r.h, rad, 1.0, alpha(BRASS, 0.16));
+    let note = tr("cards_each_fixed");
+    let fs = c.g.fit(note, 16.0, Style::Regular, r.w - 24.0);
+    c.g.text(note, r.x + r.w * 0.5, r.y + r.h * 0.5, TextOpts::body(fs, TEXT_FAINT).style(Style::Regular).center());
+    None
+}
 
 // ───────────────────────── Journey stage ─────────────────────────
 

@@ -202,7 +202,7 @@ impl Debug {
                     // a Silver Cup at its semifinal
                     let me = crate::tour::Entrant { name: c.save.profile.name.clone(), level: c.save.level as u16, ..Default::default() };
                     let mut cup = crate::tour::Cup::new(1, c.save.journey.venue(), me, 77, c.now);
-                    cup.record(true, [11, 6]);
+                    cup.record(true, [15, 8]);
                     c.save.tour.start_cup(cup);
                     Go::Cup
                 }
@@ -362,7 +362,7 @@ impl Debug {
                     // a Cup in its semifinal, or won
                     let me = crate::tour::Entrant { name: c.save.profile.name.clone(), avatar: c.save.profile.avatar, frame: c.save.profile.frame, level: c.save.level as u16, power: 0 };
                     let mut cup = crate::tour::Cup::new(2, c.save.journey.venue(), me, 77, c.now);
-                    cup.record(true, [11, 6]);
+                    cup.record(true, [15, 8]);
                     if o == "cup_won" {
                         cup.record(true, [12, 9]);
                         cup.record(true, [11, 4]);

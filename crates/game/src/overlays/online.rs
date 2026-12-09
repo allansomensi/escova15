@@ -399,14 +399,12 @@ impl RoomView {
         if let Some(i) = widgets::segmented(c, "room-players", Rect::new(ix, a.y + 112.0, iw, 50.0), &pl, pi) {
             self.players = [2, 3, 4][i];
         }
-        if self.players == 4 {
-            let hands = crate::overlays::HANDS;
-            widgets::section(c, ix, a.y + 192.0, tr("cards_each"), iw);
-            let hi = hands.iter().position(|&h| h == self.hand).unwrap_or(0);
-            if let Some(i) = widgets::segmented(c, "room-hand", Rect::new(ix, a.y + 212.0, iw, 50.0), &["3", "9", "10"], hi) {
-                self.hand = hands[i];
-            }
+        widgets::section(c, ix, a.y + 184.0, tr("cards_each"), iw);
+        if let Some(h) = crate::overlays::hand_choice(c, "room-hand", Rect::new(ix, a.y + 204.0, iw, 50.0), self.players, self.hand) {
+            self.hand = h;
         }
+        let goal = crate::i18n::trn("to_points", escova_core::engine::TARGET as u64, &[&escova_core::engine::TARGET]);
+        c.g.text(&goal, cx, a.y + 282.0, TextOpts::body(15.0, TEXT_FAINT).style(Style::Italic).center());
         if widgets::button(c, "room-create", Rect::new(cx - 130.0, a.y + a.h - 84.0, 260.0, 64.0), Btn::new(tr("create")).brass().icon(Icon::Plus).size(20.0)) {
             let cfg = MatchConfig { players: self.players, target: escova_core::engine::TARGET, sevens: false, hand_size: self.hand }.sanitized();
             c.online.create_room(&c.save, cfg);
