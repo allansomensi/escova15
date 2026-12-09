@@ -282,6 +282,7 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     ("tip_3", "Primiera: your best card of each suit. Sevens are worth the most.", "Primeira: sua melhor carta de cada naipe. Os setes valem mais.", "Primera: tu mejor carta de cada palo. Los sietes valen más."),
     ("tip_4", "Coins from matches and challenges buy any piece in the collection at a fixed price.", "As moedas das partidas e dos desafios compram qualquer peça da coleção, a preço fixo.", "Las monedas de partidas y desafíos compran cualquier pieza de la colección a precio fijo."),
     ("tip_5", "Three stars against every Journey opponent pay the venue's coin milestones.", "Três estrelas contra cada oponente da Jornada liberam os prêmios em moedas do salão.", "Tres estrellas contra cada rival de la Travesía pagan los premios en monedas del salón."),
+    ("tip_6", "Sopro: if a rival leaves a 15 on the table, collect it before you play.", "Sopro: se o adversário deixar um 15 na mesa, recolha antes de jogar.", "Soplo: si el rival deja un 15 en la mesa, recógelo antes de jugar."),
     ("table_emerald", "Emerald Baize", "Feltro Esmeralda", "Paño Esmeralda"),
     ("table_midnight", "Midnight", "Meia-noite", "Medianoche"),
     ("back_0", "Royal Blue", "Azul Real", "Azul Real"),

@@ -282,6 +282,7 @@ pub const S: &[(&str, &str)] = &[
     ("tip_3", "Primiera : votre meilleure carte de chaque couleur. Les sept valent le plus."),
     ("tip_4", "Avec les pièces des parties et des défis, achetez n'importe quel objet de la collection à prix fixe."),
     ("tip_5", "Trois étoiles contre chaque adversaire du Voyage débloquent les paliers de pièces de la salle."),
+    ("tip_6", "Souffle : si l'adversaire laisse un 15 sur la table, ramassez-le avant de jouer."),
     ("table_emerald", "Tapis émeraude"),
     ("table_midnight", "Minuit"),
     ("back_0", "Bleu royal"),

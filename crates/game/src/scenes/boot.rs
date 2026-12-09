@@ -10,7 +10,7 @@ use crate::scenes::Go;
 use crate::ui::anim::*;
 use crate::ui::widgets;
 
-const TIPS: [&str; 6] = ["tip_0", "tip_1", "tip_2", "tip_3", "tip_4", "tip_5"];
+const TIPS: [&str; 7] = ["tip_0", "tip_1", "tip_2", "tip_3", "tip_4", "tip_5", "tip_6"];
 
 pub struct Boot {
     t: f32,

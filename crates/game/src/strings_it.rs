@@ -282,6 +282,7 @@ pub const S: &[(&str, &str)] = &[
     ("tip_3", "Primiera: la tua carta migliore di ogni seme. I sette valgono di più."),
     ("tip_4", "Con le monete di partite e sfide compri qualsiasi pezzo della collezione a prezzo fisso."),
     ("tip_5", "Tre stelle contro ogni avversario del Viaggio sbloccano i premi in monete della sala."),
+    ("tip_6", "Soffio: se l'avversario lascia un 15 in tavola, raccoglilo prima di giocare."),
     ("table_emerald", "Panno smeraldo"),
     ("table_midnight", "Mezzanotte"),
     ("back_0", "Blu reale"),
