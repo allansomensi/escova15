@@ -4882,18 +4882,186 @@ fn grand_cascade(c: &mut Canvas, l: &mut Layer, rng: &mut Rng) {
     l.put(by + 60.0, with(line(&jets, "#f4faff", 1.6), r#"opacity=".8""#));
 }
 
-/// Baroque gardens all around: parterres of clipped box on coloured gravel, a long canal with
-/// jets, fountains, bosquets of clipped trees in allées, yew cones and gilded obelisks.
+/// One compartment of the great parterre, `w` by `h` about (x, y), framed in clipped box:
+/// embroidery of box on coloured gravels, a lawn with a ribbon of flowers about a lozenge
+/// bed, a lattice of box on pale gravel, or a lawn with a ring walk.
+fn parterre(c: &mut Canvas, kind: usize, x: f32, y: f32, w: f32, h: f32) -> String {
+    let (x0, y0) = (x - w / 2.0, y - h / 2.0);
+    let mut s = String::new();
+    if kind == 0 {
+        let pt = parterre_stamp(c);
+        return format!(r##"<use href="#{pt}" transform="translate({} {}) scale({} {})"/>"##, f(x), f(y), f(w / 240.0), f(h / 150.0));
+    }
+    s += &rect(x0, y0, w, h, "#5a584c");
+    let (ix, iy, iw, ih) = (x0 + 9.0, y0 + 9.0, w - 18.0, h - 18.0);
+    let round = r#"stroke-linecap="round" fill="none""#;
+    match kind {
+        1 => {
+            s += &rect(ix, iy, iw, ih, "#244232");
+            let ribbon = nf!("M{} {}h{}v{}h{}Z", ix + 12.0, iy + 12.0, iw - 24.0, ih - 24.0, -(iw - 24.0));
+            s += &with(shape(&ribbon, "none"), r##"stroke="#1a140e" stroke-width="10""##);
+            s += &format!(r##"<path d="{ribbon}" stroke="#d8566a" stroke-width="5.4" stroke-dasharray="0 9.4" {round}/>"##);
+            s += &format!(r##"<path d="{ribbon}" stroke="#f4ecd8" stroke-width="3.6" stroke-dasharray="0 9.4" stroke-dashoffset="4.7" {round}/>"##);
+            let lz = poly(&[(x - w * 0.22, y), (x, y - h * 0.22), (x + w * 0.22, y), (x, y + h * 0.22)]);
+            s += &with(shape(&lz, "#1a140e"), r##"stroke="#10200f" stroke-width="5""##);
+            s += &format!(r##"<path d="{lz}" stroke="#f0c050" stroke-width="4.6" stroke-dasharray="0 8" {round}/>"##);
+            s += &ellipse(x, y, 13.0, 7.5, "#10200f");
+            s += &ellipse(x - 2.0, y - 2.0, 8.0, 4.4, "#3a5e40");
+        }
+        2 => {
+            s += &rect(ix, iy, iw, ih, "#9a947e");
+            for (dx, dy) in [(-0.3, 0.0), (0.3, 0.0), (0.0, -0.3), (0.0, 0.3)] {
+                s += &ellipse(x + w * dx, y + h * dy, w * 0.09, h * 0.09, "#7a4a3c");
+            }
+            let d = nf!("M{} {}L{} {}M{} {}L{} {}", ix + 8.0, iy + 8.0, ix + iw - 8.0, iy + ih - 8.0, ix + iw - 8.0, iy + 8.0, ix + 8.0, iy + ih - 8.0)
+                + &poly(&[(ix + 8.0, y), (x, iy + 8.0), (ix + iw - 8.0, y), (x, iy + ih - 8.0)])
+                + &nf!("M{} {}a{} {} 0 1 0 {} 0a{} {} 0 1 0 {} 0", x - w * 0.13, y, w * 0.13, h * 0.16, w * 0.26, w * 0.13, h * 0.16, -w * 0.26);
+            s += &format!(r##"<path d="{d}" stroke="#14261a" stroke-width="7" stroke-linejoin="round" {round}/>"##);
+            s += &format!(r##"<path d="{d}" stroke="#3e6a44" stroke-width="2" stroke-linejoin="round" transform="translate(-1 -1.6)" {round}/>"##);
+            s += &ellipse(x, y, 7.0, 4.0, "#f0c860");
+        }
+        _ => {
+            s += &rect(ix, iy, iw, ih, "#244232");
+            s += &with(ellipse(x, y, w * 0.33, h * 0.3, "none"), r##"stroke="#4a463c" stroke-width="13""##);
+            s += &with(ellipse(x, y, w * 0.33, h * 0.3, "none"), r##"stroke="#8a8472" stroke-width="9""##);
+            s += &ellipse(x, y, w * 0.12, h * 0.12, "#1a140e");
+            s += &format!(r##"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" stroke="#e8e0f0" stroke-width="4.4" stroke-dasharray="0 7" {round}/>"##, f(x), f(y), f(w * 0.1), f(h * 0.095));
+            s += &format!(r##"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" stroke="#8a6ad0" stroke-width="4" stroke-dasharray="0 7" stroke-dashoffset="3.5" {round}/>"##, f(x), f(y), f(w * 0.055), f(h * 0.05));
+        }
+    }
+    s += &with(rect(ix, iy, iw, ih, "none"), r##"stroke="#10200f" stroke-width="7""##);
+    s += &with(rect(ix, iy, iw, ih, "none"), r##"stroke="#3a5a3a" stroke-width="1.6" transform="translate(-1 -2)""##);
+    s
+}
+
+/// A marble figure on a pedestal, pale in the moonlight, one arm raised.
+fn statue(x: f32, y: f32, flip: bool) -> String {
+    let k = if flip { -1.0 } else { 1.0 };
+    let mut s = ground_shadow(x + 6.0, y + 2.0, 16.0, 4.0, 0.4);
+    s += &rect(x - 9.0, y - 22.0, 18.0, 22.0, "#8a8478");
+    s += &rect(x - 9.0, y - 22.0, 6.0, 22.0, "#a8a294");
+    s += &rect(x - 11.0, y - 25.0, 22.0, 4.0, "#c4bcac");
+    s += &rect(x - 11.0, y - 3.0, 22.0, 3.0, "#6e685e");
+    s += &shape(&nf!("M{} {}q-1 -16 2 -27q3.5 -4 7 0q3 11 2 27Z", x - 5.5, y - 25.0), "#e8e0d0");
+    s += &shape(&nf!("M{} {}q1 -14 2.4 -25l2.4 1q1 12 0 24Z", x + 0.8, y - 25.0), "#b4ac9c");
+    s += &circle(x, y - 56.0, 3.8, "#e8e0d0");
+    s += &line(&nf!("M{} {}l{} -12", x + 3.0 * k, y - 48.0, 7.0 * k), "#e8e0d0", 2.4);
+    s
+}
+
+/// A bosquet: a grove of dense trees planted in quincunx inside a clipped hedge, with stone
+/// posts where a walk goes in at the middle of its front.
+fn bosquet(c: &mut Canvas, l: &mut Layer, crowns: &[String; 3], (x0, y0, x1, y1): (f32, f32, f32, f32)) {
+    c.add(&rect(x0, y0 - 14.0, x1 - x0, y1 - y0 + 14.0, "#0a140e"));
+    let mut y = y0 + 26.0;
+    let mut row = 0;
+    while y < y1 - 2.0 {
+        let mut x = x0 + 18.0 + (row % 2) as f32 * 16.0;
+        while x < x1 - 12.0 {
+            l.put(y, tree(&crowns[(row + (x as usize)) % 3], x, y, 0.95, row % 2 == 0, 0.0));
+            x += 32.0;
+        }
+        y += 26.0;
+        row += 1;
+    }
+    let mid = (x0 + x1) / 2.0;
+    let mut front = hedge(x0, y1 + 4.0, mid - 15.0, 20.0) + &hedge(mid + 15.0, y1 + 4.0, x1, 20.0);
+    for px in [mid - 19.0, mid + 12.0] {
+        front += &rect(px, y1 - 28.0, 7.0, 32.0, "#b8b0a2");
+        front += &rect(px - 1.5, y1 - 31.0, 10.0, 4.0, "#d8d0c0");
+        front += &circle(px + 3.5, y1 - 35.0, 4.0, "#d8d0c0");
+    }
+    l.put(y1 + 4.0, front);
+}
+
+/// Baroque gardens all around: the great parterre in its compartments about a round basin,
+/// an oval garden with a fountain under the hill, the long canal between its orange trees,
+/// bosquets about a rond-point, statues, yew cones and gilded obelisks.
 fn royal_gardens(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
     let gravel = "#7a7466";
-    let pt = parterre_stamp(c);
-    // the walks of the west garden, then its parterres
-    c.add(&line("M240 480V1600M20 730H470M20 990H470M20 1250H470M20 1510H470", gravel, 20.0));
-    c.add(&with(line("M240 480V1600M20 730H470M20 990H470M20 1250H470M20 1510H470", "#a49c88", 12.0), r#"opacity=".5""#));
-    for y in [600.0, 860.0, 1120.0, 1380.0] {
-        c.add(&format!(r##"<use href="#{pt}" x="240" y="{y}"/>"##));
+    let walk = |c: &mut Canvas, d: &str, w: f32| {
+        c.add(&line(d, "#4a463c", w + 5.0));
+        c.add(&line(d, gravel, w));
+        c.add(&with(line(d, "#a49c88", w * 0.6), r#"opacity=".4""#));
+    };
+    let round = |c: &mut Canvas, x: f32, y: f32, rx: f32, ry: f32| {
+        c.add(&ellipse(x, y, rx + 3.0, ry + 2.0, "#4a463c"));
+        c.add(&ellipse(x, y, rx, ry, gravel));
+        c.add(&with(ellipse(x, y, rx * 0.8, ry * 0.8, "#a49c88"), r#"opacity=".3""#));
+    };
+    let cone = cone_stamp(c);
+    let cy = cypress_stamp(c);
+    let tub = topiary_stamp(c);
+    let crowns = [canopy_stamp(c, 0), canopy_stamp(c, 1), canopy_stamp(c, 2)];
+    let warm = c.glow("#ffd890");
+
+    // ── the great parterre west of the way ──
+    walk(c, "M26 575H454M26 735H454M26 1185H454M26 1352H454M26 575V1352M454 575V1352M454 1290H584", 16.0);
+    walk(c, "M240 575V1600M20 960H470L508 934", 28.0);
+    round(c, 240.0, 960.0, 102.0, 46.0);
+    for (kind, yc) in [(0, 655.0), (1, 815.0), (2, 1105.0), (3, 1268.0)] {
+        for xc in [133.0, 347.0] {
+            let p = parterre(c, kind, xc, yc, 174.0, 126.0);
+            c.add(&p);
+            if kind == 3 {
+                for (dx, dy) in [(-58.0, -30.0), (58.0, -30.0), (-58.0, 36.0), (58.0, 36.0)] {
+                    l.put(yc + dy, tree(&cone, xc + dx, yc + dy, 0.62, false, 10.0));
+                }
+            }
+        }
     }
-    // the long canal inside the bend, with a row of jets and the torches in it
+    c.add(&with(ellipse(240.0, 962.0, 150.0, 70.0, &warm), r#"opacity=".3""#));
+    let f0 = fountain(c, 240.0, 962.0, 50.0);
+    l.put(962.0, f0);
+    for (x, y) in [(128.0, 926.0), (352.0, 926.0), (128.0, 1008.0), (352.0, 1008.0)] {
+        l.put(y, tree(&cone, x, y, 1.0, false, 16.0));
+    }
+    for (x, y) in [(196.0, 584.0), (284.0, 584.0)] {
+        let o = obelisk(c, x, y, 110.0);
+        l.put(y, o);
+    }
+    l.put(1372.0, statue(196.0, 1372.0, false));
+    l.put(1372.0, statue(284.0, 1372.0, true));
+    for (x, y) in [(26.0, 742.0), (26.0, 1192.0), (26.0, 582.0), (26.0, 1360.0)] {
+        l.put(y, urn(x, y));
+    }
+
+    // ── the oval garden under the hill ──
+    let (ox, oy) = (878.0, 742.0);
+    walk(c, "M668 742H710M1050 742H1088", 20.0);
+    c.add(&ellipse(ox, oy, 179.0, 135.0, "#4a463c"));
+    c.add(&ellipse(ox, oy, 176.0, 132.0, gravel));
+    c.add(&ellipse(ox, oy, 154.0, 110.0, "#10200f"));
+    c.add(&ellipse(ox, oy, 150.0, 106.0, "#22402e"));
+    walk(c, "M716 742H1040M878 628V856", 18.0);
+    let mut beds = String::new();
+    for q in 0..4 {
+        let a0 = q as f32 * 90.0 + 16.0;
+        let pts: Vec<(f32, f32)> = (0..=12).map(|i| ((a0 + i as f32 * 58.0 / 12.0).to_radians(), 0.0)).map(|(a, _)| (ox + 124.0 * a.cos(), oy + 82.0 * a.sin())).collect();
+        beds += &polyline(&pts);
+    }
+    c.add(&line(&beds, "#1a140e", 13.0));
+    c.add(&with(line(&beds, "#d8566a", 6.0), r#"stroke-dasharray="0 10""#));
+    c.add(&with(line(&beds, "#f4ecd8", 4.0), r#"stroke-dasharray="0 10" stroke-dashoffset="5""#));
+    round(c, ox, oy, 116.0, 56.0);
+    c.add(&with(ellipse(ox, oy, 170.0, 90.0, &warm), r#"opacity=".3""#));
+    let f3 = grand_fountain(c, ox, oy - 2.0);
+    l.put(oy - 2.0, f3);
+    for deg in [34.0f32, 146.0, 214.0, 326.0, 68.0, 112.0, 248.0, 292.0] {
+        let a = deg.to_radians();
+        let (x, y) = (ox + 204.0 * a.cos(), oy + 158.0 * a.sin());
+        if tr.clear(x - 16.0, y - 110.0, x + 16.0, y, 20.0) {
+            l.put(y, tree(&cy, x, y, 1.15, false, 20.0));
+        }
+    }
+    for (x, y, flip) in [(722.0, 716.0, false), (1034.0, 716.0, true)] {
+        l.put(y, statue(x, y, flip));
+    }
+
+    // ── the long canal inside the bend, between its orange trees ──
+    walk(c, "M972 1128L900 1216", 20.0);
+    c.add(&rect(580.0, 1216.0, 600.0, 140.0, "#4a463c"));
+    c.add(&rect(583.0, 1219.0, 594.0, 134.0, gravel));
     let canal = c.lin("cnl", (0.0, 1250.0), (0.0, 1330.0), &[(0.0, "#1a2e50", 1.0), (0.5, "#3a5a88", 1.0), (1.0, "#1a2a48", 1.0)]);
     c.add(&rect(600.0, 1236.0, 560.0, 100.0, "#2a2a2a"));
     c.add(&rect(606.0, 1242.0, 548.0, 88.0, "#e0d8c8"));
@@ -4912,57 +5080,33 @@ fn royal_gardens(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
         x += 44.0;
     }
     l.put(1290.0, with(line(&jets, "#eef6ff", 1.4), r#"opacity=".7""#) + &format!(r#"<g fill-opacity=".5">{spray}</g>"#));
-    let fnt = grand_fountain(c, 760.0, 1460.0);
-    l.put(1460.0, fnt);
-    // bosquets east of the way: hedged groves of dense trees around a fountain
-    let crowns = [canopy_stamp(c, 0), canopy_stamp(c, 1), canopy_stamp(c, 2)];
-    for (bx0, by0, bx1, by1) in [(1470.0, 1030.0, 1610.0, 1170.0), (1750.0, 1030.0, 1930.0, 1170.0), (1470.0, 1420.0, 1610.0, 1560.0), (1750.0, 1420.0, 1930.0, 1560.0)] {
-        c.add(&rect(bx0, by0, bx1 - bx0, by1 - by0, "#0a140e"));
-        let mut y = by0 + 30.0;
-        let mut row = 0;
-        while y < by1 {
-            let mut x = bx0 + 16.0 + (row % 2) as f32 * 16.0;
-            while x < bx1 - 10.0 {
-                l.put(y, tree(&crowns[(row + (x as usize)) % 3], x, y, 0.95, row % 2 == 0, 0.0));
-                x += 32.0;
-            }
-            y += 26.0;
-            row += 1;
-        }
-        l.put(by1 + 4.0, hedge(bx0, by1 + 4.0, bx1, 20.0));
+    for k in 0..8 {
+        let x = 612.0 + k as f32 * 76.6;
+        l.put(1230.0, tree(&tub, x, 1230.0, 0.86, false, 14.0));
+        l.put(1372.0, tree(&tub, x, 1372.0, 0.9, false, 14.0));
     }
-    c.add(&with(ellipse(1680.0, 1300.0, 130.0, 80.0, gravel), r#"opacity=".9""#));
-    let f2 = grand_fountain(c, 1680.0, 1300.0);
-    l.put(1300.0, f2);
-    // yew cones and gilded obelisks marking the walks
-    let cone = cone_stamp(c);
-    let mut spots: Vec<(f32, f32, bool)> = Vec::new();
-    for y in [730.0, 990.0, 1250.0, 1510.0] {
-        spots.extend([(30.0, y, true), (450.0, y, true), (120.0, y, false), (360.0, y, false)]);
+    l.put(1300.0, statue(556.0, 1300.0, false));
+    l.put(1300.0, statue(1204.0, 1300.0, true));
+    bosquet(c, l, &crowns, (540.0, 1092.0, 764.0, 1188.0));
+
+    // ── the east garden: four bosquets about a rond-point ──
+    walk(c, "M1680 966V1600M1452 1250H1930", 24.0);
+    round(c, 1680.0, 1250.0, 132.0, 64.0);
+    c.add(&with(ellipse(1680.0, 1250.0, 190.0, 100.0, &warm), r#"opacity=".3""#));
+    let f2 = grand_fountain(c, 1680.0, 1250.0);
+    l.put(1250.0, f2);
+    for b in [(1466.0, 1046.0, 1626.0, 1168.0), (1734.0, 1046.0, 1932.0, 1168.0), (1466.0, 1340.0, 1626.0, 1432.0), (1734.0, 1340.0, 1932.0, 1432.0)] {
+        bosquet(c, l, &crowns, b);
     }
-    spots.extend([(620.0, 1220.0, true), (1150.0, 1220.0, true), (620.0, 1360.0, false), (1150.0, 1360.0, false), (1440.0, 1040.0, true), (1900.0, 1040.0, true), (1900.0, 1560.0, true), (900.0, 1200.0, false), (860.0, 1360.0, false), (1000.0, 1360.0, false)]);
-    for (x, y, ob) in spots {
-        if !tr.clear(x - 16.0, y - 120.0, x + 16.0, y, 30.0) {
-            continue;
-        }
-        if ob {
-            let o = obelisk(c, x, y, 120.0);
-            l.put(y, o);
-        } else {
-            l.put(y, tree(&cone, x, y, 1.0, false, 16.0));
-        }
+    for (x, y, flip) in [(1548.0, 1224.0, false), (1812.0, 1224.0, true), (1548.0, 1306.0, false), (1812.0, 1306.0, true)] {
+        l.put(y, statue(x, y, flip));
     }
-    // a round lawn with an obelisk between the way and the palace
-    c.add(&ellipse(890.0, 800.0, 124.0, 54.0, "#4e4c42"));
-    c.add(&ellipse(890.0, 800.0, 110.0, 46.0, "#24402e"));
-    c.add(&with(ellipse(890.0, 800.0, 110.0, 46.0, "none"), r##"stroke="#10200f" stroke-width="6""##));
-    let o = obelisk(c, 890.0, 806.0, 110.0);
-    l.put(806.0, o);
-    // the fountain below the hill, framed by cypresses
-    let f3 = grand_fountain(c, 900.0, 640.0);
-    l.put(640.0, f3);
-    let cy = cypress_stamp(c);
-    for (x, y) in [(1010.0, 560.0), (1030.0, 700.0), (790.0, 560.0), (1040.0, 840.0), (1000.0, 1000.0), (40.0, 470.0), (440.0, 470.0)] {
+    for (x, y) in [(1650.0, 1016.0), (1710.0, 1016.0), (1650.0, 1404.0), (1710.0, 1404.0)] {
+        l.put(y, tree(&cone, x, y, 0.9, false, 14.0));
+    }
+
+    // cypresses framing the hill and the cascade
+    for (x, y) in [(1010.0, 552.0), (760.0, 552.0), (40.0, 470.0), (440.0, 470.0), (1040.0, 960.0)] {
         if tr.clear(x - 16.0, y - 110.0, x + 16.0, y, 20.0) && !near_cascade(x, y) {
             l.put(y, tree(&cy, x, y, 1.2, false, 20.0));
         }
