@@ -3,7 +3,6 @@
 Planned work, in no particular order.
 
 ## Rules
-- **Sopro in the tutorial**: the rule is in the game and in the rules text; the guided first hand does not show it yet.
 
 ## Bugs
 - **No sound and shaky visuals on some computers**: on some machines the game starts with no audio and with jittery, trembling graphics. On one affected computer the sound came back after closing and reopening the game, so the audio may fail only at startup (device not ready yet, or a race when opening the output).

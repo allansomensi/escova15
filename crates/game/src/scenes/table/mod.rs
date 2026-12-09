@@ -803,6 +803,9 @@ impl Table {
                 if player == self.me {
                     self.waiting_server = 0.0;
                     self.sel_table.clear();
+                    if let Some(co) = &mut self.coach {
+                        co.collected();
+                    }
                 }
                 self.push(0.0, Act::Highlight(all.clone()));
                 self.push(0.0, Act::Sfx(Sfx::CardSelect));
@@ -1278,7 +1281,7 @@ impl Table {
     /// Whether the local player may collect a forgotten 15 right now (no hand card picked:
     /// with one, the table cards picked are a capture as usual).
     pub(super) fn sopro_offer(&self) -> Option<Card> {
-        self.forgotten.filter(|_| self.turn == self.me && self.sel_hand.is_none() && self.coach.is_none())
+        self.forgotten.filter(|_| self.turn == self.me && self.sel_hand.is_none() && self.coach.as_ref().is_none_or(|co| co.sopro()))
     }
 
     /// The table cards picked for a sopro, when they are one: the forgotten card and cards

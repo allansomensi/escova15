@@ -92,7 +92,8 @@ impl Driver {
         ev.retain(|e| matches!(e, Event::RoundStart { .. }));
         ev.push(Event::Deal { hands: vec![mine.iter().map(|&x| Some(x)).collect(), theirs.iter().map(|&x| Some(x)).collect()], table, deck_left: d.m.deck.len() });
         ev.push(Event::Turn { player: 0 });
-        d.script = vec![(1, c(1, Suit::Swords), vec![]), (1, c(6, Suit::Swords), vec![])];
+        // the last one leaves a 15 on the table (4 + 6 + 5), for the lesson of the sopro
+        d.script = vec![(1, c(1, Suit::Swords), vec![]), (1, c(6, Suit::Swords), vec![]), (1, c(4, Suit::Cups), vec![])];
         for e in ev {
             d.out.push(In::Ev(e.for_viewer(Some(0))));
         }

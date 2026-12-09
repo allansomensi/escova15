@@ -10,7 +10,7 @@
 //! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit|cloud|cloud_choice`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
 //! * `ESCOVA_KEYS=40:Down,60:Enter` — keys pressed at those frames (Left, Right, Up, Down,
-//!   Enter, Space, Tab, Escape).
+//!   Enter, Space, Tab, Escape, 1, 2, 3).
 //! * `ESCOVA_TYPE=40:vera;70:a password` — text typed at those frames into the focused field.
 //! * `ESCOVA_TEXT=0|1|2`, `ESCOVA_CONTRAST=1` — text size and high contrast.
 //! * `ESCOVA_UPDATE=0.2.0` — pretend a newer version was released.
@@ -153,6 +153,9 @@ fn parse_keys(v: &str) -> Vec<(u32, macroquad::prelude::KeyCode)> {
                 "Space" => Space,
                 "Tab" => Tab,
                 "Escape" => Escape,
+                "1" => Key1,
+                "2" => Key2,
+                "3" => Key3,
                 _ => return None,
             };
             Some((f.trim().parse().ok()?, key))

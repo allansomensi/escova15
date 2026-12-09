@@ -18,6 +18,10 @@ enum Step {
     WaitOpponent,
     Escova,
     EscovaDone,
+    /// Playing on, until the rival leaves a 15 on the table.
+    LastCard,
+    Sopro,
+    SoproDone,
     Free,
 }
 
@@ -42,7 +46,7 @@ impl Coach {
 
     /// Info steps stop the game until the player taps OK.
     pub fn blocking(&self) -> bool {
-        matches!(self.step, Step::Welcome | Step::SetteBello | Step::EscovaDone)
+        matches!(self.step, Step::Welcome | Step::SetteBello | Step::EscovaDone | Step::SoproDone)
     }
 
     /// Cards to point at.
@@ -51,7 +55,21 @@ impl Coach {
             Step::PickEight => vec![card(8, Suit::Clubs)],
             Step::PickSeven => vec![card(7, Suit::Coins)],
             Step::Escova => vec![card(2, Suit::Coins), card(2, Suit::Cups), card(4, Suit::Swords), card(6, Suit::Clubs), card(1, Suit::Swords)],
+            Step::Sopro => vec![card(4, Suit::Cups), card(6, Suit::Swords), card(5, Suit::Cups)],
             _ => vec![],
+        }
+    }
+
+    /// The lesson of the sopro: the forgotten 15 is there to collect.
+    pub fn sopro(&self) -> bool {
+        self.step == Step::Sopro
+    }
+
+    /// The player collected the forgotten 15.
+    pub fn collected(&mut self) {
+        if self.step == Step::Sopro {
+            self.go(Step::SoproDone);
+            self.t = -2.4;
         }
     }
 
@@ -63,6 +81,8 @@ impl Coach {
                 let want = [card(2, Suit::Cups), card(4, Suit::Swords), card(6, Suit::Clubs), card(1, Suit::Swords)];
                 c == card(2, Suit::Coins) && take.len() == 4 && want.iter().all(|w| take.contains(w))
             }
+            // the 15 on the table first
+            Step::Sopro => false,
             _ => true,
         }
     }
@@ -99,7 +119,9 @@ impl Coach {
             Step::WaitOpponent => tr("tut_wait"),
             Step::Escova => tr("tut_escova"),
             Step::EscovaDone => tr("tut_escova_done"),
-            Step::Free => return None,
+            Step::Sopro => tr("tut_sopro"),
+            Step::SoproDone => tr("tut_sopro_done"),
+            Step::LastCard | Step::Free => return None,
         })
     }
 }
@@ -107,10 +129,12 @@ impl Coach {
 impl Table {
     pub(super) fn coach_update(&mut self, _c: &mut Ctx, dt: f32) {
         let my_turn = self.turn == self.me && self.idle() && self.queue.is_empty();
+        let forgotten = self.forgotten.is_some();
         let Some(co) = &mut self.coach else { return };
         co.t += dt;
         match co.step {
             Step::WaitOpponent if my_turn => co.go(Step::Escova),
+            Step::LastCard if my_turn && forgotten => co.go(Step::Sopro),
             _ => {}
         }
         // after a selection the player can still undo: keep the steps in sync
@@ -141,7 +165,7 @@ impl Table {
         let targets = co.highlight();
         let first = targets.first().and_then(|cd| self.spr.iter().find(|s| s.card == Some(*cd)).map(|s| s.cur));
         let card_target = first.filter(|_| step != Step::Escova || self.sel_hand.is_none()).map(|p| vec2(p.pos.x, p.pos.y - p.w / RATIO * 0.5 - 18.0));
-        let button_target = (step == Step::Capture).then(|| vec2(w - 184.0, h - 132.0 - 14.0));
+        let button_target = (step == Step::Capture || (step == Step::Sopro && self.sopro_take().is_some())).then(|| vec2(w - 184.0, h - 132.0 - 14.0));
         let point = if blocking { None } else { button_target.or(card_target) };
         c.g.push_alpha(k);
         c.g.push_offset(0.0, (1.0 - k) * 12.0);
@@ -171,7 +195,8 @@ impl Table {
                 match co.step {
                     Step::Welcome => co.go(Step::PickEight),
                     Step::SetteBello => co.go(Step::WaitOpponent),
-                    Step::EscovaDone => co.go(Step::Free),
+                    Step::EscovaDone => co.go(Step::LastCard),
+                    Step::SoproDone => co.go(Step::Free),
                     _ => {}
                 }
             }
