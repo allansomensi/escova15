@@ -135,6 +135,10 @@ impl TablePage {
         self.challenges(c, Rect::new(w * 0.5 - 540.0, h - 146.0, 1080.0, 92.0));
         c.g.pop();
         self.top_bar(c);
+        // Escape on the main menu offers to close the game
+        if nav.is_none() && c.overlays.is_empty() && c.ui.key(KeyCode::Escape) {
+            super::ask_quit(c);
+        }
         nav
     }
 

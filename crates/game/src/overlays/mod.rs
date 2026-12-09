@@ -275,6 +275,18 @@ impl RewardsView {
 pub enum Action {
     /// Replace a daily challenge with another one.
     RerollQuest(usize),
+    /// Close the game.
+    Quit,
+}
+
+impl Action {
+    /// Text of the button that carries the action out.
+    fn verb(&self) -> &'static str {
+        match self {
+            Action::Quit => tr("quit"),
+            _ => tr("confirm"),
+        }
+    }
 }
 
 pub struct Confirm {
@@ -295,7 +307,7 @@ impl Confirm {
         }
         let bw = 220.0;
         let no = widgets::button(c, "confirm-no", Rect::new(r.x + r.w * 0.5 - bw - 10.0, r.y + r.h - 64.0, bw, 62.0), Btn::new(tr("cancel")).size(18.0));
-        let yes = widgets::button(c, "confirm-yes", Rect::new(r.x + r.w * 0.5 + 10.0, r.y + r.h - 64.0, bw, 62.0), Btn::new(tr("confirm")).brass().size(18.0));
+        let yes = widgets::button(c, "confirm-yes", Rect::new(r.x + r.w * 0.5 + 10.0, r.y + r.h - 64.0, bw, 62.0), Btn::new(self.action.verb()).brass().size(18.0));
         widgets::modal_end(c);
         if yes {
             perform(c, self.action.clone());
@@ -314,6 +326,7 @@ pub fn perform(c: &mut Ctx, a: Action) {
                 c.mark();
             }
         }
+        Action::Quit => c.quit = true,
     }
 }
 

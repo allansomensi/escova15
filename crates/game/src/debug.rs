@@ -6,7 +6,7 @@
 //!   long the frame takes, so a frame number shows the same moment at any window size.
 //! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team` — screen to open after loading.
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
-//! * `ESCOVA_OVERLAY=settings|profile|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues`
+//! * `ESCOVA_OVERLAY=settings|profile|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
 //! * `ESCOVA_DEMO=1` — a progressed profile (levels, coins, items, stars) for screenshots.
 //!   `ESCOVA_CLEARED=n` sets how many Journey stages it has won, `ESCOVA_SEEN=n` the stage
@@ -193,6 +193,7 @@ impl Debug {
                 }
                 "rewards" => Overlay::rewards(crate::i18n::tr("daily_challenges"), vec![Reward::Coins(250), Reward::Xp(40), Reward::Item { item: Item::new(Kind::Frame, 4), dup: 0 }]),
                 "leagues" => Overlay::leagues(),
+                "quit" => Overlay::confirm(crate::i18n::tr("quit_game"), crate::i18n::tr("quit_q"), Action::Quit),
                 "rules" => Overlay::info(crate::i18n::tr("how_to_play"), crate::i18n::tr("rules_text")),
                 _ => return,
             };

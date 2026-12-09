@@ -219,15 +219,25 @@ pub fn page_bar(c: &mut Ctx, title: &str) -> bool {
 /// coins were clicked.
 pub fn top_right(c: &mut Ctx) -> bool {
     let w = c.g.w;
-    if widgets::icon_button(c, "home-settings", w - 46.0, TOP * 0.5, 50.0, Icon::Gear, BtnStyle::Dark) {
+    if widgets::icon_button(c, "home-quit", w - 46.0, TOP * 0.5, 50.0, Icon::Exit, BtnStyle::Dark) {
+        ask_quit(c);
+    }
+    if widgets::icon_button(c, "home-settings", w - 106.0, TOP * 0.5, 50.0, Icon::Gear, BtnStyle::Dark) {
         c.push(Overlay::settings_home());
     }
-    if widgets::icon_button(c, "home-ach", w - 106.0, TOP * 0.5, 50.0, Icon::Medal, BtnStyle::Dark) {
+    if widgets::icon_button(c, "home-ach", w - 166.0, TOP * 0.5, 50.0, Icon::Medal, BtnStyle::Dark) {
         c.push(Overlay::Profile(Box::new(ProfileView::achievements())));
     }
     let n = c.save.ach_claimable();
     if n > 0 {
-        widgets::dot(&mut c.g, w - 88.0, TOP * 0.5 - 20.0, n);
+        widgets::dot(&mut c.g, w - 148.0, TOP * 0.5 - 20.0, n);
     }
-    coin_pill(c, w - 146.0, TOP * 0.5)
+    coin_pill(c, w - 206.0, TOP * 0.5)
+}
+
+/// Asks before closing the game (the save is written on the way out).
+pub fn ask_quit(c: &mut Ctx) {
+    if !c.overlays.iter().any(|o| matches!(o, Overlay::Confirm(_))) {
+        c.push(Overlay::confirm(tr("quit_game"), tr("quit_q"), crate::overlays::Action::Quit));
+    }
 }
