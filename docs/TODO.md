@@ -2,9 +2,6 @@
 
 Planned work, in no particular order.
 
-## Economy and store
-- **Card decks in the shop**: buy whole new decks (the card faces, not only the backs), each with its own art style: traditional Italian/Spanish suits, vintage, minimalist, gold-plated and others, including the **pife deck** (the classic Brazilian French-suited deck, with hearts, diamonds, clubs and spades). Rarities and prices like the other items, a preview of every card before buying, and the chosen deck used in every match.
-
 ## Tournaments
 - **Online knockout brackets**: players seeded into a bracket that plays out live, round by round. It needs enough players connected at the same time to fill one without long waits, so it waits for the player base to grow.
 

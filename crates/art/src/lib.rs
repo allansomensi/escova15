@@ -20,6 +20,7 @@ pub mod appicon;
 pub mod avatars;
 pub mod backs;
 pub mod coin;
+pub mod decks;
 pub mod flags;
 pub mod frames;
 pub mod icons;

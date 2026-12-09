@@ -50,6 +50,8 @@ pub struct Profile {
     pub avatar: u16,
     pub frame: u16,
     pub back: u16,
+    /// The deck (card faces) in play.
+    pub deck: u16,
     /// Table theme (None = the venue's own table).
     pub table: Option<u16>,
     pub fx: u16,
@@ -335,6 +337,7 @@ impl Save {
             (Kind::Avatar, &mut self.profile.avatar),
             (Kind::Frame, &mut self.profile.frame),
             (Kind::Back, &mut self.profile.back),
+            (Kind::Deck, &mut self.profile.deck),
             (Kind::Fx, &mut self.profile.fx),
         ];
         for (k, v) in fixes {

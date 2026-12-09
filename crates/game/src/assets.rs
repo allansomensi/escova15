@@ -1,7 +1,7 @@
 //! Textures: card faces (decoded in background threads, mipmapped) and the vector art cache
 //! (SVG rasterized on worker threads at the exact pixel size needed).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
@@ -135,7 +135,17 @@ pub struct CardTextures {
     pub loaded: usize,
     /// How the faces are printed.
     print: Print,
+    /// The deck in play (see [`crate::data::DECKS`]).
+    deck: u16,
+    /// Small faces of any deck, for the collection: made when first asked for.
+    previews: HashMap<(u16, u8), Texture2D>,
+    asked: HashSet<(u16, u8)>,
+    preview_tx: Sender<(u16, u8)>,
+    preview_rx: Receiver<(u16, Decoded)>,
 }
+
+/// Height of the collection's small faces.
+const PREVIEW_H: u32 = 300;
 
 /// How card faces are printed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,11 +198,22 @@ impl Ink {
 }
 
 impl CardTextures {
-    /// Starts decoding every card, printed as `print` says.
-    pub fn start(print: Print) -> CardTextures {
+    /// Starts making every card of `deck`, printed as `print` says.
+    pub fn start(print: Print, deck: u16) -> CardTextures {
         let (_, rx) = channel();
-        let mut t = CardTextures { faces: vec![None; 40], rx, loaded: 0, print };
-        t.spawn(print);
+        let (preview_tx, jobs) = channel::<(u16, u8)>();
+        let (done, preview_rx) = channel();
+        std::thread::spawn(move || {
+            let opt = svg_options();
+            while let Ok((deck, slot)) = jobs.recv() {
+                let Some(img) = make_face(deck, slot as usize, &opt, Print::Plain, PREVIEW_H) else { continue };
+                if done.send((deck, Decoded { slot: slot as usize, w: img.width(), h: img.height(), rgba: img.into_raw() })).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut t = CardTextures { faces: vec![None; 40], rx, loaded: 0, print, deck, previews: HashMap::new(), asked: HashSet::new(), preview_tx, preview_rx };
+        t.spawn();
         t
     }
 
@@ -200,27 +221,36 @@ impl CardTextures {
     /// until their replacements are ready.
     pub fn set_print(&mut self, print: Print) {
         if print != self.print {
-            self.spawn(print);
+            self.print = print;
+            self.spawn();
         }
     }
 
-    fn spawn(&mut self, print: Print) {
+    /// Changes the deck in play. The current faces stay until the new ones are ready.
+    pub fn set_deck(&mut self, deck: u16) {
+        if deck != self.deck {
+            self.deck = deck;
+            self.spawn();
+        }
+    }
+
+    fn spawn(&mut self) {
         let (tx, rx) = channel();
         self.rx = rx;
         self.loaded = 0;
-        self.print = print;
-        let jobs: Vec<(usize, &'static [u8])> = CARD_FILES.iter().enumerate().map(|(i, b)| (i, *b)).collect();
+        let (print, deck) = (self.print, self.deck);
+        let jobs: Vec<usize> = (0..40).collect();
         let jobs = Arc::new(Mutex::new(jobs));
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 4);
         for _ in 0..threads {
             let jobs = jobs.clone();
             let tx: Sender<Decoded> = tx.clone();
             std::thread::spawn(move || {
-                let opt = print.ink().map(|ink| (svg_options(), ink));
+                let opt = svg_options();
                 loop {
                     let job = jobs.lock().ok().and_then(|mut j| j.pop());
-                    let Some((slot, bytes)) = job else { break };
-                    let Some(img) = decode_face(slot, bytes, opt.as_ref().map(|(o, i)| (o, *i))) else { continue };
+                    let Some(slot) = job else { break };
+                    let Some(img) = make_face(deck, slot, &opt, print, FACE_H) else { continue };
                     if tx.send(Decoded { slot, w: img.width(), h: img.height(), rgba: img.into_raw() }).is_err() {
                         break;
                     }
@@ -238,6 +268,21 @@ impl CardTextures {
             }
             self.loaded += 1;
         }
+        for _ in 0..budget * 2 {
+            let Ok((deck, d)) = self.preview_rx.try_recv() else { break };
+            self.previews.insert((deck, d.slot as u8), texture_rgba(d.w, d.h, &d.rgba));
+        }
+    }
+
+    /// A small face of any deck, once it is made (asking starts it).
+    pub fn preview(&mut self, deck: u16, slot: u8) -> Option<Texture2D> {
+        if let Some(t) = self.previews.get(&(deck, slot)) {
+            return Some(t.clone());
+        }
+        if slot < 40 && self.asked.insert((deck, slot)) {
+            let _ = self.preview_tx.send((deck, slot));
+        }
+        None
     }
 
     pub fn done(&self) -> bool {
@@ -245,16 +290,74 @@ impl CardTextures {
     }
 }
 
+/// Face `slot` of `deck`, `height` pixels tall: a scan (as it is, or aged) or a drawn face.
+fn make_face(deck: u16, slot: usize, opt: &usvg::Options, print: Print, height: u32) -> Option<image::RgbaImage> {
+    use escova_art::decks::Drawn;
+    let card = escova_core::card::Card::from_id(slot as u8)?;
+    let drawn = match deck {
+        2 => Some(Drawn::Pife),
+        3 => Some(Drawn::Modern),
+        4 => Some(Drawn::Gold),
+        _ => None,
+    };
+    if let Some(d) = drawn {
+        // drawn decks carry their own indices
+        let svg = escova_art::decks::face(d, slot / 10, card.value());
+        let (w, h, rgba) = rasterize(&svg, opt, height)?;
+        return image::RgbaImage::from_raw(w, h, rgba);
+    }
+    let img = decode_face(slot, CARD_FILES.get(slot)?, height, None)?;
+    let img = if deck == 1 { aged(img, slot as u32) } else { img };
+    Some(match print.ink() {
+        Some(ink) => print_indexed(&img, card.value(), opt, ink),
+        None => img,
+    })
+}
+
+/// A scan as an old, much played card: yellowed paper, faded ink, worn darker edges.
+fn aged(mut img: image::RgbaImage, seed: u32) -> image::RgbaImage {
+    let (w, h) = img.dimensions();
+    let (wf, hf) = (w as f32, h as f32);
+    let mut rng = escova_core::card::Rng::new(0xA6ED_0000 + seed as u64);
+    // a few foxing spots per card
+    let spots: Vec<(f32, f32, f32)> = (0..7).map(|_| (rng.below(w as usize) as f32, rng.below(h as usize) as f32, 6.0 + rng.below(22) as f32)).collect();
+    for (x, y, p) in img.enumerate_pixels_mut() {
+        let (r, g, b) = (p[0] as f32, p[1] as f32, p[2] as f32);
+        let l = 0.3 * r + 0.59 * g + 0.11 * b;
+        // faded towards sepia, on yellowed paper
+        let (r, g, b) = (r * 0.62 + l * 0.38, g * 0.62 + l * 0.36, b * 0.6 + l * 0.3);
+        let (mut r, mut g, mut b) = (r * 0.97 + 6.0, g * 0.9 + 4.0, b * 0.74 + 2.0);
+        // worn edges
+        let (dx, dy) = ((x as f32 / wf - 0.5).abs() * 2.0, (y as f32 / hf - 0.5).abs() * 2.0);
+        let edge = dx.max(dy).powi(6) * 0.3 + (dx * dx + dy * dy).min(2.0) * 0.05;
+        let mut dark = 1.0 - edge;
+        for &(sx, sy, sr) in &spots {
+            let d = ((x as f32 - sx).powi(2) + (y as f32 - sy).powi(2)).sqrt() / sr;
+            if d < 1.0 {
+                dark -= (1.0 - d).powi(2) * 0.07;
+            }
+        }
+        r *= dark;
+        g *= dark * 0.99;
+        b *= dark * 0.96;
+        p[0] = r.clamp(0.0, 255.0) as u8;
+        p[1] = g.clamp(0.0, 255.0) as u8;
+        p[2] = b.clamp(0.0, 255.0) as u8;
+    }
+    img
+}
+
 /// Height card faces are kept at (see [`decode_face`]).
 const FACE_H: u32 = 700;
 
-/// Decodes card `slot`. With `opt` (the fonts) the face is printed like an indexed deck.
-fn decode_face(slot: usize, bytes: &[u8], opt: Option<(&usvg::Options, Ink)>) -> Option<image::RgbaImage> {
+/// Decodes the scan of card `slot` at `height` pixels. With `opt` (the fonts) the face is
+/// printed like an indexed deck.
+fn decode_face(slot: usize, bytes: &[u8], height: u32, opt: Option<(&usvg::Options, Ink)>) -> Option<image::RgbaImage> {
     let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).ok()?;
     // The scans are 640×1000; a hand card is about 230 design units tall, ~550 px on a 4K
     // screen. 448×700 keeps them sharp there and saves ~70 MB of texture memory (and makes
     // the indexed print twice as fast).
-    let img = if img.height() > FACE_H { img.resize_exact(FACE_H * img.width() / img.height(), FACE_H, image::imageops::FilterType::CatmullRom) } else { img };
+    let img = if img.height() > height { img.resize_exact(height * img.width() / img.height(), height, image::imageops::FilterType::CatmullRom) } else { img };
     let img = img.to_rgba8();
     match (opt, escova_core::card::Card::from_id(slot as u8)) {
         (Some((opt, ink)), Some(card)) => Some(print_indexed(&img, card.value(), opt, ink)),
@@ -612,6 +715,30 @@ mod tests {
         }
         if let (Some(sheet), Ok(path)) = (sheet, std::env::var("ESCOVA_CARD_SHEET")) {
             sheet.save(path.replace(".png", &format!("_{}.png", look.weight))).unwrap();
+        }
+    }
+}
+
+#[cfg(test)]
+mod deck_dump {
+    use super::*;
+
+    /// `ESCOVA_DECK_DUMP=dir cargo test -p escova15 deck_dump -- --ignored` writes a sheet of
+    /// each deck's faces, to look at them.
+    #[test]
+    #[ignore]
+    fn deck_dump() {
+        let Ok(dir) = std::env::var("ESCOVA_DECK_DUMP") else { return };
+        let opt = svg_options();
+        for deck in 0..crate::data::DECKS.len() as u16 {
+            let slots = [0usize, 6, 7, 8, 9, 14, 17, 22, 28, 30, 36, 39];
+            let (w, h) = (224u32, 350u32);
+            let mut sheet = image::RgbaImage::from_pixel(w * 6 + 70, h * 2 + 30, image::Rgba([40, 90, 70, 255]));
+            for (k, &s) in slots.iter().enumerate() {
+                let img = make_face(deck, s, &opt, Print::Plain, h).expect("face");
+                image::imageops::overlay(&mut sheet, &img, (10 + (k as u32 % 6) * (w + 10)) as i64, (10 + (k as u32 / 6) * (h + 10)) as i64);
+            }
+            sheet.save(format!("{dir}/deck_{deck}.png")).unwrap();
         }
     }
 }

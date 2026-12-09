@@ -56,7 +56,7 @@ impl CollectionPage {
         widgets::bar_brass(&mut c.g, Rect::new(ix, r.y + 50.0, iw - 70.0, 8.0), owned as f32 / all.len() as f32);
         c.g.text(&format!("{owned}/{}", all.len()), ix + iw, r.y + 54.0, TextOpts::body(16.0, TEXT_DIM).style(Style::Black).right());
         for (i, k) in Kind::ALL.iter().enumerate() {
-            let row = Rect::new(r.x + 12.0, r.y + 80.0 + i as f32 * 62.0, r.w - 24.0, 56.0);
+            let row = Rect::new(r.x + 12.0, r.y + 78.0 + i as f32 * 53.0, r.w - 24.0, 48.0);
             let sel = self.kind == i;
             let resp = c.ui.interact(hid(&("kind", i)), row, true);
             let hl = c.ui.smooth(hid(&("kind-hl", i)), if sel { 1.0 } else { 0.0 }, 14.0);
@@ -82,7 +82,7 @@ impl CollectionPage {
             }
         }
         // today's featured piece
-        let fy = r.y + 80.0 + 5.0 * 62.0 + 20.0;
+        let fy = r.y + 78.0 + Kind::ALL.len() as f32 * 53.0 + 10.0;
         let fr = Rect::new(r.x + 16.0, fy, r.w - 32.0, r.y + r.h - 16.0 - fy);
         if fr.h < 200.0 {
             return;

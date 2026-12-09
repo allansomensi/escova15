@@ -64,10 +64,12 @@ pub enum Kind {
     Avatar,
     Frame,
     Fx,
+    /// The card faces.
+    Deck,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [Kind::Back, Kind::Table, Kind::Avatar, Kind::Frame, Kind::Fx];
+    pub const ALL: [Kind; 6] = [Kind::Deck, Kind::Back, Kind::Table, Kind::Avatar, Kind::Frame, Kind::Fx];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -76,6 +78,7 @@ impl Kind {
             Kind::Avatar => tr("kind_avatar"),
             Kind::Frame => tr("kind_frame"),
             Kind::Fx => tr("kind_fx"),
+            Kind::Deck => tr("kind_deck"),
         }
     }
 
@@ -86,6 +89,7 @@ impl Kind {
             Kind::Avatar => AVATAR_COUNT,
             Kind::Frame => escova_art::FRAME_COUNT,
             Kind::Fx => FXS.len() as u16,
+            Kind::Deck => DECKS.len() as u16,
         }
     }
 
@@ -96,6 +100,7 @@ impl Kind {
             Kind::Avatar => Icon::User,
             Kind::Frame => Icon::Ring,
             Kind::Fx => Icon::Sparkle,
+            Kind::Deck => Icon::Cards,
         }
     }
 }
@@ -148,6 +153,7 @@ impl Item {
             Kind::Avatar => AVATARS.get(self.id as usize).map(|a| a.1).unwrap_or(Rarity::Common),
             Kind::Frame => FRAMES.get(self.id as usize).map(|f| f.1).unwrap_or(Rarity::Common),
             Kind::Fx => FXS.get(self.id as usize).map(|f| f.1).unwrap_or(Rarity::Common),
+            Kind::Deck => DECKS.get(self.id as usize).map(|d| d.1).unwrap_or(Rarity::Common),
         }
     }
 
@@ -158,6 +164,7 @@ impl Item {
             Kind::Avatar => tr(AVATARS.get(self.id as usize).map(|a| a.0).unwrap_or("avatar_0")).to_string(),
             Kind::Frame => tr(FRAMES.get(self.id as usize).map(|f| f.0).unwrap_or("frame_0")).to_string(),
             Kind::Fx => tr(FXS.get(self.id as usize).map(|f| f.0).unwrap_or("fx_0")).to_string(),
+            Kind::Deck => tr(DECKS.get(self.id as usize).map(|d| d.0).unwrap_or("deck_0")).to_string(),
         }
     }
 
@@ -177,7 +184,7 @@ impl Item {
             },
             Kind::Avatar => AVATARS.get(self.id as usize).map(|a| a.2).unwrap_or(Source::Start),
             Kind::Frame => FRAMES.get(self.id as usize).map(|f| f.2).unwrap_or(Source::Start),
-            Kind::Fx => {
+            Kind::Fx | Kind::Deck => {
                 if self.id == 0 {
                     Source::Start
                 } else {
@@ -196,6 +203,19 @@ impl Item {
         Kind::ALL.iter().flat_map(|&k| (0..k.count()).map(move |i| Item::new(k, i))).collect()
     }
 }
+
+// ───────────────────────── decks ─────────────────────────
+
+/// The decks (card faces), by the ids `assets::CardTextures` makes them from: the
+/// Neapolitan scans, the same scans aged, the pife deck, a modern deck of numerals, and the
+/// pife deck in gold on black.
+pub const DECKS: &[(&str, Rarity)] = &[
+    ("deck_0", Rarity::Common),
+    ("deck_1", Rarity::Common),
+    ("deck_2", Rarity::Rare),
+    ("deck_3", Rarity::Rare),
+    ("deck_4", Rarity::Legendary),
+];
 
 // ───────────────────────── card backs ─────────────────────────
 

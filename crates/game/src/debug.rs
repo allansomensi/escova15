@@ -201,7 +201,14 @@ impl Debug {
                 "resume" => Go::Resume,
                 "tutorial" => Go::Tutorial,
                 "journey" => Go::Journey(it.next().and_then(|n| n.parse().ok()).unwrap_or(0)),
-                "practice" => Go::Practice(Level::Medium, MatchConfig::default()),
+                "practice" => {
+                    // ESCOVA_DECK=n plays with that deck
+                    if let Some(d) = var("ESCOVA_DECK").and_then(|v| v.parse::<u16>().ok()) {
+                        c.save.profile.deck = d.min(crate::data::DECKS.len() as u16 - 1);
+                        c.cards.set_deck(c.save.profile.deck);
+                    }
+                    Go::Practice(Level::Medium, MatchConfig::default())
+                }
                 "team" => Go::Practice(Level::Medium, MatchConfig { players: 4, hand_size: it.next().and_then(|n| n.parse().ok()).unwrap_or(3), ..MatchConfig::default() }),
                 "trio" => Go::Practice(Level::Medium, MatchConfig { players: 3, ..MatchConfig::default() }),
                 "online" => fake_online(c),

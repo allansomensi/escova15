@@ -122,6 +122,19 @@ pub fn draw_item(c: &mut Ctx, it: Item, cx: f32, cy: f32, size: f32) {
                 c.g.card_quad(&t, cx, cy, w, h, 0.0, 1.0, WHITE);
             }
         }
+        Kind::Deck => {
+            // three faces fanned: the seven of coins in front
+            let h = size * 0.74;
+            let w = h * 0.64;
+            for (k, slot) in [(-1.0f32, 19u8), (1.0, 20), (0.0, 6)] {
+                let (x, y, rot) = (cx + k * w * 0.52, cy + k.abs() * h * 0.07, k * 0.2);
+                c.g.soft_rect_rot(x + 2.0, y + 5.0, w, h, w * 0.08, rot, 9.0, hexa(0x000000, 0.4));
+                match c.cards.preview(it.id, slot) {
+                    Some(t) => c.g.card_quad(&t, x, y, w, h, rot, 1.0, WHITE),
+                    None => c.g.rrect_rot(x, y, w, h, w * 0.08, rot, hex(0xe9e2d0)),
+                }
+            }
+        }
         Kind::Table => {
             let t = &data::TABLES[(it.id as usize).min(data::TABLES.len() - 1)];
             let w = size * 0.96;

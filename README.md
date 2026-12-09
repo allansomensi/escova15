@@ -116,7 +116,9 @@ There is one currency, coins. Nothing is random and nothing is sold for money.
 
 - Coins come from matches, three daily challenges, Journey star milestones, achievements and
   the leagues.
-- The collection has card backs, tables, avatars, avatar frames and escova effects, sold at
+- The collection has decks (the Neapolitan deck, the same deck aged, the French-suited
+  pife deck, a modern deck of numerals and a black and gold one; every card can be seen
+  before buying), card backs, tables, avatars, avatar frames and escova effects, sold at
   fixed prices. One piece is featured each day at 25% off. Some can't be bought: they are
   earned by level, by Journey venue or by league.
 - Levels up to 60, sixteen achievements with three tiers each, and a profile with statistics.
@@ -201,7 +203,7 @@ top of [`crates/game/src/debug.rs`](crates/game/src/debug.rs).
 | Crate | What it is |
 |---|---|
 | [`crates/core`](crates/core) (`escova-core`) | Cards, rules, scoring, the authoritative match engine, the four-level AI, the online protocol and the rating system. |
-| [`crates/art`](crates/art) (`escova-art`) | All the art, as SVG generated in Rust: icons, logo, app icon, league medallions, venue emblems, the Journey's illustrated map, avatars, frames, card backs, flags. |
+| [`crates/art`](crates/art) (`escova-art`) | All the art, as SVG generated in Rust: icons, logo, app icon, league medallions, venue emblems, the Journey's illustrated map, avatars, frames, card backs, the drawn decks, flags. |
 | [`crates/sound`](crates/sound) (`escova-sound`) | Synthesized sound effects and music. |
 | [`crates/game`](crates/game) (`escova15`) | The game client (macroquad): rendering and UI kits, scenes, saves, online client. |
 | [`crates/server`](crates/server) (`escova-server`) | The online server (axum + WebSocket): accounts, matchmaking, rooms, ranking, Postgres or file persistence. |

@@ -590,6 +590,7 @@ pub fn equipped(c: &Ctx, it: Item) -> bool {
         Kind::Avatar => p.avatar == it.id,
         Kind::Frame => p.frame == it.id,
         Kind::Fx => p.fx == it.id,
+        Kind::Deck => p.deck == it.id,
     }
 }
 
@@ -603,10 +604,56 @@ pub fn equip(c: &mut Ctx, it: Item) {
         Kind::Avatar => p.avatar = it.id,
         Kind::Frame => p.frame = it.id,
         Kind::Fx => p.fx = it.id,
+        Kind::Deck => p.deck = it.id,
+    }
+    if it.kind == Kind::Deck {
+        c.cards.set_deck(it.id);
     }
     c.sfx(Sfx::UiToggle);
     c.online.push_profile(&c.save);
     c.mark();
+}
+
+/// Decks with French suits, where the court cards need a word on what they are worth.
+fn french_deck(id: u16) -> bool {
+    matches!(id, 2 | 4)
+}
+
+/// Every card of a deck, a suit per row; the card under the pointer is shown large.
+fn deck_sheet(c: &mut Ctx, deck: u16, r: Rect) {
+    let (cols, rows) = (10.0, 4.0);
+    let pad = 12.0;
+    let ch = ((r.h - pad * 2.0) / rows - 6.0).min(((r.w - pad * 2.0) / cols - 6.0) / 0.64);
+    let cw = ch * 0.64;
+    let (gx, gy) = ((r.w - pad * 2.0 - cols * cw) / (cols - 1.0), (r.h - pad * 2.0 - rows * ch) / (rows - 1.0));
+    let gx = gx.min(14.0);
+    let x0 = r.x + (r.w - (cols * cw + (cols - 1.0) * gx)) * 0.5;
+    let mut big = None;
+    for slot in 0..40u8 {
+        let (col, row) = ((slot % 10) as f32, (slot / 10) as f32);
+        let (x, y) = (x0 + col * (cw + gx) + cw * 0.5, r.y + pad + row * (ch + gy) + ch * 0.5);
+        let over = c.ui.over(Rect::new(x - cw * 0.5 - gx * 0.5, y - ch * 0.5 - gy * 0.5, cw + gx, ch + gy));
+        c.g.soft_rect(x - cw * 0.5 + 1.0, y - ch * 0.5 + 3.0, cw, ch, cw * 0.08, 5.0, hexa(0x000000, 0.4));
+        match c.cards.preview(deck, slot) {
+            Some(t) => c.g.card_quad(&t, x, y, cw, ch, 0.0, 1.0, WHITE),
+            None => c.g.rrect(x - cw * 0.5, y - ch * 0.5, cw, ch, cw * 0.08, hex(0xe9e2d0)),
+        }
+        if over {
+            big = Some((slot, x, y));
+        }
+    }
+    if let Some((slot, x, y)) = big
+        && let Some(t) = c.cards.preview(deck, slot)
+    {
+        let h = (r.h - 16.0).min(300.0);
+        let w = h * 0.64;
+        // beside the small card, on the side with more room, kept inside the sheet
+        let bx = if x < r.x + r.w * 0.5 { x + cw * 0.5 + 10.0 + w * 0.5 } else { x - cw * 0.5 - 10.0 - w * 0.5 };
+        let by = y.clamp(r.y + 8.0 + h * 0.5, r.y + r.h - 8.0 - h * 0.5);
+        c.g.soft_rect(bx - w * 0.5 + 3.0, by - h * 0.5 + 8.0, w, h, w * 0.08, 16.0, hexa(0x000000, 0.6));
+        c.g.card_quad(&t, bx, by, w, h, 0.0, 1.0, WHITE);
+        c.g.stroke(bx - w * 0.5, by - h * 0.5, w, h, w * 0.07, 1.5, alpha(BRASS_HI, 0.8));
+    }
 }
 
 impl ItemView {
@@ -626,15 +673,20 @@ impl ItemView {
         let owned = c.save.owns(it);
         let cx = r.x + r.w * 0.5;
         // preview on the felt of a small table
-        let pr = Rect::new(cx - 180.0, r.y + 4.0, 360.0, 300.0);
+        let deck = it.kind == Kind::Deck;
+        let pr = if deck { Rect::new(r.x, r.y + 4.0, r.w, 316.0) } else { Rect::new(cx - 180.0, r.y + 4.0, 360.0, 300.0) };
         widgets::well(&mut c.g, pr, 12.0);
         c.g.glow(cx, pr.y + pr.h * 0.5, 200.0, alpha(rar.color(), 0.12));
-        if !owned {
-            c.g.push_alpha(0.6);
-        }
-        draw_item(c, it, cx, pr.y + pr.h * 0.5, 250.0);
-        if !owned {
-            c.g.pop();
+        if deck {
+            deck_sheet(c, it.id, pr);
+        } else {
+            if !owned {
+                c.g.push_alpha(0.6);
+            }
+            draw_item(c, it, cx, pr.y + pr.h * 0.5, 250.0);
+            if !owned {
+                c.g.pop();
+            }
         }
         // rarity and kind
         let y = pr.y + pr.h + 34.0;
@@ -651,6 +703,7 @@ impl ItemView {
             let note = match it.kind {
                 Kind::Table if !on => tr("table_hint").to_string(),
                 Kind::Table => tr("table_unequip_hint").to_string(),
+                Kind::Deck if french_deck(it.id) => tr("deck_french_note").to_string(),
                 _ => it.source().describe(),
             };
             let lines = c.g.wrap(&note, 18.0, Style::Italic, r.w - 120.0);
@@ -666,7 +719,9 @@ impl ItemView {
                 let tw = c.g.measure(&s, 18.0, Style::Italic);
                 c.g.rrect(cx + tw * 0.5 - sw, y + 44.0, sw, 1.2, 0.6, BRASS);
             } else {
-                c.g.text(tr("unlock_shop"), cx, y + 44.0, TextOpts::body(18.0, TEXT_DIM).style(Style::Italic).center());
+                let note = if deck && french_deck(it.id) { tr("deck_french_note") } else { tr("unlock_shop") };
+                let fs = c.g.fit(note, 18.0, Style::Italic, r.w - 40.0);
+                c.g.text(note, cx, y + 44.0, TextOpts::body(fs, TEXT_DIM).style(Style::Italic).center());
             }
             let afford = c.save.coins >= price;
             let btn = Btn::new(tr("buy")).brass().cost(price).enabled(afford).size(18.0);
