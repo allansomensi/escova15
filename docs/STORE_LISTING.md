@@ -1,10 +1,10 @@
 # Microsoft Store listing
 
 Text and images for Partner Center > the product > **Store listings**, one listing per
-language the package declares (`pt-BR`, `en-US`, `es-ES`). Paste each block into the field of
-the same name. Limits are Partner Center's: description up to 10,000 characters, short
-description 270 or fewer recommended, up to 20 features of 200 characters, up to 7 keywords of
-40 characters and 21 words in all.
+language the package declares (`pt-BR`, `en-US`, `es-ES`, `it-IT`, `fr-FR`). Paste each block
+into the field of the same name. Limits are Partner Center's: description up to 10,000
+characters, short description 270 or fewer recommended, up to 20 features of 200 characters, up
+to 7 keywords of 40 characters and 21 words in all.
 
 Images are in `docs/store/` (see [Images](#images) at the end): the screenshots of each language
 and the Store logos, which are the same in every language.
@@ -251,6 +251,164 @@ juego de cartas online
 
 ---
 
+## Italiano (Italia)
+
+### Nome del prodotto
+
+Escova 15
+
+### Descrizione
+
+```text
+Escova 15 è il classico gioco di carte del quindici, in una sala da gioco d'altri tempi: panno verde, noce scuro, ottone antico e carta avorio.
+
+Gioca una carta dalla mano e prendi le carte in tavola che con essa fanno esattamente 15. Porta via tutte le carte dal tavolo in un colpo solo e fai SCOPA! Questo cugino della scopa partì con gli emigranti italiani verso il sud del Brasile e il Río de la Plata, dove prese il nome di escova: si gioca con le carte napoletane da 40 ed è ancora oggi un classico delle riunioni di famiglia.
+
+VIAGGIO
+Risali una mappa illustrata lungo la storia del gioco, in dieci tappe: da un caffè all'angolo nella Napoli del 1880, passando per il porto di Genova, i vigneti del sud del Brasile, il carnevale di Rio e la Buenos Aires degli anni Venti, fino alla Riviera, un rifugio di montagna sotto la neve, un treno notturno, l'opera a Milano e, in vetta, la Reggia di Caserta. Quaranta avversari, tre stelle da conquistare contro ciascuno e una pagina della storia del gioco in ogni tappa.
+
+PARTITA RAPIDA
+Sfida il computer su quattro livelli (Facile, Medio, Difficile e Maestro), 1 contro 1 o 2 contro 2, a 11, 16, 21 o 31 punti.
+
+ONLINE
+• Classificata 1 contro 1, con sette leghe che prendono il nome dal mazzo: da Bastoni al Settebello.
+• 2 contro 2 con compagni casuali.
+• Stanze private con codice per giocare con gli amici; il computer occupa i posti liberi.
+• Solo frasi rapide, niente chat libera.
+
+COLLEZIONE E PROGRESSI
+Un'unica moneta, che guadagni giocando: partite, sfide del giorno, stelle del Viaggio, obiettivi e leghe. Spendila in dorsi, tavoli, avatar, cornici ed effetti scopa. Niente è lasciato al caso e niente si compra con soldi veri.
+
+FACILE DA IMPARARE, TUTTO DA SCOPRIRE
+Una mano guidata ti insegna tutto la prima volta, e le regole complete sono sempre a portata di mano: scope, più carte, più denari, settebello, più sette e primiera.
+
+Gratis, senza pubblicità e senza acquisti. Gioca offline quando vuoi; internet serve solo per giocare online. In italiano, inglese, portoghese, spagnolo e francese.
+```
+
+### Funzionalità del prodotto
+
+```text
+Un Viaggio in dieci tappe nella storia del gioco, da Napoli alla Reggia di Caserta
+40 avversari, ognuno con tre stelle da conquistare
+Partite rapide contro il computer su quattro livelli, da Facile a Maestro
+1 contro 1 o 2 contro 2, a 11, 16, 21 o 31 punti
+Online in classificata con sette leghe, da Bastoni al Settebello
+2 contro 2 online con compagni casuali
+Stanze private con codice per giocare con gli amici
+Colleziona dorsi, tavoli, avatar, cornici ed effetti scopa
+Sfide del giorno, obiettivi e livelli
+Tutorial guidato e regole complete sempre a portata di mano
+Le carte napoletane da 40
+Si gioca offline; internet solo per giocare online
+Gratis, senza pubblicità e senza acquisti
+In italiano, inglese, portoghese, spagnolo e francese
+```
+
+### Descrizione breve
+
+```text
+Il classico gioco di carte del quindici. Prendi le carte in tavola, fai scopa e risali un Viaggio illustrato da Napoli alla Reggia di Caserta. Sfida il computer, gioca online in classificata o con gli amici. Gratis, senza pubblicità e senza acquisti.
+```
+
+### Parole chiave
+
+```text
+scopa
+escova
+gioco di carte
+carte napoletane
+carte italiane
+settebello
+gioco di carte online
+```
+
+### Informazioni su copyright e marchi
+
+```text
+© 2026 Escova 15
+```
+
+---
+
+## Français (France)
+
+### Nom du produit
+
+Escova 15
+
+### Description
+
+```text
+Escova 15 est le grand classique des jeux de cartes du quinze, dans un salon de jeu à l'ancienne : tapis vert, noyer sombre, laiton patiné et papier ivoire.
+
+Jouez une carte de votre main et ramassez les cartes de la table qui font exactement 15 avec elle. Raflez toute la table d'un seul coup et faites une SCOPA ! Cousin de la scopa italienne, le jeu a suivi les immigrants italiens jusqu'au sud du Brésil et au Río de la Plata, où il a pris le nom d'escova. Il se joue avec le jeu napolitain de 40 cartes et reste un incontournable des réunions de famille.
+
+VOYAGE
+Progressez sur une carte illustrée qui retrace l'histoire du jeu, en dix étapes : d'un café du coin dans la Naples des années 1880, en passant par le port de Gênes, les vignobles du sud du Brésil, le carnaval de Rio et le Buenos Aires des années 20, jusqu'à la Riviera, un chalet sous la neige, un train de nuit, l'opéra de Milan et, au sommet, le palais royal de Caserte. Quarante adversaires, trois étoiles à décrocher face à chacun et une page de l'histoire du jeu à chaque étape.
+
+PARTIE RAPIDE
+Affrontez l'ordinateur sur quatre niveaux (Facile, Moyen, Difficile et Maître), en 1 contre 1 ou en 2 contre 2, en 11, 16, 21 ou 31 points.
+
+EN LIGNE
+• Parties classées en 1 contre 1, avec sept ligues aux noms des cartes : des Bâtons au Settebello.
+• 2 contre 2 avec des partenaires aléatoires.
+• Salons privés avec code pour jouer entre amis ; l'ordinateur occupe les places libres.
+• Phrases rapides uniquement, pas de chat libre.
+
+COLLECTION ET PROGRESSION
+Une seule monnaie, gagnée en jouant : parties, défis du jour, étoiles du Voyage, succès et ligues. Dépensez-la en dos de cartes, tables, avatars, cadres et effets de scopa. Rien n'est laissé au hasard et rien ne s'achète avec de l'argent réel.
+
+FACILE À APPRENDRE, RICHE À MAÎTRISER
+Une main guidée vous apprend tout la première fois, et les règles complètes sont toujours à portée de main : scopas, le plus de cartes, le plus de deniers, le settebello, le plus de sept et la primiera.
+
+Gratuit, sans publicité et sans achats. Jouez hors ligne quand vous voulez ; Internet ne sert qu'au jeu en ligne. En français, anglais, portugais, espagnol et italien.
+```
+
+### Fonctionnalités du produit
+
+```text
+Un Voyage en dix étapes dans l'histoire du jeu, de Naples au palais royal de Caserte
+40 adversaires, avec trois étoiles à décrocher face à chacun
+Parties rapides contre l'ordinateur sur quatre niveaux, de Facile à Maître
+1 contre 1 ou 2 contre 2, en 11, 16, 21 ou 31 points
+Parties classées en ligne avec sept ligues, des Bâtons au Settebello
+2 contre 2 en ligne avec des partenaires aléatoires
+Salons privés avec code pour jouer entre amis
+Collectionnez dos de cartes, tables, avatars, cadres et effets de scopa
+Défis du jour, succès et niveaux
+Tutoriel guidé et règles complètes toujours à portée de main
+Le jeu napolitain de 40 cartes
+Se joue hors ligne ; Internet uniquement pour le jeu en ligne
+Gratuit, sans publicité et sans achats
+En français, anglais, portugais, espagnol et italien
+```
+
+### Description courte
+
+```text
+Le classique des jeux de cartes du quinze. Ramassez les cartes de la table, faites des scopas et gravissez un Voyage illustré de Naples au palais royal de Caserte. Affrontez l'ordinateur, jouez en ligne en classé ou entre amis. Gratuit, sans publicité, sans achats.
+```
+
+### Mots clés
+
+```text
+scopa
+escova
+jeu de cartes
+cartes italiennes
+cartes napolitaines
+settebello
+jeu de cartes en ligne
+```
+
+### Informations sur les droits d'auteur et les marques
+
+```text
+© 2026 Escova 15
+```
+
+---
+
 ## Images
 
 Everything below is PNG and under 50 MB, as Partner Center asks.
@@ -267,15 +425,15 @@ Everything below is PNG and under 50 MB, as Partner Center asks.
 
 The screenshots, in this order (the first one is the one the Store shows first):
 
-| # | pt-BR | en-US | es-ES | What it shows |
-| --- | --- | --- | --- | --- |
-| 1 | `01-partida.png` | `01-match.png` | `01-partida.png` | A match, the player's escova |
-| 2 | `02-jornada.png` | `02-journey.png` | `02-jornada.png` | The Journey's map |
-| 3 | `03-dupla.png` | `03-teams.png` | `03-parejas.png` | A 2 vs 2 match |
-| 4 | `04-resumo.png` | `04-summary.png` | `04-resumen.png` | The round summary |
-| 5 | `05-inicio.png` | `05-home.png` | `05-inicio.png` | The home screen |
-| 6 | `06-colecao.png` | `06-collection.png` | `06-coleccion.png` | The collection |
-| 7 | `07-ligas.png` | `07-leagues.png` | `07-ligas.png` | The seven leagues |
+| # | pt-BR | en-US | es-ES | it-IT | fr-FR | What it shows |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `01-partida.png` | `01-match.png` | `01-partida.png` | `01-partita.png` | `01-partie.png` | A match, the player's escova |
+| 2 | `02-jornada.png` | `02-journey.png` | `02-jornada.png` | `02-viaggio.png` | `02-voyage.png` | The Journey's map |
+| 3 | `03-dupla.png` | `03-teams.png` | `03-parejas.png` | `03-coppie.png` | `03-equipes.png` | A 2 vs 2 match |
+| 4 | `04-resumo.png` | `04-summary.png` | `04-resumen.png` | `04-riepilogo.png` | `04-resume.png` | The round summary |
+| 5 | `05-inicio.png` | `05-home.png` | `05-inicio.png` | `05-inizio.png` | `05-accueil.png` | The home screen |
+| 6 | `06-colecao.png` | `06-collection.png` | `06-coleccion.png` | `06-collezione.png` | `06-collection.png` | The collection |
+| 7 | `07-ligas.png` | `07-leagues.png` | `07-ligas.png` | `07-leghe.png` | `07-ligues.png` | The seven leagues |
 
 Each screenshot can take a caption of up to 200 characters in Partner Center; they are optional.
 

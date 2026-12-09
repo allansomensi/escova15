@@ -156,12 +156,12 @@ submitting, then upload the unsigned build.
   stores a player nickname, an optional country, cosmetics and match statistics, plus a
   random account token kept on the device. No ads, no analytics, no real-money purchases,
   no e-mail or real name. The game server already publishes the policy (English,
-  Portuguese, Spanish) at `https://<server>/privacy` (production:
-  `https://escova15.onrender.com/privacy`); set `CONTACT_EMAIL` on the server first (see
+  Portuguese, Spanish; not yet in Italian or French) at `https://<server>/privacy`
+  (production: `https://escova15.onrender.com/privacy`); set `CONTACT_EMAIL` on the server first (see
   [SERVER.md](SERVER.md)). In the data-collection question, declare that the product
   transmits this information.
-* **Store listing**: one per language the manifest declares (`en-US`, `pt-BR`, `es-ES`):
-  description, short description, features, keywords.
+* **Store listing**: one per language the manifest declares (`en-US`, `pt-BR`, `es-ES`,
+  `it-IT`, `fr-FR`): description, short description, features, keywords.
   * Screenshots: 1-10, PNG, 16:9 landscape, **1920×1080 recommended** (minimum
     1366×768; 3840×2160 at most).
   * Store logos (recommended for games, used in Store tiles and search): 1:1 box art
