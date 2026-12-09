@@ -135,7 +135,14 @@ async fn main() {
                 c.ui.pop_layer();
             }
         }
+        let open_before = c.overlays.len();
         scene.update(&mut c);
+        // the key that opened a dialog is not also its first input (Esc on the menu asks to
+        // quit: the same Esc must not answer "cancel" before the dialog is even seen)
+        if c.overlays.len() > open_before {
+            c.ui.inp.keys.clear();
+            c.ui.inp.right_pressed = false;
+        }
 
         // overlays: each one is a modal layer above the previous
         let list = std::mem::take(&mut c.overlays);
@@ -181,6 +188,7 @@ async fn main() {
         c.flush_ui_sounds();
         c.ui.end();
         c.g.end_frame();
+        dbg.capture();
         c.flush_save(dt);
 
         if is_key_pressed(KeyCode::F11) {

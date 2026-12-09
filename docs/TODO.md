@@ -16,4 +16,4 @@ Planned work, in no particular order.
 - **iOS version**.
 
 ## Look and feel
-- **No more screen flicker, for good**: some screens still blink. Run an intensive hunt across every screen, overlay, transition, window resize, DPI change and art/text cache rebuild until no frame ever flashes; find the root causes and add a check that catches it again (for example, comparing consecutive frames in automated screenshots).
+- **Flicker on window resize and DPI change**: `tools/flicker.py` checks recorded runs for flashes (every screen, dialog and transition passes), but a run cannot resize the window or move it between monitors, so those two were only checked by hand.

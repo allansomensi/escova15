@@ -287,19 +287,27 @@ impl Debug {
             for (_, t) in self.typed.iter().filter(|(f, _)| *f == self.count) {
                 c.ui.inject_text.extend(t.chars());
             }
-            if let (Some(n), Some(p)) = (self.every, &self.shot)
-                && self.count.is_multiple_of(n)
-                && self.count < self.frames
-            {
-                let stem = p.strip_suffix(".png").unwrap_or(p);
-                macroquad::prelude::get_screen_data().export_png(&format!("{stem}_{:05}.png", self.count));
+        }
+    }
+
+    /// Takes the screenshots due this frame. Called once everything is drawn, the scene
+    /// transition included, so a shot is the frame as the player sees it.
+    pub fn capture(&mut self) {
+        if !self.counting {
+            return;
+        }
+        if let (Some(n), Some(p)) = (self.every, &self.shot)
+            && self.count.is_multiple_of(n)
+            && self.count < self.frames
+        {
+            let stem = p.strip_suffix(".png").unwrap_or(p);
+            macroquad::prelude::get_screen_data().export_png(&format!("{stem}_{:05}.png", self.count));
+        }
+        if self.count == self.frames {
+            if let Some(p) = &self.shot {
+                macroquad::prelude::get_screen_data().export_png(p);
             }
-            if self.count == self.frames {
-                if let Some(p) = &self.shot {
-                    macroquad::prelude::get_screen_data().export_png(p);
-                }
-                self.done = true;
-            }
+            self.done = true;
         }
     }
 

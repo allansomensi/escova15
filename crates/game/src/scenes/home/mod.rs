@@ -150,6 +150,12 @@ impl Home {
             Page::Collection => self.coll.update(c, alpha_k),
             Page::Ranking => self.rank.update(c, alpha_k),
         };
+        // the pages do not share a background (felt, map, shelves): a veil of the table's
+        // dark wood closes over one and opens on the other, so the swap is never a cut
+        if busy && alpha_k < 1.0 {
+            let (w, h) = (c.g.w, c.g.h);
+            c.g.rrect(-20.0, -20.0, w + 40.0, h + 40.0, 0.0, Color::new(0.055, 0.043, 0.035, 1.0 - alpha_k));
+        }
         if let Some(p) = nav {
             self.open(p);
         }
