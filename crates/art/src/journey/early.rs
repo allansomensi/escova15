@@ -4283,18 +4283,16 @@ fn flower_bed(sc: &mut Scene, c: P, rx: f32, ry: f32) {
 
 // ───────────────────────── region 2: Serra Gaúcha ─────────────────────────
 
-/// Vineyard Terrace, Serra Gaúcha, 1898, golden afternoon: a red-earth track between grass
-/// verges and basalt edging climbs through terraced vineyards and araucaria groves to the
-/// settlers' stone-and-timber farmhouse, its pergola of vines and the long table set beneath.
 fn vineyard() -> String {
     let light = Light { shadow: (0.55, -0.1), shade: "#4a3048", shade_a: 0.24, sun: "#ffcf78", front: 0.18, side: -1.0, lamps: 0.0 };
     let mut sc = Scene::new(2, light, "#a29a56");
+    sc.lanes = false;
     let yard = vine_yard(&mut sc);
     vine_ground(&mut sc);
     earth_track(&mut sc, &yard);
     farmhouse(&mut sc);
     pergola(&mut sc, 730.0, 770.0, 290.0, 150.0);
-    chapel(&mut sc, 1640.0, 420.0);
+    chapel(&mut sc, 1650.0, 408.0);
     vine_farms(&mut sc);
     vine_trees(&mut sc);
     vine_light(&mut sc);
@@ -4308,65 +4306,256 @@ fn vine_yard(sc: &mut Scene) -> Vec<P> {
     vec![(180.0, 612.0), (1010.0, 604.0), (1280.0, 560.0), (1330.0, 660.0), (1320.0, 780.0), (900.0, 800.0), (560.0, 770.0), (180.0, 740.0)]
 }
 
-/// One of the reusable contour lines of a hillside, traced with a stroke at height `dy`.
-fn trace(id: &str, dy: f32, color: &str, w: f32, extra: &str) -> String {
-    format!(r##"<use href="#{id}" y="{}" fill="none" stroke="{color}" stroke-width="{}"{extra}/>"##, n(dy), n(w))
+/// A hill of the Serra seen from above and aside: its contour lines are ellipses that climb
+/// the screen as they rise, so the far slope closes up and the near one opens out.
+#[derive(Clone, Copy)]
+struct Hill {
+    /// Centre of its foot, and the half width of the foot.
+    c: P,
+    r: f32,
+    /// How flat the contours lie, and how far the summit climbs the screen (per unit of `r`).
+    ay: f32,
+    e: f32,
 }
 
-/// The hills: distant blue ridges along the top, then four hillsides of terraces following
-/// their contours: vines on trellises, stubble, pasture and ploughed red earth, held up by low
-/// stone walls, with a hedgerow at the foot of each hillside.
-fn vine_ground(sc: &mut Scene) {
-    sc.ground += &el(&smooth_d(&[(-40.0, -60.0), (1960.0, -60.0), (1960.0, 150.0), (1700.0, 110.0), (1450.0, 170.0), (1200.0, 120.0), (950.0, 180.0), (700.0, 130.0), (420.0, 170.0), (150.0, 120.0), (-40.0, 160.0)], true), "#8f9c7c");
-    let groups = [(90.0, 470.0), (470.0, 880.0), (880.0, 1270.0), (1270.0, 1700.0)];
-    let grapes = r##" stroke-dasharray="0 21" stroke-linecap="round""##;
-    let leaves = r##" stroke-dasharray="13 5""##;
-    for (y0, y1) in groups {
-        let id = sc.id();
-        let (a1, p1, a2, p2) = (sc.rng.r(18.0, 34.0), sc.rng.r(0.0, TAU), sc.rng.r(6.0, 12.0), sc.rng.r(0.0, TAU));
-        let pts: Vec<P> = (0..=40).map(|i| -40.0 + i as f32 * 50.0).map(|x| (x, a1 * (x * 0.0042 + p1).sin() + a2 * (x * 0.011 + p2).sin())).collect();
-        let _ = write!(sc.defs, r#"<path id="{id}" d="{}"/>"#, smooth_d(&pts, false));
-        let mut y = y0;
-        while y < y1 {
-            let h = sc.rng.r(72.0, 104.0);
-            let kind = sc.rng.f();
-            let mut g = String::new();
-            if kind < 0.66 {
-                // vines: rows of leaves on trellis wires, bunches below, the light on top
-                g += &trace(&id, y + h / 2.0, "#bc9a5a", h + 2.0, "");
-                let mut ry = y + 16.0;
-                while ry < y + h - 12.0 {
-                    g += &trace(&id, ry + 1.5, "#3e5426", 8.0, leaves);
-                    g += &trace(&id, ry - 2.0, "#b4c464", 2.6, r#" stroke-opacity="0.8""#);
-                    if sc.rng.chance(0.6) {
-                        g += &trace(&id, ry + 3.0, "#5b2a5e", 4.6, grapes);
-                    }
-                    ry += 13.0;
-                }
-            } else if kind < 0.78 {
-                // stubble of the harvested wheat, gold in the low sun
-                g += &trace(&id, y + h / 2.0, "#d8b45c", h + 2.0, "");
-                for k in 0..((h - 10.0) / 9.0) as usize {
-                    g += &trace(&id, y + 8.0 + k as f32 * 9.0, "#b8903e", 1.3, "");
-                }
-            } else if kind < 0.9 {
-                g += &trace(&id, y + h / 2.0, "#8fa04e", h + 2.0, "");
-                g += &trace(&id, y + h * 0.35, "#a6b462", h * 0.3, r#" stroke-opacity="0.5""#);
-            } else {
-                g += &trace(&id, y + h / 2.0, "#a8643c", h + 2.0, "");
-                for k in 0..((h - 8.0) / 7.0) as usize {
-                    g += &trace(&id, y + 6.0 + k as f32 * 7.0, "#86492a", 1.6, "");
-                }
+impl Hill {
+    /// The point of the contour at radius `r` (0 at the summit) and angle `a` (0 to the
+    /// right, a quarter turn towards the viewer).
+    fn at(&self, r: f32, a: f32) -> P {
+        (self.c.0 + r * a.cos(), self.c.1 - self.e * (self.r - r) + r * self.ay * a.sin())
+    }
+
+    fn summit(&self) -> P {
+        (self.c.0, self.c.1 - self.e * self.r)
+    }
+
+    /// The contour at `r` from angle `a0` to `a1`, as path data: a move to its start (or a
+    /// line to it) and one arc.
+    fn arc(&self, r: f32, a0: f32, a1: f32, start: char) -> String {
+        let (p, q) = (self.at(r, a0), self.at(r, a1));
+        format!("{start}{} {}A{} {} 0 {} {} {} {}", n(p.0), n(p.1), n(r), n(r * self.ay), ((a1 - a0).abs() > TAU * 0.5) as u8, (a1 > a0) as u8, n(q.0), n(q.1))
+    }
+
+    /// The field between two contours and two angles.
+    fn sector(&self, r0: f32, r1: f32, a0: f32, a1: f32) -> String {
+        format!("{}{}Z", self.arc(r1, a0, a1, 'M'), self.arc(r0, a1, a0, 'L'))
+    }
+
+    /// Contours every `step` between `r0` and `r1`, from `a0` to `a1`, kept `m` units short
+    /// of both ends.
+    fn rows(&self, r0: f32, r1: f32, a0: f32, a1: f32, step: f32, m: f32) -> String {
+        let mut d = String::new();
+        let mut r = r0;
+        while r <= r1 {
+            let k = m / r.max(40.0);
+            if a1 - a0 > 2.4 * k {
+                d += &self.arc(r, a0 + k, a1 - k, 'M');
             }
-            // the low stone wall holding the terrace
-            g += &trace(&id, y + h - 3.0, "#857862", 6.0, "");
-            g += &trace(&id, y + h - 6.0, "#e4d6b4", 1.6, r#" stroke-opacity="0.8""#);
-            sc.ground += &g;
-            y += h;
+            r += step;
         }
-        // hedgerow at the foot of the hillside
-        sc.ground += &trace(&id, y1 + 4.0, "#3e5a2c", 18.0, r#" stroke-dasharray="26 6""#);
-        sc.ground += &trace(&id, y1 - 1.0, "#6e8c40", 7.0, r#" stroke-dasharray="20 12""#);
+        d
+    }
+}
+
+/// What grows in a field.
+#[derive(Clone, Copy, PartialEq)]
+enum Crop {
+    Vines,
+    Stubble,
+    Pasture,
+    Plough,
+    Maize,
+}
+
+/// A path drawn a little aside from where it was traced.
+fn moved(d: &str, (dx, dy): P, color: &str, w: f32, op: f32, extra: &str) -> String {
+    format!(r#"<path transform="translate({} {})" d="{d}" fill="none" stroke="{color}" stroke-width="{}" stroke-opacity="{}"{extra}/>"#, n(dx), n(dy), n(w), f(op))
+}
+
+/// One field on a hill: between the contours at `r0` and `r1` (fractions of the hill's
+/// radius) and the angles `a0` and `a1` (degrees), its crop in rows along the contours.
+fn field(sc: &mut Scene, h: &Hill, (r0, r1): (f32, f32), (a0, a1): (f32, f32), crop: Crop) {
+    let (r0, r1, a0, a1) = (r0 * h.r, r1 * h.r, a0.to_radians(), a1.to_radians());
+    let shape = h.sector(r0, r1, a0, a1);
+    let mut g = String::new();
+    match crop {
+        Crop::Vines => {
+            // the rows of the trellis: their shade on the earth, the leaves, the light on
+            // their tops, and the bunches hanging on the sunny side
+            g += &el(&shape, ["#b7a560", "#b09c5a", "#bcaa68"][sc.rng.i(3)]);
+            let rows = h.rows(r0 + 13.0, r1 - 8.0, a0, a1, 17.0, 9.0);
+            g += &moved(&rows, (2.5, 3.0), "#2e3a1c", 7.0, 0.32, "");
+            g += &line(&rows, ["#4c6a2c", "#476428", "#527030"][sc.rng.i(3)], 7.0);
+            g += &moved(&rows, (-1.2, -2.0), "#a3bc5c", 2.4, 0.85, "");
+            if sc.rng.chance(0.7) {
+                g += &moved(&rows, (0.0, 3.2), "#5b2a5e", 4.2, 0.95, r#" stroke-dasharray="0 23" stroke-linecap="round""#);
+            }
+        }
+        Crop::Stubble => {
+            g += &el(&shape, "#dcbc66");
+            g += &line_a(&h.rows(r0 + 6.0, r1 - 4.0, a0, a1, 9.0, 4.0), "#b08a38", 1.3, 0.75);
+            g += &line_a(&h.rows(r0 + 10.0, r1 - 4.0, a0, a1, 27.0, 4.0), "#f0d88c", 3.0, 0.5);
+        }
+        Crop::Pasture => {
+            g += &el(&shape, "#98aa54");
+            g += &line_a(&h.rows(r0 + 20.0, r1 - 10.0, a0, a1, 46.0, 14.0), "#aebb68", 14.0, 0.4);
+        }
+        Crop::Plough => {
+            g += &el(&shape, "#a8643c");
+            let rows = h.rows(r0 + 5.0, r1 - 3.0, a0, a1, 7.5, 3.0);
+            g += &line_a(&rows, "#7a4226", 2.2, 0.85);
+            g += &moved(&rows, (-0.8, -1.6), "#c98a5c", 1.0, 0.7, "");
+        }
+        Crop::Maize => {
+            g += &el(&shape, "#9aa048");
+            let rows = h.rows(r0 + 9.0, r1 - 6.0, a0, a1, 12.0, 6.0);
+            g += &line(&rows, "#5f7c2e", 5.0);
+            g += &moved(&rows, (-1.0, -2.2), "#d6cc62", 2.6, 0.9, r#" stroke-dasharray="0 9" stroke-linecap="round""#);
+        }
+    }
+    sc.ground += &g;
+}
+
+/// The body of a hill under its fields: the shade it casts on what lies behind it, its turf.
+fn hill_base(sc: &mut Scene, h: &Hill, turf: &str) {
+    let (rx, ry) = (h.r + 8.0, (h.r + 8.0) * h.ay);
+    sc.ground += &format!(r##"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="{}" stroke="{}" stroke-width="34" stroke-opacity=".13"/>"##, n(h.c.0), n(h.c.1), n(rx), n(ry), turf, sc.light.shade);
+    sc.ground += &ell((h.c.0, h.c.1), rx, ry, turf);
+}
+
+/// The low sun on a hill: its western slope warm, its eastern slope in shade, the turf of its
+/// crown catching the light.
+fn hill_light(sc: &mut Scene, h: &Hill) {
+    let g = match sc.syms.get("hill-light") {
+        Some(g) => g.clone(),
+        None => {
+            let shade = sc.light.shade;
+            let g = sc.linb((0.0, 0.2), (1.0, 0.5), &[(0.0, "#ffe2a0", 0.2), (0.42, "#ffe2a0", 0.0), (0.6, shade, 0.0), (1.0, shade, 0.26)]);
+            sc.syms.insert("hill-light".to_string(), g.clone());
+            g
+        }
+    };
+    sc.ground += &ell((h.c.0, h.c.1), h.r + 8.0, (h.r + 8.0) * h.ay, &g);
+}
+
+/// What parts two fields: a dry-stone wall (`wall`) or a hedge, along the line from the
+/// contour at `r0` to that at `r1` at angle `a` (degrees).
+fn field_edge(sc: &mut Scene, h: &Hill, (r0, r1): (f32, f32), a: f32, wall: bool) {
+    let (p, q) = (h.at(r0 * h.r, a.to_radians()), h.at(r1 * h.r, a.to_radians()));
+    let d = format!("M{} {}L{} {}", n(p.0), n(p.1), n(q.0), n(q.1));
+    if wall {
+        sc.ground += &moved(&d, (2.5, 2.5), sc.light.shade, 5.0, 0.25, "");
+        sc.ground += &line(&d, "#8a7c64", 5.0);
+        sc.ground += &dash(&d, "#d9ccae", 3.2, 9.0, 2.0);
+    } else {
+        sc.ground += &moved(&d, (4.0, 3.0), sc.light.shade, 12.0, 0.2, "");
+        sc.ground += &dash(&d, "#3a5628", 13.0, 22.0, 5.0);
+        sc.ground += &moved(&d, (-2.0, -3.0), "#7d9a48", 5.0, 0.9, r#" stroke-dasharray="15 12""#);
+    }
+}
+
+/// The hills of the valley, back to front.
+const VINE_HILLS: [Hill; 5] = [
+    Hill { c: (470.0, 460.0), r: 700.0, ay: 0.56, e: 0.15 },
+    Hill { c: (1670.0, 452.0), r: 470.0, ay: 0.6, e: 0.15 },
+    Hill { c: (1650.0, 1012.0), r: 440.0, ay: 0.6, e: 0.15 },
+    Hill { c: (300.0, 1214.0), r: 520.0, ay: 0.58, e: 0.15 },
+    Hill { c: (1400.0, 1574.0), r: 560.0, ay: 0.55, e: 0.15 },
+];
+
+/// The creek of the valley, from the west to where it leaves by the south.
+const VINE_CREEK: [P; 12] = [(-40.0, 876.0), (160.0, 864.0), (360.0, 872.0), (540.0, 900.0), (680.0, 968.0), (770.0, 1066.0), (812.0, 1150.0), (842.0, 1262.0), (832.0, 1382.0), (802.0, 1500.0), (790.0, 1600.0), (786.0, 1660.0)];
+
+/// The valley: far blue ridges, the meadows of its floor, five hills under vines, stubble,
+/// maize, pasture and ploughed red earth, the creek that runs between them and the cart
+/// tracks from the road up to each farm.
+fn vine_ground(sc: &mut Scene) {
+    sc.ground += &el(&smooth_d(&[(-40.0, -60.0), (1960.0, -60.0), (1960.0, 120.0), (1700.0, 84.0), (1450.0, 132.0), (1200.0, 92.0), (950.0, 140.0), (700.0, 96.0), (420.0, 130.0), (150.0, 90.0), (-40.0, 124.0)], true), "#8f9c7c");
+    sc.ground += &el_a(&smooth_d(&[(-40.0, -60.0), (1960.0, -60.0), (1960.0, 50.0), (1600.0, 30.0), (1300.0, 62.0), (1000.0, 28.0), (640.0, 58.0), (300.0, 24.0), (-40.0, 52.0)], true), "#a3ae9a", 0.8);
+    // the meadows of the valley floor
+    for (c, rx, ry, col) in [((1040.0, 980.0), 330.0, 230.0, "#9cab56"), ((1000.0, 1130.0), 240.0, 120.0, "#a8b660"), ((1180.0, 780.0), 170.0, 90.0, "#a8b660"), ((700.0, 900.0), 240.0, 70.0, "#a3b25c"), ((1760.0, 1300.0), 260.0, 70.0, "#9cab56"), ((60.0, 880.0), 200.0, 40.0, "#a3b25c")] {
+        sc.patch(c, rx, ry, col, 0.9);
+    }
+    let [h1, h2, h3, h4, h5] = VINE_HILLS;
+    // the hill of the farm: vines on both flanks, stubble and maize behind the house
+    hill_base(sc, &h1, "#93a650");
+    field(sc, &h1, (0.36, 1.0), (-62.0, 30.0), Crop::Vines);
+    field(sc, &h1, (0.42, 1.0), (148.0, 212.0), Crop::Vines);
+    field(sc, &h1, (0.42, 1.0), (212.0, 252.0), Crop::Stubble);
+    field(sc, &h1, (0.42, 1.0), (252.0, 298.0), Crop::Maize);
+    for (a, wall) in [(-62.0, false), (30.0, false), (148.0, false), (212.0, true), (252.0, true)] {
+        field_edge(sc, &h1, (0.42, 1.0), a, wall);
+    }
+    hill_light(sc, &h1);
+    // the chapel's hill: pasture where the road climbs it, vines towards the valley
+    hill_base(sc, &h2, "#98aa54");
+    field(sc, &h2, (0.36, 1.0), (14.0, 128.0), Crop::Vines);
+    field(sc, &h2, (0.36, 1.0), (128.0, 236.0), Crop::Pasture);
+    field(sc, &h2, (0.36, 1.0), (236.0, 300.0), Crop::Stubble);
+    field(sc, &h2, (0.36, 1.0), (300.0, 374.0), Crop::Vines);
+    for (a, wall) in [(14.0, true), (128.0, false), (236.0, true), (300.0, true)] {
+        field_edge(sc, &h2, (0.36, 1.0), a, wall);
+    }
+    hill_light(sc, &h2);
+    // the hill beyond the road
+    hill_base(sc, &h3, "#98aa54");
+    field(sc, &h3, (0.36, 1.0), (-22.0, 48.0), Crop::Plough);
+    field(sc, &h3, (0.36, 1.0), (48.0, 150.0), Crop::Vines);
+    field(sc, &h3, (0.36, 1.0), (150.0, 204.0), Crop::Maize);
+    field(sc, &h3, (0.36, 1.0), (204.0, 276.0), Crop::Vines);
+    for (a, wall) in [(-22.0, true), (48.0, true), (150.0, false), (204.0, true), (276.0, false)] {
+        field_edge(sc, &h3, (0.36, 1.0), a, wall);
+    }
+    hill_light(sc, &h3);
+    // the hill above the first landing
+    hill_base(sc, &h4, "#98aa54");
+    field(sc, &h4, (0.34, 1.0), (-44.0, 44.0), Crop::Pasture);
+    field(sc, &h4, (0.34, 1.0), (44.0, 96.0), Crop::Plough);
+    field(sc, &h4, (0.34, 1.0), (96.0, 186.0), Crop::Vines);
+    field(sc, &h4, (0.34, 1.0), (186.0, 250.0), Crop::Stubble);
+    field(sc, &h4, (0.34, 1.0), (250.0, 316.0), Crop::Vines);
+    for (a, wall) in [(44.0, true), (96.0, false), (186.0, true), (250.0, true), (316.0, false)] {
+        field_edge(sc, &h4, (0.34, 1.0), a, wall);
+    }
+    hill_light(sc, &h4);
+    // the last hill, going out of sight to the south
+    hill_base(sc, &h5, "#93a650");
+    field(sc, &h5, (0.3, 1.0), (184.0, 262.0), Crop::Vines);
+    field(sc, &h5, (0.3, 1.0), (300.0, 356.0), Crop::Stubble);
+    for (a, wall) in [(184.0, false), (262.0, true), (300.0, true)] {
+        field_edge(sc, &h5, (0.3, 1.0), a, wall);
+    }
+    hill_light(sc, &h5);
+    // the creek: its banks, the water, the light on it, stones in its bed
+    let creek = smooth_d(&VINE_CREEK, false);
+    sc.ground += &line_a(&creek, "#5e7a34", 46.0, 0.55);
+    sc.ground += &line(&creek, "#7c9a4a", 36.0);
+    sc.ground += &line(&creek, "#3f7486", 23.0);
+    sc.ground += &line(&creek, "#5f9aaa", 17.0);
+    sc.ground += &line_a(&creek, "#8fc4c8", 8.0, 0.7);
+    sc.ground += &moved(&creek, (-2.0, -3.0), "#d8f0ec", 1.6, 0.7, r#" stroke-dasharray="26 34""#);
+    sc.ground += &moved(&creek, (3.0, 3.0), "#e8f6f2", 1.4, 0.6, r#" stroke-dasharray="14 52" stroke-dashoffset="20""#);
+    let bed = curve(&VINE_CREEK, 6);
+    let mut stones = String::new();
+    for p in bed.iter().step_by(5) {
+        let q = (p.0 + sc.rng.r(-7.0, 7.0), p.1 + sc.rng.r(-5.0, 5.0));
+        let _ = write!(stones, "M{} {}h{}", ni(q.0), ni(q.1), ni(sc.rng.r(2.0, 6.0)));
+        note(q.1, Life::Water { b: [q.0 - 30.0, q.1 - 9.0, q.0 + 30.0, q.1 + 9.0] });
+    }
+    sc.ground += &line(&stones, "#8a8478", 6.0);
+    sc.ground += &moved(&stones, (-1.0, -2.0), "#c4beb0", 2.6, 0.9, "");
+    // cart tracks from the road up to the farms and the chapel
+    let earth = Paving { stone: "#c0794c", kerb: "#8a9a48", joint: "#8a9a48", course: 0.0 };
+    let tracks: [&[P]; 3] = [
+        &[(1650.0, 990.0), (1560.0, 960.0), (1460.0, 880.0), (1380.0, 800.0), (1330.0, 760.0)],
+        &[(330.0, 1160.0), (430.0, 1184.0), (520.0, 1236.0), (590.0, 1286.0)],
+        &[(1320.0, 392.0), (1410.0, 420.0), (1520.0, 432.0), (1630.0, 428.0)],
+    ];
+    sc.streets(&tracks.map(|t| (t, 15.0)), &earth);
+    for t in tracks {
+        let d = smooth_d(t, false);
+        sc.ground += &moved(&d, (0.0, -4.0), "#8a4a2a", 1.6, 0.5, "");
+        sc.ground += &moved(&d, (0.0, 4.0), "#8a4a2a", 1.6, 0.5, "");
     }
 }
 
@@ -4767,60 +4956,131 @@ fn chapel(sc: &mut Scene, x: f32, y: f32) {
     }
 }
 
-/// Other settlers' houses scattered over the hills.
+/// The farms on the hills: each a stone house and a board barn about a yard of beaten earth,
+/// a kitchen garden, fruit trees in rows; hay cocks and cattle in the meadows.
 fn vine_farms(sc: &mut Scene) {
-    let farm = Town {
-        walls: &["#d8c09a", "#c9a46c", "#e6d6b8", "#b8a088", "#d0b48a"],
-        shutters: &["#4f7044", "#8a3a2a", "#5a6a7a"],
-        trim: "#f2e8d4",
-        tile: "#a05a3a",
-        terrace: "#c8b494",
-        floor_h: (44.0, 50.0),
-        floors: (1, 2),
-        width: (110.0, 160.0),
-        depth: (110.0, 150.0),
-        flat: 0.0,
-        hip: 0.25,
-        alley: 1.0,
-        shops: 0.0,
-        grand: 0.0,
-        arcade: 0.0,
-        painted: 0.0,
-    };
-    for (x0, x1, y) in [(1450.0, 1600.0, 980.0), (120.0, 260.0, 1150.0), (1560.0, 1720.0, 1420.0), (60.0, 200.0, 420.0), (1480.0, 1620.0, 700.0), (380.0, 520.0, 1000.0)] {
-        terrace(sc, &farm, x0, x1, y);
+    // the stone bridge that carries the road over the creek: its two parapets
+    let s = sc.track.s_at((792.0, 1108.0));
+    for side in [-1.0, 1.0] {
+        let o = side * (HW + 15.0);
+        let pts: Vec<P> = (-3..=3).map(|k| sc.track.map(s + k as f32 * 15.0, o)).collect();
+        sc.wall(&pts, 9.0, "#9a9284");
     }
-}
-
-/// Araucarias over the hills, cypresses along the track, fruit trees by the houses.
-fn vine_trees(sc: &mut Scene) {
-    for _ in 0..40 {
-        let (x, y) = (sc.rng.r(-20.0, 1940.0), sc.rng.r(120.0, 1660.0));
-        let h = sc.rng.r(230.0, 320.0);
-        let foot = [x - 10.0, y - 6.0, x + 10.0, y];
-        if sc.fits([x - h * 0.34, y - h, x + h * 0.34, y], foot, 0.0) {
-            araucaria(sc, x, y, h);
-            sc.taken.push([x - 30.0, y - 10.0, x + 30.0, y + 4.0]);
+    let [_, _, h3, h4, _] = VINE_HILLS;
+    for (h, flip) in [(h3, false), (h4, true)] {
+        let (cx, cy) = h.summit();
+        let cy = cy + 40.0;
+        let side = if flip { -1.0 } else { 1.0 };
+        // the yard and the kitchen garden
+        let yard = blob(&mut sc.rng, (cx + side * 20.0, cy + 6.0), 150.0, 46.0, 10, 0.1);
+        sc.ground += &el(&smooth_d(&yard, true), "#c0794c");
+        sc.ground += &el_a(&smooth_d(&blob(&mut sc.rng, (cx + side * 10.0, cy + 2.0), 100.0, 26.0, 9, 0.14), true), "#d49a6a", 0.6);
+        let gx = cx - side * 150.0;
+        sc.ground += &rect(gx - 44.0, cy - 30.0, 88.0, 50.0, "#7a5a36");
+        sc.ground += &dash(&format!("M{} {}h80M{} {}h80M{} {}h80", n(gx - 40.0), n(cy - 20.0), n(gx - 40.0), n(cy - 5.0), n(gx - 40.0), n(cy + 10.0)), "#6f9a3c", 7.0, 5.0, 4.0);
+        sc.ground += &line_a(&format!("M{} {}h88v50h-88Z", n(gx - 44.0), n(cy - 30.0)), "#d9ccae", 2.4, 0.9);
+        // the house, the barn beside it
+        let hx = cx - side * 70.0 - 58.0;
+        let b = House { x: hx, y: cy - 6.0, w: 116.0, h: 98.0, d: 120.0, wall: "#cdbf9f", trim: "#f2e8d4", roof: Roof::Gable(34.0), tile: "#a05a3a", floors: 2, bays: 3, shutter: "#4f7044" };
+        let s = house(sc, &b);
+        sc.taken.push(b.foot());
+        sc.put(b.y, s);
+        let bx = cx + side * 70.0 - 48.0;
+        let barn = House { x: bx, y: cy - 16.0, w: 96.0, h: 62.0, d: 130.0, wall: "#a8794a", trim: "#d8c49a", roof: Roof::Gable(40.0), tile: "#8a4a32", floors: 1, bays: 1, shutter: "" };
+        let mut s = house(sc, &barn);
+        let mut boards = String::new();
+        let mut x = bx + 8.0;
+        while x < bx + 96.0 {
+            let _ = write!(boards, "M{} {}v-52", n(x), n(barn.y - 6.0));
+            x += 8.0;
         }
-    }
-    for _ in 0..120 {
-        let (x, y) = (sc.rng.r(-20.0, 1940.0), sc.rng.r(120.0, 1660.0));
-        let near = sc.track.dist((x, y));
-        let foot = [x - 5.0, y - 5.0, x + 5.0, y];
-        if near < 150.0 && sc.fits([x - 14.0, y - 100.0, x + 14.0, y], foot, 0.0) {
-            let h = sc.rng.r(80.0, 110.0);
-            cypress(sc, x, y, h);
+        s += &line_a(&boards, "#6a4428", 1.0, 0.5);
+        s += &rect(bx + 28.0, barn.y - 46.0, 40.0, 46.0, "#4a3020");
+        s += &line_a(&format!("M{} {}v-46M{} {}l40 -46M{} {}l-40 -46", n(bx + 48.0), n(barn.y), n(bx + 28.0), n(barn.y), n(bx + 68.0), n(barn.y)), "#8a6440", 1.4, 0.8);
+        sc.taken.push(barn.foot());
+        sc.put(barn.y, s);
+        well(sc, cx + side * 4.0, cy + 30.0);
+        // fruit trees in rows behind the garden
+        for i in 0..6 {
+            let (x, y) = (cx + side * (176.0 + (i % 3) as f32 * 42.0), cy - 4.0 + (i / 3) as f32 * 40.0);
+            small_tree(sc, x, y, 24.0, ["#3f5a2a", "#5e7e38", "#9ab85a"], if i % 2 == 0 { "#e8903a" } else { "#c8322e" });
             sc.taken.push([x - 8.0, y - 6.0, x + 8.0, y]);
         }
     }
-    for _ in 0..60 {
-        let (x, y) = (sc.rng.r(-20.0, 1940.0), sc.rng.r(120.0, 1660.0));
+    // hay cocks in the meadow by the creek, the cattle at pasture
+    for (x, y) in [(960.0, 1180.0), (1024.0, 1206.0), (1088.0, 1176.0), (1010.0, 1150.0), (1150.0, 1214.0), (660.0, 880.0), (724.0, 902.0)] {
+        hay_cock(sc, x, y);
+    }
+    let mut s = String::new();
+    for (i, (x, y)) in [(1120.0, 1040.0), (1186.0, 1066.0), (1078.0, 1092.0), (1236.0, 1024.0), (1456.0, 536.0), (1512.0, 574.0), (1466.0, 626.0), (1548.0, 520.0), (770.0, 1330.0), (730.0, 1380.0)].iter().enumerate() {
+        cow(&mut s, *x, *y, i % 2 == 0, ["#8a5a3a", "#f0e8d8", "#5a4030"][i % 3]);
+    }
+    sc.put(960.0, s);
+}
+
+/// A cock of hay built round its pole.
+fn hay_cock(sc: &mut Scene, x: f32, y: f32) {
+    sc.blot((x + 12.0, y - 2.0), 24.0, 7.0);
+    let mut s = el(&format!("M{} {}Q{} {} {} {}Q{} {} {} {}Q{} {} {} {}Z", n(x - 19.0), n(y), n(x - 20.0), n(y - 18.0), n(x - 4.0), n(y - 34.0), n(x), n(y - 38.0), n(x + 4.0), n(y - 34.0), n(x + 20.0), n(y - 18.0), n(x + 19.0), n(y)), "#d9b65a");
+    s += &el_a(&format!("M{} {}Q{} {} {} {}L{} {}Q{} {} {} {}Z", n(x + 2.0), n(y - 36.0), n(x + 20.0), n(y - 18.0), n(x + 19.0), n(y), n(x + 6.0), n(y), n(x + 9.0), n(y - 16.0), n(x + 2.0), n(y - 36.0)), "#8a6a2a", 0.4);
+    s += &line_a(&format!("M{} {}q-6 12 -5 26M{} {}q-2 12 -1 24M{} {}q5 10 6 22", n(x - 6.0), n(y - 28.0), n(x - 1.0), n(y - 30.0), n(x + 5.0), n(y - 26.0)), "#f4dc8a", 1.3, 0.7);
+    s += &line(&format!("M{} {}v-9", n(x), n(y - 36.0)), "#5a4028", 2.0);
+    sc.taken.push([x - 20.0, y - 10.0, x + 20.0, y]);
+    sc.put(y, s);
+}
+
+/// A cow grazing, seen from the side.
+fn cow(s: &mut String, x: f32, y: f32, left: bool, coat: &str) {
+    let k = if left { -1.0 } else { 1.0 };
+    *s += &ell_a((x + 5.0, y), 15.0, 3.6, "#4a3048", 0.25);
+    *s += &line(&format!("M{} {}v-9M{} {}v-9M{} {}v-9M{} {}v-9", n(x - 9.0), n(y), n(x - 5.0), n(y), n(x + 6.0), n(y), n(x + 10.0), n(y)), &dk(coat, 0.3), 2.4);
+    *s += &ell((x, y - 13.0), 13.0, 7.0, coat);
+    *s += &ell((x + k * 14.0, y - 9.0), 5.5, 4.2, coat);
+    *s += &ell_a((x - k * 3.0, y - 15.0), 6.0, 3.0, &lt(coat, 0.35), 0.8);
+    *s += &ell_a((x + k * 4.0, y - 11.0), 4.0, 2.6, &dk(coat, 0.35), 0.7);
+    *s += &line(&format!("M{} {}l{} 6", n(x - k * 12.0), n(y - 15.0), n(-k * 2.5)), &dk(coat, 0.3), 1.4);
+}
+
+/// Araucarias in stands on the heights and by the water, willows along the creek, cypresses
+/// at the gates.
+fn vine_trees(sc: &mut Scene) {
+    for (x, y, h) in [
+        (96.0, 330.0, 300.0),
+        (190.0, 290.0, 260.0),
+        (30.0, 420.0, 250.0),
+        (880.0, 300.0, 290.0),
+        (980.0, 340.0, 250.0),
+        (1880.0, 660.0, 280.0),
+        (1820.0, 720.0, 250.0),
+        (1900.0, 770.0, 230.0),
+        (1210.0, 1416.0, 290.0),
+        (1300.0, 1436.0, 260.0),
+        (1390.0, 1404.0, 300.0),
+        (1470.0, 1438.0, 250.0),
+        (60.0, 1430.0, 280.0),
+        (150.0, 1440.0, 240.0),
+        (96.0, 1000.0, 250.0),
+        (1820.0, 1330.0, 260.0),
+    ] {
+        araucaria(sc, x, y, h);
+        sc.taken.push([x - 30.0, y - 10.0, x + 30.0, y + 4.0]);
+    }
+    // willows and alders along the creek
+    let bank = curve(&VINE_CREEK, 6);
+    for (i, p) in bank.iter().enumerate().skip(3).step_by(4) {
+        let side = if i % 8 < 4 { -1.0 } else { 1.0 };
+        let (x, y) = (p.0 + side * sc.rng.r(24.0, 34.0), p.1 + sc.rng.r(-6.0, 10.0));
         let s = sc.rng.r(22.0, 30.0);
-        let foot = [x - 8.0, y - 6.0, x + 8.0, y];
-        if sc.fits([x - s, y - s * 2.0, x + s, y], foot, 0.0) {
-            let fruit = if sc.rng.chance(0.5) { "#e8903a" } else { "" };
-            small_tree(sc, x, y, s, ["#3f5a2a", "#5e7e38", "#9ab85a"], fruit);
-            sc.taken.push(foot);
+        if sc.fits([x - s, y - s * 2.0, x + s, y], [x - 8.0, y - 6.0, x + 8.0, y], 0.0) {
+            small_tree(sc, x, y, s, ["#4a6a34", "#6f9048", "#a8c070"], "");
+            sc.taken.push([x - 8.0, y - 6.0, x + 8.0, y]);
+        }
+    }
+    // cypresses at the gates of the farms and where the tracks leave the road
+    for (x, y) in [(1352.0, 800.0), (566.0, 1238.0), (1338.0, 436.0), (1540.0, 1000.0), (1760.0, 1010.0), (190.0, 1196.0), (420.0, 1204.0)] {
+        if sc.fits([x - 12.0, y - 104.0, x + 12.0, y], [x - 5.0, y - 5.0, x + 5.0, y], 0.0) {
+            cypress(sc, x, y, 96.0);
+            sc.taken.push([x - 8.0, y - 6.0, x + 8.0, y]);
         }
     }
 }
