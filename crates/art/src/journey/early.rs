@@ -156,6 +156,31 @@ fn smooth_d(p: &[P], close: bool) -> String {
     d
 }
 
+/// Points along the smooth curve through `p` (the one [`smooth_d`] draws), `per` to a span.
+fn curve(p: &[P], per: usize) -> Vec<P> {
+    let k = p.len() as isize;
+    let get = |i: isize| p[i.clamp(0, k - 1) as usize];
+    let mut out = vec![p[0]];
+    for i in 0..k - 1 {
+        let (a, b, c, e) = (get(i - 1), get(i), get(i + 1), get(i + 2));
+        let c1 = (b.0 + (c.0 - a.0) / 6.0, b.1 + (c.1 - a.1) / 6.0);
+        let c2 = (c.0 - (e.0 - b.0) / 6.0, c.1 - (e.1 - b.1) / 6.0);
+        out.extend((1..=per).map(|j| bezier([b, c1, c2, c], j as f32 / per as f32)));
+    }
+    out
+}
+
+/// The polyline `p` moved `o` to the right of its direction of travel.
+fn offset(p: &[P], o: f32) -> Vec<P> {
+    (0..p.len())
+        .map(|i| {
+            let (a, b) = (p[i.saturating_sub(1)], p[(i + 1).min(p.len() - 1)]);
+            let l = dist(a, b).max(1e-4);
+            (p[i].0 - (b.1 - a.1) / l * o, p[i].1 + (b.0 - a.0) / l * o)
+        })
+        .collect()
+}
+
 /// Points around an ellipse with random radial wobble (clockwise on screen).
 fn blob(rng: &mut Rng, c: P, rx: f32, ry: f32, k: usize, jit: f32) -> Vec<P> {
     (0..k)
@@ -533,6 +558,15 @@ impl Scene {
     }
 }
 
+/// The paving of a side street.
+struct Paving {
+    stone: &'static str,
+    kerb: &'static str,
+    joint: &'static str,
+    /// Distance between the joints across the street (none on beaten earth: 0).
+    course: f32,
+}
+
 // ───────────────────────── scene ─────────────────────────
 
 /// The light of a region's hour.
@@ -579,6 +613,13 @@ struct Scene {
     glass: String,
     glow: String,
     soft_shadow: String,
+    /// The shading of a canvas awning seen from above: dark under the wall, light at its edge.
+    canvas: String,
+    /// Whether a row of houses shades a lane at its doors (not where streets are laid out).
+    lanes: bool,
+    /// How lived-in the roofs are: the chance of washing and pots on a terrace roof (and a
+    /// sixth of it, of a chimney smoking).
+    roof_life: f32,
 }
 
 type Stop<'a> = (f32, &'a str, f32);
@@ -618,11 +659,15 @@ impl Scene {
             glass: String::new(),
             glow: String::new(),
             soft_shadow: String::new(),
+            canvas: String::new(),
+            lanes: true,
+            roof_life: 0.0,
         };
         sc.ao = sc.linb((0.0, 0.0), (0.0, 1.0), &[(0.0, "#fff4dc", 0.12), (0.3, "#fff4dc", 0.0), (0.82, "#1a1208", 0.0), (1.0, "#1a1208", 0.3)]);
         sc.glass = sc.linb((0.0, 0.0), (0.3, 1.0), &[(0.0, "#9db4bd", 1.0), (0.45, "#41525d", 1.0), (1.0, "#222c34", 1.0)]);
         sc.glow = sc.radb((0.5, 0.75), 0.9, &[(0.0, "#fff0b8", 1.0), (0.5, "#f5b955", 1.0), (1.0, "#b8692a", 1.0)]);
         sc.soft_shadow = sc.radb((0.5, 0.5), 0.5, &[(0.0, light.shade, light.shade_a * 1.3), (0.6, light.shade, light.shade_a * 0.8), (1.0, light.shade, 0.0)]);
+        sc.canvas = sc.linb((0.0, 0.0), (0.0, 1.0), &[(0.0, "#2a1810", 0.3), (0.45, "#2a1810", 0.0), (0.7, "#fff2d8", 0.0), (1.0, "#fff2d8", 0.22)]);
         sc
     }
 
@@ -704,7 +749,7 @@ impl Scene {
     /// The lane a row of houses fronts on, from `x0` to `x1` along their doors at `y`: worn
     /// paving with a kerb that catches the light, running on to the road where it passes near.
     fn lane(&mut self, x0: f32, x1: f32, y: f32) {
-        if in_seam(y) || x1 - x0 < 60.0 {
+        if in_seam(y) || x1 - x0 < 60.0 || !self.lanes {
             return;
         }
         let (mut a, mut b) = (x0 - 12.0, x1 + 12.0);
@@ -719,6 +764,52 @@ impl Scene {
         let _ = write!(self.ground, r#"<rect x="{}" y="{}" width="{}" height="34" rx="14" fill="{shade}" fill-opacity=".11"/>"#, n(a), n(y - 2.0), n(b - a));
         let _ = write!(self.ground, r#"<rect x="{}" y="{}" width="{}" height="20" rx="9" fill="{shade}" fill-opacity=".08"/>"#, n(a + 8.0), n(y + 5.0), n(b - a - 16.0));
         self.ground += &line_a(&format!("M{} {}H{}", n(a + 12.0), n(y + 31.0), n(b - 12.0)), "#fff6e0", 1.6, 0.2);
+    }
+
+    /// Side streets, each along its points and so wide: shaded verges, kerbs, paving with
+    /// joints across it and the worn crown. All the kerbs are laid before all the paving, so
+    /// streets that meet run into one another. Laid before the main road, which then runs
+    /// over their mouths.
+    fn streets(&mut self, list: &[(&[P], f32)], p: &Paving) {
+        let ds: Vec<(String, f32)> = list.iter().map(|(pts, w)| (if pts.len() > 2 { smooth_d(pts, false) } else { poly_d(pts, false) }, *w)).collect();
+        let join = |d: &str, color: &str, w: f32, op: f32| format!(r#"<path d="{d}" fill="none" stroke="{color}" stroke-width="{}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="{}"/>"#, n(w), f(op));
+        for (d, w) in &ds {
+            self.ground += &join(d, self.light.shade, w + 16.0, 0.12);
+        }
+        for (d, w) in &ds {
+            self.ground += &join(d, p.kerb, w + 7.0, 1.0);
+        }
+        for (d, w) in &ds {
+            self.ground += &join(d, p.stone, *w, 1.0);
+        }
+        for (d, w) in &ds {
+            if p.course > 0.0 {
+                self.ground += &format!(r#"<path d="{d}" fill="none" stroke="{}" stroke-width="{}" stroke-dasharray="1.3 {}" stroke-opacity=".5"/>"#, p.joint, n(w - 3.0), n(p.course));
+                self.ground += &line_a(d, p.joint, 1.1, 0.35);
+            }
+            self.ground += &join(d, "#fff6e0", w * 0.5, 0.09);
+        }
+    }
+
+    /// One side street (see [`Scene::streets`]).
+    fn street(&mut self, pts: &[P], w: f32, p: &Paving) {
+        self.streets(&[(pts, w)], p);
+    }
+
+    /// A low wall along `pts`, `h` high: its face, the stones of its top catching the light,
+    /// and its shadow on the ground. Drawn on the ground: whatever stands before it covers it.
+    fn wall(&mut self, pts: &[P], h: f32, stone: &str) {
+        let (shx, shy) = self.light.shadow;
+        let sh: Vec<P> = pts.iter().map(|p| (p.0 + shx * h * 1.6, p.1 + shy * h * 1.6 + 2.0)).collect();
+        self.ground += &line_a(&poly_d(&sh, false), self.light.shade, 6.0, self.light.shade_a);
+        let top: Vec<P> = pts.iter().map(|p| (p.0, p.1 - h)).collect();
+        let mut face = pts.to_vec();
+        face.extend(top.iter().rev());
+        self.ground += &el(&poly_d(&face, true), &dk(stone, 0.22));
+        let d = poly_d(&top, false);
+        self.ground += &line(&d, stone, 5.0);
+        self.ground += &dash(&d, &dk(stone, 0.3), 5.0, 1.0, 13.0);
+        self.ground += &line_a(&poly_d(&top.iter().map(|p| (p.0, p.1 - 1.8)).collect::<Vec<_>>(), false), "#fff6e0", 1.2, 0.5);
     }
 
     /// Painterly patch of flat colour on the ground: a few nested irregular shapes.
@@ -856,10 +947,7 @@ impl House {
     }
 
     fn roof_h(&self) -> f32 {
-        match self.roof {
-            Roof::Flat => 8.0,
-            Roof::Gable(r) | Roof::Hip(r) => r,
-        }
+        roof_h(self.roof)
     }
 
     /// Screen box covered by the house.
@@ -948,8 +1036,22 @@ fn pot_plant(sc: &mut Scene, s: &mut String, x: f32, y: f32, k: f32, flower: &'s
     *s += &use_scaled(&id, x, y, k);
 }
 
+/// What a house shows to the street.
+#[derive(Clone, Copy, Default)]
+struct Front {
+    /// A shop on the ground floor, under a striped awning of this colour (none when empty).
+    awning: &'static str,
+    /// A palazzo: dressed stone below, a carriage portal, balconies along the main floor.
+    grand: bool,
+}
+
 /// Draws a house and registers its cast shadow. Returns the markup.
 fn house(sc: &mut Scene, b: &House) -> String {
+    house_front(sc, b, Front::default())
+}
+
+/// A house with a shop or a palazzo's front (see [`Front`]).
+fn house_front(sc: &mut Scene, b: &House, fr: Front) -> String {
     let mut s = String::new();
     let (dx, dy) = b.depth();
     let (x0, x1, yb, yt) = (b.x, b.x + b.w, b.y, b.y - b.h);
@@ -978,21 +1080,50 @@ fn house(sc: &mut Scene, b: &House) -> String {
     let bw = b.w / b.bays as f32;
     let ww = (bw * 0.36).min(fh * 0.42);
     let door_bay = sc.rng.i(b.bays as usize) as u32;
+    let door_bay = if fr.grand { b.bays / 2 } else { door_bay };
     let wood = if b.shutter.is_empty() { "#6b4a32" } else { b.shutter };
+    let shop = !fr.awning.is_empty() && b.floors > 1;
+    if fr.grand {
+        // the ground floor in courses of dressed stone, corner stones up to the cornice
+        let stone = mix(&mix(b.wall, "#9c9486", 0.6), l.sun, l.front);
+        s += &rect(x0, yb - fh, b.w, fh, &stone);
+        let mut courses = String::new();
+        for k in 1..4 {
+            let _ = write!(courses, "M{} {}H{}", n(x0), n(yb - fh * k as f32 / 4.0), n(x1));
+        }
+        s += &line_a(&courses, &dk(&stone, 0.5), 1.0, 0.45);
+        s += &rect(x0 - 1.5, yb - fh - 3.0, b.w + 3.0, 4.5, b.trim);
+        for x in [x0 + 4.5, x1 - 4.5] {
+            s += &dash(&format!("M{} {}V{}", n(x), n(yb - fh - 3.0), n(yt + 8.0)), &lt(b.trim, 0.1), 9.0, 7.0, 5.0);
+        }
+    }
     for fl in 0..b.floors {
         let top = yb - (fl + 1) as f32 * fh;
+        if fl == 0 && shop {
+            shopfront(sc, &mut s, b, fh, fr.awning);
+            continue;
+        }
         for bay in 0..b.bays {
             let cx = x0 + (bay as f32 + 0.5) * bw;
             if fl == 0 && bay == door_bay {
-                let (dw, dh) = (ww * 1.15, fh * 0.78);
+                let (dw, dh) = if fr.grand { ((bw * 0.66).min(fh * 0.7), fh * 0.92) } else { (ww * 1.15, fh * 0.78) };
                 let dy0 = yb - dh;
                 s += &rect(cx - dw / 2.0 - 3.0, dy0 - 3.0, dw + 6.0, dh + 3.0, b.trim);
                 s += &el(&format!("M{} {}V{}A{} {} 0 0 1 {} {}V{}Z", n(cx - dw / 2.0), n(yb), n(dy0 + dw * 0.5), n(dw / 2.0), n(dw / 2.0), n(cx + dw / 2.0), n(dy0 + dw * 0.5), n(yb)), &dk(wood, 0.45));
+                if fr.grand {
+                    // the two leaves of the great door, its keystone
+                    s += &line_a(&format!("M{} {}V{}", n(cx), n(yb), n(dy0 + 2.0)), &lt(wood, 0.25), 1.2, 0.7);
+                    s += &rect(cx - 3.5, dy0 - 6.0, 7.0, 8.0, &lt(b.trim, 0.2));
+                }
+                continue;
+            }
+            if fr.grand && fl == 0 {
+                window(sc, &mut s, cx - ww * 0.4, top + fh * 0.3, ww * 0.8, fh * 0.42, b.trim, "", false);
                 continue;
             }
             let wh = fh * if fl == 0 { 0.5 } else { 0.58 };
             let balcony = fl > 0 && sc.rng.chance(0.3);
-            window(sc, &mut s, cx - ww / 2.0, top + fh * 0.22, ww, wh, b.trim, b.shutter, balcony);
+            window(sc, &mut s, cx - ww / 2.0, top + fh * 0.22, ww, wh, b.trim, b.shutter, balcony || (fr.grand && fl == 1));
         }
     }
     // washing hung across the front between two upper windows (brought in by dusk)
@@ -1017,6 +1148,61 @@ fn house(sc: &mut Scene, b: &House) -> String {
     s
 }
 
+/// Awning cloths of the shops of a street.
+const CANVAS: [&str; 5] = ["#b8493a", "#3f7a5a", "#c98f2e", "#3d6890", "#b8493a"];
+
+/// What a shop sets out at its door: three colours of goods.
+const GOODS: [[&str; 3]; 5] = [["#f2d23a", "#e8862a", "#c83a2a"], ["#ecdcb8", "#d8b88a", "#c49a6a"], ["#8ab040", "#c83a2a", "#f2d23a"], ["#9fb8cf", "#f0ebe0", "#d98c7a"], ["#c83a2a", "#f4efe2", "#3f7a5a"]];
+
+/// The ground floor of a house as a shop: openings dark inside with the goods set out at the
+/// door, under a striped awning seen from above.
+fn shopfront(sc: &mut Scene, s: &mut String, b: &House, fh: f32, canvas: &str) {
+    let (x0, x1, yb) = (b.x, b.x + b.w, b.y);
+    let bw = b.w / b.bays as f32;
+    let (ow, oh) = (bw * 0.74, fh * 0.82);
+    let door = sc.rng.i(b.bays as usize) as u32;
+    let goods = GOODS[sc.rng.i(GOODS.len())];
+    let mut frames = String::new();
+    let mut dark = String::new();
+    let mut wood = String::new();
+    let mut dots = [String::new(), String::new(), String::new()];
+    for bay in 0..b.bays {
+        let cx = x0 + (bay as f32 + 0.5) * bw;
+        let _ = write!(frames, "M{} {}h{}v{}h{}Z", n(cx - ow / 2.0 - 2.5), n(yb), n(ow + 5.0), n(-oh - 2.5), n(-ow - 5.0));
+        let _ = write!(dark, "M{} {}h{}v{}h{}Z", n(cx - ow / 2.0), n(yb), n(ow), n(-oh), n(-ow));
+        if bay == door {
+            continue;
+        }
+        let _ = write!(wood, "M{} {}h{}v-13h{}Z", n(cx - ow / 2.0), n(yb - 2.0), n(ow), n(-ow));
+        let k = (ow / 7.0) as usize;
+        for i in 0..k {
+            let _ = write!(dots[(i + bay as usize) % 3], "M{} {}h0", n(cx - ow / 2.0 + 4.0 + i as f32 * (ow - 8.0) / (k.max(2) - 1) as f32), n(yb - 17.0 - (i % 2) as f32 * 1.5));
+        }
+    }
+    *s += &el(&frames, b.trim);
+    *s += &el(&dark, "#3a2a22");
+    *s += &el(&wood, "#94683e");
+    for (d, c) in dots.iter().zip(goods) {
+        *s += &line(d, c, 5.5);
+    }
+    // the awning: stripes running down the cloth, its shade, the valance along its edge
+    let (ay0, ay1, ax0, ax1) = (yb - fh + 2.0, yb - fh * 0.48, x0 + 3.0, x1 - 3.0);
+    let k = (((ax1 - ax0) / 9.0) as usize).max(4) | 1;
+    let mut stripes = String::new();
+    for i in (0..k).step_by(2) {
+        let (t0, t1) = (i as f32 / k as f32, (i + 1) as f32 / k as f32);
+        let (w0, w1) = (ax1 - ax0, ax1 - ax0 + 10.0);
+        let _ = write!(stripes, "M{} {}L{} {} {} {} {} {}Z", n(ax0 + w0 * t0), n(ay0), n(ax0 + w0 * t1), n(ay0), n(ax0 - 5.0 + w1 * t1), n(ay1), n(ax0 - 5.0 + w1 * t0), n(ay1));
+    }
+    let cloth = fine_d(&[(ax0, ay0), (ax1, ay0), (ax1 + 5.0, ay1), (ax0 - 5.0, ay1)]);
+    *s += &rect(ax0 - 3.0, ay1, ax1 - ax0 + 6.0, 7.0, "#241812").replace("/>", r#" fill-opacity=".3"/>"#);
+    *s += &el(&cloth, "#f3e8cc");
+    *s += &el(&stripes, canvas);
+    *s += &el(&cloth, &sc.canvas.clone());
+    *s += &rect(ax0 - 5.0, ay1 - 1.0, ax1 - ax0 + 10.0, 4.5, &dk(canvas, 0.2));
+    *s += &line_a(&format!("M{} {}H{}", n(ax0 - 5.0), n(ay1 - 1.0), n(ax1 + 5.0)), "#fff6e0", 1.0, 0.6);
+}
+
 /// The roof of a house.
 fn roof(sc: &mut Scene, b: &House) -> String {
     let mut s = String::new();
@@ -1038,6 +1224,21 @@ fn roof(sc: &mut Scene, b: &House) -> String {
                 s += &rect(hx, hy - 22.0, 34.0, 22.0, &mix(b.wall, l.sun, 0.1));
                 s += &el(&poly_d(&[(hx - 3.0, hy - 22.0), (hx + 37.0, hy - 22.0), (hx + 33.0, hy - 30.0), (hx + 1.0, hy - 30.0)], true), &lt(b.trim, 0.1));
                 s += &rect(hx + 12.0, hy - 16.0, 10.0, 16.0, &dk(b.wall, 0.4));
+            }
+            if sc.roof_life > 0.0 {
+                // the terrace lived on: washing strung between two poles, pots along the parapet
+                if b.w > 66.0 && sc.rng.chance(sc.roof_life) {
+                    let (ax, bx, y) = (x0 + dx * 0.55 + 9.0, x1 + dx * 0.55 - 9.0, yt + dy * 0.55);
+                    s += &line(&format!("M{} {}v-21M{} {}v-21", n(ax), n(y), n(bx), n(y)), "#5d5348", 1.6);
+                    s += &laundry(&mut sc.rng, (ax, y - 20.0), (bx, y - 20.0), 3.0);
+                }
+                if sc.rng.chance(sc.roof_life) {
+                    let k = 2 + sc.rng.i(3);
+                    for i in 0..k {
+                        let px = x0 + 10.0 + (b.w - 20.0) * (i as f32 + sc.rng.f() * 0.6) / k as f32;
+                        pot_plant(sc, &mut s, px, yt - 6.0, 0.9, if i % 2 == 0 { "#c8323a" } else { "" });
+                    }
+                }
             }
         }
         Roof::Gable(r) | Roof::Hip(r) => {
@@ -1076,6 +1277,9 @@ fn roof(sc: &mut Scene, b: &House) -> String {
                 let cy = yt + dy * 0.35 - r * 0.6;
                 s += &rect(cx, cy - 18.0, 9.0, 20.0, &mix(b.wall, l.shade, 0.15));
                 s += &rect(cx - 1.5, cy - 21.0, 12.0, 4.0, &dk(b.wall, 0.3));
+                if sc.roof_life > 0.0 && sc.rng.chance(sc.roof_life / 6.0) {
+                    note(b.y, Life::Smoke { x: cx + 4.5, y: cy - 22.0, k: 0.42 });
+                }
             }
         }
     }
@@ -1121,6 +1325,17 @@ struct Town {
     hip: f32,
     /// Chance of an alley after each house.
     alley: f32,
+    /// Chance of a shop under an awning on the ground floor.
+    shops: f32,
+    /// Chance of a palazzo: wide, tall, with a carriage portal.
+    grand: f32,
+}
+
+fn roof_h(r: Roof) -> f32 {
+    match r {
+        Roof::Flat => 8.0,
+        Roof::Gable(h) | Roof::Hip(h) => h,
+    }
 }
 
 /// A row of houses sharing walls, fronts on the line `y`, from `x0` to `x1`. A house that
@@ -1144,24 +1359,40 @@ fn terrace(sc: &mut Scene, t: &Town, x0: f32, x1: f32, y: f32) {
         let shutter = t.shutters[sc.rng.i(t.shutters.len())];
         let d = sc.rng.r(t.depth.0, t.depth.1);
         let yb = y + sc.rng.r(-3.0, 3.0);
+        // a palazzo among the houses, a shop at the door of others
+        let mut grand = t.grand > 0.0 && x + 170.0 <= x1 && sc.rng.chance(t.grand);
+        if grand {
+            w = sc.rng.r(176.0, 226.0).min(x1 - x);
+            floors = t.floors.1;
+        }
+        let awning = if !grand && t.shops > 0.0 && sc.rng.chance(t.shops) { CANVAS[sc.rng.i(CANVAS.len())] } else { "" };
+        // the last house ends where the row does
+        if x + w > x1 {
+            if x1 - x < 56.0 {
+                break;
+            }
+            w = x1 - x;
+        }
         let mut placed = false;
         for _ in 0..3 {
+            grand &= w > 150.0;
+            let roof = if grand && roof != Roof::Flat { Roof::Hip(roof_h(roof)) } else { roof };
             let hb = House {
                 x,
                 y: yb,
                 w,
                 h: floors as f32 * fh + 12.0,
-                d,
+                d: if grand { d.max(t.depth.1) } else { d },
                 wall,
                 trim: t.trim,
                 roof,
                 tile: if roof == Roof::Flat { t.terrace } else { t.tile },
                 floors,
-                bays: (w / 40.0).max(2.0) as u32,
+                bays: if grand { (w / 40.0) as u32 | 1 } else { (w / 40.0).max(2.0) as u32 },
                 shutter,
             };
             if sc.fits(hb.vis(), hb.foot(), 0.0) {
-                let s = house(sc, &hb);
+                let s = house_front(sc, &hb, Front { awning, grand });
                 sc.taken.push(hb.foot());
                 sc.put(hb.y - (hb.x + hb.w * 0.5 - 960.0).abs() * 0.002, s);
                 placed = true;
@@ -1262,19 +1493,27 @@ fn small_tree(sc: &mut Scene, x: f32, y: f32, s: f32, cols: [&'static str; 3], f
 
 // ───────────────────────── region 0: Naples ─────────────────────────
 
-/// Corner Café, Naples, 1880s, early morning: basalt basoli climbing past terracotta roofs,
-/// the bay with its fishing boats and Vesuvius backlit by the rising sun.
+/// Corner Café, Naples, 1880s, early morning: the café on its square under the guglia, the
+/// street of shops, the old town packed roof to roof, the market and the public garden by
+/// the bay, the fort on the hill, and Vesuvius backlit by the rising sun.
 fn naples() -> String {
     let light = Light { shadow: (-0.38, -0.1), shade: "#3a3058", shade_a: 0.24, sun: "#ffd9a0", front: 0.14, side: 1.0, lamps: 0.0 };
-    let mut sc = Scene::new(0, light, "#c6b48e");
+    let mut sc = Scene::new(0, light, "#cdbb94");
+    sc.roof_life = 0.42;
+    sc.lanes = false;
     naples_ground(&mut sc);
+    naples_slopes(&mut sc);
     naples_bay(&mut sc);
+    naples_streets(&mut sc);
     let square = naples_square(&mut sc);
     basoli(&mut sc, &square);
     naples_cafe(&mut sc);
+    naples_piazza(&mut sc, &square);
     naples_town(&mut sc);
     naples_hill(&mut sc);
     naples_market(&mut sc);
+    naples_garden(&mut sc);
+    naples_shore(&mut sc);
     naples_light(&mut sc);
     sc.finish()
 }
@@ -1283,42 +1522,80 @@ fn naples() -> String {
 const NAPLES_SHORE: [P; 8] = [(1010.0, 1680.0), (1060.0, 1500.0), (1150.0, 1370.0), (1290.0, 1270.0), (1470.0, 1200.0), (1680.0, 1160.0), (1850.0, 1140.0), (2000.0, 1130.0)];
 
 fn naples_ground(sc: &mut Scene) {
-    // warm tuff paving of the town, with painterly variation
-    let tones = ["#d6c39c", "#b9a682", "#cdb894", "#e0cfa8", "#ad9c7c"];
-    for i in 0..28 {
-        let c = (sc.rng.r(-50.0, W + 50.0), sc.rng.r(-50.0, H + 50.0));
-        let (rx, ry) = (sc.rng.r(110.0, 260.0), sc.rng.r(60.0, 140.0));
-        sc.patch(c, rx, ry, tones[i % tones.len()], 0.5);
+    // the worn tuff of the town's streets, in a few broad tones
+    let tones = ["#d6c49c", "#bfad88", "#d0bd96", "#dccba6", "#b8a682"];
+    for i in 0..16 {
+        let c = (sc.rng.r(-50.0, 1400.0), sc.rng.r(-50.0, H + 50.0));
+        let (rx, ry) = (sc.rng.r(170.0, 320.0), sc.rng.r(80.0, 160.0));
+        sc.patch(c, rx, ry, tones[i % tones.len()], 0.4);
     }
-    sc.flagstones(4.0, H, 26.0, 46.0, "#8a7a5e", 0.2);
-    // the hill of Posillipo, terraced in olive green
-    let hill = [(1360.0, -60.0), (1380.0, 200.0), (1430.0, 420.0), (1500.0, 620.0), (1610.0, 790.0), (1760.0, 880.0), (1990.0, 900.0), (1990.0, -60.0)];
-    sc.ground += &el(&smooth_d(&hill, true), "#8d9659");
-    for i in 0..14 {
-        let c = (sc.rng.r(1450.0, 1950.0), sc.rng.r(-20.0, 860.0));
-        let (rx, ry) = (sc.rng.r(80.0, 180.0), sc.rng.r(40.0, 80.0));
-        let col = ["#7c8a4c", "#a0a464", "#6e7c44", "#b0a86c"][i % 4];
-        sc.patch(c, rx, ry, col, 0.6);
-    }
-    let mut walls = String::new();
-    let mut lips = String::new();
-    for i in 0..10 {
-        let y0 = 40.0 + i as f32 * 86.0;
-        let x0 = 1390.0 + (y0 / 900.0).powi(2) * 260.0;
-        let pts = [(x0, y0), (x0 + 160.0, y0 + 18.0), (1700.0, y0 + 24.0), (1990.0, y0 + 6.0)];
-        walls += &smooth_d(&pts, false);
-        lips += &smooth_d(&pts.map(|p| (p.0, p.1 - 3.0)), false);
-    }
-    sc.ground += &line_a(&walls, "#5a5a34", 4.0, 0.5);
-    sc.ground += &line_a(&lips, "#e8dcae", 1.5, 0.5);
+    sc.flagstones(4.0, H, 30.0, 56.0, "#8a7a5e", 0.1);
 }
 
-/// Bay of Naples: water, quay, fishing boats and Vesuvius in the corner.
+/// Foot of the hill of the Vomero, from the top edge down along the street and round under
+/// Santa Lucia.
+const NAPLES_HILL: [P; 9] = [(1372.0, -60.0), (1384.0, 200.0), (1412.0, 400.0), (1436.0, 540.0), (1438.0, 720.0), (1454.0, 850.0), (1550.0, 906.0), (1720.0, 916.0), (1990.0, 904.0)];
+
+/// The lane that zigzags from the street up to the fort.
+const NAPLES_LANE: [P; 12] = [(1440.0, 762.0), (1560.0, 752.0), (1700.0, 730.0), (1812.0, 690.0), (1850.0, 640.0), (1790.0, 598.0), (1650.0, 586.0), (1552.0, 558.0), (1508.0, 502.0), (1542.0, 448.0), (1604.0, 412.0), (1652.0, 362.0)];
+
+/// The line of terrace wall `k` on the hill, at `x`.
+fn naples_terrace(k: usize, x: f32) -> f32 {
+    286.0 + k as f32 * 112.0 + 20.0 * ((x - 1380.0) / 150.0 + k as f32 * 1.7).sin() - (x - 1400.0) * (0.05 + 0.012 * k as f32)
+}
+
+/// The hill itself: its slope under the morning light, the dry-stone walls of its terraces,
+/// the lane that zigzags up to the fort.
+fn naples_slopes(sc: &mut Scene) {
+    let foot = curve(&NAPLES_HILL, 8);
+    let mut hill = foot.clone();
+    hill.extend([(1990.0, -60.0)]);
+    let g = sc.lin((1380.0, 700.0), (1940.0, 300.0), &[(0.0, "#7c8850", 1.0), (0.5, "#92a05c", 1.0), (1.0, "#a9ad6a", 1.0)]);
+    sc.ground += &el(&poly_d(&hill, true), &g);
+    for i in 0..12 {
+        let c = (sc.rng.r(1470.0, 1950.0), sc.rng.r(-20.0, 880.0));
+        let (rx, ry) = (sc.rng.r(90.0, 190.0), sc.rng.r(34.0, 60.0));
+        let col = ["#73844a", "#a2aa64", "#67783f", "#b4b070"][i % 4];
+        sc.patch(c, rx, ry, col, 0.45);
+    }
+    // the wall that holds the hill above the street
+    let hold: Vec<P> = foot.iter().copied().filter(|p| p.1 > 170.0).collect();
+    sc.wall(&hold, 13.0, "#d2bf92");
+    // terraces, each a dry-stone wall with the lip of the next field above it
+    let west = |y: f32| foot.windows(2).find(|w| w[0].1 <= y && w[1].1 >= y).map_or(1440.0, |w| w[0].0 + (w[1].0 - w[0].0) * (y - w[0].1) / (w[1].1 - w[0].1).max(1.0));
+    for k in 0..6 {
+        let x0 = west(naples_terrace(k, 1440.0)) + 10.0;
+        let pts: Vec<P> = (0..=((1990.0 - x0) / 46.0) as usize).map(|i| x0 + i as f32 * 46.0).map(|x| (x, naples_terrace(k, x))).collect();
+        sc.ground += &line_a(&poly_d(&pts.iter().map(|p| (p.0, p.1 + 9.0)).collect::<Vec<_>>(), false), "#4a5632", 14.0, 0.16);
+        sc.wall(&pts, 8.0, "#cdbb8e");
+    }
+    // the lane up to the fort
+    let earth = Paving { stone: "#ddcda2", kerb: "#b3a274", joint: "#b3a274", course: 0.0 };
+    sc.street(&NAPLES_LANE, 20.0, &earth);
+}
+
+/// Bay of Naples: the fishermen's beach, the water, the quay and its promenade, fishing boats
+/// and Vesuvius in the corner.
 fn naples_bay(sc: &mut Scene) {
-    let mut water: Vec<P> = NAPLES_SHORE.to_vec();
+    let shore = curve(&NAPLES_SHORE, 10);
+    // the beach below the market: dry sand, ridged by the keels hauled over it
+    let beach = [(950.0, 1660.0), (968.0, 1500.0), (1022.0, 1382.0), (1110.0, 1292.0), (1222.0, 1228.0), (1340.0, 1202.0), (1420.0, 1250.0), (1200.0, 1520.0), (1100.0, 1660.0)];
+    sc.ground += &el(&smooth_d(&beach, true), "#e6d5a6");
+    sc.ground += &line_a(&smooth_d(&beach[..6], false), "#f6ecc8", 5.0, 0.7);
+    let mut ridges = String::new();
+    for k in 1..4 {
+        ridges += &poly_d(&offset(&shore[..31], -16.0 * k as f32 - 6.0), false);
+    }
+    sc.ground += &format!(r##"<path d="{ridges}" fill="none" stroke="#c9b684" stroke-width="1.6" stroke-dasharray="26 14" stroke-opacity=".6"/>"##);
+    sc.ground += &line(&poly_d(&shore[..31], false), "#d2c090", 24.0);
+    let mut water: Vec<P> = shore.clone();
     water.extend([(2000.0, 1700.0), (1010.0, 1700.0)]);
     let wg = sc.lin((1300.0, 1150.0), (1500.0, 1650.0), &[(0.0, "#7fb2bc", 1.0), (0.4, "#5f93a8", 1.0), (1.0, "#46708c", 1.0)]);
-    sc.ground += &el(&smooth_d(&water, true), &wg);
+    sc.ground += &el(&poly_d(&water, true), &wg);
+    // the shallows and the foam on the strand
+    sc.ground += &line_a(&poly_d(&offset(&shore[..31], 13.0), false), "#a8d2cc", 22.0, 0.45);
+    sc.ground += &line_a(&poly_d(&offset(&shore[..31], 3.0), false), "#f6fbf4", 3.0, 0.85);
+    sc.ground += &format!(r##"<path d="{}" fill="none" stroke="#f6fbf4" stroke-width="2" stroke-dasharray="30 22" stroke-opacity=".6"/>"##, poly_d(&offset(&shore[..31], 20.0), false));
     // the dawn reflected on the water under the volcano
     let glow = sc.radb((0.5, 0.5), 0.5, &[(0.0, "#ffe6b0", 0.9), (0.4, "#f7c99a", 0.45), (1.0, "#f7c99a", 0.0)]);
     sc.ground += &ell((1790.0, 1290.0), 330.0, 150.0, &glow);
@@ -1342,15 +1619,49 @@ fn naples_bay(sc: &mut Scene) {
     sc.ground += &line_a(&glints, "#fff3cc", 2.6, 0.85);
     note_water(&water);
     vesuvius(sc);
-    // the quay along the shore, its stones and bollards
-    let quay = smooth_d(&NAPLES_SHORE, false);
+    // the promenade along the bay, behind the quay wall with its stones and bollards
+    let lava = Paving { stone: "#e2d6ba", kerb: "#b9ad92", joint: "#a89c82", course: 24.0 };
+    sc.street(&offset(&shore[30..], -40.0).into_iter().step_by(4).collect::<Vec<_>>(), 46.0, &lava);
+    let quay = poly_d(&shore[30..], false);
     sc.ground += &line_a(&quay, "#2e3e52", 26.0, 0.25);
     sc.ground += &line(&quay, "#8c877b", 18.0);
     sc.ground += &dash(&quay, "#6c675d", 18.0, 1.5, 34.0);
     sc.ground += &line_a(&quay, "#f2e8d0", 2.5, 0.7);
-    for (x, y, s, sail) in [(1240.0, 1440.0, 1.25, true), (1410.0, 1340.0, 1.0, false), (1560.0, 1260.0, 0.85, true), (1210.0, 1415.0, 1.0, false), (1690.0, 1215.0, 0.65, true), (1150.0, 1520.0, 1.05, false), (1380.0, 1290.0, 0.95, true)] {
+    // a jetty of planks from the beach
+    let jetty = "M1196 1336L1262 1392";
+    sc.ground += &line_a(jetty, "#24405a", 20.0, 0.22);
+    sc.ground += &line(jetty, "#8a6a46", 15.0).replace("round", "butt");
+    sc.ground += &dash(jetty, "#5e4630", 15.0, 1.4, 7.0);
+    sc.ground += &line_a("M1191 1342L1257 1398", "#f0dcb4", 1.4, 0.6);
+    for (x, y, s, sail) in [(1300.0, 1450.0, 1.25, true), (1430.0, 1340.0, 1.0, false), (1560.0, 1262.0, 0.85, true), (1296.0, 1372.0, 0.9, false), (1690.0, 1215.0, 0.65, true), (1180.0, 1540.0, 1.05, false), (1400.0, 1286.0, 0.95, true)] {
         gozzo(sc, x, y, s, sail);
     }
+}
+
+/// The side streets, laid before the main one: the street of shops, the way north from the
+/// square, the lane through the old town, the way down to the promenade; the worn stones of
+/// the market place.
+fn naples_streets(sc: &mut Scene) {
+    let vico = Paving { stone: "#c2b49a", kerb: "#a09480", joint: "#857a66", course: 21.0 };
+    sc.streets(
+        &[
+            (&[(-40.0, 1066.0), (696.0, 1066.0)], 58.0),
+            (&[(1032.0, -40.0), (1032.0, 676.0)], 42.0),
+            (&[(414.0, 1066.0), (414.0, 1700.0)], 40.0),
+            (&[(1404.0, 944.0), (1430.0, 1050.0), (1440.0, 1170.0)], 34.0),
+            (&[(1440.0, 978.0), (1700.0, 986.0), (1990.0, 962.0)], 40.0),
+        ],
+        &vico,
+    );
+    // the church's little square in the old town
+    let sagrato = [(40.0, 1452.0), (276.0, 1452.0), (276.0, 1640.0), (40.0, 1640.0)];
+    sc.ground += &format!(r##"<path d="{}" fill="#8f8676" stroke="#a09480" stroke-width="6" stroke-linejoin="round"/>"##, poly_d(&sagrato, true));
+    flag_fill(sc, &sagrato, &["#d6c9ae", "#cdbfa2", "#ded2b8"], 24.0, (36.0, 60.0));
+    // the market place inside the bend of the street
+    let market = [(652.0, 1420.0), (648.0, 1218.0), (700.0, 1172.0), (812.0, 1142.0), (962.0, 1120.0), (992.0, 1236.0), (1046.0, 1330.0), (1010.0, 1420.0)];
+    sc.ground += &format!(r##"<path d="{}" fill="#93876f" stroke="#a09480" stroke-width="7" stroke-linejoin="round"/>"##, smooth_d(&market, true));
+    let shape = curve(&[market.as_slice(), &market[..1]].concat(), 6);
+    flag_fill(sc, &shape, &["#b9aa8c", "#ae9f82", "#c3b496", "#a69779"], 17.0, (17.0, 28.0));
 }
 
 /// Vesuvius at dawn, the sun rising behind it: Monte Somma's long ridge on the left, the
@@ -1442,31 +1753,54 @@ fn gozzo(sc: &mut Scene, x: f32, y: f32, s: f32, sail: bool) {
     note(y, Life::Float { b: [x - l * 0.75, y - top * s, x + l * 0.75, y + 16.0 * s] });
 }
 
-/// The little square before the café, joining the street between the last two stops.
+/// A gozzo hauled up on the sand, its oars shipped across the thwarts.
+fn beached(sc: &mut Scene, x: f32, y: f32, s: f32, ang: f32) {
+    let (l, w) = (64.0 * s, 19.0 * s);
+    let (ca, sa) = (ang.cos(), ang.sin());
+    let tr = |u: f32, v: f32| (x + u * ca - v * sa, y + u * sa + v * ca);
+    sc.blot((x - 9.0 * s, y + 2.0 * s), l * 0.62, w * 0.6);
+    let colors = [("#f2eee2", "#2f5e8e"), ("#e8dcc0", "#b6402e"), ("#f0ebe0", "#2f7a5a"), ("#f4e9c8", "#c88a2a")];
+    let (body, band) = *sc.rng.pick(&colors);
+    let hull_pts = [tr(-l / 2.0, 0.0), tr(-l * 0.3, -w / 2.0), tr(l * 0.25, -w / 2.0), tr(l / 2.0, 0.0), tr(l * 0.25, w / 2.0), tr(-l * 0.3, w / 2.0)];
+    let mut out = el(&smooth_d(&hull_pts, true), band);
+    let inner = [tr(-l * 0.43, 0.0), tr(-l * 0.27, -w * 0.38), tr(l * 0.22, -w * 0.38), tr(l * 0.43, 0.0), tr(l * 0.22, w * 0.3), tr(-l * 0.27, w * 0.3)];
+    out += &el(&smooth_d(&inner, true), body);
+    let deck = [tr(-l * 0.32, 0.0), tr(-l * 0.2, -w * 0.24), tr(l * 0.15, -w * 0.24), tr(l * 0.3, 0.0), tr(l * 0.15, w * 0.18), tr(-l * 0.2, w * 0.18)];
+    out += &el(&smooth_d(&deck, true), "#9a7048");
+    let (a, b, c, d) = (tr(-l * 0.1, -w * 0.24), tr(-l * 0.1, w * 0.18), tr(l * 0.08, w * 0.18), tr(l * 0.08, -w * 0.24));
+    out += &line_a(&format!("M{} {}L{} {}M{} {}L{} {}", n(a.0), n(a.1), n(b.0), n(b.1), n(c.0), n(c.1), n(d.0), n(d.1)), "#5a3e26", 1.4 * s, 0.8);
+    let (o0, o1, o2, o3) = (tr(-l * 0.36, -w * 0.1), tr(l * 0.4, -w * 0.02), tr(-l * 0.34, w * 0.06), tr(l * 0.42, w * 0.1));
+    out += &line(&format!("M{} {}L{} {}M{} {}L{} {}", n(o0.0), n(o0.1), n(o1.0), n(o1.1), n(o2.0), n(o2.1), n(o3.0), n(o3.1)), "#d8c8a0", 1.5 * s);
+    sc.taken.push([x - l * 0.5, y - w * 0.5, x + l * 0.5, y + w * 0.5]);
+    sc.put(y + w * 0.5, out);
+}
+
+/// The square before the café, opening on the street between the second stop and the last:
+/// the café's terrace on the left, the palaces along its far side.
 fn naples_square(sc: &mut Scene) -> Vec<P> {
     let (vx, vy, vw, vh) = venue_area(0);
     let base = vy + vh - 90.0;
-    let sq = vec![(vx + 60.0, base - 8.0), (vx + vw + 10.0, base - 8.0), (vx + vw + 140.0, base - 150.0), (1260.0, 620.0), (1300.0, 800.0), (1120.0, 840.0), (vx + vw - 120.0, base + 110.0), (vx + 40.0, base + 100.0)];
+    let sq = vec![(-30.0, base - 6.0), (772.0, base - 6.0), (772.0, 668.0), (1312.0, 668.0), (1312.0, 880.0), (1210.0, 948.0), (1065.0, 1000.0), (900.0, 1042.0), (852.0, 1042.0), (852.0, 886.0), (-30.0, 886.0)];
     sc.keep.push(([vx, vy + 40.0, vx + vw + 80.0, base + 90.0], base));
-    let (x0, x1) = sq.iter().fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.0), a.1.max(p.0)));
-    sc.taken.push([x0, base - 160.0, x1, base + 120.0]);
     sq
 }
 
-/// Basalt basoli laid diagonally, piperno kerbs, round landings at the stops.
+/// Basalt basoli laid diagonally, piperno kerbs, round landings at the stops; the square in
+/// pale slabs.
 fn basoli(sc: &mut Scene, square: &[P]) {
     let edging = Edging { kerb: 12.0, stone: "#a7a092", joint: "#6a655b", every: 30.0, bed: "#34302e", lip: "#f4ead4" };
-    let squares = [square.to_vec()];
     let full = [sc.track.full()];
-    sc.pave_base(&edging, &squares, &full);
+    // the square: pale travertine in courses inside a kerb of piperno
+    let d = poly_d(square, true);
+    sc.ground += &format!(r##"<path d="{d}" fill="none" stroke="{}" stroke-width="34" stroke-linejoin="round" stroke-opacity=".13"/>"##, sc.light.shade);
+    sc.ground += &format!(r##"<path d="{d}" fill="#a69c8a" stroke="#a7a092" stroke-width="18" stroke-linejoin="round"/>"##);
+    flag_fill(sc, square, &["#ebe2ce", "#e2d8c2", "#f0e8d6", "#dbd0b8", "#e6dcc8"], 27.0, (42.0, 76.0));
+    sc.pave_base(&edging, &[], &full);
     let tones = ["#5d5a5e", "#535157", "#68635f", "#4d4c52", "#716b65", "#5f5c60"];
     let mut paths = vec![String::new(); tones.len()];
     let mut sheen = String::new();
     let stops = sc.stops;
     let jit = |rng: &mut Rng| rng.r(-1.6, 1.6);
-    // the square: light piperno flagstones in courses
-    sc.ground += &el(&poly_d(square, true), "#77706a");
-    flag_fill(sc, square, &["#b9b1a2", "#a69e90", "#c3bbac", "#9e9688", "#b0a798"], 22.0, (34.0, 60.0));
     // the street: the same lattice in (along, across) coordinates, so it follows the curves
     let a = 17.0;
     let qn = (HW / a).ceil() as i32 + 1;
@@ -1499,13 +1833,14 @@ fn basoli(sc: &mut Scene, square: &[P]) {
     for st in stops {
         ring_landing(sc, st, &[(34.0, 52.0, 11, 0.0), (52.0, LAND, 15, 0.5)], &tones, edging.bed, "#625e60");
     }
-    sc.pave_edges(&edging, &squares, &full);
+    sc.pave_edges(&edging, &[], &full);
     // the worn, sun-polished crown of the street
     let d = sc.track.stroke_d();
     sc.ground += &line_a(&d, "#ffe2b8", HW * 0.9, 0.07);
 }
 
-/// Flagstones laid in courses `course` high over the polygon `area`, off the path.
+/// Flagstones laid in courses `course` high over the polygon `area`, up to under the edge of
+/// the path.
 fn flag_fill(sc: &mut Scene, area: &[P], tones: &[&str], course: f32, len: (f32, f32)) {
     let mut fp = vec![String::new(); tones.len()];
     let (y0, y1) = area.iter().fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.1), a.1.max(p.1)));
@@ -1516,7 +1851,7 @@ fn flag_fill(sc: &mut Scene, area: &[P], tones: &[&str], course: f32, len: (f32,
         while x < x1 {
             let w = sc.rng.r(len.0, len.1);
             let c = (x + w / 2.0, y + course / 2.0);
-            if inside(area, c) && sc.track.dist(c) > HW + 6.0 {
+            if inside(area, c) && sc.track.dist(c) > HW + 10.0 - len.1 * 0.5 {
                 let k = sc.rng.i(tones.len());
                 let j = sc.rng.r(-0.8, 0.8);
                 fp[k] += &rel_d(&[(x + 1.2 + j, y + 1.2), (x + w - 1.2 + j, y + 1.2), (x + w - 1.2, y + course - 1.2), (x + 1.2, y + course - 1.2)]);
@@ -1717,7 +2052,6 @@ fn cafe_terrace(sc: &mut Scene, b: &House) {
         bistro(sc, x, yb + 54.0 + (k % 2) as f32 * 14.0, k == 1);
     }
     bistro(sc, b.x + 600.0, yb + 60.0, false);
-    gas_lamp(sc, b.x + b.w + 150.0, yb + 40.0, false);
     let mut s = String::new();
     for i in 0..9 {
         let x = b.x + 18.0 + i as f32 * 58.0;
@@ -1740,6 +2074,167 @@ fn cafe_terrace(sc: &mut Scene, b: &House) {
     s += &line(&d, "#f2d23a", 7.0);
     sc.blot((lx - 20.0, ly - 4.0), 34.0, 10.0);
     sc.put(ly, s);
+}
+
+/// The square's furniture: bands of basalt ringing the guglia, gas lamps, benches, orange
+/// trees in terracotta tubs, the pigeons.
+fn naples_piazza(sc: &mut Scene, square: &[P]) {
+    let c = (1066.0, 806.0);
+    // rings of dark stone in the pale paving, broken where the street runs through
+    let free = |sc: &Scene, p: P| inside(square, p) && sc.track.dist(p) > HW + 16.0 && sc.stops.iter().all(|s| dist(*s, p) > LAND + 16.0);
+    for (r, w, op) in [(58.0, 9.0, 0.8), (118.0, 4.0, 0.55), (178.0, 9.0, 0.8)] {
+        let d: String = runs(&ring_pts(c, r, 120), |p| free(sc, p)).iter().map(|run| poly_d(run, false)).collect();
+        sc.ground += &line_a(&d, "#6d675f", w, op).replace("round", "butt");
+    }
+    let mut rays = String::new();
+    for k in 0..16 {
+        let a = (k as f32 + 0.5) / 16.0 * TAU;
+        let (p0, p1) = ((c.0 + 64.0 * a.cos(), c.1 + 64.0 * a.sin()), (c.0 + 172.0 * a.cos(), c.1 + 172.0 * a.sin()));
+        if free(sc, p0) && free(sc, p1) && free(sc, lerp(p0, p1, 0.5)) {
+            rays += &poly_d(&[p0, p1], false);
+        }
+    }
+    sc.ground += &line_a(&rays, "#6d675f", 2.6, 0.45);
+    // a band of the same stone along the terrace and the palaces
+    sc.ground += &line_a("M-30 878H846M790 684H1296", "#6d675f", 5.0, 0.55);
+    guglia(sc, c.0, c.1);
+    for (x, y) in [(894.0, 742.0), (1272.0, 716.0), (1250.0, 872.0), (866.0, 936.0), (576.0, 872.0), (150.0, 872.0)] {
+        gas_lamp(sc, x, y, false);
+    }
+    for (x, y) in [(962.0, 884.0), (1170.0, 884.0), (962.0, 740.0), (1170.0, 740.0)] {
+        bench(sc, x, y);
+    }
+    for x in [60.0, 132.0, 276.0, 348.0, 420.0, 492.0, 660.0, 732.0, 804.0] {
+        tub_tree(sc, x, 874.0);
+    }
+    for x in [824.0, 1022.0, 1042.0, 1262.0] {
+        tub_tree(sc, x, 694.0);
+    }
+    // pigeons after the crumbs
+    let mut birds = String::new();
+    let mut heads = String::new();
+    for _ in 0..22 {
+        let p = if sc.rng.chance(0.6) { (c.0 + sc.rng.r(-150.0, 150.0), c.1 + sc.rng.r(-90.0, 120.0)) } else { (sc.rng.r(300.0, 840.0), sc.rng.r(800.0, 866.0)) };
+        if !free(sc, p) || dist(p, c) < 50.0 {
+            continue;
+        }
+        let dir = if sc.rng.chance(0.5) { 1.0 } else { -1.0 };
+        let _ = write!(birds, "M{} {}q{} -5 {} 0q{} 3 {} 0Z", n(p.0 - 4.5 * dir), n(p.1), n(4.5 * dir), n(9.0 * dir), n(-4.5 * dir), n(-9.0 * dir));
+        let _ = write!(heads, "M{} {}h0", n(p.0 + 4.0 * dir), n(p.1 - 3.0));
+    }
+    sc.ground += &el_a(&birds, "#3a3058", 0.2).replace("<path", r#"<path transform="translate(-2 1.5)""#);
+    sc.ground += &el(&birds, "#7d8490");
+    sc.ground += &line(&heads, "#5d6470", 3.4);
+}
+
+/// The guglia in the middle of the square: a baroque spire of marble, a bronze Madonna on top.
+fn guglia(sc: &mut Scene, x: f32, y: f32) {
+    let (marble, shade) = ("#f1eadb", "#cbc0aa");
+    sc.blot((x - 22.0, y - 3.0), 62.0, 17.0);
+    sc.cast(&[(x - 14.0, y - 4.0), (x + 14.0, y - 4.0), (x + 14.0, y - 12.0), (x - 14.0, y - 12.0)], 170.0);
+    let mut s = String::new();
+    for (k, hw) in [46.0, 38.0, 30.0].into_iter().enumerate() {
+        let top = y - k as f32 * 7.0;
+        s += &rect(x - hw, top - 7.0, hw * 2.0, 7.0, shade);
+        s += &rect(x - hw, top - 8.5, hw * 2.0, 2.6, marble);
+    }
+    // the pedestal with its dark panel, the cornice
+    s += &rect(x - 22.0, y - 62.0, 44.0, 41.0, marble);
+    s += &rect(x - 22.0, y - 62.0, 12.0, 41.0, shade);
+    s += &rect(x - 12.0, y - 54.0, 26.0, 26.0, "#b3a690");
+    s += &rect(x - 9.0, y - 51.0, 20.0, 20.0, "#8f846f");
+    s += &rect(x - 27.0, y - 67.0, 54.0, 6.0, marble);
+    s += &rect(x - 27.0, y - 61.5, 54.0, 1.6, shade);
+    // the spire in three tiers, scrolls where they meet
+    for (w0, w1, y0, y1) in [(18.0, 13.0, 67.0, 108.0), (13.0, 9.0, 112.0, 144.0), (9.0, 5.5, 148.0, 174.0)] {
+        s += &el(&fine_d(&[(x - w0, y - y0), (x + w0, y - y0), (x + w1, y - y1), (x - w1, y - y1)]), marble);
+        s += &el(&fine_d(&[(x - w0, y - y0), (x - w0 * 0.35, y - y0), (x - w1 * 0.35, y - y1), (x - w1, y - y1)]), shade);
+        s += &rect(x - w1 - 3.5, y - y1 - 4.0, w1 * 2.0 + 7.0, 4.2, marble);
+        s += &rect(x - w1 - 3.5, y - y1 - 0.4, w1 * 2.0 + 7.0, 1.2, shade);
+        for sx in [-1.0, 1.0] {
+            s += &circ((x + sx * (w0 + 2.5), y - y0 - 4.5), 4.2, if sx < 0.0 { shade } else { marble });
+            s += &circ((x + sx * (w0 + 2.5), y - y0 - 4.5), 1.6, "#b3a690");
+        }
+        s += &ell((x + 1.0, y - (y0 + y1) * 0.5), w1 * 0.5, 5.0, "#d9c48a");
+    }
+    // the Madonna in bronze, her halo gilt
+    s += &el(&format!("M{} {}q-2 -13 4 -22q3 -3 5 0q6 9 4 22Z", n(x - 6.5), n(y - 178.0)), "#5f6e5a");
+    s += &el(&format!("M{} {}q3 -12 6.5 -22q2 10 4.5 22Z", n(x - 1.0), n(y - 178.0)), "#7d8c70");
+    s += &circ((x, y - 203.0), 3.6, "#5f6e5a");
+    s += &format!(r##"<circle cx="{}" cy="{}" r="6.6" fill="none" stroke="#e8c45a" stroke-width="1.5"/>"##, n(x), n(y - 204.0));
+    sc.taken.push([x - 46.0, y - 22.0, x + 46.0, y + 2.0]);
+    sc.keep.push(([x - 30.0, y - 215.0, x + 30.0, y], y));
+    sc.put(y, s);
+}
+
+/// A slatted bench on iron legs.
+fn bench(sc: &mut Scene, x: f32, y: f32) {
+    sc.blot((x - 7.0, y + 1.0), 27.0, 5.5);
+    let mut s = line(&format!("M{} {}v-22M{} {}v-22", n(x - 17.0), n(y), n(x + 17.0), n(y)), "#2a2c2a", 2.0);
+    for (dy, c) in [(-24.0, "#8a6440"), (-19.0, "#7a5634"), (-12.5, "#9a7248")] {
+        s += &rect(x - 21.0, y + dy, 42.0, if dy > -13.0 { 4.5 } else { 3.2 }, c);
+    }
+    s += &rect(x - 21.0, y - 8.0, 42.0, 1.6, "#5a4028");
+    sc.put(y, s);
+}
+
+/// An orange tree in a terracotta tub.
+fn tub_tree(sc: &mut Scene, x: f32, y: f32) {
+    small_tree(sc, x, y - 9.0, 23.0, ["#2c5226", "#467032", "#6e9a42"], "#ee9a2a");
+    let mut s = el(&fine_d(&[(x - 12.0, y - 15.0), (x + 12.0, y - 15.0), (x + 9.0, y), (x - 9.0, y)]), "#b4592f");
+    s += &rect(x - 13.0, y - 17.5, 26.0, 4.0, "#c8703f");
+    s += &el(&fine_d(&[(x - 12.0, y - 13.5), (x - 5.0, y - 13.5), (x - 4.0, y), (x - 9.0, y)]), "#9a4a26");
+    sc.put(y, s);
+}
+
+/// The water seller's kiosk: a marble counter faced with majolica, lemons and oranges hung
+/// from its canopy, the clay jars of sulphur water.
+fn acquaiolo(sc: &mut Scene, x: f32, y: f32) {
+    sc.blot((x - 12.0, y + 1.0), 46.0, 11.0);
+    let iron = "#2f4a3c";
+    let mut s = line(&format!("M{} {}V{}M{} {}V{}", n(x - 30.0), n(y), n(y - 84.0), n(x + 30.0), n(y), n(y - 84.0)), iron, 3.0);
+    // the canopy: a striped vault with a scalloped fringe
+    let mut vault = format!("M{} {}Q{} {} {} {}", n(x - 36.0), n(y - 80.0), n(x), n(y - 116.0), n(x + 36.0), n(y - 80.0));
+    vault += "Z";
+    s += &el(&vault, "#f3e8cc");
+    let mut stripes = String::new();
+    for i in (0..9).step_by(2) {
+        let (t0, t1) = (i as f32 / 9.0, (i + 1) as f32 / 9.0);
+        let top = |t: f32| y - 80.0 - 72.0 * t * (1.0 - t);
+        let _ = write!(stripes, "M{} {}L{} {} {} {} {} {}Z", n(x - 36.0 + 72.0 * t0), n(y - 80.0), n(x - 36.0 + 72.0 * t0), n(top(t0)), n(x - 36.0 + 72.0 * t1), n(top(t1)), n(x - 36.0 + 72.0 * t1), n(y - 80.0));
+    }
+    s += &el(&stripes, "#c98f2e");
+    let mut fringe = format!("M{} {}", n(x - 37.0), n(y - 81.0));
+    for i in 0..9 {
+        let _ = write!(fringe, "q4.1 9 8.2 0");
+        let _ = i;
+    }
+    s += &format!(r##"<path d="{fringe}Z" fill="#b8493a"/>"##);
+    s += &rect(x - 37.0, y - 83.0, 74.0, 3.0, iron);
+    // lemons and oranges on their strings
+    let mut lemons = String::new();
+    let mut oranges = String::new();
+    for i in 0..9 {
+        let px = x - 28.0 + i as f32 * 7.0;
+        let py = y - 66.0 + ((i * 7) % 5) as f32 * 2.2;
+        let _ = write!(if i % 3 == 1 { &mut oranges } else { &mut lemons }, "M{} {}h0", n(px), n(py));
+    }
+    s += &line(&lemons, "#f2d23a", 5.2);
+    s += &line(&oranges, "#ee9a2a", 5.2);
+    // the counter: marble top, tiles in blue and yellow, the jars
+    s += &rect(x - 34.0, y - 34.0, 68.0, 34.0, "#f1eadb");
+    s += &dash(&format!("M{} {}H{}", n(x - 32.0), n(y - 16.0), n(x + 32.0)), "#3d6890", 22.0, 8.0, 8.0);
+    s += &dash(&format!("M{} {}H{}", n(x - 24.0), n(y - 16.0), n(x + 32.0)), "#e8c45a", 12.0, 8.0, 8.0);
+    s += &rect(x - 37.0, y - 38.0, 74.0, 5.0, "#fbf6ea");
+    s += &rect(x - 37.0, y - 33.5, 74.0, 1.6, "#cbc0aa");
+    for (jx, c) in [(x - 22.0, "#b4592f"), (x - 8.0, "#c8703f"), (x + 20.0, "#b4592f")] {
+        s += &ell((jx, y - 44.0), 5.5, 7.0, c);
+        s += &rect(jx - 2.2, y - 54.0, 4.4, 5.0, c);
+    }
+    s += &rect(x + 4.0, y - 46.0, 9.0, 8.0, "#dfe8ea");
+    sc.taken.push([x - 36.0, y - 14.0, x + 36.0, y]);
+    sc.put(y, s);
+    note(y, Life::Hang { b: [x - 38.0, y - 84.0, x + 38.0, y - 58.0] });
 }
 
 /// Round marble bistro table with two bentwood chairs; the card table carries a game in
@@ -1802,45 +2297,70 @@ fn gas_lamp(sc: &mut Scene, x: f32, y: f32, lit: bool) {
     sc.put(y, s);
 }
 
-/// Neapolitan houses filling the town around the street, with the domed church.
+/// Neapolitan houses packed roof to roof around the street, the domed church among them.
 fn naples_town(sc: &mut Scene) {
     let town = Town {
-        walls: &["#e6c48a", "#dca66a", "#ecd6aa", "#d39470", "#e8ba7a", "#dcc8a4", "#cc8462", "#f0e2c2", "#e0b474", "#e4a88a"],
+        walls: &["#e6c48a", "#dca66a", "#ecd6aa", "#d39470", "#e8ba7a", "#dcc8a4", "#cc8462", "#f0e2c2", "#e0b474", "#e4a88a", "#d7b98e", "#c9785a"],
         shutters: &["#3f6b44", "#4c7a58", "#5b6e7a", "#6b4a32", "#3f6b44", "#56805e"],
         trim: "#f2e6ca",
         tile: "#bb6238",
-        terrace: "#d6c4a0",
-        floor_h: (40.0, 48.0),
-        floors: (2, 4),
-        width: (74.0, 140.0),
-        depth: (90.0, 140.0),
-        flat: 0.38,
-        hip: 0.4,
-        alley: 0.4,
+        terrace: "#ddd3bd",
+        floor_h: (36.0, 43.0),
+        floors: (3, 5),
+        width: (70.0, 126.0),
+        depth: (80.0, 112.0),
+        flat: 0.3,
+        hip: 0.35,
+        alley: 0.08,
+        shops: 0.0,
+        grand: 0.08,
     };
-    church_dome(sc, 210.0, 1270.0);
-    // behind the café and up the left edge
-    for (x0, x1, y) in [(-40.0, 1100.0, 60.0), (-40.0, 1060.0, 190.0), (-40.0, 1040.0, 330.0), (880.0, 1120.0, 470.0), (880.0, 1140.0, 560.0)] {
+    church_dome(sc, 160.0, 1448.0);
+    // behind the square, both sides of the street that leaves it northwards
+    for (x0, x1, y) in [(-40.0, 1006.0, 270.0), (1058.0, 1226.0, 270.0), (-40.0, 1006.0, 400.0), (1058.0, 1256.0, 400.0), (-40.0, 236.0, 530.0), (800.0, 1006.0, 530.0), (1058.0, 1244.0, 530.0)] {
         terrace(sc, &town, x0, x1, y);
     }
-    // the old town below the café, down to the bottom edge
-    for (x0, x1, y) in [(-40.0, 700.0, 990.0), (-40.0, 600.0, 1130.0), (-40.0, 560.0, 1270.0), (-40.0, 520.0, 1410.0), (-40.0, 640.0, 1550.0), (-40.0, 600.0, 1680.0)] {
+    // the palaces on the square and the street of shops below it, an awning at every door
+    let shops = Town { shops: 0.8, grand: 0.16, floors: (3, 4), ..town };
+    for (x0, x1, y) in [(800.0, 1006.0, 660.0), (-40.0, 704.0, 1030.0)] {
+        terrace(sc, &shops, x0, x1, y);
+    }
+    terrace(sc, &Town { grand: 1.0, floors: (4, 4), ..town }, 1058.0, 1240.0, 660.0);
+    // the old town below, down to the foot of the map and beyond, round the church's square
+    let low = Town { floors: (2, 3), grand: 0.0, ..town };
+    terrace(sc, &low, -40.0, 392.0, 1292.0);
+    for (x0, x1, y) in [(-40.0, 56.0, 1444.0), (270.0, 392.0, 1444.0), (436.0, 536.0, 1444.0)] {
         terrace(sc, &town, x0, x1, y);
     }
-    // right of the street, below the hill
-    for (x0, x1, y) in [(1060.0, 1430.0, 200.0), (1150.0, 1440.0, 360.0), (1250.0, 1450.0, 520.0)] {
-        terrace(sc, &town, x0, x1, y);
+    let front = Town { shops: 0.5, floors: (3, 4), ..town };
+    for (x0, x1, y) in [(270.0, 392.0, 1594.0), (436.0, 572.0, 1594.0), (270.0, 392.0, 1744.0), (436.0, 600.0, 1744.0)] {
+        terrace(sc, &front, x0, x1, y);
     }
-    // the waterfront of Santa Lucia, between the street and the bay
-    for (x0, x1, y) in [(1440.0, 1990.0, 930.0), (1450.0, 1990.0, 1060.0)] {
-        terrace(sc, &town, x0, x1, y);
+    // Santa Lucia, between the hill and the bay
+    for (x0, x1, y) in [(1440.0, 1700.0, 950.0), (1706.0, 1990.0, 926.0)] {
+        terrace(sc, &low, x0, x1, y);
     }
-    // low fishermen's houses along the shore
-    let cottages = Town { floors: (1, 2), width: (60.0, 96.0), depth: (70.0, 100.0), flat: 0.6, alley: 0.5, ..town };
-    // (kept a house's depth back from the quay: the shore runs up to the right)
-    for (x0, x1, y) in [(960.0, 1160.0, 1250.0), (860.0, 1050.0, 1345.0)] {
+    let lucia = Town { shops: 0.45, ..low };
+    for (x0, x1, y) in [(1700.0, 1990.0, 1052.0), (1452.0, 1694.0, 1086.0)] {
+        terrace(sc, &lucia, x0, x1, y);
+    }
+    // fishermen's houses between the market and the beach
+    let cottages = Town { floors: (1, 2), width: (58.0, 92.0), depth: (64.0, 90.0), flat: 0.55, alley: 0.2, grand: 0.0, ..town };
+    for (x0, x1, y) in [(694.0, 1000.0, 1474.0), (716.0, 1004.0, 1604.0), (740.0, 1010.0, 1740.0)] {
         terrace(sc, &cottages, x0, x1, y);
     }
+    // the corner by the first stop: a lamp, a bench under a tree
+    gas_lamp(sc, 478.0, 1150.0, false);
+    acquaiolo(sc, 436.0, 1246.0);
+    small_tree(sc, 450.0, 1346.0, 30.0, ["#2f5a28", "#4a7a34", "#7aa048"], "");
+    bench(sc, 428.0, 1378.0);
+    // the sagrato: two cypresses by the church door, a lamp, a bench, the well
+    for x in [56.0, 264.0] {
+        cypress(sc, x, 1470.0, 104.0);
+    }
+    gas_lamp(sc, 226.0, 1560.0, false);
+    bench(sc, 110.0, 1540.0);
+    well(sc, 186.0, 1580.0);
 }
 
 /// Small baroque church with a dome of yellow and green majolica tiles.
@@ -1877,8 +2397,10 @@ fn church_dome(sc: &mut Scene, x: f32, y: f32) {
     sc.put(y, s);
 }
 
-/// Posillipo: villas among stone pines and cypresses on the terraced hill.
+/// The Vomero: the fort on its crest, villas in their gardens along the lane, olives and
+/// lemons in rows on the terraces, stone pines against the sky.
 fn naples_hill(sc: &mut Scene) {
+    sant_elmo(sc, 1740.0, 346.0);
     let villa = Town {
         walls: &["#e8a890", "#efd8b0", "#e6c07c", "#f2e4cc"],
         shutters: &["#4c7a58", "#5b6e7a"],
@@ -1886,85 +2408,223 @@ fn naples_hill(sc: &mut Scene) {
         tile: "#b8603a",
         terrace: "#dccaa6",
         floor_h: (42.0, 48.0),
-        floors: (2, 3),
-        width: (110.0, 160.0),
-        depth: (110.0, 150.0),
-        flat: 0.3,
-        hip: 0.8,
+        floors: (2, 2),
+        width: (126.0, 150.0),
+        depth: (100.0, 130.0),
+        flat: 0.0,
+        hip: 1.0,
         alley: 1.0,
+        shops: 0.0,
+        grand: 0.0,
     };
-    for (x0, x1, y) in [(1520.0, 1700.0, 250.0), (1700.0, 1900.0, 470.0), (1460.0, 1600.0, 600.0)] {
-        terrace(sc, &villa, x0, x1, y);
+    // each villa behind its garden wall: a lawn, a pair of cypresses, lemon trees
+    for (x, w, y) in [(1470.0, 150.0, 664.0)] {
+        terrace(sc, &villa, x, x + w, y);
+        let g = [(x - 26.0, y + 8.0), (x + w + 30.0, y + 8.0), (x + w + 30.0, y + 52.0), (x - 26.0, y + 52.0)];
+        sc.ground += &el(&poly_d(&g, true), "#9cab60");
+        sc.ground += &el_a(&poly_d(&[(x + w * 0.5 - 9.0, y + 4.0), (x + w * 0.5 + 9.0, y + 4.0), (x + w * 0.5 + 12.0, y + 56.0), (x + w * 0.5 - 12.0, y + 56.0)], true), "#e2d4ac", 0.9);
+        sc.wall(&[g[0], g[3], (x + w * 0.5 - 14.0, y + 52.0)], 7.0, "#e6d9b6");
+        sc.wall(&[(x + w * 0.5 + 14.0, y + 52.0), g[2], g[1]], 7.0, "#e6d9b6");
+        for cx in [x - 12.0, x + w + 16.0] {
+            cypress(sc, cx, y + 20.0, 84.0);
+        }
+        for (i, cx) in [x + 22.0, x + w - 14.0].into_iter().enumerate() {
+            small_tree(sc, cx, y + 44.0, 22.0, ["#2f5a28", "#4a7a34", "#7aa048"], if i == 0 { "#f2d23a" } else { "#ee9a2a" });
+        }
+        sc.taken.push([x - 30.0, y, x + w + 34.0, y + 58.0]);
     }
-    let pines = [(1480.0, 330.0, 72.0), (1660.0, 330.0, 84.0), (1830.0, 240.0, 76.0), (1560.0, 470.0, 66.0), (1640.0, 650.0, 88.0), (1850.0, 640.0, 70.0), (1480.0, 820.0, 60.0), (1760.0, 820.0, 64.0), (1900.0, 380.0, 60.0), (1420.0, 140.0, 58.0), (1610.0, 120.0, 70.0), (1790.0, 110.0, 66.0)];
+    let lane = curve(&NAPLES_LANE, 8);
+    let off_lane = |p: P, m: f32| lane.iter().all(|q| dist(*q, p) > m);
+    // olives and lemons in rows along the terraces
+    let kinds: [([&'static str; 3], &'static str); 2] = [(["#4f6040", "#748a5c", "#a4b488"], ""), (["#2f5a28", "#4a7a34", "#7aa048"], "#f2d23a")];
+    for (k, x0, x1, kind) in [(1usize, 1430.0, 1560.0, 1usize), (2, 1450.0, 1990.0, 0), (3, 1640.0, 1990.0, 1), (4, 1450.0, 1990.0, 0), (5, 1470.0, 1990.0, 0)] {
+        let (cols, fruit) = kinds[kind];
+        for row in 0..2 {
+            let mut x = x0 + row as f32 * 21.0;
+            while x < x1 {
+                let y = naples_terrace(k, x) - 24.0 - row as f32 * 34.0;
+                let s = sc.rng.r(19.0, 24.0);
+                let foot = [x - 7.0, y - 5.0, x + 7.0, y];
+                if off_lane((x, y), 30.0) && sc.fits([x - s, y - s * 2.0, x + s, y], foot, 0.0) {
+                    small_tree(sc, x, y, s, cols, fruit);
+                    sc.taken.push(foot);
+                }
+                x += 42.0;
+            }
+        }
+    }
+    let pines = [(1462.0, 318.0, 74.0), (1524.0, 344.0, 58.0), (1912.0, 470.0, 80.0), (1950.0, 530.0, 62.0), (1900.0, 740.0, 76.0), (1640.0, 690.0, 64.0), (1452.0, 560.0, 60.0), (1610.0, 470.0, 62.0), (1770.0, 820.0, 60.0)];
     for (x, y, s) in pines {
         let vis = [x - s * 1.2, y - s * 1.9, x + s * 1.2, y];
-        if sc.fits(vis, [x - 10.0, y - 6.0, x + 10.0, y], 0.0) {
+        if off_lane((x, y), 24.0) && sc.fits(vis, [x - 10.0, y - 6.0, x + 10.0, y], 0.0) {
             stone_pine(sc, x, y, s);
             sc.taken.push([x - 10.0, y - 6.0, x + 10.0, y]);
         }
     }
-    for (x, y) in [(1700.0, 250.0), (1726.0, 258.0), (1590.0, 560.0), (1915.0, 520.0), (1520.0, 690.0), (1545.0, 700.0)] {
-        if sc.fits([x - 10.0, y - 90.0, x + 10.0, y], [x - 4.0, y - 4.0, x + 4.0, y], 0.0) {
+    for (x, y) in [(1866.0, 668.0), (1886.0, 660.0), (1500.0, 440.0), (1480.0, 452.0)] {
+        if off_lane((x, y), 16.0) && sc.fits([x - 10.0, y - 90.0, x + 10.0, y], [x - 4.0, y - 4.0, x + 4.0, y], 0.0) {
             cypress(sc, x, y, 88.0);
-        }
-    }
-    // olive groves on the terraces
-    for _ in 0..40 {
-        let (x, y) = (sc.rng.r(1420.0, 1940.0), sc.rng.r(60.0, 880.0));
-        let s = sc.rng.r(20.0, 28.0);
-        let foot = [x - 8.0, y - 6.0, x + 8.0, y];
-        if sc.fits([x - s, y - s * 2.0, x + s, y], foot, 0.0) {
-            small_tree(sc, x, y, s, ["#4f6040", "#748a5c", "#a4b488"], "");
-            sc.taken.push(foot);
         }
     }
 }
 
-/// The morning market by the shore: lemon crates, fruit stalls, a fountain, and lemon and
-/// orange trees in every garden left open.
+/// Castel Sant'Elmo on the crest: the star fort of yellow tuff, its scarped walls catching
+/// the dawn, the flag over the keep.
+fn sant_elmo(sc: &mut Scene, cx: f32, y: f32) {
+    let (w, h) = (300.0, 82.0);
+    let b = House { x: cx - w / 2.0, y, w, h, d: 150.0, wall: "#dcc48e", trim: "#efe0b4", roof: Roof::Flat, tile: "#d2c296", floors: 1, bays: 1, shutter: "" };
+    let (dx, dy) = b.depth();
+    let (x0, x1, yt) = (b.x, b.x + w, y - h);
+    let l = sc.light;
+    let (lit, mid, dark, top) = (mix(b.wall, l.sun, 0.3), mix(b.wall, l.sun, 0.1), mix(b.wall, l.shade, 0.36), "#d6c79c");
+    sc.cast(&[(x0, y), (x1, y), (x1 + dx, y + dy), (x0 + dx, y + dy)], h);
+    sc.cast(&[(cx - 74.0, y), (cx, y + 44.0), (cx + 74.0, y)], h);
+    let mut s = String::new();
+    // the curtain walls: the side in shade, the front, the terreplein on top
+    s += &el(&poly_d(&[(x0, y), (x0 + dx, y + dy), (x0 + dx, yt + dy), (x0, yt)], true), &dark);
+    s += &rect(x0, yt, w, h, &mid);
+    s += &el(&poly_d(&[(x0, yt), (x1, yt), (x1 + dx, yt + dy), (x0 + dx, yt + dy)], true), top);
+    // the keep and the governor's house on the terreplein
+    let (kx, ky) = (cx - 10.0 + dx * 0.5, yt + dy * 0.45);
+    box3(&mut s, kx, ky, 128.0, 36.0, (dx * 0.3, dy * 0.3), &lt(b.wall, 0.25), &dark, "#c9b98e");
+    for i in 0..5 {
+        s += &rect(kx + 12.0 + i as f32 * 23.0, ky - 26.0, 9.0, 14.0, "#4a4a52");
+    }
+    box3(&mut s, kx - 60.0, ky + 6.0, 40.0, 52.0, (dx * 0.2, dy * 0.2), &lt(b.wall, 0.2), &dark, "#c9b98e");
+    s += &rect(kx - 62.0, ky - 50.0, 44.0, 5.0, b.trim);
+    s += &rect(kx - 46.0, ky - 34.0, 10.0, 16.0, "#4a4a52");
+    s += &tricolour((kx - 40.0, ky - 50.0), 1.0, 1.35);
+    // the parapet with its gun ports, the scarp flaring to the ground under a stone cordon
+    s += &rect(x0 - 2.0, yt - 8.0, w + 4.0, 9.0, b.trim);
+    s += &dash(&format!("M{} {}H{}", n(x0 + 14.0), n(yt - 5.5), n(x1)), &dk(b.wall, 0.45), 6.0, 7.0, 31.0);
+    s += &el(&poly_d(&[(x0 - 12.0, y), (x1 + 12.0, y), (x1, y - 34.0), (x0, y - 34.0)], true), &mix(b.wall, l.sun, 0.2));
+    s += &rect(x0 - 1.0, y - 37.0, w + 2.0, 4.0, b.trim);
+    // slits, patches of older stone
+    for (px, py) in [(x0 + 34.0, yt + 26.0), (x0 + 92.0, yt + 22.0), (x1 - 92.0, yt + 24.0), (x1 - 30.0, yt + 28.0)] {
+        s += &rect(px, py, 4.0, 13.0, "#5a4e3c");
+    }
+    for _ in 0..9 {
+        let c = (sc.rng.r(x0 + 12.0, x1 - 12.0), sc.rng.r(yt + 10.0, y - 8.0));
+        s += &ell_a(c, sc.rng.r(8.0, 20.0), sc.rng.r(4.0, 8.0), if sc.rng.chance(0.5) { "#efdcae" } else { "#bfa672" }, 0.35);
+    }
+    // the bastion thrust forward: one face in the sun, one turned from it
+    let tip = (cx, y + 44.0);
+    s += &el(&poly_d(&[(cx - 74.0, yt), (cx, yt + 44.0), (cx + 74.0, yt)], true), top);
+    s += &el(&poly_d(&[(cx - 74.0, y), tip, (tip.0, tip.1 - h), (cx - 74.0, yt)], true), &mix(b.wall, l.shade, 0.16));
+    s += &el(&poly_d(&[tip, (cx + 74.0, y), (cx + 74.0, yt), (tip.0, tip.1 - h)], true), &lit);
+    s += &el(&poly_d(&[(cx - 84.0, y + 2.0), (tip.0, tip.1 + 8.0), (tip.0, tip.1 - 34.0), (cx - 74.0, y - 34.0)], true), &mix(b.wall, l.shade, 0.08));
+    s += &el(&poly_d(&[(tip.0, tip.1 + 8.0), (cx + 84.0, y + 2.0), (cx + 74.0, y - 34.0), (tip.0, tip.1 - 34.0)], true), &lt(&lit, 0.15));
+    s += &line(&poly_d(&[(cx - 74.0, y - 35.0), (tip.0, tip.1 - 35.0), (cx + 74.0, y - 35.0)], false), b.trim, 3.2);
+    s += &line(&poly_d(&[(cx - 74.0, yt - 4.0), (tip.0, tip.1 - h - 4.0), (cx + 74.0, yt - 4.0)], false), b.trim, 8.0);
+    s += &line_a(&format!("M{} {}V{}", n(tip.0), n(tip.1 + 6.0), n(tip.1 - h - 6.0)), "#fff6e0", 1.6, 0.6);
+    // the gate at the head of the lane
+    let gx = x0 + 44.0;
+    s += &rect(gx - 15.0, y - 44.0, 30.0, 44.0, b.trim);
+    s += &el(&format!("M{} {}v-26a11 11 0 0 1 22 0v26Z", n(gx - 11.0), n(y)), "#4a3a2a");
+    sc.taken.push([x0 + dx, y + dy, x1, y + 46.0]);
+    sc.keep.push(([x0 + dx, yt + dy - 110.0, x1 + 10.0, y + 44.0], y + 44.0));
+    sc.put(y + 44.0, s);
+}
+
+/// The morning market inside the bend of the street: stalls under striped canvas, crates of
+/// lemons and oranges, barrels, the catch in its baskets.
 fn naples_market(sc: &mut Scene) {
-    let lemons = ["#f2d23a", "#f6dc4a", "#e9c22e"];
-    for (x, y, k) in [(1010.0, 1560.0, 3), (900.0, 1450.0, 2), (700.0, 1200.0, 3), (660.0, 1060.0, 2), (1240.0, 1160.0, 2), (980.0, 1300.0, 2)] {
-        if sc.fits([x - 30.0, y - 60.0, x + 60.0, y], [x - 30.0, y - 20.0, x + 60.0, y], 0.0) {
-            crates(sc, x, y, k, lemons[k % 3]);
+    for (x, y, canvas) in [(770.0, 1304.0, "#b8493a"), (900.0, 1262.0, "#3f7a5a"), (1000.0, 1330.0, "#c98f2e"), (870.0, 1372.0, "#3d6890")] {
+        stall(sc, x, y, canvas);
+    }
+    let fruit = ["#f2d23a", "#ee9a2a", "#f6dc4a", "#c8442e"];
+    for (i, (x, y, k)) in [(700.0, 1262.0, 3), (836.0, 1204.0, 2), (960.0, 1180.0, 3), (700.0, 1356.0, 2), (952.0, 1418.0, 2)].into_iter().enumerate() {
+        if sc.fits([x - 30.0, y - 60.0, x + 60.0, y], [x - 30.0, y - 20.0, x + 60.0, y], -6.0) {
+            crates(sc, x, y, k, fruit[i % fruit.len()]);
         }
     }
-    for (x, y) in [(800.0, 1300.0), (940.0, 1290.0), (600.0, 960.0), (870.0, 1590.0)] {
-        if sc.fits([x - 60.0, y - 110.0, x + 60.0, y], [x - 60.0, y - 30.0, x + 60.0, y], 0.0) {
-            stall(sc, x, y);
+    barrels(sc, 1040.0, 1252.0, 2);
+    barrels(sc, 690.0, 1420.0, 2);
+    // the catch, set out in flat baskets on the ground
+    let mut s = String::new();
+    for (x, y) in [(768.0, 1352.0), (802.0, 1362.0), (836.0, 1350.0), (1010.0, 1372.0), (1044.0, 1380.0)] {
+        s += &ell((x, y), 15.0, 7.0, "#8a6a3c");
+        s += &ell((x, y - 1.5), 13.0, 5.5, "#b89258");
+        s += &line(&format!("M{} {}l7 -2M{} {}l7 2M{} {}l-6 -1", n(x - 8.0), n(y - 1.0), n(x - 2.0), n(y - 3.0), n(x + 7.0), n(y + 1.0)), "#dfe8ea", 2.6);
+    }
+    sc.ground += &s;
+}
+
+/// The public garden between the street and the bay: lawns inside a low wall, gravel walks
+/// round the fountain, flower beds, orange trees and holm oaks, palms along the promenade.
+fn naples_garden(sc: &mut Scene) {
+    let g = [(962.0, 1128.0), (1092.0, 1084.0), (1236.0, 1034.0), (1336.0, 988.0), (1410.0, 1000.0), (1420.0, 1130.0), (1330.0, 1178.0), (1236.0, 1222.0), (1140.0, 1288.0), (1050.0, 1318.0), (994.0, 1236.0)];
+    let shape = curve(&[g.as_slice(), &g[..1]].concat(), 6);
+    sc.ground += &format!(r##"<path d="{}" fill="#93a55c" stroke="#e4d8b6" stroke-width="7" stroke-linejoin="round"/>"##, poly_d(&shape, true));
+    for i in 0..7 {
+        let c = (sc.rng.r(1020.0, 1380.0), sc.rng.r(1040.0, 1280.0));
+        if inside(&shape, (c.0 - 60.0, c.1)) && inside(&shape, (c.0 + 60.0, c.1)) {
+            sc.patch(c, 60.0, 26.0, ["#a3b266", "#84984e"][i % 2], 0.5);
         }
     }
-    fountain(sc, 760.0, 1210.0);
-    let water = {
-        let mut w: Vec<P> = NAPLES_SHORE.to_vec();
-        w.extend([(2000.0, 1700.0), (1010.0, 1700.0)]);
-        w
-    };
-    // walled lemon and orange gardens in the open plots
-    let kinds: [([&'static str; 3], &'static str); 3] = [(["#2f5a28", "#4a7a34", "#7aa048"], "#f2d23a"), (["#2c5226", "#467032", "#6e9a42"], "#ee9a2a"), (["#4f6040", "#748a5c", "#a4b488"], "")];
-    for _ in 0..160 {
-        let (x, y) = (sc.rng.r(40.0, W - 40.0), sc.rng.r(120.0, H - 80.0));
-        let (rx, ry) = (sc.rng.r(60.0, 100.0), sc.rng.r(34.0, 50.0));
-        let area = [x - rx, y - ry, x + rx, y + ry];
-        if inside(&water, (x, y + ry)) || inside(&water, (x - rx, y)) || inside(&water, (x + rx, y)) || !sc.flat_ok(area) {
-            continue;
+    // gravel walks: one round the fountain, four out to the gates
+    let c = (1206.0, 1146.0);
+    let gravel = "#e6d9b4";
+    let walks = format!("M{} {}L{} {}M{} {}L1010 1220M{} {}L1400 1066M{} {}L1262 1040M{} {}L1150 1270", n(c.0), n(c.1), n(c.0), n(c.1), n(c.0), n(c.1), n(c.0), n(c.1), n(c.0), n(c.1), n(c.0), n(c.1));
+    sc.ground += &line_a(&walks, "#5f7038", 22.0, 0.25);
+    sc.ground += &line(&walks, gravel, 16.0);
+    sc.ground += &ell_a(c, 92.0, 62.0, "#5f7038", 0.25);
+    sc.ground += &ell(c, 88.0, 58.0, gravel);
+    sc.ground += &ell(c, 64.0, 38.0, "#93a55c");
+    sc.ground += &ell(c, 60.0, 34.0, gravel);
+    fountain(sc, c.0, c.1 + 12.0);
+    for (x, y, rx) in [(1092.0, 1150.0, 44.0), (1330.0, 1106.0, 40.0), (1106.0, 1236.0, 36.0), (1300.0, 1040.0, 30.0)] {
+        flower_bed(sc, (x, y), rx, rx * 0.42);
+    }
+    let orange: ([&'static str; 3], &'static str) = (["#2c5226", "#467032", "#6e9a42"], "#ee9a2a");
+    let oak: ([&'static str; 3], &'static str) = (["#2a4424", "#3f5e30", "#6a8a48"], "");
+    for (i, (x, y)) in [(1040.0, 1170.0), (1150.0, 1122.0), (1262.0, 1082.0), (1360.0, 1050.0), (1384.0, 1140.0), (1290.0, 1182.0), (1196.0, 1240.0), (1068.0, 1278.0), (1016.0, 1250.0)].into_iter().enumerate() {
+        let (cols, fruit) = if i % 3 == 2 { oak } else { orange };
+        let s = if fruit.is_empty() { 34.0 } else { 25.0 };
+        if sc.fits([x - s, y - s * 2.0, x + s, y], [x - 6.0, y - 4.0, x + 6.0, y], -8.0) {
+            small_tree(sc, x, y, s, cols, fruit);
+            sc.taken.push([x - 6.0, y - 4.0, x + 6.0, y]);
         }
-        let pts = blob(&mut sc.rng, (x, y), rx, ry, 9, 0.12);
-        sc.ground += &format!(r##"<path d="{}" fill="#8e9a56" stroke="#e2d4b0" stroke-width="5"/>"##, smooth_d(&pts, true));
-        sc.ground += &el_a(&smooth_d(&blob(&mut sc.rng, (x + 8.0, y - 4.0), rx * 0.7, ry * 0.6, 8, 0.2), true), "#a8b068", 0.6);
-        let (cols, fruit) = kinds[sc.rng.i(3)];
-        let k = 2 + sc.rng.i(3);
-        for i in 0..k {
-            let tx = x - rx * 0.6 + rx * 1.2 * (i as f32 + 0.5) / k as f32 + sc.rng.r(-8.0, 8.0);
-            let ty = y + sc.rng.r(-ry * 0.4, ry * 0.5);
-            let ts = sc.rng.r(22.0, 28.0);
-            if sc.fits([tx - ts, ty - ts * 2.0, tx + ts, ty], [tx - 4.0, ty - 4.0, tx + 4.0, ty], 0.0) {
-                small_tree(sc, tx, ty, ts, cols, fruit);
+    }
+    for (x, y) in [(1160.0, 1196.0), (1262.0, 1150.0)] {
+        bench(sc, x, y);
+    }
+}
+
+/// The shore: palms and gas lamps along the promenade, bollards on the quay, boats hauled up
+/// on the beach, nets drying on their racks.
+fn naples_shore(sc: &mut Scene) {
+    let shore = curve(&NAPLES_SHORE, 10);
+    let walk = offset(&shore[30..], -40.0);
+    for (i, p) in walk.iter().enumerate().skip(2).step_by(5) {
+        if p.0 > 1960.0 {
+            break;
+        }
+        if (i / 5) % 2 == 0 {
+            if sc.fits([p.0 - 50.0, p.1 - 190.0, p.0 + 50.0, p.1 - 10.0], [p.0 - 8.0, p.1 - 16.0, p.0 + 8.0, p.1 - 10.0], -8.0) {
+                palm(sc, p.0, p.1 - 12.0, 150.0);
             }
+        } else {
+            gas_lamp(sc, p.0, p.1 - 14.0, false);
         }
-        sc.taken.push(area);
     }
+    let mut s = String::new();
+    for p in offset(&shore[30..], -5.0).iter().skip(3).step_by(7) {
+        bollard(&mut s, p.0, p.1);
+    }
+    sc.ground += &s;
+    for (x, y, k, ang) in [(1122.0, 1330.0, 1.05, -0.72), (1190.0, 1278.0, 1.0, -0.55), (1266.0, 1242.0, 0.95, -0.32), (1012.0, 1500.0, 1.1, -1.15), (1346.0, 1228.0, 0.85, -0.2)] {
+        beached(sc, x, y, k, ang);
+    }
+    net_rack(sc, 1064.0, 1408.0);
+    // coils of rope and a heap of nets with their cork floats
+    let mut s = String::new();
+    coil(&mut s, 1160.0, 1318.0, 9.0);
+    coil(&mut s, 1000.0, 1560.0, 10.0);
+    s += &ell((1232.0, 1262.0), 22.0, 9.0, "#7a6a4e");
+    s += &ell((1230.0, 1259.0), 17.0, 6.0, "#94825e");
+    s += &line("M1218 1258h0M1226 1262h0M1236 1257h0M1242 1262h0", "#e0a040", 4.0);
+    sc.ground += &s;
 }
 
 /// A round stone fountain with a basin, a column and its jets of water.
@@ -2005,8 +2665,8 @@ fn crates(sc: &mut Scene, x: f32, y: f32, k: usize, fruit: &str) {
     sc.put(y, s);
 }
 
-/// Market stall with a striped canvas roof, baskets of fruit on its counter.
-fn stall(sc: &mut Scene, x: f32, y: f32) {
+/// Market stall with a canvas roof striped in `canvas`, baskets of fruit on its counter.
+fn stall(sc: &mut Scene, x: f32, y: f32, canvas: &str) {
     let mut s = String::new();
     note(y, Life::Hang { b: [x - 62.0, y - 84.0, x + 62.0, y - 50.0] });
     sc.blot((x - 20.0, y), 70.0, 14.0);
@@ -2024,7 +2684,9 @@ fn stall(sc: &mut Scene, x: f32, y: f32) {
         let _ = write!(red, "M{} {}h20l-2 -26h-16Z", n(x - 60.0 + i as f32 * 20.0), n(y - 78.0));
     }
     s += &el(&format!("M{} {}h120l-12 -26h-96Z", n(x - 60.0), n(y - 78.0)), "#f1e4c4");
-    s += &el(&red, "#3f7a5a");
+    s += &el(&red, canvas);
+    s += &el(&format!("M{} {}h120l-12 -26h-96Z", n(x - 60.0), n(y - 78.0)), &sc.canvas.clone());
+    s += &rect(x - 60.0, y - 79.0, 120.0, 4.0, &dk(canvas, 0.2));
     sc.taken.push([x - 60.0, y - 30.0, x + 60.0, y]);
     sc.put(y, s);
 }
@@ -2895,6 +3557,8 @@ fn genoa_town(sc: &mut Scene) {
         flat: 0.12,
         hip: 0.3,
         alley: 0.15,
+        shops: 0.0,
+        grand: 0.0,
     };
     cathedral(sc, 330.0, 600.0);
     // the cathedral square: a fountain, palms, fish stalls; nets drying on the quay
@@ -2907,7 +3571,7 @@ fn genoa_town(sc: &mut Scene) {
     }
     for (x, y) in [(470.0, 850.0), (240.0, 830.0)] {
         if sc.fits([x - 60.0, y - 110.0, x + 60.0, y], [x - 60.0, y - 30.0, x + 60.0, y], 0.0) {
-            stall(sc, x, y);
+            stall(sc, x, y, "#3f7a5a");
         }
     }
     net_rack(sc, 440.0, 975.0);
@@ -3027,6 +3691,8 @@ fn genoa_docks(sc: &mut Scene) {
         flat: 0.2,
         hip: 0.5,
         alley: 0.5,
+        shops: 0.0,
+        grand: 0.0,
     };
     for (x0, x1, y) in [(1400.0, 1940.0, 1430.0), (1380.0, 1940.0, 1580.0)] {
         terrace(sc, &store, x0, x1, y);
@@ -3664,6 +4330,8 @@ fn vine_farms(sc: &mut Scene) {
         flat: 0.0,
         hip: 0.25,
         alley: 1.0,
+        shops: 0.0,
+        grand: 0.0,
     };
     for (x0, x1, y) in [(1450.0, 1600.0, 980.0), (120.0, 260.0, 1150.0), (1560.0, 1720.0, 1420.0), (60.0, 200.0, 420.0), (1480.0, 1620.0, 700.0), (380.0, 520.0, 1000.0)] {
         terrace(sc, &farm, x0, x1, y);
@@ -4248,6 +4916,8 @@ fn rio_town(sc: &mut Scene, water: &[P]) {
         flat: 0.2,
         hip: 0.5,
         alley: 0.25,
+        shops: 0.0,
+        grand: 0.0,
     };
     let rows: [(f32, f32, f32); 15] = [
         (-40.0, 1940.0, 250.0),
@@ -5064,6 +5734,8 @@ fn ba_town(sc: &mut Scene) {
         flat: 0.0,
         hip: 0.9,
         alley: 0.2,
+        shops: 0.0,
+        grand: 0.0,
     };
     let rows: [(f32, f32, f32); 18] = [
         (-40.0, 1940.0, 96.0),

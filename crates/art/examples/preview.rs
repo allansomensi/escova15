@@ -148,6 +148,9 @@ fn main() {
                 let marks: String = STOP_T.iter().map(|t| point(v, *t)).map(|(x, y)| format!(r##"<circle cx="{x}" cy="{y}" r="34" fill="#c9a24a" stroke="#5a4218" stroke-width="5"/>"##)).collect();
                 svg = svg.replacen("</svg>", &format!("{marks}</svg>"), 1);
             }
+            if std::env::var("JOURNEY_SVG").is_ok() {
+                std::fs::write(out.join(format!("journey_{v}.svg")), &svg).unwrap();
+            }
             let t = std::time::Instant::now();
             let pm = render(&svg, &opt, REGION_W as u32, REGION_H as u32);
             let path = out.join(format!("journey_{v}.png"));

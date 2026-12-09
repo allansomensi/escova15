@@ -16,7 +16,7 @@
 mod early;
 mod late;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
 
 /// Region size (viewBox).
@@ -28,9 +28,15 @@ pub const OVERLAP: f32 = 160.0;
 
 /// Whether an upright object standing (its base) at height `y` of a region would reach into a
 /// faded band, where it would show through the neighbouring region. Such objects are left
-/// out. At the top the band is wider: what stands there rises into it.
+/// out. At the top the band is wider: what stands there rises into it. The first region is
+/// the foot of the map: nothing lies below it, so its bottom band is drawn in full.
 pub(crate) fn in_seam(y: f32) -> bool {
-    !(OVERLAP + 90.0..=REGION_H - OVERLAP).contains(&y)
+    y < OVERLAP + 90.0 || (y > REGION_H - OVERLAP && !FOOT.with(Cell::get))
+}
+
+thread_local! {
+    /// Whether the region being drawn is the foot of the map.
+    static FOOT: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Where on the path (0 = bottom edge, 1 = top edge) the four stage stops sit.
@@ -193,6 +199,7 @@ pub fn cloud(i: u8, soft: bool) -> String {
 /// (see [`life`]).
 pub fn region(n: u8) -> String {
     NOTES.with(|v| v.borrow_mut().clear());
+    FOOT.with(|f| f.set(n == 0));
     let svg = if n < 5 { early::region(n) } else { late::region(n) };
     let notes = NOTES.with(|v| std::mem::take(&mut *v.borrow_mut()));
     if let Some(cell) = LIFE.get(n as usize) {
