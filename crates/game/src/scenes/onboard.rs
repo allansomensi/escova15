@@ -106,9 +106,10 @@ impl Onboard {
 
     fn language(&mut self, c: &mut Ctx, r: Rect) {
         let cur = crate::i18n::lang();
-        let bw = 270.0;
-        let gap = 30.0;
-        let x0 = r.x + r.w * 0.5 - (3.0 * bw + 2.0 * gap) * 0.5;
+        let n = Lang::ALL.len() as f32;
+        let gap = 22.0;
+        let bw = ((r.w - gap * (n - 1.0)) / n).min(220.0);
+        let x0 = r.x + r.w * 0.5 - (n * bw + (n - 1.0) * gap) * 0.5;
         for (i, l) in Lang::ALL.iter().enumerate() {
             // centered where the step's content sits (no button below)
             let br = Rect::new(x0 + i as f32 * (bw + gap), r.y + 45.0, bw, 170.0);
@@ -117,7 +118,8 @@ impl Onboard {
             let s = c.ui.smooth(hid(&("ob-lang-s", i)), if sel { 1.0 } else { 0.0 }, 14.0);
             widgets::tile(&mut c.g, br, mix(alpha(BRASS, 0.4), BRASS_HI, s), resp.hover_t.max(s * 0.5));
             widgets::flag(c, l.flag(), br.x + br.w * 0.5, br.y + 66.0, 52.0);
-            c.g.text(l.native_name(), br.x + br.w * 0.5, br.y + 132.0, TextOpts::title(28.0).color(mix(TEXT, BRASS_HI, s)));
+            let fs = c.g.fit(l.native_name(), 28.0, Style::Display, br.w - 20.0);
+            c.g.text(l.native_name(), br.x + br.w * 0.5, br.y + 132.0, TextOpts::title(fs).color(mix(TEXT, BRASS_HI, s)));
             widgets::pressable_end(c);
             // picking a language moves on, after a moment to show the choice
             if resp.clicked && self.advance.is_none() {

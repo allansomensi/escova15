@@ -24,7 +24,6 @@ Planned work, in no particular order.
 - **Mobile versions (Android and iOS)**: card games do very well there; the UI already has a base that adapts to the screen.
 - **Windows notification** when an online match is found while the game is minimized.
 - **Auto-update outside the Store** (itch.io and other builds): tell the player when a new version is out.
-- **More languages**: Italian (where scopa comes from) and French.
 
 ## Releases
 - **Builds for every platform on each release**, as Snook Legend does: Windows (MSI and portable EXE), macOS and Linux, attached to the GitHub release, ready for itch.io and other sites (besides the Microsoft Store MSIX).

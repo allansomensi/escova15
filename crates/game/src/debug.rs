@@ -113,6 +113,10 @@ impl Debug {
         if var("ESCOVA_DEMO").is_some() {
             demo(c);
         }
+        // ESCOVA_LANG=en|pt|es|it|fr shows the game in that language (not saved)
+        if let Some(l) = var("ESCOVA_LANG").and_then(|v| crate::i18n::Lang::ALL.into_iter().find(|l| format!("{l:?}").eq_ignore_ascii_case(&v))) {
+            crate::i18n::set_lang(l);
+        }
         let shot = var("ESCOVA_SHOT");
         Debug {
             frames: var("ESCOVA_SHOT_FRAMES").and_then(|v| v.parse().ok()).unwrap_or(150),

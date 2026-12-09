@@ -1,8 +1,9 @@
-//! Translations: English (main), Brazilian Portuguese and Spanish.
+//! Translations: English (main), Brazilian Portuguese, Spanish, Italian and French.
 //!
 //! Every user-facing string goes through [`tr`] with a stable key. Keys and texts live in
-//! `strings.rs` as `(key, en, pt, es)` tuples; a unit test checks that every key used in
-//! the sources exists and that no translation is empty.
+//! `strings.rs` as `(key, en, pt, es)` tuples, with Italian and French in `strings_it.rs`
+//! and `strings_fr.rs` as `(key, text)`; unit tests check that every key used in the
+//! sources exists, that every language has every key and that no translation is empty.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -12,6 +13,10 @@ use serde::{Deserialize, Serialize};
 
 #[path = "strings.rs"]
 mod strings;
+#[path = "strings_fr.rs"]
+mod strings_fr;
+#[path = "strings_it.rs"]
+mod strings_it;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum Lang {
@@ -19,16 +24,23 @@ pub enum Lang {
     En,
     Pt,
     Es,
+    It,
+    Fr,
 }
 
+/// Number of languages.
+const LANGS: usize = 5;
+
 impl Lang {
-    pub const ALL: [Lang; 3] = [Lang::En, Lang::Pt, Lang::Es];
+    pub const ALL: [Lang; LANGS] = [Lang::En, Lang::Pt, Lang::Es, Lang::It, Lang::Fr];
 
     pub fn native_name(self) -> &'static str {
         match self {
             Lang::En => "English",
             Lang::Pt => "Português",
             Lang::Es => "Español",
+            Lang::It => "Italiano",
+            Lang::Fr => "Français",
         }
     }
 
@@ -38,6 +50,8 @@ impl Lang {
             Lang::En => "US",
             Lang::Pt => "BR",
             Lang::Es => "ES",
+            Lang::It => "IT",
+            Lang::Fr => "FR",
         }
     }
 
@@ -48,6 +62,10 @@ impl Lang {
             Lang::Pt
         } else if loc.starts_with("es") || loc.starts_with("ca") || loc.starts_with("gl") {
             Lang::Es
+        } else if loc.starts_with("it") {
+            Lang::It
+        } else if loc.starts_with("fr") {
+            Lang::Fr
         } else {
             Lang::En
         }
@@ -72,13 +90,20 @@ pub fn lang() -> Lang {
     match LANG.load(Ordering::Relaxed) {
         1 => Lang::Pt,
         2 => Lang::Es,
+        3 => Lang::It,
+        4 => Lang::Fr,
         _ => Lang::En,
     }
 }
 
-fn table() -> &'static HashMap<&'static str, [&'static str; 3]> {
-    static T: OnceLock<HashMap<&'static str, [&'static str; 3]>> = OnceLock::new();
-    T.get_or_init(|| strings::S.iter().map(|&(k, en, pt, es)| (k, [en, pt, es])).collect())
+fn table() -> &'static HashMap<&'static str, [&'static str; LANGS]> {
+    static T: OnceLock<HashMap<&'static str, [&'static str; LANGS]>> = OnceLock::new();
+    T.get_or_init(|| {
+        let it: HashMap<_, _> = strings_it::S.iter().copied().collect();
+        let fr: HashMap<_, _> = strings_fr::S.iter().copied().collect();
+        // a text not translated yet falls back to English
+        strings::S.iter().map(|&(k, en, pt, es)| (k, [en, pt, es, it.get(k).copied().unwrap_or(en), fr.get(k).copied().unwrap_or(en)])).collect()
+    })
 }
 
 /// Translated text for `key` (the key itself if missing, so gaps are visible).
@@ -90,6 +115,23 @@ pub fn tr(key: &'static str) -> &'static str {
             key
         }
     }
+}
+
+/// Translated text for a key built at run time (character lines). Empty if missing.
+pub fn tr_dyn(key: &str) -> &'static str {
+    match table().get(key) {
+        Some(v) => v[lang() as usize],
+        None => {
+            debug_assert!(false, "missing translation key: {key}");
+            ""
+        }
+    }
+}
+
+/// Whether a key has a text (for keys built at run time).
+#[cfg(test)]
+pub fn has(key: &str) -> bool {
+    table().contains_key(key)
 }
 
 /// Translated text with `{0}`, `{1}`... replaced by `args`.
@@ -131,6 +173,32 @@ mod tests {
     }
 
     #[test]
+    fn italian_and_french_are_complete() {
+        for (name, list) in [("it", strings_it::S), ("fr", strings_fr::S)] {
+            let mut seen = std::collections::HashSet::new();
+            for &(k, s) in list {
+                assert!(seen.insert(k), "duplicate {name} key {k}");
+                let Some(&(_, en, ..)) = strings::S.iter().find(|e| e.0 == k) else { panic!("{name} key {k} has no English") };
+                assert!(!s.is_empty(), "empty {name} text for {k}");
+                assert_eq!(s.matches('{').count(), en.matches('{').count(), "placeholder mismatch in {k} ({name})");
+                assert_eq!(s.matches('\n').count() > 0, en.matches('\n').count() > 0, "line breaks differ in {k} ({name})");
+            }
+            let missing: Vec<_> = strings::S.iter().filter(|e| !seen.contains(e.0)).map(|e| e.0).collect();
+            assert!(missing.is_empty(), "{name} lacks: {missing:?}");
+        }
+    }
+
+    #[test]
+    fn languages_round_trip() {
+        for l in Lang::ALL {
+            set_lang(l);
+            assert_eq!(lang(), l);
+            assert!(!tr("play").is_empty());
+        }
+        set_lang(Lang::En);
+    }
+
+    #[test]
     fn every_used_key_exists() {
         let t = table();
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
@@ -141,7 +209,7 @@ mod tests {
                 let e = e.unwrap().path();
                 if e.is_dir() {
                     stack.push(e);
-                } else if e.extension().is_some_and(|x| x == "rs") && !e.ends_with("strings.rs") {
+                } else if e.extension().is_some_and(|x| x == "rs") && !e.file_name().is_some_and(|f| f.to_string_lossy().starts_with("strings")) {
                     let src = std::fs::read_to_string(&e).unwrap();
                     for pat in ["tr(\"", "trf(\"", "trn(\""] {
                         let mut rest = src.as_str();

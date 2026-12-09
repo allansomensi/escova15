@@ -45,7 +45,7 @@ Uma única moeda, ganha jogando: partidas, desafios diários, estrelas da Jornad
 FEITO PARA APRENDER E PARA JOGAR SÉRIO
 Uma mão guiada ensina tudo na primeira vez, e as regras completas ficam sempre à mão: escovas, mais cartas, mais ouros, sete belo, mais setes e a primeira.
 
-Gratuito, sem anúncios e sem compras. Jogue offline quando quiser; a internet só é usada no modo online. Em português, inglês e espanhol.
+Gratuito, sem anúncios e sem compras. Jogue offline quando quiser; a internet só é usada no modo online. Em português, inglês, espanhol, italiano e francês.
 ```
 
 ### Recursos do produto
@@ -64,7 +64,7 @@ Tutorial guiado e regras completas sempre à mão
 Baralho napolitano de 40 cartas
 Joga offline; internet só para o modo online
 Gratuito, sem anúncios e sem compras
-Em português, inglês e espanhol
+Em português, inglês, espanhol, italiano e francês
 ```
 
 ### Descrição resumida
@@ -124,7 +124,7 @@ One currency, earned by playing: matches, daily challenges, Journey stars, achie
 EASY TO LEARN, DEEP TO MASTER
 A guided hand teaches everything the first time, and the full rules are always one tap away: escovas, most cards, most coins, the settebello, most sevens and the primiera.
 
-Free, no ads, no purchases. Play offline whenever you like; the internet is only used for online play. In English, Portuguese and Spanish.
+Free, no ads, no purchases. Play offline whenever you like; the internet is only used for online play. In English, Portuguese, Spanish, Italian and French.
 ```
 
 ### Product features
@@ -143,7 +143,7 @@ Guided tutorial and the full rules always at hand
 The 40-card Neapolitan deck
 Plays offline; internet only for online play
 Free, no ads, no purchases
-In English, Portuguese and Spanish
+In English, Portuguese, Spanish, Italian and French
 ```
 
 ### Short description
@@ -203,7 +203,7 @@ Una sola moneda, ganada jugando: partidas, desafíos diarios, estrellas de la Tr
 FÁCIL DE APRENDER, PROFUNDO PARA DOMINAR
 Una mano guiada lo enseña todo la primera vez, y las reglas completas están siempre a mano: escobas, más cartas, más oros, el siete de oros, más sietes y la primera.
 
-Gratis, sin anuncios y sin compras. Juega sin conexión cuando quieras; internet solo se usa en el modo en línea. En español, portugués e inglés.
+Gratis, sin anuncios y sin compras. Juega sin conexión cuando quieras; internet solo se usa en el modo en línea. En español, portugués, inglés, italiano y francés.
 ```
 
 ### Características del producto
@@ -222,7 +222,7 @@ Tutorial guiado y reglas completas siempre a mano
 La baraja napolitana de 40 cartas
 Se juega sin conexión; internet solo para el modo en línea
 Gratis, sin anuncios y sin compras
-En español, portugués e inglés
+En español, portugués, inglés, italiano y francés
 ```
 
 ### Descripción breve

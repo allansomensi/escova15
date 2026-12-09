@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>The card game of fifteen, in a classic card room.</b><br>
-  Journey · Quick match · Online ranked · English · Português · Español
+  Journey · Quick match · Online ranked · English · Português · Español · Italiano · Français
 </p>
 
 <p align="center">
