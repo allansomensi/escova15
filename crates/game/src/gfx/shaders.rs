@@ -244,3 +244,75 @@ void main() {
     gl_FragColor = vec4(mix(tex.rgb, vec3(l), v_prm.x) * v_color.rgb, tex.a * v_color.a);
 }
 "#;
+
+/// A piece of a Journey region drawn over itself, displaced so it moves: trees sway, flags
+/// wave, cloth stirs, water ripples, boats rock. uv = texture coordinates, prm = (local u,
+/// local v across the box, amplitude in region units, kind + phase as a fraction).
+/// Displacements vanish at the box's edges, so the piece joins the still art seamlessly.
+/// Kinds: 0 foliage, 1 flag, 2 hanging cloth, 3 water, 4 a boat afloat, 5 falling water.
+pub const WARP: &str = r#"#version 100
+precision highp float;
+varying lowp vec4 v_color;
+varying highp vec2 v_uv;
+varying highp vec4 v_prm;
+uniform sampler2D Texture;
+uniform float Time;
+const vec2 UNIT = vec2(1.0 / 1920.0, 1.0 / 1600.0);
+float edge(float a) { return smoothstep(0.0, 0.22, a) * smoothstep(1.0, 0.78, a); }
+void main() {
+    float lu = v_prm.x;
+    float lv = v_prm.y;
+    float amp = v_prm.z;
+    float kind = floor(v_prm.w);
+    float ph = fract(v_prm.w) * 6.2832;
+    vec2 w = v_uv / UNIT;
+    vec2 d = vec2(0.0);
+    if (kind < 0.5) {
+        // foliage: the foot stays, the crown sways with the gusts that cross the map
+        float gust = 0.55 + 0.45 * sin(Time * 0.45 - w.x * 0.0025 + ph * 0.3);
+        float e = edge(lu) * pow(1.0 - lv, 1.4) * smoothstep(0.0, 0.18, lv);
+        float s = sin(Time * 1.25 + ph) * 0.65 + sin(Time * 2.7 + ph * 1.7 + w.y * 0.04) * 0.35;
+        d.x = abs(amp) * e * s * gust;
+        d.y = abs(amp) * 0.18 * e * sin(Time * 2.1 + ph + w.x * 0.05);
+        // only the leaves move (green, or anything for a blossoming tree, amp < 0), so the
+        // walls and windows behind and in front keep still; the crown's edge moves both ways
+        if (amp > 0.0) {
+            vec4 a = texture2D(Texture, v_uv);
+            vec4 b = texture2D(Texture, v_uv - d * UNIT);
+            float la = smoothstep(0.012, 0.05, a.g - max(a.r, a.b)) * a.a;
+            float lb = smoothstep(0.012, 0.05, b.g - max(b.r, b.b)) * b.a;
+            d *= max(la, lb);
+        }
+    } else if (kind < 1.5) {
+        // a flag: waves run from the pole to the free end
+        float u = amp > 0.0 ? lu : 1.0 - lu;
+        float e = u * smoothstep(1.0, 0.72, u) * edge(lv);
+        float wave = u * 9.0 - Time * 6.0 + ph;
+        d.y = abs(amp) * e * sin(wave);
+        d.x = -sign(amp) * abs(amp) * 0.3 * e * (0.5 + 0.5 * sin(wave + 1.3));
+    } else if (kind < 2.5) {
+        // cloth hanging from its top edge
+        float e = edge(lu) * smoothstep(0.0, 0.9, lv) * smoothstep(1.0, 0.8, lv);
+        d.x = amp * e * sin(Time * 1.9 + ph + w.x * 0.03);
+        d.y = amp * 0.35 * e * sin(Time * 2.6 + ph + w.x * 0.08);
+    } else if (kind < 3.5) {
+        // open water: only what is blue moves, so what stands in it keeps still
+        vec4 here = texture2D(Texture, v_uv);
+        float wet = smoothstep(0.03, 0.12, here.b - here.r);
+        d.x = amp * wet * sin(w.y * 0.32 + Time * 1.7 + w.x * 0.012);
+        d.y = amp * 0.4 * wet * sin(w.x * 0.045 - Time * 1.2);
+    } else if (kind < 4.5) {
+        // a boat afloat: it rises and falls, and rolls a little
+        float core = edge(lu) * edge(lv);
+        d.y = amp * core * (sin(Time * 1.35 + ph) + (lu - 0.5) * 1.2 * sin(Time * 1.05 + ph + 1.7));
+    } else {
+        // falling water: streaks run down what is blue or white
+        vec4 here = texture2D(Texture, v_uv);
+        float wet = smoothstep(0.0, 0.08, here.b - here.r) * edge(lu);
+        d.y = amp * wet * sin(w.y * 0.22 - Time * 7.0 + sin(w.x * 0.15) * 2.0);
+        d.x = amp * 0.25 * wet * sin(w.y * 0.13 - Time * 4.0 + w.x * 0.2);
+    }
+    vec4 tex = texture2D(Texture, v_uv - d * UNIT);
+    gl_FragColor = vec4(tex.rgb * v_color.rgb, tex.a * v_color.a);
+}
+"#;

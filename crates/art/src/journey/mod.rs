@@ -16,6 +16,9 @@
 mod early;
 mod late;
 
+use std::cell::RefCell;
+use std::sync::OnceLock;
+
 /// Region size (viewBox).
 pub const REGION_W: f32 = 1920.0;
 pub const REGION_H: f32 = 1600.0;
@@ -163,14 +166,160 @@ pub fn cloud(i: u8, soft: bool) -> String {
     crate::doc(CLOUD_W as u32, CLOUD_H as u32, &body)
 }
 
-/// The illustrated region of venue `n` (0..10).
+/// The illustrated region of venue `n` (0..10). Building it also records what moves in it
+/// (see [`life`]).
 pub fn region(n: u8) -> String {
-    if n < 5 { early::region(n) } else { late::region(n) }
+    NOTES.with(|v| v.borrow_mut().clear());
+    let svg = if n < 5 { early::region(n) } else { late::region(n) };
+    let notes = NOTES.with(|v| std::mem::take(&mut *v.borrow_mut()));
+    if let Some(cell) = LIFE.get(n as usize) {
+        cell.get_or_init(|| notes);
+    }
+    svg
+}
+
+// ───────────────────────── what moves ─────────────────────────
+
+/// A box in region coordinates: [x0, y0, x1, y1].
+pub type Box4 = [f32; 4];
+
+/// Something in a region that the game brings to life over the still art. Boxes and points
+/// are in region coordinates.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Life {
+    /// Foliage swaying in the wind: the box of a tree (or a palm, a vine), its foot on the
+    /// bottom edge, which stays still. `k` scales the sway (1 for an ordinary tree); it is
+    /// negative for a tree whose crown is not green (a jacaranda in bloom), so the game moves
+    /// whatever colour lies in the box instead of only the green of the leaves.
+    Sway { b: Box4, k: f32 },
+    /// A flag: the cloth's box, flying from a pole on its left edge (`dir` 1) or on its right
+    /// edge (`dir` -1).
+    Flag { b: Box4, dir: f32 },
+    /// Cloth hanging from its top edge (awning valances, laundry, bunting, sails): its lower
+    /// part stirs.
+    Hang { b: Box4 },
+    /// Open water, wholly inside the box: ripples and glints of light.
+    Water { b: Box4 },
+    /// Falling water (a cascade): it streams down the box.
+    Fall { b: Box4 },
+    /// A boat afloat, rocking on the swell.
+    Float { b: Box4 },
+    /// A chimney or a funnel that smokes, from its mouth; `k` scales the plume.
+    Smoke { x: f32, y: f32, k: f32 },
+    /// A light that flickers (a gas lamp, a lantern, a fire): its centre and the radius of its
+    /// glow; `fire` for an open flame.
+    Lamp { x: f32, y: f32, r: f32, fire: bool },
+}
+
+thread_local! {
+    static NOTES: RefCell<Vec<Life>> = const { RefCell::new(Vec::new()) };
+}
+
+static LIFE: [OnceLock<Vec<Life>>; 10] = [const { OnceLock::new() }; 10];
+
+/// Whether a `#rrggbb` colour is a leafy green (green above red and blue).
+pub(crate) fn green(c: &str) -> bool {
+    let v = u32::from_str_radix(c.trim_start_matches('#'), 16).unwrap_or(0);
+    let (r, g, b) = (v >> 16 & 0xff, v >> 8 & 0xff, v & 0xff);
+    g > r && g > b
+}
+
+/// Records something that moves, standing (its base) at height `y`; left out in the faded
+/// bands like the objects themselves (see [`in_seam`]).
+pub(crate) fn note(y: f32, l: Life) {
+    if !in_seam(y) {
+        NOTES.with(|v| v.borrow_mut().push(l));
+    }
+}
+
+/// Records something that moves whatever its height (flat features: water, lanes).
+pub(crate) fn note_flat(l: Life) {
+    NOTES.with(|v| v.borrow_mut().push(l));
+}
+
+/// Records the open water inside `poly` as boxes that lie wholly on it (a coarse grid,
+/// merged along rows), away from the faded bands.
+pub(crate) fn note_water(poly: &[(f32, f32)]) {
+    note_water_except(poly, &[]);
+}
+
+/// [`note_water`], leaving out what rises out of the water (an island, a headland), given
+/// by boxes.
+pub(crate) fn note_water_except(poly: &[(f32, f32)], land: &[Box4]) {
+    let inside = |x: f32, y: f32| {
+        let mut c = false;
+        let mut j = poly.len() - 1;
+        for i in 0..poly.len() {
+            let (a, b) = (poly[i], poly[j]);
+            if (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0 {
+                c = !c;
+            }
+            j = i;
+        }
+        c
+    };
+    note_water_by(|x, y| inside(x, y) && !land.iter().any(|b| x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]));
+}
+
+/// [`note_water`] for the water where `wet` holds.
+pub(crate) fn note_water_by(wet: impl Fn(f32, f32) -> bool) {
+    const CW: f32 = 60.0;
+    const CH: f32 = 40.0;
+    let cell = |x: f32, y: f32| [(0.0, 0.0), (CW, 0.0), (0.0, CH), (CW, CH), (CW * 0.5, CH * 0.5)].iter().all(|(dx, dy)| wet(x + dx, y + dy));
+    let mut y = OVERLAP + 20.0;
+    while y + CH <= REGION_H - OVERLAP - 20.0 {
+        let mut x = -CW;
+        let mut run: Option<f32> = None;
+        while x <= REGION_W {
+            let ok = cell(x, y);
+            match (ok, run) {
+                (true, None) => run = Some(x),
+                (false, Some(x0)) => {
+                    note_flat(Life::Water { b: [x0, y, x, y + CH] });
+                    run = None;
+                }
+                _ => {}
+            }
+            x += CW;
+        }
+        if let Some(x0) = run {
+            note_flat(Life::Water { b: [x0, y, x, y + CH] });
+        }
+        y += CH;
+    }
+}
+
+/// What moves in region `n`, once its art has been built by [`region`].
+pub fn life(n: u8) -> Option<&'static [Life]> {
+    LIFE.get(n as usize)?.get().map(|v| v.as_slice())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_region_records_what_moves_in_it() {
+        for n in 0..10u8 {
+            let _ = region(n);
+            let life = life(n).expect("recorded with the art");
+            let count = |f: fn(&Life) -> bool| life.iter().filter(|l| f(l)).count();
+            assert!(count(|l| matches!(l, Life::Sway { .. })) > 3, "region {n} has no trees swaying");
+            assert!(count(|l| matches!(l, Life::Lamp { .. } | Life::Smoke { .. } | Life::Water { .. } | Life::Flag { .. } | Life::Hang { .. })) > 0, "region {n} is still");
+            for l in life {
+                let b = match l {
+                    Life::Sway { b, .. } | Life::Flag { b, .. } | Life::Hang { b } | Life::Water { b } | Life::Fall { b } | Life::Float { b } => *b,
+                    Life::Smoke { x, y, .. } | Life::Lamp { x, y, .. } => [*x, *y, *x + 1.0, *y + 1.0],
+                };
+                assert!(b[0] < b[2] && b[1] < b[3], "region {n}: empty box {l:?}");
+                assert!(b[0] > -400.0 && b[2] < REGION_W + 400.0 && b[1] > -400.0 && b[3] < REGION_H + 400.0, "region {n}: {l:?} is off the map");
+            }
+        }
+        // the water: the bay of Naples, the harbour of Genoa, the sea at Sanremo
+        for n in [0u8, 1, 5] {
+            assert!(life(n).unwrap().iter().any(|l| matches!(l, Life::Water { .. })), "region {n} has no water");
+        }
+    }
 
     #[test]
     fn the_path_always_climbs_and_joins_its_neighbours() {

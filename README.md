@@ -47,7 +47,9 @@ café in 1880s Naples, through the harbour of Genoa, the vineyards of the Serra 
 carnival and Buenos Aires in the twenties, to the Riviera, a snowy mountain lodge, a night
 train, the opera in Milan and, at the summit, the royal palace of Caserta. The path is paved
 in the material of each place and era, and the light goes from morning at the foot to night
-at the top.
+at the top. The map is alive: trees sway in the wind, flags and awnings stir, boats rock and
+sail across the bays, chimneys smoke, lamps and braziers flicker, people stroll along the
+path and the night express runs on its line.
 
 <table>
   <tr>

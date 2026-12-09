@@ -8,7 +8,7 @@
 //! then every upright object (buildings, trees, lamps) sorted from the back to the front in a
 //! [`Layer`], and finally the faded top and bottom edges.
 
-use super::{in_seam, path, path_d, GROUND, OVERLAP, REGION_H, REGION_W, STOP_T};
+use super::{in_seam, note, note_flat, note_water_by, note_water_except, path, path_d, Life, GROUND, OVERLAP, REGION_H, REGION_W, STOP_T};
 use crate::doc;
 use crate::kit::{f, poly, star};
 use crate::leagues::{crown_detail, crown_paths, crown_velvet, cubic, mix, GOLD};
@@ -443,6 +443,7 @@ fn lit_window(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, frame: &str) -> St
 fn lamp_post(c: &mut Canvas, x: f32, y: f32, h: f32, metal: &str, light: &str) -> String {
     let g = c.glow(light);
     let top = y - h;
+    note(y, Life::Lamp { x, y: top, r: h * 0.55, fire: false });
     let mut s = ground_shadow(x + 3.0, y + 1.0, 7.0, 2.5, 0.35);
     s += &shape(&nf!("M{} {}L{} {}L{} {}L{} {}Z", x - 1.4, top + 6.0, x + 1.4, top + 6.0, x + 2.4, y - 4.0, x - 2.4, y - 4.0), metal);
     s += &rect(x - 4.5, y - 6.0, 9.0, 6.0, metal);
@@ -463,11 +464,46 @@ fn light_pool(c: &mut Canvas, x: f32, y: f32, r: f32, light: &str, op: f32) -> S
 /// A tree or any stamp standing at (x, y) with its soft shadow cast to the right
 /// (none when `shadow` is zero, as inside a dense wood).
 fn tree(id: &str, x: f32, y: f32, s: f32, flip: bool, shadow: f32) -> String {
+    if let Some((hw, h, k)) = sway_size(id) {
+        note(y, Life::Sway { b: [x - hw * s, y - h * s, x + hw * s, y], k });
+    }
     let mut out = String::new();
     if shadow > 0.0 {
         out += &ground_shadow(x + shadow * 0.45 * s, y + 2.0 * s, shadow * s, shadow * 0.26 * s, 0.32);
     }
     out + &use_at(id, x, y, s, flip)
+}
+
+/// How a stamp sways in the wind: the half width and the height of its box at scale 1, and
+/// how strongly it moves (see [`Life::Sway`]); none for what does not move.
+fn sway_size(id: &str) -> Option<(f32, f32, f32)> {
+    let name = id.trim_start_matches('j').trim_start_matches(|c: char| c.is_ascii_digit());
+    let k = |p: &str| name.starts_with(p);
+    Some(if k("palm") {
+        (115.0, 238.0, 1.3)
+    } else if k("rpl") {
+        (78.0, 205.0, 1.3)
+    } else if k("cyp") {
+        (18.0, 124.0, 0.6)
+    } else if k("pine") {
+        (96.0, 128.0, 1.0)
+    } else if k("olv") {
+        (26.0, 52.0, 0.8)
+    } else if k("fir") {
+        (40.0, 120.0, 0.6)
+    } else if k("arc") {
+        (100.0, 168.0, 0.8)
+    } else if k("bare") {
+        (46.0, 82.0, 0.7)
+    } else if k("cnp") {
+        (44.0, 74.0, 0.9)
+    } else if k("tpy") || k("cone") {
+        (24.0, 66.0, 0.5)
+    } else if k("sh") {
+        (20.0, 30.0, 0.6)
+    } else {
+        return None;
+    })
 }
 
 /// Point and unit tangent on the quadratic Bézier a–b–c at `t`.
@@ -759,6 +795,8 @@ fn riviera_sea(c: &mut Canvas, tr: &Track, rng: &mut Rng) {
     pts.extend([(700.0, 846.0), (900.0, 866.0), (1100.0, 878.0), (1920.0, 880.0), (1920.0, 1600.0)]);
     let sea = c.lin("sea", (0.0, 860.0), (0.0, 1600.0), &[(0.0, "#4d7898", 1.0), (0.3, "#2d5675", 1.0), (1.0, "#193452", 1.0)]);
     c.add(&shape(&poly(&pts), &sea));
+    // the pier stands in the water
+    note_water_except(&pts, &[[1490.0, 860.0, 1550.0, 1110.0]]);
     // a soft column of moonlight
     let moon = c.radb("moon", 0.5, 0.1, &[(0.0, "#e4eef8", 0.6), (0.35, "#a8c4de", 0.24), (1.0, "#a8c4de", 0.0)]);
     c.add(&ellipse(1630.0, 1200.0, 200.0, 440.0, &moon));
@@ -802,10 +840,12 @@ fn riviera_sea(c: &mut Canvas, tr: &Track, rng: &mut Rng) {
         let g = c.glow("#ffc870");
         let b = gozzo(g, x, y, deg, col);
         c.add(&b);
+        note(y, Life::Float { b: [x - 32.0, y - 16.0, x + 32.0, y + 16.0] });
     }
     pier(c, 1520.0, 880.0, 1090.0);
     let y = yacht(c, 1680.0, 1130.0, 1.15);
     c.add(&y);
+    note_flat(Life::Float { b: [1680.0 - 160.0 * 1.15, 1130.0 - 150.0 * 1.15, 1680.0 + 185.0 * 1.15, 1130.0 + 26.0 * 1.15] });
 }
 
 /// Even-odd point-in-polygon test.
@@ -1236,6 +1276,7 @@ fn bandstand(c: &mut Canvas, x: f32, y: f32) -> String {
 
 /// Round basin with a jet of water.
 fn fountain(c: &mut Canvas, x: f32, y: f32, r: f32) -> String {
+    note(y + r * 0.5, Life::Water { b: [x - r, y - r * 0.5, x + r, y + r * 0.5] });
     let water = c.radb("fw5", 0.4, 0.3, &[(0.0, "#9cc0d8", 1.0), (1.0, "#2f5672", 1.0)]);
     let mut s = ground_shadow(x + 6.0, y + 6.0, r + 10.0, (r + 10.0) * 0.5, 0.3);
     s += &ellipse(x, y + 4.0, r + 6.0, (r + 6.0) * 0.5, "#6c7078");
@@ -1411,6 +1452,7 @@ fn club(c: &mut Canvas, l: &mut Layer, rng: &mut Rng) {
     for x in [1230.0, 1640.0] {
         b += &line(&nf!("M{} 470V400", x), "#9aa6b2", 1.8);
         b += &shape(&nf!("M{} 402q14 2 26 6q-12 4 -26 7Z", x), "#b03a3a");
+        note_flat(Life::Flag { b: [x, 400.0, x + 27.0, 416.0], dir: 1.0 });
     }
     b += &line("M1520 470h120M1520 490h120M1530 466v28M1560 466v28M1590 466v28M1620 466v28", "#8a6a4a", 2.4);
     b += &bougainvillea(rng, 1560.0, 474.0, 24.0);
@@ -1811,6 +1853,7 @@ fn fence(pts: &[(f32, f32)]) -> String {
 fn lantern_post(c: &mut Canvas, x: f32, y: f32, h: f32) -> String {
     let g = c.glow("#ffb860");
     let top = y - h;
+    note(y, Life::Lamp { x: x + 6.0, y: top + 18.0, r: h * 0.5, fire: false });
     let mut s = ground_shadow(x + 4.0, y + 1.0, 9.0, 3.0, 0.35);
     s += &rect(x - 2.5, top + 10.0, 5.0, h - 10.0, "#3a2a1e");
     s += &line(&nf!("M{} {}h{}", x - 2.5, top + 12.0, 9.0), "#3a2a1e", 2.0);
@@ -1997,6 +2040,7 @@ fn gramado_village(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
         c.add(&pool);
         // smoke from the chimney
         l.put(y - 1.0, smoke(x + w * 0.22, y - h - w * 0.45, 70.0 * s, i as f32));
+        note(y, Life::Smoke { x: x + w * 0.22, y: y - h - w * 0.45, k: 0.8 * s });
     }
     // fences along the lanes and fields
     for row in [[(20.0, 1150.0), (90.0, 1146.0), (160.0, 1152.0), (230.0, 1148.0), (300.0, 1154.0)], [(200.0, 1350.0), (270.0, 1346.0), (340.0, 1352.0), (410.0, 1348.0), (480.0, 1354.0)], [(1520.0, 960.0), (1590.0, 956.0), (1660.0, 962.0), (1730.0, 958.0), (1800.0, 964.0)]] {
@@ -2252,6 +2296,7 @@ fn chalet(c: &mut Canvas, l: &mut Layer, rng: &mut Rng) {
         b += &rect(cx - 18.0, cy - 56.0, 36.0, 8.0, "#4e4c56");
         b += &line(&nf!("M{} {}h{}", cx - 18.0, cy - 57.0, 36.0), "#eef2f8", 3.0);
         b += &smoke(cx, cy - 58.0, 150.0, cx);
+        note_flat(Life::Smoke { x: cx, y: cy - 58.0, k: 1.2 });
     }
     // ground floor of stone, upper storeys half-timbered
     b += &rect(170.0, 680.0, 680.0, base - 680.0, &stone);
@@ -2471,6 +2516,7 @@ fn valley(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
     let river = "M1920 1236C1700 1250 1500 1300 1340 1290C1150 1280 980 1220 820 1200C660 1180 560 1230 600 1330C640 1430 760 1480 740 1600L860 1600C880 1470 760 1410 730 1330C700 1270 760 1240 830 1246C990 1262 1160 1330 1350 1336C1520 1342 1720 1290 1920 1290Z";
     let water = c.lin("rv", (0.0, 1180.0), (0.0, 1600.0), &[(0.0, "#2a4060", 1.0), (1.0, "#1c2c48", 1.0)]);
     c.add(&shape(river, &water));
+    note_water_by(in_river);
     c.add(&with(line(river, "#8aa4c8", 1.6), r#"opacity=".35""#));
     let mut glints = String::new();
     for _ in 0..160 {
@@ -3268,6 +3314,7 @@ fn tram(c: &mut Canvas, x: f32, y: f32) -> String {
 
 /// A gilded candelabrum: a slender gold column on a dark plinth bearing three glowing globes.
 fn candelabra(c: &mut Canvas, x: f32, y: f32, h: f32) -> String {
+    note(y, Life::Lamp { x, y: y - h - 2.0, r: h * 0.55, fire: false });
     let gold = c.linb("cgd", (0.0, 0.0), (1.0, 0.0), &[(0.0, "#8a6420", 1.0), (0.45, "#f8dc8a", 1.0), (1.0, "#7a5418", 1.0)]);
     let g = c.glow("#ffd890");
     let top = y - h;
@@ -3439,6 +3486,7 @@ fn piazzas(c: &mut Canvas, tr: &Track, l: &mut Layer) {
 /// The fountain of the square: a wide basin, a fluted pedestal bearing an upper bowl that
 /// overflows in veils, and a jet glittering in the lamplight.
 fn grand_fountain(c: &mut Canvas, x: f32, y: f32) -> String {
+    note(y + 46.0, Life::Water { b: [x - 92.0, y - 40.0, x + 92.0, y + 44.0] });
     let water = c.radb("fw8", 0.4, 0.3, &[(0.0, "#a8c8e0", 1.0), (0.6, "#3a6a8a", 1.0), (1.0, "#1a3048", 1.0)]);
     let warm = c.glow("#ffd890");
     let mut s = ground_shadow(x + 8.0, y + 8.0, 112.0, 50.0, 0.35);
@@ -3808,6 +3856,7 @@ fn opera_house(c: &mut Canvas, l: &mut Layer) {
         let bx = (cols[i] + cols[i + 1]) / 2.0;
         let d = nf!("M{} 524h30v120l-15 -12l-15 12Z", bx - 15.0);
         s += &shape(&d, &red);
+        note_flat(Life::Hang { b: [bx - 15.0, 524.0, bx + 15.0, 644.0] });
         s += &with(shape(&d, "none"), r##"stroke="#e8c060" stroke-width="1.6""##);
         s += &lyre(bx, 566.0, 0.7, "#e8c060");
     }
@@ -3858,6 +3907,7 @@ fn opera_house(c: &mut Canvas, l: &mut Layer) {
 
 /// A gilded chandelier of radius `r`: tiers of candle lights and hanging drops.
 fn chandelier(x: f32, y: f32, r: f32) -> String {
+    note_flat(Life::Lamp { x, y, r: r * 3.0, fire: false });
     let mut s = line(&nf!("M{} {}v{}", x, y - r * 1.4, r * 0.8), "#8a6a30", 0.8);
     s += &shape(&nf!("M{} {}Q{} {} {} {}Z", x - r, y, x, y + r * 0.9, x + r, y), "#e8b040");
     let mut lights = String::new();
@@ -4015,6 +4065,7 @@ fn near_cascade(x: f32, y: f32) -> bool {
 /// widening as it comes down through the woods into a great basin with jets at its foot.
 fn grand_cascade(c: &mut Canvas, l: &mut Layer, rng: &mut Rng) {
     let (cx, top, foot) = CASCADE;
+    note_flat(Life::Fall { b: [cx - 90.0, top - 10.0, cx + 90.0, foot + 20.0] });
     let curtain = c.linb("csw", (0.0, 0.0), (0.0, 1.0), &[(0.0, "#f4f8ff", 1.0), (0.5, "#a8c4e8", 1.0), (1.0, "#5a7aa8", 1.0)]);
     let mist = c.glow("#dfeaff");
     let steps = 5;
@@ -4061,6 +4112,7 @@ fn grand_cascade(c: &mut Canvas, l: &mut Layer, rng: &mut Rng) {
     c.add(&ellipse(cx, by + 6.0, 150.0, 64.0, "#5a5450"));
     c.add(&ellipse(cx, by, 150.0, 64.0, "#e8e0d0"));
     c.add(&ellipse(cx, by + 2.0, 138.0, 56.0, &pool));
+    note_flat(Life::Water { b: [cx - 120.0, by - 40.0, cx + 120.0, by + 44.0] });
     let warm = c.glow("#ffd890");
     c.add(&with(ellipse(cx + 50.0, by + 16.0, 70.0, 16.0, &warm), r#"opacity=".5""#));
     let mut jets = String::new();
@@ -4088,6 +4140,7 @@ fn royal_gardens(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
     c.add(&rect(600.0, 1236.0, 560.0, 100.0, "#2a2a2a"));
     c.add(&rect(606.0, 1242.0, 548.0, 88.0, "#e0d8c8"));
     c.add(&rect(616.0, 1252.0, 528.0, 68.0, &canal));
+    note_flat(Life::Water { b: [616.0, 1252.0, 1144.0, 1320.0] });
     let mut glint = String::new();
     for _ in 0..30 {
         glint += &nf!("M{} {}h{}", rng.range(620.0, 1120.0), rng.range(1258.0, 1316.0), rng.range(4.0, 9.0));
@@ -4394,6 +4447,7 @@ fn brazier(c: &mut Canvas, x: f32, y: f32) -> String {
     let fire = c.linb("fire", (0.0, 1.0), (0.0, 0.0), &[(0.0, "#fff4c0", 1.0), (0.4, "#ffb030", 1.0), (1.0, "#d83a10", 0.9)]);
     let g = c.glow("#ffa040");
     let top = y - 52.0;
+    note(y, Life::Lamp { x, y: top - 12.0, r: 34.0, fire: true });
     let mut s = ground_shadow(x + 4.0, y + 1.0, 12.0, 3.4, 0.4);
     s += &line(&nf!("M{} {}L{} {}M{} {}L{} {}M{} {}V{}", x - 9.0, y, x - 2.0, top + 6.0, x + 9.0, y, x + 2.0, top + 6.0, x, y - 2.0, top + 6.0), "#a88030", 2.2);
     s += &shape(&nf!("M{} {}Q{} {} {} {}Z", x - 11.0, top, x, top + 14.0, x + 11.0, top), "#e0b850");
@@ -4563,6 +4617,7 @@ fn caserta(c: &mut Canvas, l: &mut Layer) {
         s += &shape(&nf!("M{} 776V720a14 14 0 0 1 28 0V776Z", px - 14.0), &door);
         s += &line(&nf!("M{} {}V{}", px, top - 70.0, top - 160.0), "#c9a040", 2.4);
         s += &shape(&nf!("M{} {}q20 -8 40 0t40 2v36q-20 -6 -40 0t-40 -2Z", px, top - 158.0), &banner);
+        note_flat(Life::Flag { b: [px, top - 166.0, px + 80.0, top - 118.0], dir: 1.0 });
         s += &shape(&nf!("M{} {}q20 -8 40 0t40 2v6q-20 -6 -40 0t-40 -2Z", px, top - 158.0), "#e8c060");
         s += &circle(px, top - 162.0, 3.0, "#f8d878");
     }
@@ -4570,6 +4625,7 @@ fn caserta(c: &mut Canvas, l: &mut Layer) {
     for bx in [1236.0, 1300.0, 1560.0, 1624.0] {
         let d = nf!("M{} {}h28v150l-14 -12l-14 12Z", bx - 14.0, top + 10.0);
         s += &shape(&d, &banner);
+        note_flat(Life::Hang { b: [bx - 14.0, top + 10.0, bx + 14.0, top + 160.0] });
         s += &with(shape(&d, "none"), r##"stroke="#e8c060" stroke-width="1.8""##);
         s += &format!(r##"<use href="#{}" transform="translate({} {}) scale(.8)"/>"##, c.id("fl9"), f(bx), f(top + 70.0));
     }

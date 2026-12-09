@@ -11,6 +11,7 @@ use escova_art::Icon;
 use escova_core::protocol::Look;
 use macroquad::prelude::*;
 
+use super::alive::Alive;
 use super::{page_bar, Page, TOP};
 use crate::app::Ctx;
 use crate::assets::Art;
@@ -125,6 +126,8 @@ pub struct JourneyPage {
     frontier: f32,
     /// Secrets just found, with when: a chest opens, a purse lifts away.
     found: Vec<(usize, f32)>,
+    /// What moves in each venue.
+    alive: Alive,
 }
 
 impl JourneyPage {
@@ -141,7 +144,7 @@ impl JourneyPage {
                 }
             }
         }
-        JourneyPage { t: 0.0, scroll: Scroll::new(), placed: false, glide: None, dots, shown: [0.0; N], walk: None, follow: false, frontier: -1e4, found: vec![] }
+        JourneyPage { t: 0.0, scroll: Scroll::new(), placed: false, glide: None, dots, shown: [0.0; N], walk: None, follow: false, frontier: -1e4, found: vec![], alive: Alive::new() }
     }
 
     /// Glides to the next opponent next time the page is drawn.
@@ -373,6 +376,7 @@ impl JourneyPage {
                 let (tint, drain) = me.shade(region_top(n) + v * REGION_H);
                 (alpha(tint, fade), drain)
             });
+            self.alive.warps(c, n, &tex, top, k, fade, &|y| me.shade(region_top(n) + y));
         }
     }
 
@@ -398,6 +402,7 @@ impl JourneyPage {
             };
             let seed = n as u64 * 97;
             let day = n <= 5;
+            self.alive.draw(c, n, top, k, t, day, &lit);
             if day {
                 // cloud shadows, slow and broad
                 for i in 0..3u64 {

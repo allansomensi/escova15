@@ -44,6 +44,7 @@ enum Mat {
     Felt,
     Masked,
     Tinted,
+    Warp,
 }
 
 /// Corner colors of a gradient fill: top-left, top-right, bottom-right, bottom-left.
@@ -99,6 +100,7 @@ pub struct Gfx {
     m_felt: Material,
     m_masked: Material,
     m_tinted: Material,
+    m_warp: Material,
     pub fonts: Fonts,
     clips: Vec<(f32, f32, f32, f32)>,
     /// Screen shake offset applied on top of everything (design units).
@@ -178,6 +180,7 @@ impl Gfx {
             ),
             m_masked: load(shaders::MASKED, alpha_blend(), &[("Aa", UniformType::Float1), ("Round", UniformType::Float1)]),
             m_tinted: load(shaders::TINTED, alpha_blend(), &[]),
+            m_warp: load(shaders::WARP, alpha_blend(), &[("Time", UniformType::Float1)]),
             fonts,
             clips: vec![],
             shake: Vec2::ZERO,
@@ -209,6 +212,7 @@ impl Gfx {
         self.m_card.set_uniform("Aa", aa);
         self.m_masked.set_uniform("Aa", aa);
         self.m_card.set_uniform("Edge", 1.0f32);
+        self.m_warp.set_uniform("Time", self.t);
     }
 
     /// Restores the default material at the end of the frame (before macroquad's own drawing).
@@ -289,6 +293,7 @@ impl Gfx {
             Mat::Felt => gl_use_material(&self.m_felt),
             Mat::Masked => gl_use_material(&self.m_masked),
             Mat::Tinted => gl_use_material(&self.m_tinted),
+            Mat::Warp => gl_use_material(&self.m_warp),
         }
     }
 
@@ -502,6 +507,29 @@ impl Gfx {
             top = bottom;
         }
         self.use_mat(Mat::Default);
+    }
+
+    /// The part `uv` (u0, v0, u1, v1) of a Journey region's texture drawn into the box at
+    /// (x, y), `w` × `h`, displaced in place (see [`shaders::WARP`]): `kind` 0 sways, 1 waves
+    /// (a flag; a negative `amp` puts the pole on the right), 2 stirs, 3 ripples, 4 rocks,
+    /// 5 streams down.
+    /// `amp` is in region units and `phase` in 0..1.
+    #[allow(clippy::too_many_arguments)]
+    pub fn warp(&mut self, tex: &Texture2D, x: f32, y: f32, w: f32, h: f32, uv: [f32; 4], kind: u8, amp: f32, phase: f32, tint: Color) {
+        if self.cur.alpha <= 0.002 {
+            return;
+        }
+        let (a, b) = (self.pt(x, y), self.pt(x + w, y + h));
+        let col = self.col(tint);
+        let kp = kind as f32 + phase.rem_euclid(1.0).min(0.999);
+        let corner = |px: f32, py: f32, lu: f32, lv: f32| Vertex {
+            position: vec3(px, py, 0.0),
+            uv: vec2(uv[0] + (uv[2] - uv[0]) * lu, uv[1] + (uv[3] - uv[1]) * lv),
+            color: col,
+            normal: vec4(lu, lv, amp, kp),
+        };
+        let v = [corner(a.x, a.y, 0.0, 0.0), corner(b.x, a.y, 1.0, 0.0), corner(b.x, b.y, 1.0, 1.0), corner(a.x, b.y, 0.0, 1.0)];
+        self.emit(Mat::Warp, Some(tex), &v);
     }
 
     /// A card-shaped textured quad: rounded corners, border, edge shading.

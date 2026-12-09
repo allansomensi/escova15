@@ -16,7 +16,7 @@
 use std::f32::consts::TAU;
 use std::fmt::Write;
 
-use super::{bezier, in_seam, path, path_d, point, venue_area, GROUND, OVERLAP, REGION_H, REGION_W, STOP_T};
+use super::{bezier, in_seam, note, note_flat, note_water, note_water_except, Life, path, path_d, point, venue_area, GROUND, OVERLAP, REGION_H, REGION_W, STOP_T};
 use crate::doc;
 use crate::kit::f;
 use crate::leagues::mix;
@@ -1061,6 +1061,7 @@ fn roof(sc: &mut Scene, b: &House) -> String {
 /// Washing line between two points with clothes pegged on it.
 fn laundry(rng: &mut Rng, a: P, b: P, sag: f32) -> String {
     let mid = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0 + sag * 2.0);
+    note(a.1.max(b.1) + 60.0, Life::Hang { b: [a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1) + sag + 17.0] });
     let mut s = line(&format!("M{} {}Q{} {} {} {}", n(a.0), n(a.1), n(mid.0), n(mid.1), n(b.0), n(b.1)), "#5d5348", 1.0);
     let colors = ["#f4efe2", "#e9e4d6", "#9fb8cf", "#d98c7a", "#e8d48e", "#f8f4ea", "#b6c7a0"];
     let k = (dist(a, b) / 16.0).max(2.0) as usize;
@@ -1184,6 +1185,7 @@ fn stone_pine(sc: &mut Scene, x: f32, y: f32, s: f32) {
         out
     });
     sc.put(y, use_scaled(&id, x, y, s / 100.0));
+    note(y, Life::Sway { b: [x - s * 1.45, y - s * 2.05, x + s * 1.45, y], k: 1.0 });
 }
 
 /// Tall dark cypress.
@@ -1197,6 +1199,7 @@ fn cypress(sc: &mut Scene, x: f32, y: f32, h: f32) {
     let lit = [(x, y - h * 0.96), (x + w * 0.45 * side, y - h * 0.6), (x + w * 0.32 * side, y - h * 0.14), (x + w * 0.05 * side, y - h * 0.22), (x + w * 0.12 * side, y - h * 0.62)];
     out += &el(&smooth_d(&lit, true), "#46663a");
     sc.put(y, out);
+    note(y, Life::Sway { b: [x - w * 1.4, y - h * 1.06, x + w * 1.4, y], k: 0.6 });
 }
 
 /// Small rounded tree (olive, lemon or orange) with optional fruit; a few shapes per kind
@@ -1220,6 +1223,7 @@ fn small_tree(sc: &mut Scene, x: f32, y: f32, s: f32, cols: [&'static str; 3], f
         out
     });
     sc.put(y, use_scaled(&id, x, y, s / 30.0));
+    note(y, Life::Sway { b: [x - s * 1.25, y - s * 2.05, x + s * 1.25, y], k: if super::green(cols[1]) { 0.8 } else { -0.8 } });
 }
 
 // ───────────────────────── region 0: Naples ─────────────────────────
@@ -1302,6 +1306,7 @@ fn naples_bay(sc: &mut Scene) {
     }
     sc.ground += &line_a(&waves, "#e3f2ee", 1.6, 0.5);
     sc.ground += &line_a(&glints, "#fff3cc", 2.6, 0.85);
+    note_water(&water);
     vesuvius(sc);
     // the quay along the shore, its stones and bollards
     let quay = smooth_d(&NAPLES_SHORE, false);
@@ -1343,6 +1348,7 @@ fn vesuvius(sc: &mut Scene) {
     sc.ground += &line_a(&gul, "#4c5064", 2.0, 0.22);
     sc.ground += &line_a("M1712 1380C1716 1420 1708 1470 1690 1520", "#4a4c62", 3.0, 0.35);
     // the plume rises from the crater and drifts east, away over the sunrise
+    note_flat(Life::Smoke { x: 1792.0, y: 1222.0, k: 2.6 });
     let puffs = [(1790.0, 1212.0, 18.0, 16.0), (1796.0, 1186.0, 24.0, 18.0), (1810.0, 1162.0, 32.0, 20.0), (1838.0, 1146.0, 40.0, 20.0), (1876.0, 1138.0, 46.0, 18.0), (1920.0, 1136.0, 50.0, 16.0)];
     for (k, (x, y, rx, ry)) in puffs.iter().enumerate() {
         let op = 0.62 - k as f32 * 0.07;
@@ -1398,6 +1404,8 @@ fn gozzo(sc: &mut Scene, x: f32, y: f32, s: f32, sail: bool) {
         out += &line(&format!("M{} {}L{} {}", n(a.0), n(a.1), n(b.0), n(b.1)), "#6a5236", 1.4 * s);
     }
     sc.put(y, out);
+    let top = if sail { 74.0 } else { 22.0 };
+    note(y, Life::Float { b: [x - l * 0.75, y - top * s, x + l * 0.75, y + 16.0 * s] });
 }
 
 /// The little square before the café, joining the street between the last two stops.
@@ -1612,6 +1620,7 @@ fn cafe_body(sc: &mut Scene, b: &House) -> String {
     }
     s += &el(&red, "#b94a3a");
     s += &el(&cream, "#f3e6c6");
+    note(ay1 + 200.0, Life::Hang { b: [ax0 - 14.0, (ay0 + ay1) * 0.5, ax1 + 14.0, ay1 + 12.0] });
     let shade = sc.linb((0.0, 0.0), (0.0, 1.0), &[(0.0, "#3a1e14", 0.25), (0.5, "#3a1e14", 0.0), (1.0, "#fff2d8", 0.2)]);
     s += &el(&poly_d(&[(ax0, ay0), (ax1, ay0), (ax1 + 14.0, ay1), (ax0 - 14.0, ay1)], true), &shade);
     let mut val = format!("M{} {}", n(ax0 - 14.0), n(ay1));
@@ -1939,6 +1948,7 @@ fn fountain(sc: &mut Scene, x: f32, y: f32) {
     s += &line_a(&format!("M{} {}q-14 -10 -26 14M{} {}q14 -10 26 14M{} {}v-16", n(x), n(y - 56.0), n(x), n(y - 56.0), n(x), n(y - 56.0)), "#e8f6f8", 2.0, 0.85);
     sc.taken.push([x - 50.0, y - 24.0, x + 50.0, y + 10.0]);
     sc.put(y, s);
+    note(y, Life::Water { b: [x - 44.0, y - 26.0, x + 44.0, y + 4.0] });
 }
 
 /// A stack of wooden crates heaped with lemons.
@@ -1963,6 +1973,7 @@ fn crates(sc: &mut Scene, x: f32, y: f32, k: usize, fruit: &str) {
 /// Market stall with a striped canvas roof, baskets of fruit on its counter.
 fn stall(sc: &mut Scene, x: f32, y: f32) {
     let mut s = String::new();
+    note(y, Life::Hang { b: [x - 62.0, y - 84.0, x + 62.0, y - 50.0] });
     sc.blot((x - 20.0, y), 70.0, 14.0);
     s += &line(&format!("M{} {}V{}M{} {}V{}", n(x - 48.0), n(y), n(y - 80.0), n(x + 48.0), n(y), n(y - 80.0)), "#5a4028", 3.0);
     s += &rect(x - 50.0, y - 34.0, 100.0, 26.0, "#9a6c42");
@@ -2011,6 +2022,9 @@ fn lit_window(sc: &mut Scene, s: &mut String, x: f32, y: f32, w: f32, h: f32, tr
 
 /// Warm halo of a lamp, for the `air` layer or an item.
 fn halo(sc: &mut Scene, c: P, r: f32, op: f32) -> String {
+    if r <= 60.0 {
+        note(c.1 + 40.0, Life::Lamp { x: c.0, y: c.1, r, fire: false });
+    }
     let key = format!("halo{op}");
     let g = match sc.syms.get(&key) {
         Some(g) => g.clone(),
@@ -2097,6 +2111,8 @@ fn anchor(c: P, k: f32, color: &str) -> String {
 /// Small Italian tricolour flying from a staff, streaming towards `dir`.
 fn tricolour(p: P, dir: f32, k: f32) -> String {
     let (x, y) = p;
+    let (x0, x1) = if dir > 0.0 { (x, x + 24.0 * k) } else { (x - 24.0 * k, x) };
+    note(y + 30.0, Life::Flag { b: [x0, y - 30.0 * k, x1, y - 16.0 * k], dir });
     let mut s = line(&format!("M{} {}V{}", n(x), n(y), n(y - 30.0 * k)), "#3a2e24", 1.4);
     for (i, c) in ["#2f7a4a", "#f4f0e4", "#c8322e"].iter().enumerate() {
         let x0 = x + dir * 8.0 * k * i as f32;
@@ -2120,6 +2136,7 @@ fn genoa() -> String {
     let mut sc = Scene::new(1, light, "#b9b09e");
     let water: Vec<P> = GENOA_FAR.iter().chain(GENOA_NEAR.iter()).copied().collect();
     genoa_ground(&mut sc, &water);
+    note_water(&water);
     let square = genoa_square(&mut sc);
     genoa_path(&mut sc, &water, &square);
     genoa_tavern(&mut sc);
@@ -2511,6 +2528,7 @@ fn tavern_roof(sc: &mut Scene, b: &House) -> String {
         s += &el(&fine_d(&[(x - 24.0, y - 30.0), (x, y - 50.0), (x + 24.0, y - 30.0)]), &lt(b.trim, 0.2));
     }
     let (cx, cy) = (b.x + b.w * 0.5 + dx * 0.7, yt + dy * 0.7 - r * 0.85);
+    note(b.y, Life::Smoke { x: cx + 2.0, y: cy - 48.0, k: 0.9 });
     s += &rect(cx - 10.0, cy - 40.0, 20.0, 44.0, "#8e8474");
     s += &rect(cx - 13.0, cy - 46.0, 26.0, 7.0, "#6e6658");
     for k in 0..5 {
@@ -2730,6 +2748,9 @@ fn sailing_ship(sc: &mut Scene, x: f32, y: f32, l: f32, masts: usize, dir: f32, 
     sc.blot((x - l * 0.1, y + 4.0), l * 0.4, 10.0);
     sc.taken.push([x - l * 0.55, y - hh - dd, x + l * 0.55, y + 10.0]);
     sc.put(y, s);
+    let (p0, p1) = (main.0.min(main.0 - dir * 46.0), main.0.max(main.0 - dir * 46.0));
+    note(y, Life::Flag { b: [p0, main.1 - 1.0, p1, main.1 + 8.0], dir: -dir });
+    note(y, Life::Float { b: [x - l * 0.62, y - hh - l * 0.9, x + l * 0.78, y + 16.0] });
 }
 
 /// An early steamship: black iron hull with a red boot-topping, white deckhouse and bridge,
@@ -2796,6 +2817,8 @@ fn steamship(sc: &mut Scene, x: f32, y: f32, l: f32, dir: f32) {
     s += &tricolour((st.0 - dir * 4.0, st.1 - 2.0), -dir, 1.0);
     sc.taken.push([x - l * 0.55, y - hh - dd, x + l * 0.55, y + 10.0]);
     sc.put(y, s);
+    note(y, Life::Smoke { x: fx + rake, y: fb - fh - 4.0, k: 1.3 });
+    note(y, Life::Float { b: [x - l * 0.58, y - hh - l * 0.56, x + l * 0.58, y + 16.0] });
 }
 
 /// The ships in the harbour, and fishing boats wherever the water is open.
@@ -3079,6 +3102,7 @@ fn palm(sc: &mut Scene, x: f32, y: f32, h: f32) {
         s
     });
     sc.put(y, use_scaled(&id, x, y, h / 200.0));
+    note(y, Life::Sway { b: [x - h * 0.62, y - h * 1.32, x + h * 0.62, y], k: 1.3 });
 }
 
 /// A low flower bed in a stone border: clipped shrubs and flowers.
@@ -3351,6 +3375,7 @@ fn farmhouse(sc: &mut Scene) {
     s += &dash(&format!("M{} {}H{}", n(x0 - 7.0), n(yt + 9.0), n(x1 + 7.0)), "#f6eedc", 3.0, 2.0, 10.0);
     // smoke from the kitchen chimney
     let (cx, cy) = (x0 + 90.0 + dx * 0.6, yt + dy * 0.6 - 60.0);
+    note(b.y, Life::Smoke { x: cx + 2.0, y: cy - 40.0, k: 0.9 });
     s += &rect(cx - 11.0, cy - 30.0, 22.0, 46.0, "#7a6e64");
     s += &rect(cx - 14.0, cy - 36.0, 28.0, 7.0, "#5a524a");
     for k in 0..5 {
@@ -3690,6 +3715,7 @@ fn araucaria(sc: &mut Scene, x: f32, y: f32, h: f32) {
         s
     });
     sc.put(y, use_scaled(&id, x, y, h / 300.0));
+    note(y, Life::Sway { b: [x - h * 0.42, y - h * 1.1, x + h * 0.42, y], k: 0.9 });
 }
 
 /// The golden light of the late afternoon, from the left.
@@ -3754,6 +3780,8 @@ fn rio_ground(sc: &mut Scene) -> Vec<P> {
     // the bay, glowing with the sunset
     let mut water: Vec<P> = RIO_SHORE.to_vec();
     water.extend([(-20.0, 1700.0)]);
+    // the Sugarloaf and the Urca hill rise out of the bay
+    note_water_except(&water, &[[50.0, 1020.0, 730.0, 1600.0]]);
     let wg = sc.lin((0.0, 990.0), (0.0, 1600.0), &[(0.0, "#e8a088", 1.0), (0.35, "#b0889a", 1.0), (1.0, "#5a6a8e", 1.0)]);
     sc.ground += &el(&smooth_d(&water, true), &wg);
     let glow = sc.radb((0.5, 0.5), 0.5, &[(0.0, "#ffe0a8", 0.9), (0.5, "#ffb890", 0.4), (1.0, "#ffb890", 0.0)]);
@@ -4068,6 +4096,7 @@ fn lantern_string(sc: &mut Scene, a: P, b: P, sag: f32) -> String {
         let u = 1.0 - t;
         let p = (u * u * a.0 + 2.0 * u * t * mid.0 + t * t * b.0, u * u * a.1 + 2.0 * u * t * mid.1 + t * t * b.1 + 7.0);
         let c = sc.rng.i(colors.len());
+        note(p.1 + 300.0, Life::Lamp { x: p.0, y: p.1 - 4.0, r: 12.0, fire: false });
         let _ = write!(bodies[c], "M{} {}a6 8 0 1 0 0.1 0Z", n(p.0), n(p.1 - 8.0));
         let _ = write!(cores, "M{} {}h0", n(p.0 - 1.5), n(p.1 - 1.0));
     }
@@ -4161,6 +4190,7 @@ fn imperial_palm(sc: &mut Scene, x: f32, y: f32, h: f32) {
     });
     sc.taken.push([x - 8.0, y - 6.0, x + 8.0, y]);
     sc.put(y, use_scaled(&id, x, y, h / 260.0));
+    note(y, Life::Sway { b: [x - h * 0.52, y - h * 1.16, x + h * 0.52, y], k: 1.3 });
 }
 
 /// Pastel town houses up the hill and along the shore, palms among them.
@@ -4302,6 +4332,7 @@ fn bandstand(sc: &mut Scene, x: f32, y: f32) {
     sc.taken.push([x - 70.0, y - 30.0, x + 70.0, y + 10.0]);
     sc.keep.push(([x - 80.0, y - 180.0, x + 80.0, y], y + 10.0));
     sc.put(y, s);
+    note(y, Life::Water { b: [x - 76.0, y - 36.0, x + 76.0, y + 6.0] });
 }
 
 // ───────────────────────── region 4: Buenos Aires ─────────────────────────
@@ -4507,6 +4538,7 @@ fn cupola(sc: &mut Scene, x: f32, y: f32, k: f32, dome: &'static str) -> String 
 fn ba_flag(x: f32, y: f32, hotel: bool) -> String {
     let mut s = line(&format!("M{} {}v-58", n(x), n(y)), "#2a2826", 2.0);
     let fy = y - 56.0;
+    note(y + 300.0, Life::Flag { b: [x, fy - 3.0, x + 48.0, fy + 30.0], dir: 1.0 });
     let wave = |top: f32, h: f32| format!("M{} {}q12 -5 24 0t24 0v{}q-12 -5 -24 0t-24 0Z", n(x), n(fy + top), n(h));
     if hotel {
         s += &el(&wave(0.0, 28.0), "#7a1e2c");

@@ -3,6 +3,7 @@
 //! challenges are pinned below it. Journey, Collection and Ranking open as pages.
 
 mod collection;
+mod alive;
 mod journey;
 mod ranking;
 mod table;

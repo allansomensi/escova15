@@ -2,9 +2,6 @@
 
 Planned work, in no particular order.
 
-## Journey
-- **Every Journey venue animated**: wind in the trees and awnings, moving water (waves, glints, wakes behind boats), smoke from chimneys, flags, lamps flickering at night, people and carts on the streets. A truly living map, beautiful to look at, that makes play more immersive.
-
 ## Tournaments
 - **Online knockout brackets**: eight players seeded into a bracket that plays out live, round by round. Offline cups and the online and offline Arena are done; an online bracket needs enough players connected at the same time to fill one without long waits, so it waits for the player base to grow.
 
