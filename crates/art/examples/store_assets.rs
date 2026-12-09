@@ -35,10 +35,7 @@ const TARGET_SIZES: [u32; 5] = [16, 24, 32, 48, 256];
 const ICO_SIZES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
 
 fn workspace() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("workspace root")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().expect("workspace root")
 }
 
 /// usvg options with every font of `assets/fonts` loaded (and no system fonts, so the
@@ -50,22 +47,13 @@ fn options(root: &Path) -> usvg::Options<'static> {
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
         .flatten()
         .map(|e| e.path())
-        .filter(|p| {
-            p.extension().is_some_and(|x| {
-                ["ttf", "otf", "ttc"]
-                    .iter()
-                    .any(|f| x.eq_ignore_ascii_case(f))
-            })
-        })
+        .filter(|p| p.extension().is_some_and(|x| ["ttf", "otf", "ttc"].iter().any(|f| x.eq_ignore_ascii_case(f))))
         .collect();
     fonts.sort();
     for f in fonts {
         db.load_font_data(std::fs::read(&f).unwrap_or_else(|e| panic!("{}: {e}", f.display())));
     }
-    usvg::Options {
-        fontdb: Arc::new(db),
-        ..Default::default()
-    }
+    usvg::Options { fontdb: Arc::new(db), ..Default::default() }
 }
 
 /// Panics if `doc` names a `font-family` that is not in `assets/fonts` (resvg would silently
@@ -74,21 +62,12 @@ fn check_fonts(name: &str, doc: &str, opt: &usvg::Options) {
     for part in doc.split("font-family=").skip(1) {
         let quote = part.chars().next().unwrap_or('"');
         let families = part[1..].split(quote).next().unwrap_or_default();
-        for family in families
-            .split(',')
-            .map(|f| f.trim().trim_matches(|c| c == '\'' || c == '"'))
-        {
+        for family in families.split(',').map(|f| f.trim().trim_matches(|c| c == '\'' || c == '"')) {
             if ["serif", "sans-serif", "monospace", "cursive", "fantasy"].contains(&family) {
                 continue;
             }
-            let known = opt
-                .fontdb
-                .faces()
-                .any(|f| f.families.iter().any(|(n, _)| n == family));
-            assert!(
-                known,
-                "{name} uses font-family {family:?}, which is not in assets/fonts"
-            );
+            let known = opt.fontdb.faces().any(|f| f.families.iter().any(|(n, _)| n == family));
+            assert!(known, "{name} uses font-family {family:?}, which is not in assets/fonts");
         }
     }
 }
@@ -115,12 +94,7 @@ struct Art {
 impl Art {
     fn canvas(doc: String, opt: &usvg::Options) -> Art {
         let tree = usvg::Tree::from_str(&doc, opt).expect("valid svg");
-        let bx = (
-            0.0,
-            0.0,
-            tree.size().width() as f64,
-            tree.size().height() as f64,
-        );
+        let bx = (0.0, 0.0, tree.size().width() as f64, tree.size().height() as f64);
         Art { doc, bx }
     }
 
@@ -131,11 +105,7 @@ impl Art {
         let k = 1000.0 / w.max(h);
         let (pw, ph) = ((w * k).ceil() as u32, (h * k).ceil() as u32);
         let mut pm = tiny_skia::Pixmap::new(pw, ph).unwrap();
-        resvg::render(
-            &tree,
-            tiny_skia::Transform::from_scale(k as f32, k as f32),
-            &mut pm.as_mut(),
-        );
+        resvg::render(&tree, tiny_skia::Transform::from_scale(k as f32, k as f32), &mut pm.as_mut());
         let (mut x0, mut y0, mut x1, mut y1) = (pw, ph, 0, 0);
         for y in 0..ph {
             for x in 0..pw {
@@ -145,10 +115,7 @@ impl Art {
             }
         }
         assert!(x1 > x0 && y1 > y0, "the art renders empty");
-        Art {
-            doc,
-            bx: (x0 as f64 / k, y0 as f64 / k, x1 as f64 / k, y1 as f64 / k),
-        }
+        Art { doc, bx: (x0 as f64 / k, y0 as f64 / k, x1 as f64 / k, y1 as f64 / k) }
     }
 
     /// The art as a group, its box scaled to fit `max_w` × `max_h` and centered on (cx, cy).
@@ -156,13 +123,7 @@ impl Art {
         let (x0, y0, x1, y1) = self.bx;
         let k = (max_w / (x1 - x0)).min(max_h / (y1 - y0));
         let (tx, ty) = (cx - (x0 + x1) / 2.0 * k, cy - (y0 + y1) / 2.0 * k);
-        format!(
-            r#"<g transform="translate({} {}) scale({})">{}</g>"#,
-            n(tx),
-            n(ty),
-            n(k),
-            inner(&self.doc)
-        )
+        format!(r#"<g transform="translate({} {}) scale({})">{}</g>"#, n(tx), n(ty), n(k), inner(&self.doc))
     }
 }
 
@@ -170,23 +131,11 @@ impl Art {
 fn manifest_background(root: &Path) -> String {
     let path = root.join("packaging/windows/AppxManifest.xml");
     let xml = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let at = xml
-        .find("<uap:VisualElements")
-        .expect("uap:VisualElements in the manifest");
+    let at = xml.find("<uap:VisualElements").expect("uap:VisualElements in the manifest");
     let rest = &xml[at..];
-    let value = rest
-        .split("BackgroundColor=\"")
-        .nth(1)
-        .and_then(|v| v.split('"').next())
-        .expect("VisualElements BackgroundColor");
-    let ok = value == "transparent"
-        || (value.len() == 7
-            && value.starts_with('#')
-            && value[1..].chars().all(|c| c.is_ascii_hexdigit()));
-    assert!(
-        ok,
-        "BackgroundColor must be #rrggbb or transparent, got {value:?}"
-    );
+    let value = rest.split("BackgroundColor=\"").nth(1).and_then(|v| v.split('"').next()).expect("VisualElements BackgroundColor");
+    let ok = value == "transparent" || (value.len() == 7 && value.starts_with('#') && value[1..].chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(ok, "BackgroundColor must be #rrggbb or transparent, got {value:?}");
     value.to_string()
 }
 
@@ -206,11 +155,8 @@ impl Ctx {
             (Some(c), true) => format!(r#"<rect width="{w}" height="{h}" fill="{c}"/>"#),
             _ => String::new(),
         };
-        let doc = format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{bg}{body}</svg>"#
-        );
-        let tree =
-            usvg::Tree::from_str(&doc, &self.opt).unwrap_or_else(|e| panic!("invalid svg: {e}"));
+        let doc = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{bg}{body}</svg>"#);
+        let tree = usvg::Tree::from_str(&doc, &self.opt).unwrap_or_else(|e| panic!("invalid svg: {e}"));
         let mut pm = tiny_skia::Pixmap::new(w, h).unwrap();
         resvg::render(&tree, tiny_skia::Transform::identity(), &mut pm.as_mut());
         pm
@@ -219,17 +165,8 @@ impl Ctx {
     /// The bare icon filling `px` × `px` minus `pad` on each side, transparent around it.
     fn icon(&self, px: u32, pad: f64) -> tiny_skia::Pixmap {
         let s = px as f64;
-        let art = if px <= SMALL_MAX {
-            &self.small
-        } else {
-            &self.icon
-        };
-        self.render(
-            px,
-            px,
-            &art.place(s / 2.0, s / 2.0, s - 2.0 * pad, s - 2.0 * pad),
-            false,
-        )
+        let art = if px <= SMALL_MAX { &self.small } else { &self.icon };
+        self.render(px, px, &art.place(s / 2.0, s / 2.0, s - 2.0 * pad, s - 2.0 * pad), false)
     }
 
     /// Square tile: the icon on the tile fill, `frac` of the side, raised a little when
@@ -237,25 +174,13 @@ impl Ctx {
     fn square_tile(&self, px: u32, frac: f64, name_band: bool) -> tiny_skia::Pixmap {
         let s = px as f64;
         let cy = if name_band { s * 0.44 } else { s * 0.5 };
-        self.render(
-            px,
-            px,
-            &self.icon.place(s / 2.0, cy, s * frac, s * frac),
-            true,
-        )
+        self.render(px, px, &self.icon.place(s / 2.0, cy, s * frac, s * frac), true)
     }
 
     /// The logo centered on the tile fill (`opaque`) or on a transparent canvas (splash).
     fn banner(&self, w: u32, h: u32, frac_w: f64, frac_h: f64, opaque: bool) -> tiny_skia::Pixmap {
         let (fw, fh) = (w as f64, h as f64);
-        self.render(
-            w,
-            h,
-            &self
-                .logo
-                .place(fw / 2.0, fh / 2.0, fw * frac_w, fh * frac_h),
-            opaque,
-        )
+        self.render(w, h, &self.logo.place(fw / 2.0, fh / 2.0, fw * frac_w, fh * frac_h), opaque)
     }
 }
 
@@ -353,11 +278,7 @@ fn ico(images: &[tiny_skia::Pixmap]) -> Vec<u8> {
 fn main() {
     let root = workspace();
     let opt = options(&root);
-    let (icon_doc, small_doc, logo_doc) = (
-        escova_art::app_icon(),
-        escova_art::app_icon_small(),
-        escova_art::logo(),
-    );
+    let (icon_doc, small_doc, logo_doc) = (escova_art::app_icon(), escova_art::app_icon_small(), escova_art::logo());
     check_fonts("app_icon()", &icon_doc, &opt);
     check_fonts("app_icon_small()", &small_doc, &opt);
     check_fonts("logo()", &logo_doc, &opt);
@@ -382,45 +303,18 @@ fn main() {
     for sc in SCALES {
         // App list icon with a little air; the target-size versions below fill the square.
         let px = scaled(44, sc);
-        save(
-            format!("Square44x44Logo.scale-{sc}.png"),
-            ctx.icon(px, (px as f64 * 0.04).round()),
-        );
-        save(
-            format!("Square71x71Logo.scale-{sc}.png"),
-            ctx.square_tile(scaled(71, sc), 0.72, false),
-        );
-        save(
-            format!("Square150x150Logo.scale-{sc}.png"),
-            ctx.square_tile(scaled(150, sc), 0.6, true),
-        );
-        save(
-            format!("Wide310x150Logo.scale-{sc}.png"),
-            ctx.banner(scaled(310, sc), scaled(150, sc), 0.86, 0.86, true),
-        );
-        save(
-            format!("Square310x310Logo.scale-{sc}.png"),
-            ctx.banner(scaled(310, sc), scaled(310, sc), 0.86, 0.6, true),
-        );
-        save(
-            format!("StoreLogo.scale-{sc}.png"),
-            ctx.icon(scaled(50, sc), 0.0),
-        );
-        save(
-            format!("SplashScreen.scale-{sc}.png"),
-            ctx.banner(scaled(620, sc), scaled(300, sc), 0.86, 0.82, false),
-        );
+        save(format!("Square44x44Logo.scale-{sc}.png"), ctx.icon(px, (px as f64 * 0.04).round()));
+        save(format!("Square71x71Logo.scale-{sc}.png"), ctx.square_tile(scaled(71, sc), 0.72, false));
+        save(format!("Square150x150Logo.scale-{sc}.png"), ctx.square_tile(scaled(150, sc), 0.6, true));
+        save(format!("Wide310x150Logo.scale-{sc}.png"), ctx.banner(scaled(310, sc), scaled(150, sc), 0.86, 0.86, true));
+        save(format!("Square310x310Logo.scale-{sc}.png"), ctx.banner(scaled(310, sc), scaled(310, sc), 0.86, 0.6, true));
+        save(format!("StoreLogo.scale-{sc}.png"), ctx.icon(scaled(50, sc), 0.0));
+        save(format!("SplashScreen.scale-{sc}.png"), ctx.banner(scaled(620, sc), scaled(300, sc), 0.86, 0.82, false));
     }
     for px in TARGET_SIZES {
         // Plated and unplated are the same image: the icon brings its own shape.
-        save(
-            format!("Square44x44Logo.targetsize-{px}.png"),
-            ctx.icon(px, 0.0),
-        );
-        save(
-            format!("Square44x44Logo.targetsize-{px}_altform-unplated.png"),
-            ctx.icon(px, 0.0),
-        );
+        save(format!("Square44x44Logo.targetsize-{px}.png"), ctx.icon(px, 0.0));
+        save(format!("Square44x44Logo.targetsize-{px}_altform-unplated.png"), ctx.icon(px, 0.0));
     }
 
     let ico_path = root.join("packaging/windows/escova15.ico");
@@ -438,17 +332,8 @@ fn main() {
         println!("{len:>9}  {name}");
     }
     let total: usize = files.iter().map(|f| f.1).sum();
-    println!(
-        "{} PNG files, {} KiB in {}",
-        files.len(),
-        total.div_ceil(1024),
-        dir.display()
-    );
-    println!(
-        "{} bytes: {} ({ICO_SIZES:?} px)",
-        ico_data.len(),
-        ico_path.display()
-    );
+    println!("{} PNG files, {} KiB in {}", files.len(), total.div_ceil(1024), dir.display());
+    println!("{} bytes: {} ({ICO_SIZES:?} px)", ico_data.len(), ico_path.display());
     println!("{} and {}", mac.display(), linux.display());
     println!("tile background: {background} (AppxManifest.xml BackgroundColor)");
 }

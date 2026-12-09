@@ -60,9 +60,7 @@ pub mod palette {
 
 /// Builds the outer `<svg>` element.
 pub fn doc(w: u32, h: u32, body: &str) -> String {
-    format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{body}</svg>"#
-    )
+    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{body}</svg>"#)
 }
 
 // ───────────────────────── icons (icons.rs) ─────────────────────────
@@ -183,79 +181,15 @@ pub enum Icon {
 
 impl Icon {
     pub const ALL: &'static [Icon] = &[
-        Icon::Home,
-        Icon::Play,
-        Icon::Map,
-        Icon::Globe,
-        Icon::Album,
-        Icon::Podium,
-        Icon::User,
-        Icon::Users,
-        Icon::Robot,
-        Icon::Gear,
-        Icon::Book,
-        Icon::Scroll,
-        Icon::Gift,
-        Icon::Handshake,
-        Icon::Key,
-        Icon::Link,
-        Icon::Close,
-        Icon::Check,
-        Icon::Plus,
-        Icon::Minus,
-        Icon::ArrowLeft,
-        Icon::ArrowRight,
-        Icon::ChevronDown,
-        Icon::ChevronUp,
-        Icon::Lock,
-        Icon::Info,
-        Icon::Question,
-        Icon::Warning,
-        Icon::Refresh,
-        Icon::Copy,
-        Icon::Pencil,
-        Icon::Exit,
-        Icon::Clock,
-        Icon::Hourglass,
-        Icon::Calendar,
-        Icon::Chat,
-        Icon::SoundOn,
-        Icon::SoundOff,
-        Icon::MusicOn,
-        Icon::MusicOff,
-        Icon::Wifi,
-        Icon::WifiOff,
-        Icon::Fullscreen,
-        Icon::Eye,
-        Icon::Bell,
-        Icon::Cloud,
-        Icon::Coin,
-        Icon::Star,
-        Icon::StarOutline,
-        Icon::Trophy,
-        Icon::Laurel,
-        Icon::Crown,
-        Icon::Medal,
-        Icon::Flame,
-        Icon::Target,
-        Icon::Sparkle,
-        Icon::Bolt,
-        Icon::Heart,
-        Icon::Shield,
-        Icon::Swords,
-        Icon::Hand,
-        Icon::Cards,
-        Icon::Deck,
-        Icon::Felt,
-        Icon::Ring,
-        Icon::Broom,
-        Icon::SetteBello,
-        Icon::Sevens,
-        Icon::Primiera,
-        Icon::SuitCoins,
-        Icon::SuitCups,
-        Icon::SuitSwords,
-        Icon::SuitClubs,
+        Icon::Home, Icon::Play, Icon::Map, Icon::Globe, Icon::Album, Icon::Podium, Icon::User, Icon::Users, Icon::Robot,
+        Icon::Gear, Icon::Book, Icon::Scroll, Icon::Gift, Icon::Handshake, Icon::Key, Icon::Link, Icon::Close, Icon::Check,
+        Icon::Plus, Icon::Minus, Icon::ArrowLeft, Icon::ArrowRight, Icon::ChevronDown, Icon::ChevronUp, Icon::Lock,
+        Icon::Info, Icon::Question, Icon::Warning, Icon::Refresh, Icon::Copy, Icon::Pencil, Icon::Exit, Icon::Clock,
+        Icon::Hourglass, Icon::Calendar, Icon::Chat, Icon::SoundOn, Icon::SoundOff, Icon::MusicOn, Icon::MusicOff,
+        Icon::Wifi, Icon::WifiOff, Icon::Fullscreen, Icon::Eye, Icon::Bell, Icon::Cloud, Icon::Coin, Icon::Star, Icon::StarOutline,
+        Icon::Trophy, Icon::Laurel, Icon::Crown, Icon::Medal, Icon::Flame, Icon::Target, Icon::Sparkle, Icon::Bolt,
+        Icon::Heart, Icon::Shield, Icon::Swords, Icon::Hand, Icon::Cards, Icon::Deck, Icon::Felt, Icon::Ring, Icon::Broom,
+        Icon::SetteBello, Icon::Sevens, Icon::Primiera, Icon::SuitCoins, Icon::SuitCups, Icon::SuitSwords, Icon::SuitClubs,
     ];
 }
 
@@ -275,10 +209,9 @@ pub fn coin() -> String {
 
 /// Supported country codes (ISO 3166-1 alpha-2).
 pub const COUNTRIES: &[&str] = &[
-    "BR", "PT", "ES", "AR", "UY", "PY", "CL", "BO", "PE", "EC", "CO", "VE", "MX", "CU", "DO", "PR",
-    "GT", "HN", "SV", "NI", "CR", "PA", "US", "CA", "GB", "IE", "FR", "IT", "DE", "NL", "BE", "CH",
-    "AT", "PL", "SE", "NO", "DK", "FI", "AO", "MZ", "CV", "JP", "KR", "CN", "IN", "AU", "ZA", "MA",
-    "TR", "RU", "UA", "GR", "RO", "IL", "PH",
+    "BR", "PT", "ES", "AR", "UY", "PY", "CL", "BO", "PE", "EC", "CO", "VE", "MX", "CU", "DO", "PR", "GT", "HN", "SV", "NI",
+    "CR", "PA", "US", "CA", "GB", "IE", "FR", "IT", "DE", "NL", "BE", "CH", "AT", "PL", "SE", "NO", "DK", "FI", "AO", "MZ",
+    "CV", "JP", "KR", "CN", "IN", "AU", "ZA", "MA", "TR", "RU", "UA", "GR", "RO", "IL", "PH",
 ];
 
 /// Simplified, recognizable flag. viewBox 60×40, rectangular, no outline (the game rounds the
