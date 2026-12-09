@@ -138,6 +138,23 @@ fn main() {
         let items = (0..escova_art::portraits::PORTRAIT_COUNT).map(|i| (format!("{i}"), escova_art::portrait(i))).collect();
         sheet("portraits", items, &out, 200, &opt, 1.0);
     }
+    if group == "regions" {
+        // only the regions named in JOURNEY_REGIONS (e.g. "0,3"), each with its stops marked
+        use escova_art::journey::{point, region, REGION_H, REGION_W, STOP_T};
+        let which = std::env::var("JOURNEY_REGIONS").unwrap_or_default();
+        for v in which.split(',').filter_map(|v| v.trim().parse::<u8>().ok()) {
+            let mut svg = region(v);
+            if std::env::var("JOURNEY_STOPS").is_ok() {
+                let marks: String = STOP_T.iter().map(|t| point(v, *t)).map(|(x, y)| format!(r##"<circle cx="{x}" cy="{y}" r="34" fill="#c9a24a" stroke="#5a4218" stroke-width="5"/>"##)).collect();
+                svg = svg.replacen("</svg>", &format!("{marks}</svg>"), 1);
+            }
+            let t = std::time::Instant::now();
+            let pm = render(&svg, &opt, REGION_W as u32, REGION_H as u32);
+            let path = out.join(format!("journey_{v}.png"));
+            pm.save_png(&path).unwrap();
+            println!("region {v}: {} ({} KB of SVG, drawn in {} ms)", path.display(), svg.len() / 1024, t.elapsed().as_millis());
+        }
+    }
     if all || group == "journey" {
         journey(&out, &opt);
     }
