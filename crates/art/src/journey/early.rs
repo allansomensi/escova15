@@ -841,14 +841,6 @@ impl Scene {
         !self.keep.iter().any(|(k, base)| overlap(vis, *k) && foot[3] > *base)
     }
 
-    /// Can a flat feature (a garden, a pond) lie on `area`? It must keep off the path, the
-    /// landings and everything already placed, but may come close to them.
-    fn flat_ok(&self, area: B) -> bool {
-        self.track.box_dist(area) > HW + 20.0
-            && self.stops.iter().all(|s| dist(*s, ((area[0] + area[2]) * 0.5, (area[1] + area[3]) * 0.5)) > LAND + 20.0 + (area[2] - area[0]).max(area[3] - area[1]) * 0.5)
-            && !self.taken.iter().any(|t| overlap(area, *t))
-    }
-
     /// Flagstone texture over the open ground: rows of joints, staggered.
     fn flagstones(&mut self, y0: f32, y1: f32, row: f32, len: f32, joint: &str, op: f32) {
         let mut rows = String::new();
@@ -3738,7 +3730,7 @@ fn steamship(sc: &mut Scene, x: f32, y: f32, l: f32, dir: f32) {
     let band = [lerp(funnel[0], funnel[3], 0.84), lerp(funnel[1], funnel[2], 0.84), funnel[2], funnel[3]];
     s += &el(&fine_d(&band), "#232326");
     s += &ell((fx + rake, fb - fh), fw / 2.0, 3.0, "#141416");
-    for k in 0..8 {
+    for k in 0..((l / 44.0) as usize).min(8) {
         let kf = k as f32;
         let c = (fx + rake + kf * 30.0, fb - fh - 12.0 - kf * 16.0 - kf * kf * 1.4);
         let pts = blob(&mut sc.rng, c, 14.0 + kf * 7.0, 10.0 + kf * 4.0, 9, 0.16);
@@ -5159,29 +5151,77 @@ fn well(sc: &mut Scene, x: f32, y: f32) {
 
 // ───────────────────────── region 3: Rio de Janeiro ─────────────────────────
 
-/// Botafogo's shore, from the left edge down to the bottom edge.
-const RIO_SHORE: [P; 8] = [(-20.0, 990.0), (180.0, 1000.0), (380.0, 1040.0), (540.0, 1110.0), (660.0, 1220.0), (740.0, 1350.0), (780.0, 1500.0), (800.0, 1700.0)];
-
-/// Carnival Hall, Rio de Janeiro, 1912, sunset: black-and-white calçada waves lead past
-/// pastel houses, imperial palms and the tram to the eclectic ballroom, lit for the carnival
-/// ball, while the Sugarloaf and its new cable car stand dark against the glowing bay.
 fn rio() -> String {
     let light = Light { shadow: (0.7, -0.12), shade: "#4a2848", shade_a: 0.26, sun: "#ffb27a", front: 0.2, side: -1.0, lamps: 0.55 };
     let mut sc = Scene::new(3, light, "#d6c2ae");
-    let water = rio_ground(&mut sc);
+    sc.lanes = false;
+    sc.roof_life = 0.3;
+    let shore = rio_bay(&sc);
+    let lawn = rio_lawn(&sc);
+    rio_ground(&mut sc, &shore);
+    rio_parks(&mut sc, &lawn);
     let square = rio_square(&mut sc);
     calcada(&mut sc, &square);
     ballroom(&mut sc);
     rio_plaza(&mut sc);
-    rio_town(&mut sc, &water);
+    rio_town(&mut sc);
+    rio_garden(&mut sc, &lawn);
     rio_tram(&mut sc);
+    rio_shore(&mut sc, &shore);
     rio_light(&mut sc);
     sc.finish()
 }
 
+/// The lawn of the public garden: between the plaza, the street to the east, the street of
+/// the tram, and the curve of the avenue.
+fn rio_lawn(sc: &Scene) -> Vec<P> {
+    let (x0, x1, y0, y1) = (1100.0, 1740.0, 1002.0, 1284.0);
+    let mut edge = Vec::new();
+    let mut s = 0.0;
+    while s < sc.track.len {
+        let q = sc.track.map(s, 84.0);
+        if q.0 > x0 && q.0 < x1 && q.1 > y0 && q.1 < y1 {
+            edge.push(q);
+        }
+        s += 30.0;
+    }
+    let mut p = vec![(x0, y0), (x1, y0), (x1, y1)];
+    if let (Some(a), Some(b)) = (edge.first().copied(), edge.last().copied()) {
+        p.push((a.0, y1));
+        p.extend(edge);
+        p.push((x0, b.1));
+    }
+    p
+}
+
+/// From the middle of the avenue to the water's edge.
+const RIO_BEACH: f32 = 124.0;
+
+/// The shore of the bay: along the front of the old town, then following the avenue, the
+/// width of the beach away from it, all the way out of the picture.
+fn rio_bay(sc: &Scene) -> Vec<P> {
+    let mut shore = vec![(-20.0, 990.0), (180.0, 1000.0), (320.0, 1016.0)];
+    let mut s = sc.track.s_at(sc.stops[2]) - 10.0;
+    while s > -160.0 {
+        let q = sc.track.map(s, -RIO_BEACH);
+        // inside the bend of the avenue its offset folds over itself
+        if sc.track.dist(q) > RIO_BEACH - 4.0 {
+            shore.push(q);
+        }
+        s -= 40.0;
+    }
+    for _ in 0..3 {
+        let old = shore.clone();
+        for i in 4..shore.len() - 1 {
+            shore[i] = ((old[i - 1].0 + 2.0 * old[i].0 + old[i + 1].0) / 4.0, (old[i - 1].1 + 2.0 * old[i].1 + old[i + 1].1) / 4.0);
+        }
+    }
+    shore
+}
+
 /// The town's pavements, the green mountains above, and the bay with the Sugarloaf, the Urca
-/// hill and the cable car, the beach and its promenade.
-fn rio_ground(sc: &mut Scene) -> Vec<P> {
+/// hill and the cable car, and the beach along the avenue.
+fn rio_ground(sc: &mut Scene, shore: &[P]) {
     let tones = ["#dcc8b2", "#ccb6a2", "#e2d0bc", "#c8b09c"];
     for i in 0..16 {
         let c = (sc.rng.r(-50.0, W + 50.0), sc.rng.r(-50.0, H + 50.0));
@@ -5190,64 +5230,257 @@ fn rio_ground(sc: &mut Scene) -> Vec<P> {
     }
     sc.flagstones(4.0, H, 22.0, 40.0, "#a89282", 0.17);
     // the forested mountains behind the town, Corcovado's peak on the left
-    let hills = [(-40.0, -60.0), (1960.0, -60.0), (1960.0, 140.0), (1700.0, 200.0), (1480.0, 150.0), (1200.0, 210.0), (980.0, 150.0), (820.0, 120.0), (700.0, 40.0), (640.0, 20.0), (560.0, 110.0), (380.0, 190.0), (160.0, 230.0), (-40.0, 260.0)];
-    let hg = sc.lin((0.0, 0.0), (0.0, 260.0), &[(0.0, "#4a5a52", 1.0), (1.0, "#5e7a4e", 1.0)]);
+    let far = [(-40.0, -60.0), (1960.0, -60.0), (1960.0, 170.0), (1740.0, 226.0), (1500.0, 180.0), (1240.0, 236.0), (1000.0, 184.0), (840.0, 150.0), (760.0, 200.0), (560.0, 150.0), (380.0, 226.0), (160.0, 250.0), (-40.0, 280.0)];
+    sc.ground += &el(&smooth_d(&far, true), "#7b9660");
+    let hills = [(-40.0, -60.0), (1960.0, -60.0), (1960.0, 110.0), (1700.0, 170.0), (1480.0, 120.0), (1200.0, 180.0), (980.0, 120.0), (820.0, 90.0), (700.0, 20.0), (640.0, 0.0), (560.0, 84.0), (380.0, 160.0), (160.0, 196.0), (-40.0, 226.0)];
+    let hg = sc.lin((0.0, 0.0), (0.0, 230.0), &[(0.0, "#46584e", 1.0), (1.0, "#5c784e", 1.0)]);
     sc.ground += &el(&smooth_d(&hills, true), &hg);
-    sc.ground += &line_a("M560 110C600 70 630 30 650 20C680 30 700 60 720 90", "#ffb888", 3.0, 0.6);
-    // the bay, glowing with the sunset
-    let mut water: Vec<P> = RIO_SHORE.to_vec();
-    water.extend([(-20.0, 1700.0)]);
-    // the Sugarloaf and the Urca hill rise out of the bay
-    note_water_except(&water, &[[50.0, 1020.0, 730.0, 1600.0]]);
-    let wg = sc.lin((0.0, 990.0), (0.0, 1600.0), &[(0.0, "#e8a088", 1.0), (0.35, "#b0889a", 1.0), (1.0, "#5a6a8e", 1.0)]);
-    sc.ground += &el(&smooth_d(&water, true), &wg);
-    let glow = sc.radb((0.5, 0.5), 0.5, &[(0.0, "#ffe0a8", 0.9), (0.5, "#ffb890", 0.4), (1.0, "#ffb890", 0.0)]);
-    sc.ground += &ell((500.0, 1150.0), 380.0, 120.0, &glow);
-    let mut waves = String::new();
-    for _ in 0..160 {
-        let (x, y) = (sc.rng.r(0.0, 800.0), sc.rng.r(1010.0, 1600.0));
-        if inside(&water, (x, y)) && inside(&water, (x + 30.0, y - 12.0)) {
-            let w = sc.rng.r(12.0, 30.0);
-            let _ = write!(waves, "M{} {}q{} -3 {} 0", ni(x), ni(y), ni(w / 2.0), ni(w));
+    sc.ground += &line_a("M560 84C600 50 630 12 650 0C680 12 700 40 720 70", "#ffb888", 3.0, 0.6);
+    let mut canopy = String::new();
+    for _ in 0..150 {
+        let (x, y) = (sc.rng.r(0.0, W), sc.rng.r(120.0, 262.0));
+        if inside(&far, (x, y + 14.0)) {
+            let _ = write!(canopy, "M{} {}h0", ni(x), ni(y));
         }
     }
-    sc.ground += &line_a(&waves, "#ffe8cc", 1.6, 0.55);
-    // the Sugarloaf and the Urca hill, the cable car between their tops
-    let sugar = "M70 1470C80 1260 150 1070 250 1040C330 1020 385 1110 402 1250C412 1350 424 1430 440 1470Z";
-    let sg = sc.linb((0.0, 0.0), (1.0, 0.2), &[(0.0, "#e0a088", 1.0), (0.35, "#9a7a86", 1.0), (1.0, "#5e5068", 1.0)]);
-    sc.ground += &el(sugar, &sg);
-    sc.ground += &line_a("M150 1300C170 1200 200 1110 250 1060M300 1080C330 1160 350 1260 360 1380M200 1380C210 1300 230 1220 260 1150", "#4e4058", 2.0, 0.35);
-    sc.ground += &el("M70 1470C90 1400 130 1380 170 1400C230 1360 300 1390 340 1420C390 1400 420 1430 440 1470Z", "#4e6a46");
-    sc.ground += &el("M380 1480C410 1360 480 1300 560 1300C630 1305 690 1380 712 1480Z", "#56724a");
-    sc.ground += &el_a("M400 1470C430 1380 480 1330 540 1320C500 1350 470 1400 460 1470Z", "#ffc890", 0.35);
-    sc.ground += &line("M252 1042L560 1302", "#3a3040", 1.2);
-    sc.ground += &rect(398.0, 1162.0, 10.0, 8.0, "#e8c46a");
-    sc.ground += &line("M403 1162v-4", "#3a3040", 1.0);
-    // the beach and the wave-paved promenade along it
-    let sand: Vec<P> = RIO_SHORE.iter().map(|p| (p.0 + 16.0, p.1 - 22.0)).collect();
-    sc.ground += &line(&smooth_d(&sand, false), "#ecd2a8", 44.0);
-    let prom: Vec<P> = RIO_SHORE.iter().map(|p| (p.0 + 34.0, p.1 - 52.0)).collect();
-    sc.ground += &line(&smooth_d(&prom, false), "#f2ece0", 30.0);
-    let mut wave = Vec::new();
-    for w in prom.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        let l = dist(a, b);
-        let (tx, ty) = ((b.0 - a.0) / l, (b.1 - a.1) / l);
-        for i in 0..(l / 6.0) as usize {
-            let p = lerp(a, b, i as f32 * 6.0 / l);
-            let o = 7.0 * (wave.len() as f32 * 6.0 * TAU / 60.0).sin();
-            wave.push((p.0 - ty * o, p.1 + tx * o));
+    sc.ground += &line_a(&canopy, "#96b66a", 15.0, 0.55);
+    // the bay, glowing with the sunset
+    let end = shore[shore.len() - 1];
+    let mut water: Vec<P> = shore.to_vec();
+    water.extend([(end.0, 1700.0), (-20.0, 1700.0)]);
+    // the Sugarloaf and the Urca hill rise out of the bay
+    note_water_except(&water, &[[70.0, 1030.0, 470.0, 1600.0], [360.0, 1250.0, 740.0, 1600.0]]);
+    let wg = sc.lin((0.0, 990.0), (0.0, 1600.0), &[(0.0, "#f2b494", 1.0), (0.2, "#cf9aa2", 1.0), (0.55, "#8d86a8", 1.0), (1.0, "#56668c", 1.0)]);
+    sc.ground += &el(&smooth_d(&water, true), &wg);
+    let glow = sc.radb((0.5, 0.5), 0.5, &[(0.0, "#ffe6b4", 0.9), (0.5, "#ffc090", 0.4), (1.0, "#ffc090", 0.0)]);
+    sc.ground += &ell((560.0, 1190.0), 520.0, 110.0, &glow);
+    let mut waves = [String::new(), String::new()];
+    for _ in 0..260 {
+        let (x, y) = (sc.rng.r(0.0, 1300.0), sc.rng.r(1010.0, 1600.0));
+        if inside(&water, (x - 12.0, y)) && inside(&water, (x + 44.0, y - 14.0)) && inside(&water, (x + 44.0, y + 14.0)) {
+            let w = sc.rng.r(12.0, 30.0);
+            let _ = write!(waves[(y > 1300.0) as usize], "M{} {}q{} -3 {} 0", ni(x), ni(y), ni(w / 2.0), ni(w));
         }
+    }
+    sc.ground += &line_a(&waves[0], "#fff0d8", 1.6, 0.6);
+    sc.ground += &line_a(&waves[1], "#d8d4ea", 1.6, 0.5);
+    sugarloaf(sc);
+    // the beach: dry sand from the avenue and the front down to the water, the wet strand,
+    // the foam of two waves
+    let s3 = sc.track.s_at(sc.stops[2]);
+    let front = [(450.0, 950.0), (330.0, 944.0), (180.0, 924.0), (-40.0, 914.0)];
+    let mut sand: Vec<P> = shore.to_vec();
+    let mut s = -170.0;
+    while s < s3 {
+        sand.push(sc.track.at(s).0);
+        s += 24.0;
+    }
+    sand.extend(front);
+    let bg = sc.lin((0.0, 930.0), (0.0, 1500.0), &[(0.0, "#f6dfb4", 1.0), (0.4, "#ecc9a0", 1.0), (1.0, "#d9b49a", 1.0)]);
+    sc.ground += &el(&poly_d(&sand, true), &bg);
+    let edge = curve(shore, 6);
+    sc.ground += &line_a(&poly_d(&offset(&edge, -9.0), false), "#c9a07c", 16.0, 0.5);
+    sc.ground += &line_a(&poly_d(&offset(&edge, 3.0), false), "#fff6e6", 5.0, 0.85);
+    sc.ground += &line_a(&poly_d(&offset(&edge, 16.0), false), "#fff6e6", 2.0, 0.5);
+    let mut marks = String::new();
+    for p in offset(&edge, -40.0).iter().step_by(2) {
+        for _ in 0..3 {
+            let q = (p.0 + sc.rng.r(-16.0, 16.0), p.1 + sc.rng.r(-14.0, 14.0));
+            let _ = write!(marks, "M{} {}h{}", ni(q.0), ni(q.1), ni(sc.rng.r(3.0, 8.0)));
+        }
+    }
+    sc.ground += &line_a(&marks, "#c9a880", 1.6, 0.6);
+    // the promenade before the old town: white limestone, a wave of black basalt
+    let prom: Vec<P> = front.iter().rev().copied().collect();
+    let d = poly_d(&prom, false);
+    sc.ground += &moved(&d, (0.0, 5.0), sc.light.shade, 40.0, 0.12, "");
+    sc.ground += &line(&d, "#c9bba8", 38.0);
+    sc.ground += &line(&d, "#f4eee2", 32.0);
+    let fine = curve(&prom, 16);
+    let mut wave = Vec::new();
+    let mut run = 0.0;
+    for w in fine.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let l = dist(a, b).max(1e-3);
+        let o = 7.0 * (run * TAU / 60.0).sin();
+        wave.push((a.0 - (b.1 - a.1) / l * o, a.1 + (b.0 - a.0) / l * o));
+        run += l;
     }
     sc.ground += &line(&poly_d(&wave, false), "#3a3438", 5.0);
-    sc.ground += &line_a(&smooth_d(&RIO_SHORE, false), "#fff4e4", 3.0, 0.8);
-    water
+    // the sea wall under the promenade and all along the avenue
+    let mut wall: Vec<P> = offset(&prom, 21.0);
+    wall.truncate(3);
+    let mut s = s3 - 76.0;
+    while s > -170.0 {
+        wall.push(sc.track.map(s, -(HW + 15.0)));
+        s -= 20.0;
+    }
+    let d = poly_d(&wall, false);
+    sc.ground += &moved(&d, (-2.0, 4.0), sc.light.shade, 7.0, 0.2, "");
+    sc.ground += &line(&d, "#efe3cc", 6.0);
+    sc.ground += &dash(&d, "#a8977e", 6.0, 1.2, 17.0);
+}
+
+/// The Sugarloaf and the Urca hill rising out of the bay in the last light, the cable car
+/// between their tops.
+fn sugarloaf(sc: &mut Scene) {
+    let base = 1446.0;
+    let loaf = "M96 1446C104 1352 126 1212 166 1120C190 1066 226 1038 262 1044C308 1052 344 1106 370 1192C392 1266 420 1356 448 1446Z";
+    let urca = "M372 1446C392 1338 452 1270 548 1262C640 1258 704 1336 728 1446Z";
+    // their shadows and their reflections on the water
+    sc.ground += &ell_a((330.0, base + 6.0), 280.0, 26.0, "#3e3458", 0.3);
+    sc.ground += &ell_a((600.0, base + 6.0), 200.0, 18.0, "#3e3458", 0.26);
+    for d in [loaf, urca] {
+        sc.ground += &format!(r##"<path d="{d}" transform="translate(0 {}) scale(1 -.3)" fill="#4a3258" fill-opacity=".2"/>"##, n(base * 1.3));
+    }
+    // the Urca hill: forest over a bare face of rock
+    let ug = sc.linb((0.0, 0.0), (1.0, 0.3), &[(0.0, "#8eaa5a", 1.0), (0.4, "#58784a", 1.0), (1.0, "#2e463c", 1.0)]);
+    sc.ground += &el(urca, &ug);
+    sc.ground += &el_a("M486 1380C500 1326 532 1290 572 1282C566 1316 556 1352 552 1396Z", "#d09a7c", 0.9);
+    sc.ground += &el_a("M540 1300C552 1290 562 1286 572 1282C566 1316 556 1352 552 1396Z", "#7a5870", 0.5);
+    sc.ground += &line_a("M510 1370C520 1332 540 1304 562 1292", "#6e4c5c", 1.4, 0.5);
+    let mut tufts = [String::new(), String::new()];
+    for _ in 0..80 {
+        let (x, y) = (sc.rng.r(384.0, 716.0), sc.rng.r(1272.0, 1440.0));
+        let edge = 1262.0 + 188.0 * ((x - 550.0) / 178.0).powi(2);
+        if y > edge + 12.0 && !(480.0..578.0).contains(&x) {
+            let _ = write!(tufts[(x > 560.0) as usize], "M{} {}h0", ni(x), ni(y));
+        }
+    }
+    sc.ground += &line_a(&tufts[0], "#a2c268", 13.0, 0.6);
+    sc.ground += &line_a(&tufts[1], "#24382e", 13.0, 0.5);
+    // the Sugarloaf: bare granite, burning where the sun still reaches it
+    let sg = sc.linb((0.0, 0.0), (1.0, 0.12), &[(0.0, "#ffc890", 1.0), (0.24, "#f09a6c", 1.0), (0.48, "#b8627a", 1.0), (0.7, "#6c4474", 1.0), (1.0, "#3e2e5a", 1.0)]);
+    sc.ground += &el(loaf, &sg);
+    // the runnels the rain has worn down it
+    sc.ground += &line_a("M196 1090C172 1180 158 1280 152 1380M232 1052C214 1150 204 1270 202 1390M268 1050C262 1150 260 1270 262 1400", "#a8503c", 2.2, 0.3);
+    sc.ground += &line_a("M300 1068C312 1160 322 1270 326 1400M336 1104C356 1200 372 1300 384 1400M360 1170C384 1250 404 1330 420 1410", "#2a1c44", 2.2, 0.3);
+    sc.ground += &line_a("M214 1070C196 1170 184 1280 180 1390M132 1250C124 1310 120 1360 120 1410", "#ffe8c4", 1.8, 0.4);
+    sc.ground += &line_a("M102 1400C110 1290 150 1114 232 1050C246 1042 258 1042 270 1046", "#fff0d0", 3.4, 0.8);
+    // what grows on its ledges and on its crown
+    sc.ground += &el("M222 1054C236 1040 282 1038 304 1060C284 1052 250 1050 222 1054Z", "#3e5a40");
+    sc.ground += &line_a("M226 1050C240 1042 262 1040 280 1044", "#9cba64", 2.6, 0.8);
+    for (c, rx, ry) in [((336.0, 1226.0), 26.0, 8.0), ((382.0, 1318.0), 22.0, 7.0), ((166.0, 1300.0), 24.0, 7.0), ((296.0, 1150.0), 18.0, 5.0), ((228.0, 1210.0), 16.0, 5.0)] {
+        sc.ground += &ell_a(c, rx, ry, "#3e5a40", 0.9);
+        sc.ground += &ell_a((c.0 - rx * 0.3, c.1 - ry * 0.4), rx * 0.5, ry * 0.5, "#8cac5c", 0.75);
+    }
+    // the forest about its foot, the surf on the rocks
+    sc.ground += &el("M62 1450C80 1378 126 1350 170 1364C214 1330 290 1344 334 1378C384 1356 440 1390 470 1450Z", "#3c5c46");
+    sc.ground += &el_a("M62 1450C80 1378 126 1350 170 1364C150 1392 132 1422 126 1450Z", "#94b45e", 0.75);
+    let mut tufts = [String::new(), String::new()];
+    for _ in 0..60 {
+        let (x, y) = (sc.rng.r(84.0, 452.0), sc.rng.r(1362.0, 1442.0));
+        if y > 1352.0 + 90.0 * ((x - 262.0) / 196.0).powi(2) + 14.0 {
+            let _ = write!(tufts[(x > 200.0) as usize], "M{} {}h0", ni(x), ni(y));
+        }
+    }
+    sc.ground += &line_a(&tufts[0], "#aeca6c", 12.0, 0.65);
+    sc.ground += &line_a(&tufts[1], "#243e32", 12.0, 0.5);
+    sc.ground += &line_a("M54 1452C180 1460 330 1458 474 1452M380 1454C480 1460 620 1458 736 1452", "#fff2e0", 2.8, 0.75);
+    // the cable from the hill to the summit, its car, the stations
+    sc.ground += &line("M262 1038L552 1258", "#2a2230", 1.3);
+    sc.ground += &rect(398.0, 1146.0, 14.0, 9.0, "#f4d06a");
+    sc.ground += &rect(398.0, 1150.0, 14.0, 2.0, "#8a3a2a");
+    sc.ground += &line("M405 1146v-4", "#2a2230", 1.0);
+    sc.ground += &rect(538.0, 1248.0, 26.0, 13.0, "#f0e2c8");
+    sc.ground += &el("M534 1248h34l-6 -8h-22Z", "#a8553a");
+    sc.ground += &rect(548.0, 1252.0, 6.0, 5.0, "#ffd98a");
+    sc.ground += &rect(250.0, 1030.0, 18.0, 10.0, "#f0e2c8");
+    sc.ground += &el("M247 1030h24l-5 -6h-14Z", "#a8553a");
+}
+
+/// What is laid out flat about the town: the public garden with its walks and its pond, the
+/// square under the arches, the street of the tram.
+fn rio_parks(sc: &mut Scene, lawn: &[P]) {
+    // the public garden: a kerb, a clipped hedge, lawn, gravel walks to the bandstand
+    let kerb = poly_d(lawn, true);
+    sc.ground += &moved(&kerb, (3.0, 4.0), sc.light.shade, 12.0, 0.14, "");
+    let lg = sc.lin((1100.0, 0.0), (1740.0, 0.0), &[(0.0, "#9ab463", 1.0), (1.0, "#7d9c56", 1.0)]);
+    sc.ground += &format!(r##"<path d="{kerb}" fill="{lg}" stroke="#efe4d0" stroke-width="7" stroke-linejoin="round"/>"##);
+    let hedge = poly_d(&inset(lawn, 12.0), true);
+    sc.ground += &line(&hedge, "#3c5e36", 11.0);
+    sc.ground += &moved(&hedge, (-1.5, -2.5), "#7da24e", 3.6, 0.9, "");
+    for (c, rx, ry) in [((1250.0, 1050.0), 90.0, 20.0), ((1650.0, 1080.0), 60.0, 28.0), ((1660.0, 1236.0), 56.0, 24.0), ((1440.0, 1080.0), 54.0, 26.0), ((1500.0, 1236.0), 40.0, 20.0)] {
+        sc.patch(c, rx, ry, "#aac26c", 0.5);
+    }
+    let mut mown = String::new();
+    for i in 0..22 {
+        let x = 1118.0 + i as f32 * 29.0;
+        let _ = write!(mown, "M{} 1010L{} 1280", n(x), n(x - 40.0));
+    }
+    sc.ground += &format!(r##"<path d="{mown}" stroke="#c4d684" stroke-width="9" stroke-opacity=".13" fill="none"/>"##);
+    let (cx, cy) = (1570.0, 1152.0);
+    let gravel = Paving { stone: "#f0dfc4", kerb: "#bfa98c", joint: "#bfa98c", course: 0.0 };
+    let ring: Vec<P> = (0..=28).map(|i| (cx + 112.0 * (i as f32 / 28.0 * TAU).cos(), cy + 50.0 * (i as f32 / 28.0 * TAU).sin())).collect();
+    let walks: [(&[P], f32); 5] = [
+        (&[(cx, 990.0), (cx, 1106.0)], 22.0),
+        (&ring, 17.0),
+        (&[(cx + 108.0, cy), (1752.0, cy)], 18.0),
+        (&[(cx + 6.0, 1198.0), (cx + 22.0, 1340.0)], 18.0),
+        (&[(cx - 108.0, cy - 4.0), (1392.0, 1176.0), (1352.0, 1200.0)], 18.0),
+    ];
+    sc.streets(&walks, &gravel);
+    sc.ground += &ell((cx, cy), 104.0, 46.0, "#f0dfc4");
+    sc.ground += &format!(r##"<ellipse cx="{cx}" cy="{cy}" rx="88" ry="38" fill="none" stroke="#c9b08c" stroke-width="2" stroke-dasharray="3 7"/>"##);
+    rio_pond(sc, (1286.0, 1046.0), 70.0, 21.0);
+    // the square under the arches, paved in stone with a rose of basalt
+    let largo = [(-40.0, 466.0), (500.0, 466.0), (514.0, 584.0), (-40.0, 594.0)];
+    sc.ground += &el(&poly_d(&largo, true), "#a8988a");
+    flag_fill(sc, &largo, &["#dccbb8", "#d2c0ac", "#e2d3c0", "#c9b8a4", "#d8c8b4"], 21.0, (28.0, 50.0));
+    for (r, w) in [(64.0, 3.0), (44.0, 2.2)] {
+        sc.ground += &format!(r##"<ellipse cx="250" cy="532" rx="{}" ry="{}" fill="none" stroke="#3a3438" stroke-width="{}" stroke-opacity=".7"/>"##, n(r * 1.5), n(r * 0.6), n(w));
+    }
+    // the street of the tram: setts between two kerbs
+    let setts = Paving { stone: "#b9a898", kerb: "#8f7f72", joint: "#8f7f72", course: 13.0 };
+    sc.street(&[(1440.0, 1372.0), (1980.0, 1372.0)], 62.0, &setts);
+    sc.street(&[(1756.0, 760.0), (1756.0, 1380.0)], 30.0, &setts);
+}
+
+/// The garden's pond: a stone rim, the evening sky in the water, lilies, a pair of swans.
+fn rio_pond(sc: &mut Scene, c: P, rx: f32, ry: f32) {
+    sc.ground += &ell((c.0 + 2.0, c.1 + 3.0), rx + 8.0, ry + 5.0, "#a8977e");
+    sc.ground += &ell(c, rx + 8.0, ry + 5.0, "#f2e8d6");
+    let wg = sc.linb((0.0, 0.0), (1.0, 1.0), &[(0.0, "#f6c0a0", 1.0), (0.45, "#a898b4", 1.0), (1.0, "#5f7396", 1.0)]);
+    sc.ground += &ell(c, rx, ry, &wg);
+    sc.ground += &ell_a((c.0 - rx * 0.3, c.1 - ry * 0.3), rx * 0.42, ry * 0.3, "#fff0dc", 0.4);
+    let mut pads = String::new();
+    let mut blooms = String::new();
+    for (i, (u, v)) in [(0.55, 0.3), (0.68, -0.1), (0.4, 0.55), (-0.62, 0.4), (-0.5, 0.62), (0.2, -0.6), (0.78, 0.25)].iter().enumerate() {
+        let p = (c.0 + u * rx, c.1 + v * ry);
+        pads += &format!(r#"<ellipse cx="{}" cy="{}" rx="5.5" ry="2.6"/>"#, n(p.0), n(p.1));
+        if i % 2 == 0 {
+            let _ = write!(blooms, "M{} {}h0", n(p.0 + 1.0), n(p.1 - 1.0));
+        }
+    }
+    sc.ground += &format!(r##"<g fill="#4f7e48">{pads}</g>"##);
+    sc.ground += &line(&blooms, "#f6a8c4", 3.4);
+    for (x, y, dir) in [(c.0 - 12.0, c.1 - 2.0, 1.0), (c.0 + 16.0, c.1 + 6.0, -1.0)] {
+        let mut s = ell_a((x, y + 3.0), 9.0, 2.6, "#3e4a6a", 0.3);
+        s += &ell((x, y), 7.5, 3.8, "#fbf8f0");
+        s += &line(&format!("M{} {}q{} -5 {} -10q{} -3 {} 1", n(x + 5.0 * dir), n(y - 1.0), n(4.0 * dir), n(1.0 * dir), n(2.5 * dir), n(4.0 * dir)), "#fbf8f0", 2.4);
+        s += &line(&format!("M{} {}h{}", n(x + 10.0 * dir), n(y - 10.0), n(2.4 * dir)), "#e88a3a", 1.6);
+        sc.put(y + 4.0, s);
+        note(y + 4.0, Life::Float { b: [x - 9.0, y - 13.0, x + 12.0, y + 5.0] });
+    }
+    super::note_flat(Life::Water { b: [c.0 - rx * 0.7, c.1 - ry * 0.7, c.0 + rx * 0.7, c.1 + ry * 0.7] });
+}
+
+/// The polygon `p` (clockwise on screen) drawn in by `d`.
+fn inset(p: &[P], d: f32) -> Vec<P> {
+    let k = p.len();
+    (0..k)
+        .map(|i| {
+            let (a, b) = (p[(i + k - 1) % k], p[(i + 1) % k]);
+            let l = dist(a, b).max(1e-4);
+            (p[i].0 - (b.1 - a.1) / l * d, p[i].1 + (b.0 - a.0) / l * d)
+        })
+        .collect()
 }
 
 /// The ballroom's plaza, joining the path.
 fn rio_square(sc: &mut Scene) -> Vec<P> {
     sc.keep.push(([1100.0, 220.0, 1760.0, 784.0], 784.0));
-    sc.taken.push([560.0, 750.0, 1760.0, 975.0]);
+    sc.taken.push([560.0, 786.0, 1760.0, 975.0]);
     // nothing standing in front may hide the plaza and its fountain
     sc.keep.push(([560.0, 770.0, 1760.0, 975.0], 975.0));
     vec![(560.0, 776.0), (1130.0, 784.0), (1740.0, 784.0), (1750.0, 960.0), (1000.0, 968.0), (760.0, 966.0), (600.0, 960.0)]
@@ -5615,8 +5848,9 @@ fn imperial_palm(sc: &mut Scene, x: f32, y: f32, h: f32) {
     note(y, Life::Sway { b: [x - h * 0.52, y - h * 1.16, x + h * 0.52, y], k: 1.3 });
 }
 
-/// Pastel town houses up the hill and along the shore, palms among them.
-fn rio_town(sc: &mut Scene, water: &[P]) {
+/// The houses of the town: sobrados in rows along their streets, shops on the plaza and the
+/// front, and the old aqueduct striding across the Lapa with a tram on its back.
+fn rio_town(sc: &mut Scene) {
     let town = Town {
         walls: &["#e8a8a0", "#9cc4c8", "#f0d084", "#b8d4a0", "#eab478", "#c8b4d8", "#f4e4c8", "#e8c0b0", "#a8c8b0"],
         shutters: &["#3a6a5a", "#2a5a7a", "#7a3a2a", "#3a6a5a"],
@@ -5629,74 +5863,118 @@ fn rio_town(sc: &mut Scene, water: &[P]) {
         depth: (90.0, 130.0),
         flat: 0.2,
         hip: 0.5,
-        alley: 0.25,
+        alley: 0.0,
         shops: 0.0,
         grand: 0.0,
         arcade: 0.0,
-        painted: 0.0,
+        painted: 0.25,
     };
-    let rows: [(f32, f32, f32); 15] = [
-        (-40.0, 1940.0, 250.0),
-        (-40.0, 1940.0, 380.0),
-        (-40.0, 1080.0, 510.0),
-        (1760.0, 1940.0, 520.0),
-        (-40.0, 1080.0, 640.0),
-        (1760.0, 1940.0, 660.0),
-        (-40.0, 560.0, 770.0),
-        (-40.0, 520.0, 900.0),
-        (820.0, 1940.0, 1110.0),
-        (900.0, 1940.0, 1230.0),
-        (1400.0, 1940.0, 1440.0),
-        (820.0, 1200.0, 1500.0),
-        (1400.0, 1940.0, 1600.0),
-        (880.0, 1940.0, 130.0),
-        (-40.0, 600.0, 130.0),
-    ];
-    // the bandstand takes its place on the green before the houses crowd in
-    bandstand(sc, 1000.0, 1420.0);
-    for (x0, x1, y) in rows {
+    let low = Town { floors: (1, 2), width: (64.0, 104.0), depth: (70.0, 100.0), ..town };
+    let shops = Town { shops: 0.75, ..low };
+    let front = Town { shops: 0.6, ..town };
+    for (x0, x1, y) in [
+        (-40.0, 250.0, 280.0),
+        (284.0, 610.0, 280.0),
+        (740.0, 1000.0, 280.0),
+        (1030.0, 1940.0, 280.0),
+        (-40.0, 250.0, 405.0),
+        (284.0, 580.0, 405.0),
+        (710.0, 1000.0, 405.0),
+        (1030.0, 1740.0, 405.0),
+        (1772.0, 1940.0, 405.0),
+        (690.0, 1000.0, 530.0),
+        (1030.0, 1094.0, 530.0),
+        (1772.0, 1940.0, 530.0),
+        (650.0, 1000.0, 655.0),
+        (1030.0, 1094.0, 655.0),
+        (1772.0, 1940.0, 655.0),
+        (1772.0, 1940.0, 780.0),
+        (1772.0, 1940.0, 905.0),
+        (1772.0, 1940.0, 1030.0),
+        (1772.0, 1940.0, 1150.0),
+    ] {
         terrace(sc, &town, x0, x1, y);
     }
-    let low = Town { floors: (1, 2), width: (60.0, 96.0), depth: (70.0, 100.0), ..town };
-    for (x0, x1, y) in [(640.0, 1110.0, 764.0), (560.0, 1110.0, 520.0), (560.0, 1110.0, 640.0), (1100.0, 1400.0, 1250.0)] {
-        terrace(sc, &low, x0, x1, y);
-    }
-    for _ in 0..60 {
-        let (x, y) = (sc.rng.r(560.0, 1500.0), sc.rng.r(300.0, 1600.0));
-        let (rx, ry) = (sc.rng.r(40.0, 70.0), sc.rng.r(20.0, 30.0));
-        let area = [x - rx, y - ry, x + rx, y + ry];
-        if !inside(water, (x, y)) && sc.flat_ok(area) {
-            flower_bed(sc, (x, y), rx, ry);
-            sc.taken.push(area);
-        }
-    }
-    for _ in 0..120 {
-        let (x, y) = (sc.rng.r(0.0, 1920.0), sc.rng.r(200.0, 1640.0));
-        if inside(water, (x, y)) || inside(water, (x, y + 30.0)) {
-            continue;
-        }
-        let h = sc.rng.r(200.0, 270.0);
-        if sc.fits([x - 60.0, y - h, x + 60.0, y], [x - 8.0, y - 6.0, x + 8.0, y], 0.0) {
-            imperial_palm(sc, x, y, h);
-        }
-    }
+    lapa_arches(sc, -40.0, 474.0, 468.0);
+    terrace(sc, &low, -40.0, 250.0, 742.0);
+    terrace(sc, &low, 284.0, 452.0, 742.0);
+    terrace(sc, &front, -40.0, 420.0, 876.0);
+    terrace(sc, &shops, 650.0, 1000.0, 768.0);
+    terrace(sc, &shops, 1030.0, 1100.0, 768.0);
+    terrace(sc, &shops, 1772.0, 1940.0, 1268.0);
 }
 
-/// The tram: rails along a street, the overhead wire on its poles, an open car.
-fn rio_tram(sc: &mut Scene) {
-    let y = 1336.0;
-    sc.ground += &rect(1380.0, y - 30.0, 560.0, 52.0, "#b8a898");
-    sc.ground += &line("M1380 1322H1940M1380 1338H1940", "#6a625c", 2.4);
-    sc.ground += &line_a("M1380 1321H1940M1380 1337H1940", "#f2ece0", 1.0, 0.7);
-    let mut s = String::new();
-    let mut poles = String::new();
-    for x in [1420.0, 1600.0, 1780.0] {
-        let _ = write!(poles, "M{} {}V{}", n(x), n(y - 26.0), n(y - 140.0));
+/// What stands in the gardens and squares: the bandstand among flowering trees, the kiosks,
+/// benches and lamps, the palms of the Lapa.
+fn rio_garden(sc: &mut Scene, lawn: &[P]) {
+    let (cx, cy) = (1570.0, 1152.0);
+    bandstand(sc, cx, cy + 14.0);
+    for (c, rx, ry) in [((cx - 116.0, cy - 66.0), 38.0, 13.0), ((cx + 116.0, cy - 66.0), 38.0, 13.0), ((cx + 112.0, cy + 78.0), 36.0, 12.0), ((cx - 58.0, cy + 88.0), 30.0, 11.0), ((1166.0, 1040.0), 36.0, 10.0), ((1404.0, 1046.0), 36.0, 11.0), ((cx - 50.0, 1036.0), 26.0, 9.0), ((cx + 50.0, 1036.0), 26.0, 9.0)] {
+        flower_bed(sc, c, rx, ry);
     }
-    s += &line(&poles, "#3a3836", 3.0);
-    s += &line_a(&format!("M1380 {}H1940", n(y - 130.0)), "#2a2826", 1.2, 0.8);
-    // the open car, dark green with yellow trim, benches and its trolley pole
-    let (cx, cy) = (1680.0, y + 4.0);
+    // flamboyants in flame, ipês in gold, mango trees between them
+    let flame = ["#a83a22", "#d4522e", "#f28a4a"];
+    let gold = ["#b08a22", "#e0b83a", "#f8e07a"];
+    let leaf = ["#2f5a34", "#4a7a40", "#7aa050"];
+    for (x, y, s, cols) in [
+        (1136.0, 1058.0, 28.0, flame),
+        (1212.0, 1082.0, 30.0, leaf),
+        (1346.0, 1108.0, 36.0, gold),
+        (1402.0, 1118.0, 38.0, leaf),
+        (1450.0, 1092.0, 34.0, flame),
+        (1690.0, 1094.0, 38.0, gold),
+        (1706.0, 1136.0, 44.0, leaf),
+        (1700.0, 1216.0, 46.0, flame),
+        (1650.0, 1264.0, 42.0, leaf),
+        (1516.0, 1262.0, 40.0, gold),
+        (1474.0, 1226.0, 36.0, leaf),
+    ] {
+        if inside(lawn, (x, y)) {
+            small_tree(sc, x, y, s, cols, "");
+            sc.taken.push([x - 8.0, y - 6.0, x + 8.0, y]);
+        }
+    }
+    for (x, y) in [(cx - 132.0, cy + 26.0), (cx + 132.0, cy + 26.0), (1226.0, 1076.0), (150.0, 570.0), (350.0, 570.0)] {
+        bench(sc, x, y);
+    }
+    for (x, y) in [(1112.0, 1008.0), (1728.0, 1008.0), (1728.0, 1278.0), (cx - 90.0, cy + 44.0), (cx + 90.0, cy + 44.0), (60.0, 588.0), (446.0, 582.0)] {
+        gas_lamp(sc, x, y, true);
+    }
+    quiosque(sc, 1640.0, 1334.0, "#b8493a");
+    quiosque(sc, 404.0, 552.0, "#3d6890");
+    for (x, y, h) in [(250.0, 544.0, 230.0), (96.0, 524.0, 210.0)] {
+        imperial_palm(sc, x, y, h);
+    }
+    sc.ground += &ell((250.0, 544.0), 30.0, 11.0, "#7a9a54");
+}
+
+/// A kiosk on the pavement: a small booth, its counter lit, under a striped tent roof.
+fn quiosque(sc: &mut Scene, x: f32, y: f32, canvas: &str) {
+    sc.blot((x + 28.0, y - 3.0), 36.0, 9.0);
+    let mut s = String::new();
+    box3(&mut s, x - 21.0, y, 42.0, 46.0, (-8.0, -10.0), "#2f5a4a", "#3d6e5a", "#2f5a4a");
+    s += &rect(x - 15.0, y - 38.0, 30.0, 18.0, &sc.glow.clone());
+    s += &line_a(&format!("M{} {}v-18", n(x), n(y - 20.0)), "#2f5a4a", 1.4, 0.9);
+    s += &rect(x - 19.0, y - 21.0, 38.0, 4.0, "#e8d4a8");
+    let (rx, ry, tip) = (34.0, y - 46.0, (x - 4.0, y - 86.0));
+    s += &el(&fine_d(&[(x - rx, ry), (x + rx, ry), tip]), "#f3e8cc");
+    let mut stripes = String::new();
+    for i in (0..8).step_by(2) {
+        let (a, b) = (x - rx + i as f32 * rx / 4.0, x - rx + (i + 1) as f32 * rx / 4.0);
+        let _ = write!(stripes, "M{} {}H{}L{} {}Z", n(a), n(ry), n(b), n(tip.0), n(tip.1));
+    }
+    s += &el(&stripes, canvas);
+    s += &rect(x - rx, ry - 1.0, rx * 2.0, 5.0, &dk(canvas, 0.2));
+    s += &circ((tip.0, tip.1 - 3.0), 3.0, "#c9a24a");
+    sc.taken.push([x - 24.0, y - 12.0, x + 24.0, y]);
+    sc.put(y, s);
+    note(y, Life::Hang { b: [x - rx, ry - 2.0, x + rx, ry + 8.0] });
+    note(y, Life::Lamp { x, y: y - 29.0, r: 16.0, fire: false });
+}
+
+/// An open tram car: dark green with yellow trim, benches across it, a canvas roof and the
+/// trolley pole, standing with its wheels at `cy`.
+fn tram_car(cx: f32, cy: f32) -> String {
     let mut car = String::new();
     box3(&mut car, cx - 90.0, cy - 14.0, 180.0, 22.0, (10.0, -16.0), "#2f5a3e", "#24442e", "#3a6a4a");
     car += &rect(cx - 90.0, cy - 16.0, 180.0, 4.0, "#e8c44a");
@@ -5712,10 +5990,137 @@ fn rio_tram(sc: &mut Scene) {
     car += &circ((cx - 60.0, cy + 2.0), 9.0, "#2a2826");
     car += &circ((cx + 60.0, cy + 2.0), 9.0, "#2a2826");
     car += &ell((cx + 70.0, cy - 60.0), 5.0, 6.0, "#ffe2a0");
-    s += &car;
+    car
+}
+
+/// The Arches of Lapa: the old aqueduct on two tiers of whitewashed arches, the tram to Santa
+/// Teresa crossing it.
+fn lapa_arches(sc: &mut Scene, x0: f32, x1: f32, y: f32) {
+    let (span, pier, h1, h2, top) = (46.0, 13.0, 86.0, 46.0, 156.0);
+    let k = ((x1 - x0 - pier) / span) as usize;
+    let x1 = x0 + k as f32 * span + pier;
+    let (dx, dy) = (10.0, -15.0);
+    let l = sc.light;
+    let white = mix("#f6eedf", l.sun, 0.18);
+    sc.cast(&[(x0, y), (x1, y), (x1 + dx, y + dy), (x0 + dx, y + dy)], top);
+    let mut s = String::new();
+    // the thickness of the piers, seen through the openings
+    let (ow, r) = (span - pier, (span - pier) / 2.0);
+    let (uy0, uy1) = (y - h1 - 15.0, y - h1 - 15.0 - h2);
+    let mut wall = format!("M{} {}H{}V{}H{}Z", n(x0), n(y), n(x1), n(y - top), n(x0));
+    let mut inner = String::new();
+    let mut rims = String::new();
+    for i in 0..k {
+        let ax = x0 + pier + i as f32 * span;
+        for (base, crown) in [(y, y - h1), (uy0, uy1)] {
+            let arch = format!("M{} {}V{}A{} {} 0 0 1 {} {}V{}", n(ax), n(base), n(crown + r), n(r), n(r), n(ax + ow), n(crown + r), n(base));
+            wall += &arch;
+            wall.push('Z');
+            rims += &arch;
+            let _ = write!(inner, "M{} {}l{} {}V{}Q{} {} {} {}Z", n(ax), n(base), n(dx), n(dy), n(crown + r + dy * 0.5), n(ax + dx * 0.4), n(crown + r * 0.5), n(ax), n(crown + r));
+        }
+    }
+    s += &el(&inner, &mix("#c9b8a8", l.shade, 0.3));
+    s += &format!(r#"<path d="{wall}" fill="{white}" fill-rule="evenodd"/>"#);
+    s += &line_a(&rims, "#b9a892", 1.4, 0.7);
+    // the top, the end, the courses, the stains of two hundred rains
+    s += &el(&fine_d(&[(x0, y - top), (x1, y - top), (x1 + dx, y - top + dy), (x0 + dx, y - top + dy)]), &lt(&white, 0.35));
+    s += &el(&fine_d(&[(x1, y), (x1 + dx, y + dy), (x1 + dx, y - top + dy), (x1, y - top)]), &mix("#c9b8a8", l.shade, 0.25));
+    s += &line_a(&format!("M{} {}H{}M{} {}H{}", n(x0), n(y - h1 - 8.0), n(x1), n(x0), n(y - top + 7.0), n(x1)), "#cdbca6", 2.2, 0.9);
+    let mut stains = String::new();
+    for i in 0..=k {
+        let px = x0 + i as f32 * span + pier * 0.5;
+        if sc.rng.chance(0.6) {
+            let _ = write!(stains, "M{} {}v{}", n(px + sc.rng.r(-3.0, 3.0)), n(y - top + 10.0), n(sc.rng.r(20.0, 60.0)));
+        }
+    }
+    s += &line_a(&stains, "#8a7a6a", 3.0, 0.14);
+    // the rails on its back, the wire, and a tram crossing
+    let ty = y - top + dy * 0.5;
+    s += &line(&format!("M{} {}H{}", n(x0), n(ty), n(x1 + 5.0)), "#5a524c", 1.6);
+    let mut poles = String::new();
+    for i in (1..k).step_by(3) {
+        let _ = write!(poles, "M{} {}v-46", n(x0 + i as f32 * span + pier * 0.5), n(ty));
+    }
+    s += &line(&poles, "#3a3836", 2.0);
+    s += &line_a(&format!("M{} {}H{}", n(x0), n(ty - 44.0), n(x1)), "#2a2826", 1.0, 0.8);
+    let cx = x0 + (x1 - x0) * 0.62;
+    s += &format!(r#"<g transform="translate({} {}) scale(.44)">{}</g>"#, n(cx), n(ty), tram_car(0.0, -4.0));
+    sc.taken.push([x0, y + dy, x1 + dx, y]);
+    sc.keep.push(([x0.max(0.0), y - top - 50.0, x1, y], y));
+    sc.put(y, s);
+    note(y, Life::Lamp { x: cx + 31.0, y: ty - 30.0, r: 10.0, fire: false });
+}
+
+/// The tram: rails along its street to the end of the line by the garden, the overhead wire
+/// on its poles, an open car waiting.
+fn rio_tram(sc: &mut Scene) {
+    let y = 1376.0;
+    sc.ground += &line("M1590 1362H1960M1590 1378H1960", "#5a524c", 2.6);
+    sc.ground += &line_a("M1590 1361H1960M1590 1377H1960", "#f2ece0", 1.0, 0.7);
+    sc.ground += &rect(1582.0, 1356.0, 8.0, 26.0, "#6a4a30");
+    let mut s = String::new();
+    let mut poles = String::new();
+    for x in [1612.0, 1790.0, 1930.0] {
+        let _ = write!(poles, "M{} {}V{}", n(x), n(y - 26.0), n(y - 140.0));
+    }
+    s += &line(&poles, "#3a3836", 3.0);
+    s += &line_a(&format!("M1600 {}H1960", n(y - 130.0)), "#2a2826", 1.2, 0.8);
+    let (cx, cy) = (1790.0, y + 4.0);
+    s += &tram_car(cx, cy);
     sc.blot((cx + 60.0, cy), 130.0, 16.0);
-    sc.taken.push([1380.0, y - 30.0, 1940.0, y + 22.0]);
+    sc.taken.push([1580.0, y - 30.0, 1940.0, y + 22.0]);
     sc.put(y + 6.0, s);
+    note(y + 6.0, Life::Lamp { x: cx + 70.0, y: cy - 60.0, r: 14.0, fire: false });
+}
+
+/// The front on the bay: lamps along the avenue, palms before the old town, canoes drawn up
+/// on the sand, sails and the ferry out on the water.
+fn rio_shore(sc: &mut Scene, shore: &[P]) {
+    let stops = sc.stops;
+    let clear = |q: P| stops.iter().all(|st| dist(*st, q) > LAND + 24.0);
+    // the old town's promenade: imperial palms in a line, lamps between them
+    for (i, x) in [40.0, 170.0, 300.0].iter().enumerate() {
+        let y = 912.0 + i as f32 * 9.0;
+        imperial_palm(sc, *x, y, 222.0 + 24.0 * (i % 2) as f32);
+        gas_lamp(sc, x + 64.0, y + 6.0, true);
+    }
+    // the avenue: lamps on the side of the town
+    let s3 = sc.track.s_at(stops[2]);
+    let mut s = 50.0;
+    while s < s3 - 60.0 {
+        let q = sc.track.map(s, HW + 17.0);
+        if clear(q) && q.1 < 1440.0 {
+            gas_lamp(sc, q.0, q.1, true);
+        }
+        s += 128.0;
+    }
+    // canoes on the sand, nets drying
+    let mut k = 0;
+    let mut s = 150.0;
+    while s < s3 - 40.0 {
+        let (p, t) = sc.track.at(s);
+        let q = sc.track.map(s, -(HW + 36.0) - 5.0 * (k % 2) as f32);
+        if stops.iter().all(|st| dist(*st, p) > 60.0) && q.1 < 1440.0 && k % 3 != 2 {
+            beached(sc, q.0, q.1, 1.1 + 0.1 * (k % 2) as f32, t.1.atan2(t.0) + if k % 2 == 0 { 0.16 } else { -0.12 });
+        }
+        k += 1;
+        s += 132.0;
+    }
+    for (k, (x, y, ang)) in [(96.0, 962.0, -0.1), (212.0, 970.0, 0.1), (330.0, 984.0, 0.2)].iter().enumerate() {
+        beached(sc, *x, *y, 1.15 + 0.1 * (k % 2) as f32, *ang);
+    }
+    net_rack(sc, 410.0, 990.0);
+    // on the bay: fishing canoes under sail, and the ferry from Niterói coming in
+    let end = shore[shore.len() - 1];
+    let mut water: Vec<P> = shore.to_vec();
+    water.extend([(end.0, 1700.0), (-20.0, 1700.0)]);
+    steamship(sc, 870.0, 1436.0, 220.0, 1.0);
+    for (x, y, k, sail) in [(800.0, 1262.0, 0.95, true), (1150.0, 1350.0, 0.9, true), (640.0, 1206.0, 0.85, false), (46.0, 1120.0, 0.85, true), (520.0, 1150.0, 0.8, false), (1010.0, 1300.0, 0.8, false)] {
+        if inside(&water, (x - 40.0, y)) && inside(&water, (x + 40.0, y)) {
+            gozzo(sc, x, y, k, sail);
+        }
+    }
 }
 
 /// The sunset: a warm glow from the bay on the left, the lamps coming on.
