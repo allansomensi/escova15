@@ -141,6 +141,11 @@ The fit log was used to find labels that shrink or overflow.
 - The language names in Settings share one size.
 - The Journey stage dialog fits its objectives, prize and hint lines.
 - The online card's subtitle is shorter in every language ("Ranked, teams and friends").
+- The daily challenge slips grow with the window, and their right column is only as wide as
+  what it holds, so long French and Italian challenges are no longer cut.
+- Long names in the character album take two lines instead of shrinking.
+- "First to 1 point" is singular in every language, and the Portuguese goal reads
+  "Partida de N pontos", which fits the score panel.
 
 ## Immersion
 
@@ -155,3 +160,14 @@ The fit log was used to find labels that shrink or overflow.
   speakers can play. It renders in about 0.2 s, the first time it is needed, and only two
   are kept in memory. The test `ambiences_are_clean_level_and_seamless` checks the level,
   the peaks and the seam.
+
+## Look and feel
+
+A frame comparison of the home screen showed only the logo and the coin counter moving.
+The Journey venues were already animated, so the home screen came next.
+
+- A warm lamp hangs over the felt. Its light breathes slowly and dust turns in it.
+- The menu cards sway, each on its own beat, and the scene leans with the pointer: the
+  cards move more than the logo, and the dust moves most.
+- Every few seconds a gleam crosses the Journey card.
+- All of it stops when Reduce motion is on.

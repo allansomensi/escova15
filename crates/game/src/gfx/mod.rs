@@ -736,6 +736,12 @@ impl Gfx {
             let lines = if self.measure(s, fs, style) <= max_w { vec![s.to_string()] } else { self.wrap(s, fs, style, max_w) };
             let fits = lines.len() <= max_lines && lines.iter().all(|l| self.measure(l, fs, style) <= max_w);
             if fits {
+                if lines.len() == 2 && !s.contains('\n') {
+                    let even = self.balance(s, fs, style);
+                    if even.iter().all(|l| self.measure(l, fs, style) <= max_w) {
+                        return (fs, even);
+                    }
+                }
                 return (fs, lines);
             }
             if fs <= floor {
@@ -751,6 +757,21 @@ impl Gfx {
             }
             fs = (fs * 0.93).max(floor);
         }
+    }
+
+    /// `s` split in two lines of the most even width, so a wrapped label does not leave one
+    /// word alone on its second line.
+    fn balance(&self, s: &str, size: f32, style: Style) -> Vec<String> {
+        let words: Vec<&str> = s.split_whitespace().collect();
+        (1..words.len())
+            .map(|k| (words[..k].join(" "), words[k..].join(" ")))
+            .min_by(|a, b| {
+                let wa = self.measure(&a.0, size, style).max(self.measure(&a.1, size, style));
+                let wb = self.measure(&b.0, size, style).max(self.measure(&b.1, size, style));
+                wa.total_cmp(&wb)
+            })
+            .map(|(a, b)| vec![a, b])
+            .unwrap_or_else(|| vec![s.to_string()])
     }
 
     /// `s`, or as much of it as fits in `max_w` followed by "…".
