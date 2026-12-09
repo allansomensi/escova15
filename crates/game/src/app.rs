@@ -42,10 +42,13 @@ pub struct Ctx {
     pub suspend: Option<crate::suspend::Suspended>,
     /// The paused match was already offered when the game started.
     pub resume_offered: bool,
+    /// The check for a new version.
+    pub update: crate::update::Checker,
 }
 
 impl Ctx {
     pub fn new(g: Gfx, save: Save) -> Ctx {
+        let update = crate::update::Checker::start(&save.updates, crate::progress::now());
         Ctx {
             g,
             ui: Ui::new(),
@@ -65,6 +68,7 @@ impl Ctx {
             goto_page: None,
             suspend: None,
             resume_offered: false,
+            update,
         }
     }
 

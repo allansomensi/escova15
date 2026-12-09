@@ -283,6 +283,8 @@ pub enum Action {
     Quit,
     /// Pick up the paused offline match.
     Resume,
+    /// Open the download page of a new version.
+    Update(String),
 }
 
 impl Action {
@@ -291,7 +293,16 @@ impl Action {
         match self {
             Action::Quit => tr("quit"),
             Action::Resume => tr("resume"),
+            Action::Update(_) => tr("download"),
             _ => tr("confirm"),
+        }
+    }
+
+    /// Text of the button that closes without acting.
+    fn dismiss(&self) -> &'static str {
+        match self {
+            Action::Update(_) => tr("later"),
+            _ => tr("cancel"),
         }
     }
 }
@@ -313,7 +324,7 @@ impl Confirm {
             c.g.text(l, r.x + r.w * 0.5, r.y + 30.0 + i as f32 * 30.0, TextOpts::body(21.0, TEXT).style(Style::Regular).center());
         }
         let bw = 220.0;
-        let no = widgets::button(c, "confirm-no", Rect::new(r.x + r.w * 0.5 - bw - 10.0, r.y + r.h - 64.0, bw, 62.0), Btn::new(tr("cancel")).size(18.0));
+        let no = widgets::button(c, "confirm-no", Rect::new(r.x + r.w * 0.5 - bw - 10.0, r.y + r.h - 64.0, bw, 62.0), Btn::new(self.action.dismiss()).size(18.0));
         let yes = widgets::button(c, "confirm-yes", Rect::new(r.x + r.w * 0.5 + 10.0, r.y + r.h - 64.0, bw, 62.0), Btn::new(self.action.verb()).brass().size(18.0));
         widgets::modal_end(c);
         if yes {
@@ -335,6 +346,7 @@ pub fn perform(c: &mut Ctx, a: Action) {
         }
         Action::Quit => c.quit = true,
         Action::Resume => c.go(crate::scenes::Go::Resume),
+        Action::Update(url) => crate::update::open_url(&url),
     }
 }
 

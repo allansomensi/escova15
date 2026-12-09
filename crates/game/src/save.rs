@@ -253,6 +253,8 @@ pub struct Save {
     /// Countries faced online (for the globetrotter achievement).
     pub countries_met: BTreeSet<String>,
     pub records: Records,
+    /// What the last check for a new version found (builds outside the Store).
+    pub updates: crate::update::Updates,
 }
 
 impl Default for Save {
@@ -278,6 +280,7 @@ impl Default for Save {
             practice: PracticeCfg::default(),
             countries_met: BTreeSet::new(),
             records: Records::default(),
+            updates: Default::default(),
         };
         s.fix();
         s

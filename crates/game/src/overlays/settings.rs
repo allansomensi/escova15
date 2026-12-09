@@ -7,7 +7,7 @@ use super::Overlay;
 use crate::app::{version, Ctx};
 use crate::assets::Art;
 use crate::gfx::*;
-use crate::i18n::{set_lang, tr, Lang};
+use crate::i18n::{set_lang, tr, trf, Lang};
 use crate::scenes::Go;
 use crate::ui::hid;
 use crate::ui::widgets::{self, Btn};
@@ -145,6 +145,21 @@ impl SettingsView {
             leave = true;
         }
         c.g.text(&format!("v{}", version()), r.x + r.w + 18.0, r.y + r.h + 12.0, TextOpts::body(14.0, TEXT_FAINT).right());
+        // a newer release (builds outside the Store): a link to its page under the version
+        if let Some((v, url)) = c.save.updates.newer().map(|(v, u)| (v.to_string(), u.to_string())) {
+            let label = trf("update_available", &[&format!("v{v}")]);
+            let tw = c.g.measure(&label, 14.0, Style::Bold);
+            let vw = c.g.measure(&format!("v{}", version()), 14.0, Style::Bold);
+            let lr = Rect::new(r.x + r.w + 18.0 - vw - 18.0 - tw, r.y + r.h + 1.0, tw, 22.0);
+            let resp = widgets::pressable_begin(c, crate::ui::hid(&"set-update"), lr, true);
+            let col = mix(BRASS, BRASS_HI, resp.hover_t);
+            c.g.text(&label, lr.x + lr.w, lr.y + 11.0, TextOpts::body(14.0, col).right());
+            c.g.rrect(lr.x, lr.y + 20.0, lr.w, 1.0, 0.0, alpha(col, 0.6));
+            widgets::pressable_end(c);
+            if resp.clicked {
+                crate::update::open_url(&url);
+            }
+        }
         widgets::modal_end(c);
         !(close || leave)
     }

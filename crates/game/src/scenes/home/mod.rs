@@ -95,6 +95,17 @@ impl Home {
         let dt = c.g.dt;
         self.t += dt;
         self.refresh_t += dt;
+        // a new version came out (builds outside the Store): say so once, when nothing else is open
+        if c.overlays.is_empty()
+            && self.t > 1.0
+            && let Some((v, url)) = c.save.updates.newer().map(|(v, u)| (v.to_string(), u.to_string()))
+            && c.save.updates.seen != v
+        {
+            c.save.updates.seen = v.clone();
+            c.mark();
+            let text = trf("update_text", &[&v, &crate::app::version()]);
+            c.push(Overlay::confirm(tr("update_title"), &text, crate::overlays::Action::Update(url)));
+        }
         if self.refresh_t > 20.0 {
             self.refresh_t = 0.0;
             let t = c.now;

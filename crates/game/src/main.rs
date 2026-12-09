@@ -5,6 +5,7 @@
 
 mod app;
 mod assets;
+mod attention;
 mod audio;
 mod clipboard;
 mod data;
@@ -22,6 +23,7 @@ mod scenes;
 mod screen;
 mod suspend;
 mod ui;
+mod update;
 
 use macroquad::prelude::*;
 
@@ -77,6 +79,9 @@ async fn main() {
 
         let busy = scene.online_busy() || c.overlays.iter().any(|o| o.online_busy());
         c.online.update(dt, &mut c.save, busy);
+        if c.update.poll(&mut c.save.updates, c.now) {
+            c.mark();
+        }
         c.audio.music(scene.music());
         let (sfx, music) = (c.save.settings.sfx, c.save.settings.music);
         c.audio.update(dt, sfx, music);

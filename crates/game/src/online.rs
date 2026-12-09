@@ -375,6 +375,8 @@ impl Online {
                 self.in_match = true;
                 self.inbox.clear();
                 self.inbox.push_back(MatchMsg::Start { kind, cfg, seat, seats });
+                // the player may have left the game in the background while searching
+                crate::attention::request();
             }
             ServerMsg::Resume { kind, cfg, seat, seats, snap, clock } => {
                 self.queued = None;
@@ -385,7 +387,10 @@ impl Online {
             ServerMsg::Clock { player, ms } => self.inbox.push_back(MatchMsg::Clock(player, ms)),
             ServerMsg::Chat { seat, id } => self.inbox.push_back(MatchMsg::Chat(seat, id)),
             ServerMsg::Said { seat, text } => self.inbox.push_back(MatchMsg::Said(seat, text)),
-            ServerMsg::Rematch { offer } => self.inbox.push_back(MatchMsg::Rematch(offer)),
+            ServerMsg::Rematch { offer } => {
+                crate::attention::request();
+                self.inbox.push_back(MatchMsg::Rematch(offer));
+            }
             ServerMsg::RematchOff => self.inbox.push_back(MatchMsg::RematchOff),
             ServerMsg::Seats { seats } => self.inbox.push_back(MatchMsg::Seats(seats)),
             ServerMsg::MatchOver { result } => {

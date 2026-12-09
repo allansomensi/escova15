@@ -9,6 +9,7 @@
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
 //! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
+//! * `ESCOVA_UPDATE=0.2.0` — pretend a newer version was released.
 //! * `ESCOVA_DEMO=1` — a progressed profile (levels, coins, items, stars) for screenshots.
 //!   `ESCOVA_CLEARED=n` sets how many Journey stages it has won, `ESCOVA_SEEN=n` the stage
 //!   the Journey's map last showed (the portrait walks from there).
@@ -141,6 +142,10 @@ impl Debug {
         });
         if var("ESCOVA_DEMO").is_some() {
             demo(c);
+        }
+        // ESCOVA_UPDATE=0.2.0 pretends that version was released (the notice and the link)
+        if let Some(v) = var("ESCOVA_UPDATE") {
+            c.save.updates = crate::update::Updates { latest: v, ..Default::default() };
         }
         // ESCOVA_LANG=en|pt|es|it|fr shows the game in that language (not saved)
         if let Some(l) = var("ESCOVA_LANG").and_then(|v| crate::i18n::Lang::ALL.into_iter().find(|l| format!("{l:?}").eq_ignore_ascii_case(&v))) {
