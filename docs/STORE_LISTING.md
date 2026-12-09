@@ -413,46 +413,66 @@ jeu de cartes en ligne
 
 ## What's new in this version
 
-For version 0.1.4. The full notes are in `docs/releases/0.1.4.md`.
+For version 0.1.5. The full notes are in `docs/releases/0.1.5.md`.
 
 ### Português (Brasil)
 
 ```
-• Conta com usuário e senha: crie em Configurações, Salvar na nuvem, e entre em qualquer outro aparelho para continuar com o mesmo progresso.
-• Não há e-mail para recuperar a senha: um aparelho ainda conectado sempre pode definir uma nova.
-• O código de aparelho continua disponível para vincular sem senha.
+• Sopro: se o adversário deixar um 15 na mesa, você pode recolher antes de jogar.
+• Toda partida vai a 15 pontos. O ponto dos setes saiu; a primeira continua.
+• Copa com 16 jogadores e Arena de 8 em todos contra todos, com classificação.
+• Baralhos novos na coleção, incluindo o de pife.
+• 2 x 2 com 3, 9 ou 10 cartas por jogador.
+• Moedas mais raras e loja mais cara; as moedas que você já tinha aumentaram em 50%.
+• Correções de som na abertura do jogo, animações mais estáveis e menus sem piscadas.
 ```
 
 ### English (United States)
 
 ```
-• An account with a user name and a password: create them in Settings, Cloud save, and sign in on any other device to carry on with the same progress.
-• There is no e-mail to recover a password: a device still signed in can always set a new one.
-• The device code is still there to link a device without a password.
+• Sopro: if your opponent leaves a 15 on the table, you may collect it before you play.
+• Every match is played to 15 points. The point for sevens is gone; the primiera stays.
+• A Cup of 16 players and an Arena of 8 where everyone plays everyone, with standings.
+• New decks in the collection, the French-suited pife deck among them.
+• 2 vs 2 with 3, 9 or 10 cards for each player.
+• Coins are scarcer and the shop is dearer; the coins you already had grew by 50%.
+• Fixes for sound at startup, steadier animation and menus that no longer blink.
 ```
 
 ### Español (España)
 
 ```
-• Cuenta con usuario y contraseña: créalos en Ajustes, Guardado en la nube, y entra en cualquier otro dispositivo para seguir con el mismo progreso.
-• No hay correo para recuperar la contraseña: un dispositivo aún conectado siempre puede poner una nueva.
-• El código del dispositivo sigue disponible para vincular sin contraseña.
+• Soplo: si el rival deja un 15 en la mesa, puedes recogerlo antes de jugar.
+• Todas las partidas son a 15 puntos. El punto de los sietes desaparece; la primera sigue.
+• Copa de 16 jugadores y Arena de 8 de todos contra todos, con clasificación.
+• Barajas nuevas en la colección, incluida la francesa.
+• 2 contra 2 con 3, 9 o 10 cartas por jugador.
+• Las monedas escasean más y la tienda es más cara; las monedas que ya tenías aumentaron un 50 %.
+• Arreglos de sonido al abrir el juego, animaciones más estables y menús sin parpadeos.
 ```
 
 ### Italiano (Italia)
 
 ```
-• Account con nome utente e password: creali in Impostazioni, Salvataggio cloud, ed entra da qualsiasi altro dispositivo per continuare con gli stessi progressi.
-• Non c'è un'e-mail per recuperare la password: un dispositivo ancora collegato può sempre impostarne una nuova.
-• Il codice del dispositivo resta disponibile per collegare senza password.
+• Soffio: se l'avversario lascia un 15 sul tavolo, puoi raccoglierlo prima di giocare.
+• Ogni partita si gioca a 15 punti. Il punto dei sette non c'è più; la primiera resta.
+• Coppa a 16 giocatori e Arena a 8 tutti contro tutti, con classifica.
+• Nuovi mazzi nella collezione, compreso quello a semi francesi.
+• 2 contro 2 con 3, 9 o 10 carte a giocatore.
+• Monete più rare e negozio più caro; le monete che avevi già sono aumentate del 50%.
+• Correzioni all'audio all'avvio, animazioni più stabili e menu senza sfarfallii.
 ```
 
 ### Français (France)
 
 ```
-• Un compte avec identifiant et mot de passe : crée-les dans Paramètres, Sauvegarde cloud, et ouvre ton compte sur n'importe quel autre appareil pour continuer avec la même progression.
-• Aucun e-mail ne permet de retrouver le mot de passe : un appareil encore connecté peut toujours en définir un nouveau.
-• Le code de l'appareil reste disponible pour associer un appareil sans mot de passe.
+• Souffle : si l'adversaire laisse un 15 sur la table, tu peux le ramasser avant de jouer.
+• Toutes les parties se jouent en 15 points. Le point des sept disparaît ; la primiera reste.
+• Une Coupe à 16 joueurs et une Arène à 8 où chacun affronte tous les autres, avec classement.
+• De nouveaux jeux de cartes dans la collection, dont le jeu à enseignes françaises.
+• 2 contre 2 avec 3, 9 ou 10 cartes par joueur.
+• Les pièces sont plus rares et la boutique plus chère ; tes pièces déjà gagnées ont augmenté de 50 %.
+• Corrections du son au lancement, animations plus stables et menus sans clignotement.
 ```
 
 ---

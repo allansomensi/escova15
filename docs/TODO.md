@@ -13,4 +13,4 @@ Planned work, in no particular order.
 - **iOS version**.
 
 ## Look and feel
-- **Flicker on window resize and DPI change**: `tools/flicker.py` checks recorded runs for flashes (every screen, dialog and transition passes), but a run cannot resize the window or move it between monitors, so those two were only checked by hand.
+- **Flicker on window resize and DPI change**: `tools/flicker.py` checks recorded runs for flashes (every screen, dialog and transition passes), but a run cannot resize the window or move it between monitors, so those two are not covered yet.
