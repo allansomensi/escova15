@@ -3812,82 +3812,180 @@ fn opera() -> String {
 /// The city floor: dark porphyry setts in the streets, and the pale stone slabs of the
 /// three piazzas (before the opera, before the Duomo, and the fountain square).
 fn milan_ground(c: &mut Canvas) {
-    let base = c.lin("gr8", (0.0, 0.0), (0.0, REGION_H), &[(0.0, "#22202a", 1.0), (1.0, "#2a2630", 1.0)]);
+    let base = c.lin("gr8", (0.0, 0.0), (0.0, REGION_H), &[(0.0, "#25232d", 1.0), (1.0, "#2c2832", 1.0)]);
     c.add(&rect(0.0, 0.0, REGION_W, REGION_H, &base));
     let setts = flagstones(c, "sts8", 48.0, 6, "#16141c", &["#3a3440", "#423a44", "#34303a", "#4a4048"], 81);
-    c.add(&with(rect(0.0, 0.0, REGION_W, REGION_H, &setts), r#"opacity=".3""#));
+    c.add(&with(rect(0.0, 0.0, REGION_W, REGION_H, &setts), r#"opacity=".5""#));
     let slabs = flagstones(c, "slb8", 72.0, 5, "#4e484c", &["#6a6460", "#66605c", "#6e6862", "#625c58"], 82);
-    for d in ["M100 770H880V1000L700 1090H100Z", "M1380 600H1920V880H1400Z", "M990 1080L1230 1050V1500H940Z"] {
+    for d in ["M-10 770H880V1000L700 1090H-10Z", "M1380 600H1930V880H1400Z", "M990 1080L1230 1050V1500H940Z"] {
+        c.add(&with(shape(d, "#0c0a12"), r##"stroke="#0c0a12" stroke-width="9" stroke-linejoin="round" opacity=".5""##));
         c.add(&shape(d, &slabs));
-        c.add(&with(shape(d, "none"), r##"stroke="#8a8078" stroke-width="5""##));
+        c.add(&with(shape(d, "none"), r##"stroke="#9a9088" stroke-width="2.4" opacity=".7""##));
+    }
+    // the Duomo's piazza is laid in bands of darker granite
+    let mut bands = String::new();
+    for k in 0..4 {
+        let y = 640.0 + k as f32 * 62.0;
+        bands += &nf!("M{} {}H1930", 1384.0 + k as f32 * 4.6, y);
+    }
+    c.add(&with(band(&bands, "#3a3438", 9.0), r#"opacity=".4""#));
+    let mut cross = String::new();
+    for k in 0..7 {
+        cross += &nf!("M{} 604V878", 1470.0 + k as f32 * 76.0);
+    }
+    c.add(&with(band(&cross, "#3a3438", 5.0), r#"opacity=".28""#));
+    // Piazza della Scala: rings of darker stone about the monument
+    for (rx, ry) in [(118.0, 44.0), (170.0, 66.0)] {
+        c.add(&with(ellipse(300.0, 946.0, rx, ry, "none"), r##"stroke="#3a3438" stroke-width="5" opacity=".38""##));
     }
     // the warm light of the city on its stones
     let warm = c.glow("#ffb860");
-    for (x, y, rx, ry, op) in [(490.0, 860.0, 520.0, 240.0, 0.45), (1660.0, 720.0, 360.0, 200.0, 0.4), (1100.0, 1290.0, 240.0, 220.0, 0.35), (1560.0, 1520.0, 420.0, 120.0, 0.4)] {
+    for (x, y, rx, ry, op) in [(490.0, 860.0, 520.0, 240.0, 0.45), (1660.0, 720.0, 360.0, 200.0, 0.4), (1100.0, 1290.0, 240.0, 220.0, 0.35), (1580.0, 1500.0, 420.0, 110.0, 0.45), (270.0, 1222.0, 360.0, 50.0, 0.4), (270.0, 1420.0, 360.0, 50.0, 0.3), (1050.0, 880.0, 200.0, 70.0, 0.3)] {
         c.add(&with(ellipse(x, y, rx, ry, &warm), &format!(r#"opacity="{}""#, f(op))));
     }
 }
 
-/// Palazzi filling every block left free by the piazzas and the monuments.
-fn milan_blocks(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
-    let blocks = [
-        // above and beside the opera
-        (70.0, 150.0, 150.0, 96.0),
-        (230.0, 130.0, 150.0, 96.0),
-        (760.0, 150.0, 170.0, 100.0),
-        (930.0, 140.0, 120.0, 96.0),
-        (55.0, 410.0, 100.0, 110.0),
-        (55.0, 640.0, 100.0, 110.0),
-        (930.0, 420.0, 110.0, 100.0),
-        (1020.0, 620.0, 150.0, 104.0),
-        (1100.0, 800.0, 140.0, 100.0),
-        // between the path and the Duomo
-        (1220.0, 140.0, 150.0, 100.0),
-        (1330.0, 330.0, 120.0, 100.0),
-        (1370.0, 520.0, 80.0, 90.0),
-        // between the Duomo's piazza and the Galleria
-        (1500.0, 1010.0, 170.0, 110.0),
-        (1690.0, 1010.0, 170.0, 110.0),
-        (1870.0, 1010.0, 150.0, 110.0),
-        // the old city to the south-west
-        (60.0, 1180.0, 150.0, 104.0),
-        (230.0, 1180.0, 150.0, 104.0),
-        (400.0, 1180.0, 130.0, 104.0),
-        (70.0, 1390.0, 160.0, 110.0),
-        (250.0, 1390.0, 160.0, 110.0),
-        (420.0, 1390.0, 120.0, 110.0),
-        (90.0, 1600.0, 170.0, 110.0),
-        (280.0, 1600.0, 170.0, 110.0),
-        (470.0, 1600.0, 170.0, 110.0),
-        (640.0, 1600.0, 130.0, 100.0),
-        // inside the bend of the stair, and along the bottom
-        (800.0, 1330.0, 170.0, 104.0),
-        (1100.0, 1610.0, 160.0, 100.0),
-        (1300.0, 1610.0, 160.0, 100.0),
-    ];
-    for (i, (x, y, w, h)) in blocks.into_iter().enumerate() {
-        if !tr.clear(x - w / 2.0, y - h - 40.0, x + w / 2.0, y, 4.0) {
-            continue;
+/// A street front of Milan: palazzi wall to wall, each in its own stucco, three or four
+/// storeys of windows over a ground floor of lit shop arches, a pale cornice and a roof of
+/// tiles running back with its dormers and chimneys.
+fn milan_row(c: &mut Canvas, rng: &mut Rng, x0: f32, x1: f32, y: f32) -> String {
+    let warm = c.glow("#ffc46a");
+    let shade = c.linb("hsh", (0.0, 0.0), (0.0, 1.0), &[(0.0, "#d0e0f8", 0.14), (0.55, "#000000", 0.0), (1.0, "#000000", 0.3)]);
+    let win = c.linb("win", (0.0, 0.0), (0.0, 1.0), &[(0.0, "#e9a74e", 1.0), (0.55, "#ffd98a", 1.0), (1.0, "#fff0c4", 1.0)]);
+    let mut s = ground_shadow((x0 + x1) / 2.0 + 10.0, y + 5.0, (x1 - x0) * 0.54, 10.0, 0.4);
+    s += &rect(x0 - 5.0, y - 1.0, x1 - x0 + 10.0, 9.0, "#57525a");
+    s += &rect(x0 - 5.0, y + 7.0, x1 - x0 + 10.0, 2.0, "#2a2630");
+    let (mut frames, mut lit, mut low, mut dark, mut shops, mut doors, mut glows) = (String::new(), String::new(), String::new(), String::new(), String::new(), String::new(), String::new());
+    let mut x = x0;
+    let mut k = (rng.next() * 5.0) as usize;
+    while x < x1 - 40.0 {
+        let mut w = rng.range(74.0, 122.0);
+        if x + w > x1 - 56.0 {
+            w = x1 - x;
         }
-        let p = palazzo(c, rng, x, y, w, h, &MILAN_TONES[i % MILAN_TONES.len()]);
-        l.put(y, p);
+        let floors = 3 + usize::from(rng.next() < 0.45);
+        let fh = 20.0;
+        let h = 32.0 + floors as f32 * fh + 6.0;
+        let t = &MILAN_TONES[k % MILAN_TONES.len()];
+        let top = y - h;
+        // the roof running back, its tiles, a chimney, dormers
+        let rd = 24.0;
+        let roof = mix(t.roof, "#1a1c2a", rng.range(0.1, 0.3));
+        s += &shape(&poly(&[(x - 2.0, top + 1.0), (x + w + 2.0, top + 1.0), (x + w - 4.0, top - rd), (x + 4.0, top - rd)]), &roof);
+        let mut tiles = String::new();
+        for i in 1..4 {
+            let q = i as f32 / 4.0;
+            tiles += &nf!("M{} {}H{}", x - 2.0 + 6.0 * q, top + 1.0 - rd * q, x + w + 2.0 - 6.0 * q);
+        }
+        s += &with(line(&tiles, "#000000", 1.0), r#"opacity=".3""#);
+        s += &line(&nf!("M{} {}h{}", x + 4.0, top - rd, w - 8.0), &mix(&roof, "#d8c8b8", 0.3), 1.2);
+        s += &rect(x + w * rng.range(0.2, 0.8), top - rd - 7.0, 7.0, 13.0, &mix(&roof, "#000000", 0.3));
+        let mut dx = x + 18.0 + rng.range(0.0, 14.0);
+        while dx < x + w - 24.0 {
+            s += &shape(&nf!("M{} {}h11v-8l-5.5 -5l-5.5 5Z", dx, top - 6.0), &mix(&roof, "#d8c8b8", 0.18));
+            if rng.next() < 0.35 {
+                s += &rect(dx + 3.0, top - 13.0, 5.0, 5.5, "#ffd890");
+            }
+            dx += rng.range(30.0, 46.0);
+        }
+        // the front: stucco above a darker ground floor, string course, cornice
+        s += &rect(x, top, w, h, t.wall);
+        s += &rect(x, top, w, h, &shade);
+        s += &rect(x, y - 30.0, w, 30.0, &mix(t.wall, "#14121a", 0.38));
+        s += &rect(x, y - 32.0, w, 2.6, &mix(t.wall, "#fff0d8", 0.3));
+        s += &rect(x - 2.0, top - 1.0, w + 4.0, 5.0, &mix(t.wall, "#fff0d8", 0.38));
+        s += &rect(x - 2.0, top + 4.0, w + 4.0, 2.0, &mix(t.wall, "#000000", 0.45));
+        s += &with(line(&nf!("M{} {}v{}", x, top, h), "#0a0810", 1.0), r#"opacity=".55""#);
+        let cols = (((w - 10.0) / 17.0) as usize).max(3);
+        let cw = w / cols as f32;
+        let gate = cols / 2;
+        // the balcony of the piano nobile
+        let by = top + 10.0 + (floors as f32 - 1.0) * fh + 15.0;
+        s += &with(band(&nf!("M{} {}h{}", x + cw * 0.5 - 7.0, by + 2.0, w - cw + 14.0), "#1c1a20", 5.0), r#"stroke-dasharray="1 2.4" opacity=".8""#);
+        s += &line(&nf!("M{} {}h{}", x + cw * 0.5 - 7.0, by - 0.6, w - cw + 14.0), "#2a262c", 1.3);
+        let mut n_lit = 0;
+        for col in 0..cols {
+            let wx = x + cw * (col as f32 + 0.5);
+            let arch = nf!("M{} {}V{}a5.5 5.5 0 0 1 11 0V{}Z", wx - 5.5, y - 2.0, y - 19.0, y - 2.0);
+            if col == gate {
+                doors += &arch;
+            } else {
+                shops += &arch;
+            }
+            for fl in 0..floors {
+                let wy = top + 10.0 + fl as f32 * fh;
+                let wh = if fl == floors - 1 { 14.0 } else { 12.0 };
+                frames += &nf!("M{} {}h9v{}h-9Z", wx - 4.5, wy - 1.5, wh + 3.0);
+                if rng.next() < 0.52 {
+                    lit += &nf!("M{} {}h6v{}h-6Z", wx - 3.0, wy, wh);
+                    low += &nf!("M{} {}h6v{}h-6Z", wx - 3.0, wy + wh * 0.45, wh * 0.55);
+                    super::note_window(y, [wx - 3.0, wy, wx + 3.0, wy + wh], true, 5);
+                    n_lit += 1;
+                } else {
+                    dark += &nf!("M{} {}h6v{}h-6Z", wx - 3.0, wy, wh);
+                    super::note_window(y, [wx - 3.0, wy, wx + 3.0, wy + wh], false, 9);
+                }
+            }
+        }
+        let share = n_lit as f32 / (floors * cols) as f32;
+        glows += &with(ellipse(x + w / 2.0, top + h * 0.45, w * 0.6, h * 0.5, &warm), &format!(r#"opacity="{}""#, f(0.2 + 0.45 * share)));
+        x += w;
+        k += 1 + (rng.next() * 3.0) as usize;
     }
-    // a tram on the street between the blocks of the old city
-    let rails = "M0 1226H520M0 1238H520";
-    c.add(&line(rails, "#141218", 3.0));
-    c.add(&line(rails, "#8a8690", 1.2));
-    l.put(1240.0, tram(c, 250.0, 1240.0));
-    l.put(1235.0, line("M0 1150H520", "#141218", 1.0));
+    s += &with(shape(&frames, "#d8ccb4"), r#"opacity=".42""#);
+    s += &shape(&dark, "#23242c");
+    s += &shape(&lit, "#eeb256");
+    s += &shape(&low, "#ffe3a0");
+    s += &shape(&doors, "#1c1418");
+    s += &shape(&shops, &win);
+    s += &glows;
+    s + &with(ellipse((x0 + x1) / 2.0, y - 8.0, (x1 - x0) * 0.53, 24.0, &warm), r#"opacity=".55""#)
 }
 
-/// A Milanese palazzo: a house of several storeys crowned by a strong pale cornice.
-fn palazzo(c: &mut Canvas, rng: &mut Rng, x: f32, y: f32, w: f32, h: f32, t: &Tone) -> String {
-    let mut s = house(c, rng, x, y, w, h, 34.0, t, 0.6);
-    let (x0, top) = (x - w / 2.0, y - h);
-    s += &rect(x0 - 2.0, top - 1.0, w + 4.0, 5.0, &mix(t.wall, "#fff0d8", 0.35));
-    s += &rect(x0 - 2.0, top + 4.0, w + 4.0, 2.0, &mix(t.wall, "#000000", 0.45));
-    s += &rect(x0, y - 26.0, w, 2.4, &mix(t.wall, "#fff0d8", 0.2));
-    s
+/// The city itself: street after street of palazzi about the piazzas and the monuments,
+/// lamps along the pavements, and the trams.
+fn milan_blocks(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
+    let rows = [
+        // the street west of the opera
+        (-40.0, 118.0, 300.0),
+        (-40.0, 118.0, 440.0),
+        (-40.0, 118.0, 580.0),
+        (-40.0, 118.0, 720.0),
+        // between the opera and the way
+        (884.0, 1216.0, 292.0),
+        (884.0, 1196.0, 456.0),
+        (884.0, 1216.0, 620.0),
+        (900.0, 1150.0, 790.0),
+        // behind the Galleria, facing the Duomo's piazza
+        (1396.0, 1960.0, 998.0),
+        // the old city to the south-west, either side of the tram street
+        (-40.0, 520.0, 1180.0),
+        (-40.0, 540.0, 1392.0),
+        // inside the bend of the way
+        (772.0, 928.0, 1336.0),
+        (772.0, 928.0, 1438.0),
+    ];
+    for (x0, x1, y) in rows {
+        let r = milan_row(c, rng, x0, x1, y);
+        l.put(y, r);
+        let mut x = x0.max(20.0) + 46.0;
+        while x < x1.min(REGION_W - 20.0) - 20.0 {
+            let ly = y + 12.0;
+            if !in_seam(ly) && tr.clear(x - 10.0, ly - 60.0, x + 10.0, ly, -6.0) {
+                let pool = light_pool(c, x, ly + 3.0, 70.0, "#ffd28a", 0.45);
+                c.add(&pool);
+                let lp = lamp_post(c, x, ly, 46.0, "#2a2428", "#ffd28a");
+                l.put(ly, lp);
+            }
+            x += 176.0;
+        }
+    }
+    // the tram street of the old city: rails in the setts, the wire overhead
+    let rails = "M-10 1218H560M-10 1230H560";
+    c.add(&line(rails, "#141218", 3.0));
+    c.add(&line(rails, "#8a8690", 1.2));
+    l.put(1232.0, tram(c, 250.0, 1232.0));
+    l.put(1233.0, with(line("M-10 1143H560", "#0c0a10", 1.0), r#"opacity=".8""#));
 }
 
 /// A Milan tram of the period: orange body with a cream band, lit windows and its trolley
@@ -4034,7 +4132,8 @@ fn stair_props(c: &mut Canvas, tr: &Track, l: &mut Layer) {
 }
 
 /// Piazza della Scala with the red carpet from the landing to the opera, brass stanchions and
-/// velvet ropes, motor cars waiting; the Duomo's piazza with a tram; the fountain square.
+/// velvet ropes, motor cars waiting, Leonardo on his pedestal; the Duomo's piazza with its
+/// king on horseback and a tram; the fountain square.
 fn piazzas(c: &mut Canvas, tr: &Track, l: &mut Layer) {
     // the carpet from the second landing up to the opera's steps
     let pts: Vec<(f32, f32)> = (0..=40).map(|i| cubic([(790.0, 1000.0), (700.0, 920.0), (490.0, 930.0), (490.0, 790.0)], i as f32 / 40.0)).collect();
@@ -4059,27 +4158,95 @@ fn piazzas(c: &mut Canvas, tr: &Track, l: &mut Layer) {
         c.add(&line(&posts, "#c9a040", 2.6));
     }
     // motor cars waiting on the piazza and before the Galleria
-    for (x, y, col, flip) in [(170.0, 900.0, "#1c1c24", false), (300.0, 960.0, "#5a1a22", false), (170.0, 1040.0, "#2a3a34", true), (640.0, 880.0, "#1a2238", true), (1420.0, 1550.0, "#2a2a30", false), (1780.0, 1556.0, "#6a1a20", true), (1080.0, 1450.0, "#3a3a44", false)] {
+    for (x, y, col, flip) in [(120.0, 872.0, "#1c1c24", false), (96.0, 1040.0, "#2a3a34", true), (640.0, 880.0, "#1a2238", true), (560.0, 1050.0, "#5a1a22", false), (1420.0, 1438.0, "#2a2a30", false), (1790.0, 1440.0, "#6a1a20", true), (1090.0, 1436.0, "#3a3a44", false)] {
         l.put(y, motor_car(x, y, col, flip));
     }
-    for (x, y) in [(140.0, 800.0), (840.0, 800.0), (120.0, 1080.0), (1420.0, 620.0), (1900.0, 620.0), (1420.0, 860.0), (1300.0, 1520.0), (1820.0, 1510.0), (1000.0, 1120.0), (1210.0, 1120.0), (1210.0, 1480.0)] {
+    for (x, y) in [(140.0, 800.0), (840.0, 800.0), (40.0, 1056.0), (1420.0, 620.0), (1900.0, 620.0), (1420.0, 860.0), (1000.0, 1120.0), (1210.0, 1120.0), (1210.0, 1430.0), (962.0, 1430.0), (1500.0, 872.0), (1700.0, 876.0), (1890.0, 872.0)] {
         if tr.clear(x - 8.0, y - 60.0, x + 8.0, y, -10.0) {
             let lp = candelabra(c, x, y, 64.0);
             l.put(y, lp);
         }
     }
+    // Leonardo among his pupils, in a ring of clipped trees
+    let tree8 = topiary_stamp(c);
+    l.put(950.0, monument(c, 300.0, 950.0));
+    for (x, y) in [(214.0, 936.0), (386.0, 936.0), (244.0, 984.0), (356.0, 984.0)] {
+        l.put(y, tree(&tree8, x, y, 0.9, false, 18.0));
+    }
     // the fountain square
     let fnt = grand_fountain(c, 1100.0, 1290.0);
     l.put(1290.0, fnt);
-    let tree8 = topiary_stamp(c);
     for (x, y) in [(1004.0, 1190.0), (1196.0, 1190.0), (1000.0, 1410.0), (1200.0, 1410.0)] {
         l.put(y, tree(&tree8, x, y, 1.0, false, 20.0));
     }
-    // a tram crossing the Duomo's piazza
-    let rails = "M1400 790H1920M1400 802H1920";
+    // the king on horseback before the Duomo, and a tram crossing the piazza
+    l.put(742.0, equestrian(c, 1560.0, 742.0));
+    let rails = "M1400 822H1930M1400 834H1930";
     c.add(&line(rails, "#141218", 3.0));
     c.add(&line(rails, "#8a8690", 1.2));
-    l.put(804.0, tram(c, 1720.0, 804.0));
+    l.put(836.0, tram(c, 1760.0, 836.0));
+    l.put(837.0, with(line("M1396 748H1930", "#0c0a10", 1.0), r#"opacity=".7""#));
+}
+
+/// The monument of Piazza della Scala: the master in marble on a tall pedestal, four pupils
+/// at its corners, a bed of clipped green about the steps.
+fn monument(c: &mut Canvas, x: f32, y: f32) -> String {
+    let warm = c.glow("#ffd890");
+    let stone = c.linb("mon8", (0.0, 0.0), (1.0, 0.0), &[(0.0, "#f0e8d8", 1.0), (0.6, "#d8d0c0", 1.0), (1.0, "#8a8478", 1.0)]);
+    let mut s = ground_shadow(x + 10.0, y + 8.0, 84.0, 26.0, 0.35);
+    s += &ellipse(x, y + 4.0, 78.0, 27.0, "#16241c");
+    s += &ellipse(x, y + 2.0, 76.0, 25.0, "#24382c");
+    s += &ellipse(x, y + 4.0, 58.0, 18.0, "#8a8278");
+    s += &ellipse(x, y + 3.0, 56.0, 17.0, "#a49c90");
+    s += &rect(x - 34.0, y - 6.0, 68.0, 10.0, "#b8b0a2");
+    s += &rect(x - 28.0, y - 14.0, 56.0, 9.0, &stone);
+    // the pupils at the corners
+    for dx in [-24.0, 24.0] {
+        s += &shape(&nf!("M{} {}l1.6 -15q3.4 -3.4 6.8 0l1.6 15Z", x + dx - 5.0, y - 14.0), "#e4dccc");
+        s += &circle(x + dx, y - 33.0, 3.2, "#e4dccc");
+    }
+    s += &rect(x - 15.0, y - 62.0, 30.0, 50.0, &stone);
+    s += &rect(x - 18.0, y - 66.0, 36.0, 5.0, "#f0e8d8");
+    s += &rect(x - 18.0, y - 20.0, 36.0, 4.0, "#e4dccc");
+    s += &with(rect(x - 9.0, y - 54.0, 18.0, 26.0, "none"), r##"stroke="#a89e8e" stroke-width="1.2""##);
+    // the master, cloaked, a hand at his beard
+    s += &shape(&nf!("M{} {}l2 -30q7 -8 14 0l2 30Z", x - 9.0, y - 66.0), "#f4ecdc");
+    s += &shape(&nf!("M{} {}l2 -26q3 -4 5 0l1 26Z", x + 2.0, y - 66.0), "#c8c0b0");
+    s += &circle(x, y - 102.0, 5.4, "#f4ecdc");
+    s += &shape(&nf!("M{} {}h13l-2 -4h-9Z", x - 6.5, y - 105.0), "#e4dccc");
+    s += &with(circle(x, y - 60.0, 70.0, &warm), r#"opacity=".4""#);
+    s
+}
+
+/// The bronze king on his rearing horse, on a pedestal of pale granite ringed by steps.
+fn equestrian(c: &mut Canvas, x: f32, y: f32) -> String {
+    let warm = c.glow("#ffd890");
+    let stone = c.linb("mon8", (0.0, 0.0), (1.0, 0.0), &[(0.0, "#f0e8d8", 1.0), (0.6, "#d8d0c0", 1.0), (1.0, "#8a8478", 1.0)]);
+    let (bronze, hi) = ("#2c3c38", "#6a8a80");
+    let mut s = ground_shadow(x + 12.0, y + 6.0, 70.0, 16.0, 0.4);
+    s += &rect(x - 50.0, y - 5.0, 100.0, 9.0, "#a8a094");
+    s += &rect(x - 42.0, y - 12.0, 84.0, 8.0, "#bcb4a6");
+    s += &rect(x - 30.0, y - 56.0, 60.0, 45.0, &stone);
+    s += &rect(x - 34.0, y - 60.0, 68.0, 5.0, "#f0e8d8");
+    s += &rect(x - 33.0, y - 18.0, 66.0, 4.0, "#e4dccc");
+    s += &with(rect(x - 20.0, y - 50.0, 40.0, 26.0, "none"), r##"stroke="#a89e8e" stroke-width="1.2""##);
+    // horse: barrel, haunch, neck and head, legs, tail
+    let (hx, hy) = (x, y - 86.0);
+    let mut h = ellipse(hx, hy, 25.0, 11.0, bronze);
+    h += &ellipse(hx - 17.0, hy + 1.0, 12.0, 12.0, bronze);
+    h += &shape(&nf!("M{} {}q4 -16 14 -26l7 5q-6 10 -5 25Z", hx + 10.0, hy - 2.0), bronze);
+    h += &shape(&nf!("M{} {}l3 -5l3 4l10 9l-3 5l-14 -6Z", hx + 23.0, hy - 28.0), bronze);
+    h += &line(&nf!("M{} {}l-3 22M{} {}l4 21M{} {}l8 -8l-2 -9M{} {}l3 22", hx - 20.0, hy + 8.0, hx - 12.0, hy + 9.0, hx + 16.0, hy + 6.0, hx + 9.0, hy + 8.0), bronze, 4.2);
+    h += &line(&nf!("M{} {}q-12 4 -10 22", hx - 27.0, hy - 4.0), bronze, 3.4);
+    // the rider, upright, sword at his side
+    h += &shape(&nf!("M{} {}v-20q0 -4 4 -4h1q4 0 4 4v20Z", hx - 7.5, hy - 8.0), bronze);
+    h += &circle(hx - 3.0, hy - 37.0, 4.2, bronze);
+    h += &shape(&nf!("M{} {}h16l-4 -5h-8Z", hx - 11.0, hy - 39.0), bronze);
+    h += &line(&nf!("M{} {}l-5 16M{} {}l12 8", hx - 3.0, hy - 6.0, hx - 1.0, hy - 26.0), bronze, 3.0);
+    s += &h;
+    s += &with(line(&nf!("M{} {}q10 -8 26 -2M{} {}l10 -20", hx - 22.0, hy - 8.0, hx + 15.0, hy - 6.0), hi, 1.3), r#"opacity=".6""#);
+    s += &with(circle(x, y - 60.0, 76.0, &warm), r#"opacity=".4""#);
+    s
 }
 
 /// The fountain of the square: a wide basin, a fluted pedestal bearing an upper bowl that
@@ -4128,7 +4295,7 @@ fn topiary_stamp(c: &mut Canvas) -> String {
 /// The Galleria: four blocks of palazzi joined by glass vaults in a cross, the glass dome
 /// glowing at the crossing, and the triumphal arch of its entrance.
 fn galleria(c: &mut Canvas, l: &mut Layer, rng: &mut Rng) {
-    let (x0, x1, front, back, h) = (1236.0, 1960.0, 1480.0, 1050.0, 110.0);
+    let (x0, x1, front, back, h) = (1250.0, 1960.0, 1430.0, 1000.0, 110.0);
     let top = front - h;
     let wall = c.lin("gwl", (0.0, top), (0.0, front), &[(0.0, "#6a5e5c", 1.0), (1.0, "#a88e70", 1.0)]);
     let roof = c.lin("grf", (0.0, back), (0.0, top), &[(0.0, "#2e2a34", 1.0), (1.0, "#4a3e40", 1.0)]);
@@ -4137,19 +4304,8 @@ fn galleria(c: &mut Canvas, l: &mut Layer, rng: &mut Rng) {
     let warm = c.glow("#ffc870");
     let win = c.linb("win", (0.0, 0.0), (0.0, 1.0), &[(0.0, "#e9a74e", 1.0), (0.55, "#ffd98a", 1.0), (1.0, "#fff0c4", 1.0)]);
     let mut s = String::new();
-    // the west side of the blocks and their roofs
-    s += &shape(&poly(&[(x0, front), (x0, top), (x0 - 40.0, back - 10.0), (x0 - 40.0, back + h - 10.0)]), "#4a4044");
-    let mut ww = String::new();
-    for k in 0..12 {
-        let u = (k as f32 + 0.5) / 12.0;
-        let (bx, by) = (x0 - 40.0 * u, front + (back + h - 10.0 - front) * u);
-        for storey in 0..3 {
-            ww += &nf!("M{} {}v-12", bx, by - 24.0 - storey as f32 * 28.0);
-        }
-    }
-    s += &with(line(&ww, "#ffd890", 3.0), r#"opacity=".7""#);
     s += &rect(x0, back, x1 - x0, top - back, &roof);
-    let (vy0, vy1) = (1172.0, 1238.0);
+    let (vy0, vy1) = (1122.0, 1188.0);
     let (vx0, vx1) = (1526.0, 1594.0);
     // the four blocks: hipped roofs of tiles, the front slopes catching the city's glow,
     // dormers lit here and there, chimneys
@@ -4203,10 +4359,10 @@ fn galleria(c: &mut Canvas, l: &mut Layer, rng: &mut Rng) {
     }
     ribs += &nf!("M{} {}H{}M{} {}V{}", x0, (vy0 + vy1) / 2.0, x1, (vx0 + vx1) / 2.0, back, top);
     s += &with(line(&ribs, "#3a2a20", 1.3), r#"opacity=".75""#);
-    s += &with(ellipse(1560.0, 1205.0, 380.0, 60.0, &warm), r#"opacity=".7""#);
+    s += &with(ellipse(1560.0, 1155.0, 380.0, 60.0, &warm), r#"opacity=".7""#);
     // the dome at the crossing
     let dome = c.radb("gdm", 0.45, 0.35, &[(0.0, "#fff6d8", 1.0), (0.6, "#f0c070", 1.0), (1.0, "#8a5a38", 1.0)]);
-    let (dx, dy) = (1560.0, 1205.0);
+    let (dx, dy) = (1560.0, 1155.0);
     s += &ellipse(dx, dy + 4.0, 84.0, 34.0, "#1e1a20");
     s += &shape(&nf!("M{} {}C{} {} {} {} {} {}C{} {} {} {} {} {}A76 28 0 0 1 {} {}Z", dx - 76.0, dy, dx - 76.0, dy - 60.0, dx - 40.0, dy - 86.0, dx, dy - 86.0, dx + 40.0, dy - 86.0, dx + 76.0, dy - 60.0, dx + 76.0, dy, dx - 76.0, dy), &dome);
     let mut mer = String::new();
