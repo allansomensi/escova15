@@ -2,7 +2,7 @@
 //! user's application data folder and written atomically.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -374,32 +374,107 @@ fn save_path() -> PathBuf {
     data_dir().join("save.json")
 }
 
+/// What reading one save file found.
+enum Read {
+    Missing,
+    Good(Box<Save>),
+    /// Unreadable as a save (written by a newer version, or damaged): its JSON, if any.
+    Broken(Option<serde_json::Value>),
+}
+
+fn read_save(p: &Path) -> Read {
+    let Ok(text) = std::fs::read_to_string(p) else { return Read::Missing };
+    match serde_json::from_str::<Save>(&text) {
+        Ok(s) => Read::Good(Box::new(s)),
+        Err(e) => {
+            eprintln!("{} cannot be read ({e}); it is kept as {}", p.display(), aside(p).display());
+            Read::Broken(serde_json::from_str(&text).ok())
+        }
+    }
+}
+
+/// Where an unreadable save is kept, untouched, for a later version (or a person) to
+/// recover: `save.json` → `save-unreadable-<unix time>.json`.
+fn aside(p: &Path) -> PathBuf {
+    let stem = p.file_name().and_then(|n| n.to_str()).unwrap_or("save").replace('.', "-");
+    p.with_file_name(format!("{stem}-unreadable-{}.json", escova_core::protocol::now_secs()))
+}
+
+/// The parts of an unreadable save that still read: every top-level field (and failing
+/// that, every field one level down) that makes sense on its own. A value this version
+/// does not know (an achievement of a newer version, say) then costs only its own field,
+/// not the coins, the progress and the online account.
+fn salvage(v: serde_json::Value) -> Save {
+    use serde_json::{Map, Value};
+    let Value::Object(top) = v else { return Save::default() };
+    let fits = |k: &str, v: &Value| serde_json::from_value::<Save>(Value::Object(Map::from_iter([(k.to_string(), v.clone())]))).is_ok();
+    let mut keep = Map::new();
+    for (k, v) in top {
+        if fits(&k, &v) {
+            keep.insert(k, v);
+        } else if let Value::Object(inner) = v {
+            let part: Map<String, Value> = inner.into_iter().filter(|(k2, v2)| fits(&k, &Value::Object(Map::from_iter([(k2.clone(), v2.clone())])))).collect();
+            let part = Value::Object(part);
+            if fits(&k, &part) {
+                keep.insert(k, part);
+            }
+        }
+    }
+    serde_json::from_value(Value::Object(keep)).unwrap_or_default()
+}
+
+/// Loads the save. An unreadable `save.json` is never lost: it is moved aside (see
+/// [`aside`]) before anything is written, the backup of the previous write is used if it
+/// reads, and otherwise whatever still reads in either file is kept.
 pub fn load() -> Save {
     let p = save_path();
-    let read = |p: &PathBuf| std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str::<Save>(&s).ok());
-    let mut s = read(&p).or_else(|| read(&p.with_extension("json.bak"))).unwrap_or_default();
+    let bak = p.with_extension("json.bak");
+    let main = read_save(&p);
+    if matches!(main, Read::Broken(_)) {
+        // moved, not copied: the next write then leaves the backup as it is
+        let _ = std::fs::rename(&p, aside(&p));
+    }
+    let backup = read_save(&bak);
+    if matches!(backup, Read::Broken(_)) {
+        let _ = std::fs::copy(&bak, aside(&bak));
+    }
+    let mut s = match (main, backup) {
+        (Read::Good(s), _) | (_, Read::Good(s)) => *s,
+        (Read::Broken(Some(v)), _) | (_, Read::Broken(Some(v))) => salvage(v),
+        _ => Save::default(),
+    };
     s.fix();
     s
 }
 
+/// Order of the snapshots handed to [`write_atomic`]: each background write runs on its
+/// own thread, so an older one could otherwise land after a newer one.
+static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Writes the save on a background thread (atomic replace, keeps one backup).
 pub fn store(s: &Save) {
     let Ok(json) = serde_json::to_string(s) else { return };
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
-        let _ = write_atomic(&json);
+        let _ = write_atomic(&json, seq);
     });
 }
 
 /// Writes synchronously (used on exit).
 pub fn store_now(s: &Save) {
     if let Ok(json) = serde_json::to_string(s) {
-        let _ = write_atomic(&json);
+        let _ = write_atomic(&json, SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1);
     }
 }
 
-fn write_atomic(json: &str) -> std::io::Result<()> {
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _g = LOCK.lock();
+fn write_atomic(json: &str, seq: u64) -> std::io::Result<()> {
+    // the sequence number of the last snapshot written
+    static LOCK: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+    let mut written = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if seq <= *written {
+        return Ok(()); // a newer snapshot is already on disk
+    }
+    *written = seq;
     let dir = data_dir();
     std::fs::create_dir_all(&dir)?;
     let p = save_path();
@@ -409,4 +484,39 @@ fn write_atomic(json: &str) -> std::io::Result<()> {
         let _ = std::fs::copy(&p, p.with_extension("json.bak"));
     }
     std::fs::rename(&tmp, &p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unknown_value_costs_only_its_own_field() {
+        let mut s = Save { coins: 4321, level: 17, ..Default::default() };
+        s.settings.music = 0.25;
+        s.online.token = Some("0123456789abcdef0123456789abcdef".into());
+        let mut v = serde_json::to_value(&s).unwrap();
+        // what a newer version could have written: a language and an owned piece this one
+        // does not know
+        v["settings"]["lang"] = "Klingon".into();
+        v["owned"] = serde_json::json!([{ "kind": "Hologram", "id": 1 }]);
+        let text = v.to_string();
+        assert!(serde_json::from_str::<Save>(&text).is_err());
+        let back = salvage(serde_json::from_str(&text).unwrap());
+        assert_eq!((back.coins, back.level), (4321, 17));
+        assert_eq!(back.settings.music, 0.25, "the rest of a struct with a bad field is kept");
+        assert_eq!(back.settings.lang, None);
+        assert_eq!(back.online.token, s.online.token, "the online account survives");
+        assert_eq!(back.owned, Save::default().owned, "the unknown piece is dropped");
+    }
+
+    #[test]
+    fn unreadable_saves_are_set_aside_by_name() {
+        let p = Path::new("/data/save.json");
+        let a = aside(p);
+        assert_eq!(a.parent(), p.parent());
+        let name = a.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with("save-json-unreadable-") && name.ends_with(".json"), "{name}");
+        assert!(aside(Path::new("/data/save.json.bak")).to_str().unwrap().contains("save-json-bak-unreadable-"));
+    }
 }

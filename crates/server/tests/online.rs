@@ -1596,3 +1596,29 @@ async fn arena_is_closed_between_events() {
     server.shutdown().await.unwrap();
     let _ = std::fs::remove_file(file);
 }
+
+/// Changes made just before a shutdown are saved even when the background flusher is
+/// half-way through a save at that moment.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn shutdown_saves_changes_caught_in_a_running_flush() {
+    let file = temp_file("shutdown-flush");
+    let mut cfg = test_config(file.clone());
+    cfg.flush_interval = Duration::from_millis(1);
+    let tokens = seed(&cfg, &[("Ana", 0)]).await;
+    for i in 1..=25 {
+        let server = start(cfg.clone()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(3)).await;
+        {
+            let mut st = server.shared().lock();
+            st.accounts.get_mut(&tokens[0]).unwrap().profile.trophies = i;
+            st.mark_dirty(&tokens[0]);
+        }
+        // let the flusher take the change and start writing it
+        tokio::time::sleep(Duration::from_micros(300)).await;
+        server.shutdown().await.unwrap();
+        let rows = stored(&cfg).await;
+        let t = rows.iter().find(|r| r.0 == tokens[0]).unwrap().1.profile.trophies;
+        assert_eq!(t, i, "run {i}: the last change was lost");
+    }
+    let _ = std::fs::remove_file(file);
+}

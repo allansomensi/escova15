@@ -68,13 +68,26 @@ impl Shared {
             };
             (rows, tokens)
         };
+        // Until the store confirms the save, the accounts stay owed: on an error, and also if
+        // this future is dropped half-way (a cancelled task), they go back to `dirty`.
+        let mut owed = Owed { shared: self, tokens };
         match self.store.save(rows).await {
-            Ok(()) => Ok(tokens.len()),
-            Err(e) => {
-                // keep them dirty for the next attempt
-                self.lock().dirty.extend(tokens);
-                Err(e)
-            }
+            Ok(()) => Ok(std::mem::take(&mut owed.tokens).len()),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// Accounts taken out of `dirty` for a save that has not been confirmed yet.
+struct Owed<'a> {
+    shared: &'a Shared,
+    tokens: Vec<String>,
+}
+
+impl Drop for Owed<'_> {
+    fn drop(&mut self) {
+        if !self.tokens.is_empty() {
+            self.shared.lock().dirty.extend(self.tokens.drain(..));
         }
     }
 }
@@ -201,8 +214,13 @@ impl Server {
     /// Stops accepting players, closes every connection and saves all pending changes.
     /// Matches in progress are dropped without results.
     pub async fn shutdown(mut self) -> Result<(), String> {
-        for t in &self.background {
-            t.abort();
+        {
+            // let a save under way finish before stopping its task: a store write cut off
+            // half-way (a file written by a detached thread) must not race the final save
+            let _no_save_running = self.shared.flush_lock.lock().await;
+            for t in &self.background {
+                t.abort();
+            }
         }
         self.shared.lock().begin_shutdown();
         if let Some(stop) = self.stop.take() {

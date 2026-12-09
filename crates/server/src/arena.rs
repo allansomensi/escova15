@@ -85,6 +85,11 @@ impl State {
     /// `vs_bot`: a win against a bot is worth half the points (rounded up), as in Ranked.
     pub(crate) fn arena_record(&mut self, token: &str, event: u64, won: bool, vs_bot: bool) -> Option<ArenaGain> {
         let now = self.arena_now();
+        if event <= self.arena_closed {
+            // its podium is decided (a match that ran past the grace): nothing changes now,
+            // or the podium would be decided a second time
+            return None;
+        }
         let acc = self.accounts.get_mut(token)?;
         let e = &mut acc.arena;
         if e.event != event {
@@ -141,6 +146,7 @@ impl State {
     }
 
     fn arena_close(&mut self, event: u64) {
+        self.arena_closed = self.arena_closed.max(event);
         let podium: Vec<(String, u32)> = self.with_standings(event, |list| {
             list.iter().filter_map(|t| Some((t.clone(), self.accounts.get(t)?.arena.points))).filter(|(_, p)| *p > 0).take(3).collect()
         });
@@ -198,6 +204,20 @@ mod tests {
             .collect();
         let tokens = rows.iter().map(|r| r.0.clone()).collect();
         (State::new(Arc::new(cfg), rows), tokens)
+    }
+
+    #[test]
+    fn a_match_ending_after_the_podium_changes_nothing() {
+        let (mut st, t) = state(offset_for(false), &["Ana", "Bia"]);
+        let ev = arena_event(st.arena_now()).0;
+        st.arena_record(&t[0], ev, true, false);
+        st.arena_award();
+        assert_eq!(st.accounts[&t[0]].profile.arena_podiums, [1, 0, 0]);
+        // Bia's first match of that event ends long after the close
+        assert!(st.arena_record(&t[1], ev, true, false).is_none());
+        st.arena_award();
+        assert_eq!(st.accounts[&t[0]].profile.arena_podiums, [1, 0, 0], "one podium per event");
+        assert_eq!(st.accounts[&t[1]].profile.arena_podiums, [0, 0, 0]);
     }
 
     #[test]

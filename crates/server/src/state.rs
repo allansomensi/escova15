@@ -154,6 +154,8 @@ pub struct State {
     pub(crate) room_fails: HashMap<IpAddr, (Instant, u32)>,
     /// The standings of an Arena event, best first (see `State::with_standings`).
     pub(crate) arena_cache: std::cell::RefCell<Option<(u64, Vec<String>)>>,
+    /// Start of the latest Arena event whose podium was decided (events close in order).
+    pub(crate) arena_closed: u64,
     pub shutting_down: bool,
 }
 
@@ -214,6 +216,7 @@ impl State {
             link_fails: HashMap::new(),
             room_fails: HashMap::new(),
             arena_cache: std::cell::RefCell::new(None),
+            arena_closed: 0,
             shutting_down: false,
         };
         let mut rows = rows;

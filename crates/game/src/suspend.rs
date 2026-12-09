@@ -58,32 +58,36 @@ pub fn load() -> Option<Suspended> {
     ok.then_some(m)
 }
 
-/// Serializes writes and removals, and with [`GEN`] keeps a write that was queued before a
-/// [`clear`] from bringing the file back.
+/// Serializes writes and removals. [`GEN`] keeps a write that was queued before a
+/// [`clear`] from bringing the file back, and [`SEQ`]/[`WRITTEN`] keep an older snapshot
+/// from landing after a newer one (each write runs on its own thread, in any order).
 static LOCK: Mutex<()> = Mutex::new(());
 static GEN: AtomicU64 = AtomicU64::new(0);
+static SEQ: AtomicU64 = AtomicU64::new(0);
+static WRITTEN: AtomicU64 = AtomicU64::new(0);
 
 /// Writes the match on a background thread (atomic replace).
 pub fn store(s: &Suspended) {
     let Ok(json) = serde_json::to_string(s) else { return };
-    let generation = GEN.load(Ordering::SeqCst);
+    let (generation, seq) = (GEN.load(Ordering::SeqCst), SEQ.fetch_add(1, Ordering::SeqCst) + 1);
     std::thread::spawn(move || {
-        let _ = write(&json, generation);
+        let _ = write(&json, generation, seq);
     });
 }
 
 /// Writes the match now (the game is closing).
 pub fn store_now(s: &Suspended) {
     if let Ok(json) = serde_json::to_string(s) {
-        let _ = write(&json, GEN.load(Ordering::SeqCst));
+        let _ = write(&json, GEN.load(Ordering::SeqCst), SEQ.fetch_add(1, Ordering::SeqCst) + 1);
     }
 }
 
-fn write(json: &str, generation: u64) -> std::io::Result<()> {
+fn write(json: &str, generation: u64, seq: u64) -> std::io::Result<()> {
     let _g = LOCK.lock();
-    if GEN.load(Ordering::SeqCst) != generation {
+    if GEN.load(Ordering::SeqCst) != generation || seq <= WRITTEN.load(Ordering::SeqCst) {
         return Ok(());
     }
+    WRITTEN.store(seq, Ordering::SeqCst);
     std::fs::create_dir_all(crate::save::data_dir())?;
     let tmp = path().with_extension("json.tmp");
     std::fs::write(&tmp, json)?;
