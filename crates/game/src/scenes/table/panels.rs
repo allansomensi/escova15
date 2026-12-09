@@ -555,7 +555,7 @@ impl Table {
                 let lh = 22.0;
                 let top = py - (wrapped.len() as f32 - 1.0) * lh * 0.5;
                 for (i, l) in wrapped.iter().take(3).enumerate() {
-                    c.g.text(l, tx, top + i as f32 * lh, o.clone());
+                    c.g.text(l, tx, top + i as f32 * lh, o);
                 }
                 c.g.pop();
             }

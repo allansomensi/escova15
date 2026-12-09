@@ -452,7 +452,7 @@ impl JourneyPage {
                 for i in 0..36u64 {
                     let bx = hash01(seed + i * 4) * REGION_W;
                     let by = y0 + (y1 - y0) * (0.35 + 0.65 * hash01(seed + i * 4 + 1));
-                    let ph = hash01(seed + i * 4 + 2) * 6.28;
+                    let ph = hash01(seed + i * 4 + 2) * std::f32::consts::TAU;
                     let x = bx + (t * 0.31 + ph).sin() * 26.0;
                     let y = by + (t * 0.23 + ph * 1.3).cos() * 18.0;
                     let on = ((t * 0.9 + ph).sin() * 0.5 + 0.5).powf(3.0);
