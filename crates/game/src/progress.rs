@@ -352,6 +352,7 @@ impl Save {
                 Source::Level(l) => self.level >= l,
                 Source::Venue(v) => venue >= v,
                 Source::League(t) => tier.is_some_and(|b| b >= t),
+                Source::Stage(i) => self.journey.cleared.get(i).copied().unwrap_or(false),
             };
             if ok && !self.owns(it) {
                 self.owned.insert(it);
@@ -666,6 +667,11 @@ mod tests {
         assert_eq!(s.journey.venue(), 1);
         assert!(s.owns(Item::new(Kind::Table, 1)));
         assert_eq!(s.milestones_claimable(), 3);
+        // the Legend's card back: only by beating the last stage
+        let legend = Item::new(Kind::Back, LEGEND_BACK);
+        assert!(!s.owns(legend) && legend.price().is_none());
+        s.record_match(Mode::Journey(JOURNEY.len() - 1), &o, t);
+        assert!(s.owns(legend));
         let r = s.claim_milestone(0, 2);
         assert_eq!(r, vec![Reward::Coins(venue_star_reward(0, 2))]);
         assert!(s.claim_milestone(0, 2).is_empty());

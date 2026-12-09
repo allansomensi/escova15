@@ -189,7 +189,23 @@ impl StageInfo {
         let coins = if cleared { st.coins / 4 } else { st.coins };
         c.art.draw_fit(&mut c.g, Art::Coin, ox + 26.0, ry + 50.0, 38.0, WHITE);
         c.g.text(&widgets::fmt_num(coins), ox + 54.0, ry + 50.0, TextOpts::label(28.0).left().color(BRASS_HI));
-        c.g.text(tr("stars_bonus_hint"), ox, ry + 100.0, TextOpts::body(18.0, TEXT_DIM).left());
+        let last = self.i == JOURNEY.len() - 1;
+        if last {
+            // the prize only this stage gives, next to the coins
+            let back = data::Item::new(data::Kind::Back, data::LEGEND_BACK);
+            let owned = c.save.owns(back);
+            let bx = ox + 250.0;
+            super::draw_item(c, back, bx, ry + 58.0, 92.0);
+            let pulse = 0.5 + 0.5 * (self.t * 2.2).sin();
+            if !owned {
+                c.g.glow(bx, ry + 58.0, 80.0, hexa(0xffe0a0, 0.05 + 0.05 * pulse));
+            }
+            c.g.text(tr("legend_prize"), bx + 46.0, ry + 44.0, TextOpts::body(19.0, BRASS_HI).style(Style::Bold).left());
+            let hint = if owned { tr("owned") } else { tr("legend_prize_hint") };
+            c.g.text(hint, bx + 46.0, ry + 70.0, TextOpts::body(16.0, TEXT_DIM).style(Style::Italic).left());
+        } else {
+            c.g.text(tr("stars_bonus_hint"), ox, ry + 100.0, TextOpts::body(18.0, TEXT_DIM).left());
+        }
         let label = if unlocked { tr("play") } else { tr("locked") };
         let go = widgets::button(
             c,

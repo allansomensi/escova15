@@ -113,6 +113,8 @@ pub enum Source {
     Venue(u8),
     /// Reaching this league online (0 Clubs .. 6 Settebello).
     League(u8),
+    /// Winning this Journey stage (the exclusive prize of the last one).
+    Stage(usize),
 }
 
 impl Source {
@@ -123,6 +125,7 @@ impl Source {
             Source::Level(l) => trf("unlock_level", &[&l]),
             Source::Venue(v) => trf("unlock_venue", &[&venue_name(v)]),
             Source::League(t) => trf("unlock_league", &[&league_name(t)]),
+            Source::Stage(i) => trf("unlock_stage", &[&JOURNEY[i.min(JOURNEY.len() - 1)].name]),
         }
     }
 }
@@ -164,6 +167,7 @@ impl Item {
                 0 | 1 => Source::Start,
                 11 => Source::Level(20),
                 14 => Source::League(5),
+                LEGEND_BACK => Source::Stage(JOURNEY.len() - 1),
                 _ => Source::Shop,
             },
             Kind::Table => match TABLES.get(self.id as usize).and_then(|t| t.venue) {
@@ -212,7 +216,11 @@ pub const BACKS: &[(&str, Rarity)] = &[
     ("back_12", Rarity::Legendary),
     ("back_13", Rarity::Legendary),
     ("back_14", Rarity::Legendary),
+    ("back_15", Rarity::Legendary),
 ];
+
+/// The card back only The Legend gives: beat the Journey's last stage to own it.
+pub const LEGEND_BACK: u16 = 15;
 
 /// Art for a card back id.
 pub fn back_art(id: u16) -> Option<Art> {

@@ -251,6 +251,10 @@ fn demo(c: &mut Ctx) {
     for it in Item::all().into_iter().step_by(3) {
         s.owned.insert(it);
     }
+    // only beating the last stage gives the Legend's back
+    if !s.journey.cleared.last().copied().unwrap_or(false) {
+        s.owned.remove(&Item::new(Kind::Back, crate::data::LEGEND_BACK));
+    }
     s.profile.frame = 3;
     s.profile.avatar = 7;
     s.profile.back = 6;

@@ -218,6 +218,12 @@ impl Home {
                 c.online.replaced = false;
                 c.toast(tr("err_replaced"), ToastKind::Bad);
             }
+            // The Legend's exclusive card back, presented once
+            let legend = crate::data::Item::new(crate::data::Kind::Back, crate::data::LEGEND_BACK);
+            if c.save.owns(legend) && c.save.hints.insert("legend_gift".into()) {
+                c.mark();
+                c.push(Overlay::rewards(tr("legend_gift"), vec![crate::progress::Reward::Item { item: legend, dup: 0 }]));
+            }
             // a new Journey venue opened
             let venue = c.save.journey.venue();
             if venue > c.save.journey.seen_venue {

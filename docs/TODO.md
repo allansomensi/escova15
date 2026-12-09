@@ -4,7 +4,6 @@ Planned work, in no particular order.
 
 ## Journey
 - **Every Journey venue animated**: wind in the trees and awnings, moving water (waves, glints, wakes behind boats), smoke from chimneys, flags, lamps flickering at night, people and carts on the streets. A truly living map, beautiful to look at, that makes play more immersive.
-- **Exclusive reward for beating "The Legend"** (last stage): a completely exclusive, premium card back, very beautiful and highly stylized (for example the settebello, the seven of coins). Only obtainable this way.
 - **Map secrets**: chests and coins hidden in the scenery, collected by clicking them (part of the living map).
 
 - **Character album**: every Journey opponent you beat joins an album with their portrait, a short story and a catchphrase.

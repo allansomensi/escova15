@@ -1,4 +1,4 @@
-//! Card backs: 15 two-way designs drawn like premium printed playing cards.
+//! Card backs: 16 two-way designs drawn like premium printed playing cards.
 //!
 //! Every back is a 640×1000 document, opaque and full bleed, with a printed border and a design
 //! that is symmetric under a 180° rotation (the classic two-way back). Fine ornament is built
@@ -8,13 +8,13 @@ use std::f32::consts::TAU;
 use std::fmt::Write as _;
 
 /// English display names of the designs, by id.
-pub const NAMES: [&str; 15] = [
+pub const NAMES: [&str; 16] = [
     "Royal Blue", "Crimson", "Emerald", "Ivory", "Deco", "Azulejo", "Bordeaux", "Compass", "Olive", "Sunburst",
-    "Lagoon", "Laurel", "Banknote", "Celestial", "Settebello",
+    "Lagoon", "Laurel", "Banknote", "Celestial", "Settebello", "The Legend",
 ];
 
 pub fn svg(id: u16) -> String {
-    let body = match id % 15 {
+    let body = match id % 16 {
         0 => royal(),
         1 => crimson(),
         2 => emerald(),
@@ -29,7 +29,8 @@ pub fn svg(id: u16) -> String {
         11 => laurel(),
         12 => banknote(),
         13 => celestial(),
-        _ => settebello(),
+        14 => settebello(),
+        _ => legend(),
     };
     crate::doc(640, 1000, &body)
 }
@@ -1530,6 +1531,132 @@ fn settebello() -> String {
     s += &rr(45.0, 13.0, &ln(0.8));
     s += &dot_rect(50.5, 11.0, 6.0, 1.8, gold);
     s += &rr(56.0, 10.0, &ln(1.4));
+    s
+}
+
+// ───────────────────────── 15 The Legend ─────────────────────────
+
+/// The Legend's own back, earned only by beating the last stage of the Journey: black lacquer
+/// and gold leaf. A sunburst radiates from an ivory cartouche that holds the seven coins of
+/// the settebello, a ruby at its heart; crowns close both ends, and a jewelled double border
+/// frames it all.
+fn legend() -> String {
+    let (black, gold, pale, dark, ruby) = ("#07060a", "#c9a24a", "#f6e3a6", "#4a3410", "#9b1c2e");
+    let (rx, ry) = (134.0f32, 204.0f32);
+    // a point on the cartouche's ellipse, `grow` units further out, at angle `deg`
+    let on = |deg: f32, grow: f32| {
+        let a = deg.to_radians();
+        (C.0 + (rx + grow) * a.cos(), C.1 + (ry + grow) * a.sin())
+    };
+    let mut s = format!(
+        "<defs>{}{}{}{}{}{}{}<clipPath id=\"xk\">{}</clipPath></defs>",
+        radial("xb", C, 620.0, &[("#2b2030", 0.0), ("#16101a", 0.5), (black, 1.0)]),
+        lin("xg", &[(pale, 0.0), (gold, 0.55), ("#8a6a2c", 1.0)]),
+        radial("tl", C, 260.0, &[(pale, 0.0), (gold, 0.7), ("#8a6a2c", 1.0)]),
+        radial("xc", O, 40.0, &[(pale, 0.0), (gold, 0.62), ("#86662a", 1.0)]),
+        radial("xi", C, 230.0, &[("#fffaf0", 0.0), ("#f3e8cc", 0.55), ("#d6c294", 1.0)]),
+        radial("xr", C, 330.0, &[(gold, 0.0), (gold, 0.55), ("#8a6a2c", 1.0)]),
+        format!(r#"<radialGradient id="xh" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="{pale}" stop-opacity=".35"/><stop offset=".6" stop-color="{gold}" stop-opacity=".12"/><stop offset="1" stop-color="{gold}" stop-opacity="0"/></radialGradient>"#),
+        rr(56.0, 10.0, "")
+    );
+    s += &bg(black);
+    s += &rr(56.0, 10.0, r#"fill="url(#xb)""#);
+    let ln = |w: f32| format!(r#"fill="none" stroke="{gold}" stroke-width="{}""#, n(w));
+    // engraved rays over the whole field, faint
+    let mut fine = String::new();
+    for i in 0..120 {
+        let a = i as f32 * 3.0;
+        fine += &wedge(C, 0.0, 720.0, a, a + 0.9);
+    }
+    let _ = write!(s, r#"<path d="{fine}" fill="{gold}" fill-opacity=".07" clip-path="url(#xk)"/>"#);
+    // the sunburst: long and short flames from the cartouche's rim
+    let mut long = String::new();
+    let mut short = String::new();
+    for i in 0..36 {
+        let a = i as f32 * 10.0;
+        let (len, half) = if i % 2 == 0 { (128.0, 3.6) } else { (78.0, 3.0) };
+        let tri = poly_d(&[on(a - half, 6.0), on(a, len), on(a + half, 6.0)]);
+        if i % 2 == 0 {
+            long += &tri;
+        } else {
+            short += &tri;
+        }
+    }
+    let _ = write!(s, r#"<path d="{long}" fill="url(#xr)" stroke="{dark}" stroke-width=".8"/><path d="{short}" fill="url(#xr)" fill-opacity=".75" stroke="{dark}" stroke-width=".6"/>"#);
+    // beads at the tips of the long rays
+    let tips: Vec<Pt> = (0..18).map(|i| on(i as f32 * 20.0, 140.0)).collect();
+    let _ = write!(s, r#"<path d="{}" stroke="{pale}" stroke-width="5" stroke-linecap="round"/>"#, dots(&tips));
+    // a warm glow behind the cartouche
+    let _ = write!(s, r#"<ellipse cx="320" cy="500" rx="{}" ry="{}" fill="url(#xh)"/>"#, n(rx + 90.0), n(ry + 90.0));
+    // the cartouche
+    let _ = write!(
+        s,
+        r#"<ellipse cx="320" cy="500" rx="{}" ry="{}" fill="{black}"/><ellipse cx="320" cy="500" rx="{}" ry="{}" fill="url(#xi)" stroke="{dark}" stroke-width="2"/><ellipse cx="320" cy="500" rx="{}" ry="{}" fill="none" stroke="url(#xg)" stroke-width="6"/><ellipse cx="320" cy="500" rx="{}" ry="{}" fill="none" stroke="{dark}" stroke-width=".8"/>"#,
+        n(rx + 12.0),
+        n(ry + 12.0),
+        n(rx),
+        n(ry),
+        n(rx + 6.0),
+        n(ry + 6.0),
+        n(rx - 10.0),
+        n(ry - 10.0)
+    );
+    let rim: Vec<Pt> = (0..64).map(|i| on(i as f32 * 360.0 / 64.0, 6.0)).collect();
+    let rim2: Vec<Pt> = (0..48).map(|i| on(i as f32 * 7.5 + 3.75, -16.0)).collect();
+    let _ = write!(s, r#"<path d="{}" stroke="{pale}" stroke-width="2.6" stroke-linecap="round"/><path d="{}" stroke="{gold}" stroke-width="2" stroke-linecap="round"/>"#, dots(&rim), dots(&rim2));
+    // the seven coins of the settebello, 2-3-2, with a ruby in the middle one
+    let coins = [(-50.0, -122.0), (50.0, -122.0), (-80.0, 0.0), (0.0, 0.0), (80.0, 0.0), (-50.0, 122.0), (50.0, 122.0)];
+    for (k, (dx, dy)) in coins.iter().enumerate() {
+        let r = if k == 3 { 40.0 } else { 34.0 };
+        let _ = write!(s, r#"<circle cx="{}" cy="{}" r="{}" fill="{dark}" fill-opacity=".25"/>"#, n(C.0 + dx), n(C.1 + dy + 3.0), n(r + 1.0));
+        let _ = write!(s, r#"<g transform="translate({} {})">{}</g>"#, n(C.0 + dx), n(C.1 + dy), coin_d(O, r, "xc", dark));
+    }
+    let _ = write!(
+        s,
+        r##"<path d="{}" fill="{ruby}" stroke="{dark}" stroke-width="1"/><path d="{}" fill="#ffffff" fill-opacity=".45"/>"##,
+        star_path(C, 13.0, 8.0, 8, -90.0),
+        star_path((C.0 - 3.0, C.1 - 4.0), 4.0, 2.0, 4, -90.0)
+    );
+    // crowns over both ends of the cartouche
+    let cy = C.1 - ry - 52.0;
+    let crown = format!(
+        "M{l} {b}L{l2} {m}L{x1} {t1}L{x2} {m2}L320 {t0}L{x3} {m2}L{x4} {t1}L{r2} {m}L{r} {b}Z",
+        l = n(276.0),
+        l2 = n(270.0),
+        r = n(364.0),
+        r2 = n(370.0),
+        b = n(cy + 22.0),
+        m = n(cy - 4.0),
+        x1 = n(286.0),
+        x2 = n(302.0),
+        x3 = n(338.0),
+        x4 = n(354.0),
+        t0 = n(cy - 30.0),
+        t1 = n(cy - 18.0),
+        m2 = n(cy + 2.0)
+    );
+    let jewels: Vec<Pt> = vec![(270.0, cy - 8.0), (286.0, cy - 22.0), (320.0, cy - 34.0), (354.0, cy - 22.0), (370.0, cy - 8.0)];
+    s += &two(
+        "xw",
+        &format!(
+            r#"<path d="{crown}" fill="url(#xg)" stroke="{dark}" stroke-width="1.2"/><rect x="274" y="{}" width="92" height="9" rx="2" fill="url(#xg)" stroke="{dark}" stroke-width="1"/><path d="{}" stroke="{pale}" stroke-width="6.5" stroke-linecap="round"/><circle cx="320" cy="{}" r="4.5" fill="{ruby}" stroke="{dark}"/><circle cx="300" cy="{}" r="3" fill="{ruby}"/><circle cx="340" cy="{}" r="3" fill="{ruby}"/>"#,
+            n(cy + 20.0),
+            dots(&jewels),
+            n(cy + 8.0),
+            n(cy + 24.5),
+            n(cy + 24.5)
+        ),
+    );
+    // corner stars
+    let star = star_path((122.0, 150.0), 30.0, 9.0, 4, -90.0);
+    let star2 = star_path((122.0, 150.0), 16.0, 5.0, 4, -45.0);
+    s += &quad("xq", &format!(r#"<path d="{star}" fill="url(#xg)" stroke="{dark}" stroke-width=".9"/><path d="{star2}" fill="{gold}" fill-opacity=".55"/><circle cx="122" cy="150" r="4.5" fill="{ruby}" stroke="{dark}" stroke-width=".8"/>"#));
+    // the border: gold rules, a jewelled row and a fine inner line
+    s += &rr(36.0, 20.0, &ln(3.0));
+    s += &rr(43.0, 14.0, &ln(0.9));
+    s += &dot_rect(49.5, 12.0, 7.0, 2.2, pale);
+    s += &rr(56.0, 10.0, &ln(1.6));
+    s += &rr(68.0, 8.0, &format!(r#"fill="none" stroke="{gold}" stroke-opacity=".45" stroke-width=".8""#));
     s
 }
 

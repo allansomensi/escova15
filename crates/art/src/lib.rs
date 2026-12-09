@@ -282,7 +282,7 @@ pub fn avatar(id: u16) -> String {
 // ───────────────────────── card backs (backs.rs) ─────────────────────────
 
 /// Number of designed card backs (the classic photographed back is separate).
-pub const BACK_COUNT: u16 = 15;
+pub const BACK_COUNT: u16 = 16;
 
 /// Card back design `id`. viewBox 640×1000, opaque, full bleed (the game rounds the corners
 /// with a mask: keep important detail 36 px away from the edges).
