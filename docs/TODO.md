@@ -26,6 +26,3 @@ Planned work, in no particular order.
 
 ## Look and feel
 - **No more screen flicker, for good**: some screens still blink. Run an intensive hunt across every screen, overlay, transition, window resize, DPI change and art/text cache rebuild until no frame ever flashes; find the root causes and add a check that catches it again (for example, comparing consecutive frames in automated screenshots).
-
-## Achievements
-- **Leaner achievements window**: more compact, less text and less empty space, easy to scan at a glance (progress and reward per achievement, grouped, with the closest ones to finish first).

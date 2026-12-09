@@ -485,58 +485,86 @@ pub fn medal(c: &mut Ctx, cx: f32, cy: f32, d: f32, icon: Icon, tier: Option<usi
     c.art.draw_fit(&mut c.g, Art::Icon(icon), cx, cy, d * 0.42, ink);
 }
 
-/// Achievements as medals with their three tiers and a claim button.
+/// Achievements as compact rows, two to a line: medal, name, goal, progress and the reward
+/// (or its claim button). What can be claimed comes first, then the closest to the next
+/// tier, and the finished ones last.
 pub fn achievements_grid(c: &mut Ctx, r: Rect, scroll: &mut Scroll, active: bool) {
-    let cols = (((r.w + 12.0) / 180.0).floor() as usize).clamp(3, 6);
-    let gap = 12.0;
+    let cols = if r.w >= 620.0 { 2 } else { 1 };
+    let gap = 8.0;
     let cw = (r.w - gap * (cols - 1) as f32) / cols as f32;
-    let ch = 250.0;
-    let rows = ACHIEVEMENTS.len().div_ceil(cols);
-    let content = rows as f32 * (ch + gap);
+    let ch = 60.0;
+    // (group, -progress): claimable, in progress by how close, complete
+    let mut order: Vec<(usize, u8, f32)> = (0..ACHIEVEMENTS.len())
+        .map(|i| {
+            let (claimed, reached) = (c.save.ach_claimed(i), c.save.ach_reached(i));
+            let next = ACHIEVEMENTS[i].tiers[claimed.min(2)];
+            let t = (c.save.ach_value(i) as f32 / next.max(1) as f32).min(1.0);
+            (i, if reached > claimed { 0 } else if claimed >= 3 { 2 } else { 1 }, t)
+        })
+        .collect();
+    order.sort_by(|a, b| a.1.cmp(&b.1).then(b.2.total_cmp(&a.2)).then(a.0.cmp(&b.0)));
+    let rows = order.len().div_ceil(cols);
+    let content = rows as f32 * (ch + gap) - gap;
     if active {
         scroll.update(&mut c.ui, r, content, true);
     }
     c.g.push_clip(r.x - 10.0, r.y, r.w + 20.0, r.h);
     let mut claim = None;
-    for (i, a) in ACHIEVEMENTS.iter().enumerate() {
-        let x = r.x + (i % cols) as f32 * (cw + gap);
-        let y = r.y + (i / cols) as f32 * (ch + gap) - scroll.off;
+    for (k, &(i, group, t)) in order.iter().enumerate() {
+        let a = &ACHIEVEMENTS[i];
+        let x = r.x + (k % cols) as f32 * (cw + gap);
+        let y = r.y + (k / cols) as f32 * (ch + gap) - scroll.off;
         if y > r.y + r.h || y + ch < r.y {
             continue;
         }
         let claimed = c.save.ach_claimed(i);
-        let reached = c.save.ach_reached(i);
         let value = c.save.ach_value(i);
-        let tile = Rect::new(x, y, cw, ch);
-        widgets::tile(&mut c.g, tile, if reached > claimed { BRASS_HI } else { alpha(BRASS, 0.5) }, 0.0);
-        let mcx = x + cw * 0.5;
-        medal(c, mcx, y + 62.0, 92.0, a.icon, claimed.checked_sub(1));
-        // the three tiers
+        let row = Rect::new(x, y, cw, ch);
+        widgets::well(&mut c.g, row, 8.0);
+        if group == 0 {
+            c.g.stroke(row.x, row.y, row.w, row.h, 8.0, 1.0, alpha(BRASS_HI, 0.75));
+        }
+        let cy = y + ch * 0.5;
+        c.g.push_alpha(if group == 2 { 0.7 } else { 1.0 });
+        medal(c, x + 32.0, cy, 46.0, a.icon, claimed.checked_sub(1));
+        let right = 96.0;
+        let tx = x + 64.0;
+        let tw = cw - 64.0 - right - 8.0;
+        let name = tr(a.key);
+        let fs = c.g.fit(name, 15.5, Style::Bold, tw - 44.0);
+        c.g.text(name, tx, y + 17.0, TextOpts::body(fs, TEXT).style(Style::Bold).left());
+        // the three tiers, after the name
+        let nw = c.g.measure(name, fs, Style::Bold);
         for s in 0..3 {
-            let sx = mcx + (s as f32 - 1.0) * 18.0;
+            let sx = tx + nw + 14.0 + s as f32 * 11.0;
             if s < claimed {
-                c.g.rrect_rot(sx, y + 122.0, 8.0, 8.0, 1.0, std::f32::consts::FRAC_PI_4, BRASS);
+                c.g.rrect_rot(sx, y + 17.0, 6.0, 6.0, 1.0, std::f32::consts::FRAC_PI_4, BRASS);
             } else {
-                c.g.stroke_rot(sx, y + 122.0, 7.0, 7.0, 1.0, std::f32::consts::FRAC_PI_4, 1.0, alpha(BRASS, 0.45));
+                c.g.stroke_rot(sx, y + 17.0, 5.0, 5.0, 1.0, std::f32::consts::FRAC_PI_4, 1.0, alpha(BRASS, 0.45));
             }
         }
-        let name = tr(a.key);
-        let fs = c.g.fit(name, 18.0, Style::Bold, cw - 16.0);
-        c.g.text(name, mcx, y + 146.0, TextOpts::body(fs, TEXT).style(Style::Bold).center());
         let desc = trf(a.desc, &[&widgets::fmt_num(a.tiers[claimed.min(2)] as i64)]);
-        let ds = c.g.fit(&desc, 15.0, Style::Regular, cw - 20.0).max(12.0);
-        c.g.text(&desc, mcx, y + 170.0, TextOpts::body(ds, TEXT_DIM).style(Style::Regular).center());
-        if reached > claimed {
-            let br = Rect::new(x + 12.0, y + ch - 50.0, cw - 24.0, 40.0);
-            if widgets::button(c, ("ach-claim", i), br, Btn::new(tr("claim")).brass().cost(data::ach_reward(claimed)).size(14.0).pulse(true)) {
-                claim = Some((i, vec2(mcx, y + 62.0)));
+        let ds = c.g.fit(&desc, 13.0, Style::Regular, tw).max(10.5);
+        c.g.text(&desc, tx, y + 35.0, TextOpts::body(ds, TEXT_DIM).style(Style::Regular).left());
+        widgets::bar_brass(&mut c.g, Rect::new(tx, y + ch - 13.0, tw, 5.0), if group == 2 { 1.0 } else { t });
+        c.g.pop();
+        let rx = x + cw - right * 0.5 - 6.0;
+        if group == 0 {
+            let br = Rect::new(x + cw - right - 4.0, y + 11.0, right - 6.0, ch - 22.0);
+            if widgets::button(c, ("ach-claim", i), br, Btn::new(tr("claim")).brass().cost(data::ach_reward(claimed)).size(12.0).pulse(true)) {
+                claim = Some((i, vec2(x + 32.0, cy)));
             }
+        } else if group == 2 {
+            c.art.draw_fit(&mut c.g, Art::Icon(Icon::Check), rx, cy, 22.0, alpha(BRASS, 0.8));
         } else {
             let next = a.tiers[claimed.min(2)];
-            let t = if claimed >= 3 { 1.0 } else { value as f32 / next as f32 };
-            let label = if claimed >= 3 { tr("completed").to_string() } else { format!("{} / {}", widgets::fmt_num(value.min(next) as i64), widgets::fmt_num(next as i64)) };
-            widgets::bar_brass(&mut c.g, Rect::new(x + 16.0, y + ch - 44.0, cw - 32.0, 8.0), t);
-            c.g.text(&label, mcx, y + ch - 22.0, TextOpts::body(15.0, TEXT_DIM).style(Style::Bold).center());
+            let label = format!("{} / {}", widgets::fmt_num(value.min(next) as i64), widgets::fmt_num(next as i64));
+            let ls = c.g.fit(&label, 14.0, Style::Bold, right - 10.0);
+            c.g.text(&label, rx, y + 22.0, TextOpts::body(ls, TEXT).style(Style::Bold).center());
+            let coins = widgets::fmt_num(data::ach_reward(claimed));
+            let w = c.g.measure(&coins, 13.0, Style::Bold);
+            c.art.draw_fit(&mut c.g, Art::Coin, rx - w * 0.5 - 4.0, y + 42.0, 15.0, WHITE);
+            c.g.text(&coins, rx + 9.0, y + 42.0, TextOpts::body(13.0, TEXT_DIM).style(Style::Bold).center());
         }
     }
     c.g.pop_clip();
