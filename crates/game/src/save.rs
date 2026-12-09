@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::data::{Item, Kind, QuestKind};
 use crate::i18n::Lang;
 
-pub const SAVE_VERSION: u32 = 2;
+pub const SAVE_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -315,6 +315,11 @@ impl Default for Save {
 impl Save {
     /// Repairs invariants after loading (new content, resized arrays).
     pub fn fix(&mut self) {
+        // version 3 made coins scarcer and the shop dearer: what was saved under the old
+        // prices keeps its worth
+        if self.version < 3 {
+            self.coins = self.coins * 3 / 2;
+        }
         self.version = SAVE_VERSION;
         self.journey.fix();
         for it in Item::all() {

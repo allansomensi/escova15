@@ -509,27 +509,28 @@ impl Save {
         }
         // base rewards
         let (coins, xp): (i64, u32) = match mode {
-            Mode::Tutorial => (150, 30),
+            Mode::Tutorial => (100, 30),
             Mode::Practice(l) | Mode::Team(l) | Mode::Cup(l) | Mode::Arena(l) => {
-                let k = (o.scores[0].max(o.scores[1]) as f32 / 21.0).clamp(0.6, 1.5);
-                let g = [10, 20, 32, 48][l.index()] as f32 * k;
+                // coins are scarce: a win at the hardest level pays what an easy one paid before
+                let k = (o.scores[0].max(o.scores[1]) as f32 / 15.0).clamp(0.8, 1.3);
+                let g = [6, 10, 16, 24][l.index()] as f32 * k;
                 let x = [8, 12, 18, 25][l.index()] as f32 * k;
                 if o.won { (g.round() as i64, x.round() as u32) } else { ((g * 0.25).round() as i64, (x * 0.4).round() as u32) }
             }
             Mode::Journey(i) => {
                 let l = JOURNEY[i].level.index();
                 let x = [10, 14, 20, 28][l];
-                if o.won { ([15, 25, 36, 52][l], x) } else { (5, x / 2) }
+                if o.won { ([8, 12, 18, 26][l], x) } else { (2, x / 2) }
             }
             Mode::Ranked => {
-                if o.won { (45, 25) } else { (10, 10) }
+                if o.won { (22, 25) } else { (5, 10) }
             }
             Mode::Duo | Mode::Trio | Mode::ArenaOnline => {
-                if o.won { (35, 18) } else { (8, 8) }
+                if o.won { (18, 18) } else { (4, 8) }
             }
-            Mode::Friendly => (10, 10),
+            Mode::Friendly => (5, 10),
         };
-        r.coins = coins + if o.won { o.escovas.min(6) as i64 * 3 } else { 0 };
+        r.coins = coins + if o.won { o.escovas.min(5) as i64 } else { 0 };
         r.xp = xp + if o.won { o.escovas.min(5) * 2 } else { 0 };
         // journey
         if let Mode::Journey(i) = mode {
@@ -829,6 +830,30 @@ mod tests {
         s.records.high_score = Some(crate::save::Record { value: 34, target: 31, ..Default::default() });
         s.record_match(Mode::Practice(Level::Easy), &o(true, [16, 9], 1, 900), t + 40);
         assert_eq!(s.records.high_score.as_ref().map(|r| (r.value, r.target)), Some((16, 15)));
+    }
+
+    /// The economy is meant to be scarce: a typical day of play (ten matches against the
+    /// Medium computer, half of them won, and the three daily challenges) does not buy even
+    /// a Common piece, and a Legendary one is a goal of weeks.
+    #[test]
+    fn a_purchase_takes_days_of_play() {
+        use crate::data::{QuestKind, Rarity};
+        let mut s = Save::default();
+        let start = s.coins;
+        let t = 1_750_000_000;
+        for k in 0..10 {
+            let won = k % 2 == 0;
+            let o = Outcome { won, scores: if won { [16, 9] } else { [8, 15] }, escovas: 2, seconds: 400, target: 15, opponent: "Nico".into(), ..Default::default() };
+            s.record_match(Mode::Practice(Level::Medium), &o, t + k);
+        }
+        // matches alone, without what levels and achievements pay along the way
+        let matches: i64 = (0..10).map(|k| if k % 2 == 0 { 10 + 2 } else { 3 }).sum::<i64>() + 5;
+        assert!(matches <= 90, "ten matches pay {matches}");
+        let quests = QuestKind::ALL.iter().map(|k| k.reward(*k.targets().last().unwrap()).0).max().unwrap() * 3;
+        let day = matches + quests;
+        assert!(day < Rarity::Common.price(), "a day pays {day}");
+        assert!(Rarity::Legendary.price() / day >= 30, "a Legendary piece in {} days", Rarity::Legendary.price() / day);
+        assert!(s.coins > start);
     }
 
     #[test]

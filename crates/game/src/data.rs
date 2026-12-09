@@ -44,16 +44,16 @@ impl Rarity {
     /// Price in the shop.
     pub fn price(self) -> i64 {
         match self {
-            Rarity::Common => 400,
-            Rarity::Rare => 1200,
-            Rarity::Epic => 3000,
-            Rarity::Legendary => 7500,
+            Rarity::Common => 600,
+            Rarity::Rare => 2000,
+            Rarity::Epic => 5500,
+            Rarity::Legendary => 14000,
         }
     }
 }
 
 /// Coins for each change of the player's name (the name chosen on the first launch is free).
-pub const RENAME_PRICE: i64 = 500;
+pub const RENAME_PRICE: i64 = 1000;
 
 // ───────────────────────── items ─────────────────────────
 
@@ -397,7 +397,7 @@ pub fn league_label(l: escova_core::ranking::League) -> String {
 
 /// Coins for reaching a league tier for the first time.
 pub fn league_reward(tier: u8) -> i64 {
-    [0, 300, 600, 1000, 1600, 2500, 4000][tier.min(6) as usize]
+    [0, 150, 300, 500, 800, 1250, 2000][tier.min(6) as usize]
 }
 
 // ───────────────────────── levels ─────────────────────────
@@ -411,7 +411,7 @@ pub fn xp_need(level: u32) -> u32 {
 
 /// Coins for reaching `level`.
 pub fn level_reward(level: u32) -> i64 {
-    60 + 15 * level as i64 + if level.is_multiple_of(5) { 150 } else { 0 }
+    30 + 8 * level as i64 + if level.is_multiple_of(5) { 75 } else { 0 }
 }
 
 // ───────────────────────── journey ─────────────────────────
@@ -453,55 +453,55 @@ use Level::{Easy as E, Hard as H, Master as M, Medium as Md};
 
 pub const JOURNEY: [Stage; 40] = [
     // 0 Corner Café
-    st("Nico", 0, 0, E, 15, 2, 1, 3, 60),
-    st("Lola", 3, 0, E, 15, 2, 1, 3, 70),
-    st("Beppe", 6, 1, E, 15, 3, 1, 3, 80).with_guest("Hans", "guest_hans"),
-    st("Tonico", 2, 1, Md, 15, 2, 2, 4, 150),
+    st("Nico", 0, 0, E, 15, 2, 1, 3, 30),
+    st("Lola", 3, 0, E, 15, 2, 1, 3, 35),
+    st("Beppe", 6, 1, E, 15, 3, 1, 3, 40).with_guest("Hans", "guest_hans"),
+    st("Tonico", 2, 1, Md, 15, 2, 2, 4, 75),
     // 1 Harbor Tavern
-    st("Marina", 12, 1, E, 15, 2, 1, 3, 90),
-    st("Salvatore", 7, 1, Md, 15, 2, 1, 3, 100),
-    st("Rui & Pipo", 10, 1, Md, 15, 4, 1, 3, 110).with_guest("Tom", "guest_tom"),
-    st("Captain Rosa", 5, 2, Md, 15, 2, 2, 4, 200),
+    st("Marina", 12, 1, E, 15, 2, 1, 3, 45),
+    st("Salvatore", 7, 1, Md, 15, 2, 1, 3, 50),
+    st("Rui & Pipo", 10, 1, Md, 15, 4, 1, 3, 55).with_guest("Tom", "guest_tom"),
+    st("Captain Rosa", 5, 2, Md, 15, 2, 2, 4, 100),
     // 2 Vineyard Terrace
-    st("Chiara", 4, 1, Md, 15, 2, 2, 4, 110),
-    st("Enzo", 9, 2, Md, 15, 2, 2, 4, 120),
-    st("Gemma", 13, 2, Md, 15, 3, 2, 4, 130).with_guest("Odile", "guest_odile"),
-    st("Don Bacco", 8, 3, H, 15, 2, 2, 5, 240),
+    st("Chiara", 4, 1, Md, 15, 2, 2, 4, 55),
+    st("Enzo", 9, 2, Md, 15, 2, 2, 4, 60),
+    st("Gemma", 13, 2, Md, 15, 3, 2, 4, 65).with_guest("Odile", "guest_odile"),
+    st("Don Bacco", 8, 3, H, 15, 2, 2, 5, 120),
     // 3 Carnival Hall
-    st("Arlecchino", 1, 2, Md, 15, 2, 2, 4, 130),
-    st("Colombina", 15, 2, H, 15, 2, 2, 4, 140),
-    st("Pierrot & Lia", 11, 3, H, 15, 4, 2, 4, 150).with_guest("Bauta", "guest_bauta"),
-    st("Signor Domino", 14, 3, H, 15, 2, 2, 5, 280),
+    st("Arlecchino", 1, 2, Md, 15, 2, 2, 4, 65),
+    st("Colombina", 15, 2, H, 15, 2, 2, 4, 70),
+    st("Pierrot & Lia", 11, 3, H, 15, 4, 2, 4, 75).with_guest("Bauta", "guest_bauta"),
+    st("Signor Domino", 14, 3, H, 15, 2, 2, 5, 140),
     // 4 Grand Hotel
-    st("Isadora", 3, 3, H, 15, 2, 2, 5, 150),
-    st("Duarte", 1, 3, H, 15, 3, 2, 5, 160).with_guest("Ada", "guest_ada"),
-    st("Concierge Lino", 6, 3, H, 15, 2, 2, 5, 170),
-    st("Count Alfonso", 2, 4, H, 15, 2, 3, 6, 320),
+    st("Isadora", 3, 3, H, 15, 2, 2, 5, 75),
+    st("Duarte", 1, 3, H, 15, 3, 2, 5, 80).with_guest("Ada", "guest_ada"),
+    st("Concierge Lino", 6, 3, H, 15, 2, 2, 5, 85),
+    st("Count Alfonso", 2, 4, H, 15, 2, 3, 6, 160),
     // 5 Riviera Club
-    st("Zahra", 12, 3, H, 15, 2, 2, 5, 170),
-    st("Omar", 4, 4, H, 15, 2, 2, 5, 180),
-    st("Sol & Mar", 13, 4, H, 15, 4, 2, 5, 190).with_guest("Leo", "guest_leo"),
-    st("Karim", 5, 5, M, 15, 2, 3, 6, 360),
+    st("Zahra", 12, 3, H, 15, 2, 2, 5, 85),
+    st("Omar", 4, 4, H, 15, 2, 2, 5, 90),
+    st("Sol & Mar", 13, 4, H, 15, 4, 2, 5, 95).with_guest("Leo", "guest_leo"),
+    st("Karim", 5, 5, M, 15, 2, 3, 6, 180),
     // 6 Mountain Lodge
-    st("Freya", 15, 4, H, 15, 2, 3, 6, 190),
-    st("Yuki", 9, 4, M, 15, 3, 3, 6, 200).with_guest("Anouk", "guest_anouk"),
-    st("Bjorn", 7, 5, M, 15, 2, 3, 6, 210),
-    st("Madame Elsa", 8, 5, M, 15, 2, 3, 7, 400),
+    st("Freya", 15, 4, H, 15, 2, 3, 6, 95),
+    st("Yuki", 9, 4, M, 15, 3, 3, 6, 100).with_guest("Anouk", "guest_anouk"),
+    st("Bjorn", 7, 5, M, 15, 2, 3, 6, 105),
+    st("Madame Elsa", 8, 5, M, 15, 2, 3, 7, 200),
     // 7 Night Express
-    st("Ash", 14, 5, M, 15, 2, 3, 6, 210),
-    st("Rex", 10, 5, M, 15, 2, 3, 6, 220),
-    st("The Night Owls", 0, 6, M, 15, 4, 3, 6, 230).with_guest("Pim", "guest_pim"),
-    st("Lord Ember", 11, 6, M, 15, 2, 3, 7, 440),
+    st("Ash", 14, 5, M, 15, 2, 3, 6, 105),
+    st("Rex", 10, 5, M, 15, 2, 3, 6, 110),
+    st("The Night Owls", 0, 6, M, 15, 4, 3, 6, 115).with_guest("Pim", "guest_pim"),
+    st("Lord Ember", 11, 6, M, 15, 2, 3, 7, 220),
     // 8 Opera House
-    st("Luna", 3, 6, M, 15, 2, 3, 7, 230),
-    st("Orion", 1, 6, M, 15, 3, 3, 7, 240).with_guest("Vale", "guest_vale"),
-    st("Stella", 6, 7, M, 15, 2, 3, 7, 250),
-    st("Maestro Astor", 5, 7, M, 15, 2, 3, 8, 480),
+    st("Luna", 3, 6, M, 15, 2, 3, 7, 115),
+    st("Orion", 1, 6, M, 15, 3, 3, 7, 120).with_guest("Vale", "guest_vale"),
+    st("Stella", 6, 7, M, 15, 2, 3, 7, 125),
+    st("Maestro Astor", 5, 7, M, 15, 2, 3, 8, 240),
     // 9 Hall of Masters
-    st("Golden Hand", 12, 7, M, 15, 2, 3, 7, 260),
-    st("The Twins", 9, 8, M, 15, 4, 3, 7, 270).with_guest("Aldo", "guest_aldo"),
-    st("Grand Master", 8, 8, M, 15, 2, 3, 7, 280),
-    st("The Legend", 2, 9, M, 15, 2, 4, 9, 800),
+    st("Golden Hand", 12, 7, M, 15, 2, 3, 7, 130),
+    st("The Twins", 9, 8, M, 15, 4, 3, 7, 135).with_guest("Aldo", "guest_aldo"),
+    st("Grand Master", 8, 8, M, 15, 2, 3, 7, 140),
+    st("The Legend", 2, 9, M, 15, 2, 4, 9, 400),
 ];
 
 // ───────────────────────── characters ─────────────────────────
@@ -660,17 +660,17 @@ pub fn secret_coins(i: usize) -> i64 {
     let (v, _, kind) = secret(i);
     let v = v as i64;
     match kind {
-        SecretKind::Purse => 25 + v * 15,
-        SecretKind::Chest => 100 + v * 50,
+        SecretKind::Purse => 10 + v * 5,
+        SecretKind::Chest => 50 + v * 25,
     }
 }
 
 pub fn venue_star_reward(venue: u8, milestone: usize) -> i64 {
     let v = venue as i64;
     match milestone {
-        0 => 100 + v * 40,
-        1 => 200 + v * 60,
-        _ => 350 + v * 120,
+        0 => 50 + v * 20,
+        1 => 100 + v * 30,
+        _ => 175 + v * 60,
     }
 }
 
@@ -799,7 +799,7 @@ impl QuestKind {
             QuestKind::Stars => 35,
             _ => 40,
         } as i64;
-        let coins = (base * n as i64).clamp(60, 160) + if hard { 40 } else { 0 };
+        let coins = (base * n as i64 / 2).clamp(30, 80) + if hard { 20 } else { 0 };
         (coins, if hard { 40 } else { 25 })
     }
 }
@@ -845,5 +845,5 @@ pub fn tier_metal(tier: usize) -> (Color, Color) {
 
 /// Coins for claiming tier `t` (0..3) of an achievement.
 pub fn ach_reward(t: usize) -> i64 {
-    [150, 400, 1000][t.min(2)]
+    [75, 200, 500][t.min(2)]
 }
