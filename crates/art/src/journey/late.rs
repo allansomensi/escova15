@@ -3221,7 +3221,7 @@ fn milan_ground(c: &mut Canvas) {
     let base = c.lin("gr8", (0.0, 0.0), (0.0, REGION_H), &[(0.0, "#22202a", 1.0), (1.0, "#2a2630", 1.0)]);
     c.add(&rect(0.0, 0.0, REGION_W, REGION_H, &base));
     let setts = flagstones(c, "sts8", 48.0, 6, "#16141c", &["#3a3440", "#423a44", "#34303a", "#4a4048"], 81);
-    c.add(&with(rect(0.0, 0.0, REGION_W, REGION_H, &setts), r#"opacity=".6""#));
+    c.add(&with(rect(0.0, 0.0, REGION_W, REGION_H, &setts), r#"opacity=".3""#));
     let slabs = flagstones(c, "slb8", 72.0, 5, "#4e484c", &["#6a6460", "#66605c", "#6e6862", "#625c58"], 82);
     for d in ["M100 770H880V1000L700 1090H100Z", "M1380 600H1920V880H1400Z", "M990 1080L1230 1050V1500H940Z"] {
         c.add(&shape(d, &slabs));

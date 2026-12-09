@@ -701,6 +701,26 @@ impl Scene {
         self.soft += &ell(c, rx, ry, &g);
     }
 
+    /// The lane a row of houses fronts on, from `x0` to `x1` along their doors at `y`: worn
+    /// paving with a kerb that catches the light, running on to the road where it passes near.
+    fn lane(&mut self, x0: f32, x1: f32, y: f32) {
+        if in_seam(y) || x1 - x0 < 60.0 {
+            return;
+        }
+        let (mut a, mut b) = (x0 - 12.0, x1 + 12.0);
+        for p in self.track.p.iter().filter(|p| (p.1 - (y + 16.0)).abs() < 4.0) {
+            if p.0 > b && p.0 - b < 220.0 {
+                b = p.0 - HW - 6.0;
+            } else if p.0 < a && a - p.0 < 220.0 {
+                a = p.0 + HW + 6.0;
+            }
+        }
+        let shade = self.light.shade;
+        let _ = write!(self.ground, r#"<rect x="{}" y="{}" width="{}" height="34" rx="14" fill="{shade}" fill-opacity=".11"/>"#, n(a), n(y - 2.0), n(b - a));
+        let _ = write!(self.ground, r#"<rect x="{}" y="{}" width="{}" height="20" rx="9" fill="{shade}" fill-opacity=".08"/>"#, n(a + 8.0), n(y + 5.0), n(b - a - 16.0));
+        self.ground += &line_a(&format!("M{} {}H{}", n(a + 12.0), n(y + 31.0), n(b - 12.0)), "#fff6e0", 1.6, 0.2);
+    }
+
     /// Painterly patch of flat colour on the ground: a few nested irregular shapes.
     fn patch(&mut self, c: P, rx: f32, ry: f32, color: &str, op: f32) {
         for k in 0..2 {
@@ -1107,6 +1127,8 @@ struct Town {
 /// would cover the path or a protected area is made lower and narrower, or left out.
 fn terrace(sc: &mut Scene, t: &Town, x0: f32, x1: f32, y: f32) {
     let mut x = x0;
+    // the stretch of houses standing door to door, which fronts on a lane
+    let mut run: Option<(f32, f32)> = None;
     while x < x1 {
         let mut w = sc.rng.r(t.width.0, t.width.1);
         let mut floors = t.floors.0 + sc.rng.i((t.floors.1 - t.floors.0 + 1) as usize) as u32;
@@ -1148,10 +1170,18 @@ fn terrace(sc: &mut Scene, t: &Town, x0: f32, x1: f32, y: f32) {
             floors = floors.saturating_sub(1).max(1);
             w = (w * 0.75).max(56.0);
         }
+        if placed {
+            run = Some((run.map_or(x, |r| r.0), x + w));
+        } else if let Some((a, b)) = run.take() {
+            sc.lane(a, b, y);
+        }
         x += if placed { w } else { 24.0 };
         if placed && sc.rng.chance(t.alley) {
             x += sc.rng.r(14.0, 28.0);
         }
+    }
+    if let Some((a, b)) = run {
+        sc.lane(a, b, y);
     }
 }
 
@@ -1260,7 +1290,7 @@ fn naples_ground(sc: &mut Scene) {
         let (rx, ry) = (sc.rng.r(110.0, 260.0), sc.rng.r(60.0, 140.0));
         sc.patch(c, rx, ry, tones[i % tones.len()], 0.5);
     }
-    sc.flagstones(4.0, H, 26.0, 46.0, "#8a7a5e", 0.35);
+    sc.flagstones(4.0, H, 26.0, 46.0, "#8a7a5e", 0.2);
     // the hill of Posillipo, terraced in olive green
     let hill = [(1360.0, -60.0), (1380.0, 200.0), (1430.0, 420.0), (1500.0, 620.0), (1610.0, 790.0), (1760.0, 880.0), (1990.0, 900.0), (1990.0, -60.0)];
     sc.ground += &el(&smooth_d(&hill, true), "#8d9659");
@@ -2161,7 +2191,7 @@ fn genoa_ground(sc: &mut Scene, water: &[P]) {
         let (rx, ry) = (sc.rng.r(120.0, 260.0), sc.rng.r(60.0, 130.0));
         sc.patch(c, rx, ry, tones[i % tones.len()], 0.5);
     }
-    sc.flagstones(4.0, H, 24.0, 44.0, "#857c6a", 0.3);
+    sc.flagstones(4.0, H, 24.0, 44.0, "#857c6a", 0.18);
     // green hills behind the town at both top corners
     let hills = [
         vec![(-30.0, -60.0), (600.0, -60.0), (560.0, 40.0), (400.0, 130.0), (180.0, 170.0), (-30.0, 210.0)],
@@ -3776,7 +3806,7 @@ fn rio_ground(sc: &mut Scene) -> Vec<P> {
         let (rx, ry) = (sc.rng.r(120.0, 260.0), sc.rng.r(60.0, 130.0));
         sc.patch(c, rx, ry, tones[i % tones.len()], 0.5);
     }
-    sc.flagstones(4.0, H, 22.0, 40.0, "#a89282", 0.3);
+    sc.flagstones(4.0, H, 22.0, 40.0, "#a89282", 0.17);
     // the forested mountains behind the town, Corcovado's peak on the left
     let hills = [(-40.0, -60.0), (1960.0, -60.0), (1960.0, 140.0), (1700.0, 200.0), (1480.0, 150.0), (1200.0, 210.0), (980.0, 150.0), (820.0, 120.0), (700.0, 40.0), (640.0, 20.0), (560.0, 110.0), (380.0, 190.0), (160.0, 230.0), (-40.0, 260.0)];
     let hg = sc.lin((0.0, 0.0), (0.0, 260.0), &[(0.0, "#4a5a52", 1.0), (1.0, "#5e7a4e", 1.0)]);
@@ -3836,17 +3866,21 @@ fn rio_ground(sc: &mut Scene) -> Vec<P> {
 fn rio_square(sc: &mut Scene) -> Vec<P> {
     sc.keep.push(([1100.0, 220.0, 1760.0, 784.0], 784.0));
     sc.taken.push([560.0, 750.0, 1760.0, 975.0]);
+    // nothing standing in front may hide the plaza and its fountain
+    sc.keep.push(([560.0, 770.0, 1760.0, 975.0], 975.0));
     vec![(560.0, 776.0), (1130.0, 784.0), (1740.0, 784.0), (1750.0, 960.0), (1000.0, 968.0), (760.0, 966.0), (600.0, 960.0)]
 }
 
 /// Calçada portuguesa: white limestone with black basalt waves along the path and across the
 /// plaza, the landings laid as rosettes of black rings.
 fn calcada(sc: &mut Scene, square: &[P]) {
-    let edging = Edging { kerb: 11.0, stone: "#c8beb0", joint: "#8a8274", every: 30.0, bed: "#f2ece2", lip: "#ffffff" };
+    let edging = Edging { kerb: 11.0, stone: "#c8beb0", joint: "#8a8274", every: 30.0, bed: "#ece4d8", lip: "#ffffff" };
     let full = [sc.track.full()];
     let squares = [square.to_vec()];
     sc.pave_base(&edging, &squares, &full);
-    let black = "#3a3438";
+    // the stones of the road are dark; those of the plaza are worn paler, so its waves do not
+    // shout over the hall
+    let (black, worn) = ("#4a4246", "#8f817c");
     let stops = sc.stops;
     // waves across the plaza
     let (x0, x1) = square.iter().fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.0), a.1.max(p.0)));
@@ -3872,7 +3906,7 @@ fn calcada(sc: &mut Scene, square: &[P]) {
         }
         y += 30.0;
     }
-    sc.ground += &el(&d, black);
+    sc.ground += &el_a(&d, worn, 0.85);
     // waves along the path
     let mut d = String::new();
     for k in 0..3 {
@@ -4374,7 +4408,7 @@ fn ba_ground(sc: &mut Scene) {
         let (rx, ry) = (sc.rng.r(120.0, 260.0), sc.rng.r(60.0, 130.0));
         sc.patch(c, rx, ry, tones[i % tones.len()], 0.5);
     }
-    sc.flagstones(4.0, H, 24.0, 44.0, "#5a5666", 0.3);
+    sc.flagstones(4.0, H, 24.0, 44.0, "#5a5666", 0.18);
 }
 
 /// Granite adoquines laid in rows between granite kerbs, the forecourt in pale slabs, the
