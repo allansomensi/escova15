@@ -635,9 +635,9 @@ pub const SECRETS_PER_VENUE: usize = 3;
 /// Each spot is on open ground in the region's art, away from the road and its stops.
 const SECRET_SPOTS: [[(f32, f32); SECRETS_PER_VENUE]; VENUE_COUNT as usize] = [
     [(248.0, 1305.0), (1320.0, 1175.0), (818.0, 893.0)],   // by the church lawn, the harbor crates, the little garden
-    [(308.0, 660.0), (1470.0, 1240.0), (1110.0, 1372.0)],  // under the market palm, by the warehouse, on the beach
+    [(308.0, 660.0), (1640.0, 1425.0), (1110.0, 1372.0)],  // under the market palm, on the quay, on the beach
     [(300.0, 720.0), (1275.0, 1358.0), (1822.0, 450.0)],   // by the well, under the pines, behind the chapel
-    [(840.0, 1260.0), (1050.0, 900.0), (750.0, 1080.0)],   // by the bandstand, on the square, among the flower beds
+    [(840.0, 1260.0), (1050.0, 900.0), (1100.0, 1290.0)],  // by the bandstand, on the square, past the last houses
     [(150.0, 945.0), (840.0, 1350.0), (1770.0, 930.0)],    // in the hotel garden, by the obelisk, in the park
     [(1035.0, 1328.0), (780.0, 645.0), (225.0, 810.0)],    // by the bandstand, in the palm park, on the hill path
     [(143.0, 728.0), (1725.0, 1320.0), (960.0, 270.0)],    // by the woodpile, by the frozen pond, in the pines
@@ -676,6 +676,23 @@ pub fn venue_star_reward(venue: u8, milestone: usize) -> i64 {
 
 #[cfg(test)]
 mod character_tests {
+
+    /// The secrets hide in the scenery: none lies on the road or under a stop's medallion.
+    #[test]
+    fn secrets_keep_off_the_road() {
+        use escova_art::journey::{point, STOP_T};
+        let mut bad = vec![];
+        for i in 0..SECRET_COUNT {
+            let (v, (x, y), _) = secret(i);
+            let road = (0..=400).map(|k| point(v, k as f32 / 400.0)).map(|p| ((p.0 - x).powi(2) + (p.1 - y).powi(2)).sqrt()).fold(f32::MAX, f32::min);
+            let stop = STOP_T.iter().map(|t| point(v, *t)).map(|p| ((p.0 - x).powi(2) + (p.1 - y).powi(2)).sqrt()).fold(f32::MAX, f32::min);
+            if road < 96.0 || stop < 150.0 {
+                bad.push((i, v, x, y, road as i32, stop as i32));
+            }
+        }
+        assert!(bad.is_empty(), "secrets too close to the road or a stop: {bad:?}");
+    }
+
     use super::*;
 
     #[test]
