@@ -636,22 +636,6 @@ fn olive_stamp(c: &mut Canvas, v: usize) -> String {
     })
 }
 
-/// Round flowering shrub, about 30 wide.
-fn shrub_stamp(c: &mut Canvas, name: &str, leaf: &str, flower: &str) -> String {
-    let (leaf, flower) = (leaf.to_string(), flower.to_string());
-    c.stamp(name, move |_| {
-        let mut rng = Rng::new(name.len() as u32 * 77);
-        let mut s = shape(&blob(&mut rng, 0.0, -12.0, 16.0, 0.7, 8, 0.2), &mix(&leaf, "#000000", 0.25));
-        s += &shape(&blob(&mut rng, -3.0, -15.0, 11.0, 0.7, 7, 0.2), &leaf);
-        let mut dots = String::new();
-        for _ in 0..18 {
-            dots += &nf!("M{} {}h.1", rng.range(-13.0, 13.0), -12.0 + rng.range(-9.0, 6.0));
-        }
-        s += &line(&dots, &flower, 3.0);
-        s
-    })
-}
-
 /// Colors of a painted house.
 struct Tone {
     wall: &'static str,
@@ -981,94 +965,217 @@ fn headland(c: &mut Canvas, rng: &mut Rng) {
     c.add(&with(shape(top, "none"), r##"stroke="#24382e" stroke-width="2""##));
 }
 
-/// Town on the hill (left), villas in their gardens, terraces of olives and greenhouses of
-/// the City of Flowers.
+/// The lane down the hillside, from the gate of the old town to the shore.
+const RIVIERA_LANE: [(f32, f32); 9] = [(300.0, 520.0), (330.0, 620.0), (350.0, 720.0), (250.0, 830.0), (300.0, 960.0), (520.0, 1050.0), (700.0, 1240.0), (840.0, 1420.0), (900.0, 1600.0)];
+
+/// The villas of the hillside: where each stands and how it is built.
+const RIVIERA_VILLAS: [(f32, f32, usize); 9] = [(130.0, 668.0, 0), (424.0, 806.0, 1), (112.0, 936.0, 2), (410.0, 1182.0, 3), (150.0, 1226.0, 1), (604.0, 1428.0, 0), (318.0, 1424.0, 2), (880.0, 1268.0, 3), (1084.0, 1436.0, 1)];
+
+/// How the walls of the terraces sag and swell along the hillside at `x`.
+fn fascia(x: f32) -> f32 {
+    18.0 * (x / 150.0 + 0.6).sin() + 8.0 * (x / 61.0 + 2.0).sin() - 0.03 * x
+}
+
+/// The hillside west of the promenade.
+fn riviera_land(tr: &Track) -> Vec<(f32, f32)> {
+    let mut p = tr.side_pts(0.0, 1.0, -86.0);
+    p.extend([(-80.0, -40.0), (-80.0, 1660.0), (p[0].0, 1660.0)]);
+    p
+}
+
+/// The old town on the hill, the terraces of the City of Flowers below it (carnations, roses,
+/// mimosa, olives, greenhouses), the lane down through them and the villas in their gardens.
 fn riviera_town(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
-    // terraces of the hillside (fasce): dry-stone walls following the slope
+    let land = riviera_land(tr);
+    let free = |x: f32, y: f32, r: f32| {
+        in_poly(&land, x, y)
+            && !on_lane(x, y)
+            && ((x - 1150.0) / 226.0).powi(2) + ((y - 1270.0) / 170.0).powi(2) > 1.0
+            && !RIVIERA_VILLAS.iter().any(|v| (x - v.0).abs() < 92.0 + r && y > v.1 - 112.0 - r && y < v.1 + 46.0 + r)
+            && !(x < 470.0 && y < 540.0)
+    };
+    // the terraces (fasce): dry-stone walls following the slope
+    let ys: Vec<f32> = (0..18).map(|i| 566.0 + i as f32 * 62.0).collect();
+    let run = |y0: f32, x0: f32, x1: f32, r: f32| {
+        let mut d = String::new();
+        let mut open = false;
+        let mut x = x0;
+        while x <= x1 {
+            let y = y0 + fascia(x);
+            if free(x, y, r) {
+                d.push(if open { 'L' } else { 'M' });
+                d += &nf!("{} {}", x, y);
+                open = true;
+            } else {
+                open = false;
+            }
+            x += 13.0;
+        }
+        d
+    };
     let mut walls = String::new();
-    for i in 0..26 {
-        let y = 40.0 + i as f32 * 58.0;
-        let x1 = if y < 980.0 { 500.0 } else { 300.0 };
-        walls += &nf!("M{} {}C{} {} {} {} {} {}", -20.0, y, x1 * 0.3, y - 20.0, x1 * 0.62, y + 18.0, x1, y - 6.0);
+    for y in &ys {
+        walls += &run(*y, -20.0, 1340.0, -20.0);
     }
-    c.add(&with(line(&walls, "#203430", 5.0), r#"opacity=".55""#));
-    c.add(&with(line(&walls, "#7a8c7c", 1.4), r#"opacity=".4" transform="translate(0 -3)""#));
-    // a stone lane winding down from the old town to the promenade
-    let lane = "M470 300C300 420 480 560 330 660S190 860 330 960S640 1080 700 1240S880 1480 900 1600";
+    c.add(&with(line(&walls, "#1c2e2c", 6.0), r#"opacity=".6""#));
+    c.add(&with(line(&walls, "#8a9a88", 1.6), r#"opacity=".5" transform="translate(0 -3)""#));
+    c.add(&with(band(&walls, "#1c2e2c", 4.0), r#"stroke-dasharray="1 11" opacity=".5" transform="translate(0 -1)""#));
+    // what grows on each terrace, plot by plot
+    let olives = [olive_stamp(c, 0), olive_stamp(c, 1)];
+    let blooms = ["#c95c86", "#b83e50", "#d8b24c", "#d9d6c6", "#8e6eb4", "#d8844c"];
+    let mut leaves = String::new();
+    let mut rows = vec![String::new(); blooms.len()];
+    let mut k = 0;
+    for y in ys.iter().skip(1) {
+        let mut x0 = -20.0 + rng.range(0.0, 60.0);
+        while x0 < 1330.0 {
+            let w = rng.range(150.0, 250.0);
+            let kind = rng.next();
+            let xm = x0 + w / 2.0;
+            if kind < 0.5 {
+                let col = (rng.next() * blooms.len() as f32) as usize % blooms.len();
+                for off in [16.0, 30.0, 44.0] {
+                    let d = run(*y - off, x0 + 8.0, x0 + w - 8.0, 6.0);
+                    leaves += &d;
+                    rows[col] += &d;
+                }
+            } else if kind < 0.72 {
+                let mut x = x0 + 24.0;
+                while x < x0 + w - 16.0 {
+                    let ty = *y - 14.0 + fascia(x);
+                    if free(x, ty, 16.0) && tr.clear(x - 22.0, ty - 46.0, x + 22.0, ty, 12.0) {
+                        l.put(ty, tree(&olives[k % 2], x, ty, depth(ty), k % 3 == 0, 18.0));
+                    }
+                    k += 1;
+                    x += rng.range(40.0, 54.0);
+                }
+            } else if kind < 0.86 {
+                let gy = *y - 9.0 + fascia(xm);
+                if free(xm - 50.0, gy, 10.0) && free(xm + 50.0, gy, 10.0) && free(xm, gy - 30.0, 10.0) && tr.clear(xm - 52.0, gy - 36.0, xm + 52.0, gy, 14.0) {
+                    l.put(gy, greenhouse(c, xm, gy));
+                }
+            }
+            x0 += w + 10.0;
+        }
+    }
+    c.add(&with(line(&leaves, "#23423a", 10.0), r#"opacity=".9""#));
+    for (i, d) in rows.iter().enumerate() {
+        c.add(&with(line(d, &mix(blooms[i], "#23423a", 0.45), 6.0), r#"opacity=".8""#));
+        c.add(&with(line(d, blooms[i], 3.4), r#"stroke-dasharray=".1 5.2" transform="translate(0 -1)""#));
+    }
+    // a stone lane winding down from the gate of the old town to the shore
+    let lane = "M300 506C250 600 420 640 350 720S180 860 300 960S620 1070 700 1240S880 1480 900 1600";
     c.add(&line(lane, "#26302c", 30.0));
     c.add(&line(lane, "#8a8270", 24.0));
     c.add(&with(band(lane, "#5e584c", 24.0), r#"stroke-dasharray="1.4 7" opacity=".7""#));
-    // greenhouses of carnations on the terraces: glass catching the last light of the sky
-    for (x, y) in [(60.0, 590.0), (150.0, 700.0), (60.0, 1180.0), (230.0, 1120.0), (420.0, 1450.0), (90.0, 1400.0)] {
-        if tr.clear(x - 50.0, y - 30.0, x + 50.0, y, 10.0) {
-            l.put(y, greenhouse(c, x, y));
-        }
-    }
-    // the old town crowning the hill: stacked houses, a sanctuary with a dome
-    for row in 0..7 {
-        for col in 0..8 {
-            let x = 20.0 + col as f32 * 56.0 + (row % 2) as f32 * 28.0 + rng.range(-8.0, 8.0);
-            let y = 40.0 + row as f32 * 46.0 + rng.range(-5.0, 5.0);
-            if x > 500.0 - row as f32 * 14.0 || (x > 250.0 && x < 380.0 && y > 120.0 && y < 230.0) {
-                continue;
-            }
-            let s = depth(y);
-            let t = &RIVIERA_TONES[(rng.next() * 5.0) as usize % 5];
-            let (w, h) = (rng.range(44.0, 56.0) * s, rng.range(52.0, 84.0) * s);
-            let hs = house(c, rng, x, y, w, h, 24.0 * s, t, 0.45);
-            l.put(y, hs);
-        }
-    }
-    l.put(225.0, church(c, 310.0, 225.0));
-    // villas on the slope below the town, each in its garden
-    let villas = [(120.0, 520.0), (340.0, 590.0), (170.0, 790.0), (420.0, 800.0), (110.0, 1010.0), (360.0, 1040.0), (560.0, 1180.0), (170.0, 1290.0), (430.0, 1330.0), (700.0, 1380.0), (290.0, 1540.0), (610.0, 1560.0), (820.0, 1300.0)];
+    pigna(c, tr, l, rng);
     let cyp = cypress_stamp(c);
     let palms = [palm_stamp(c, 0), palm_stamp(c, 1), palm_stamp(c, 2)];
-    for (i, (x, y)) in villas.into_iter().enumerate() {
+    for (i, (x, y, kind)) in RIVIERA_VILLAS.into_iter().enumerate() {
         let s = depth(y);
-        let (w, h) = (rng.range(86.0, 112.0) * s, rng.range(62.0, 84.0) * s);
+        let (w, h) = (rng.range(92.0, 114.0) * s, rng.range(64.0, 84.0) * s);
         if !tr.clear(x - w / 2.0 - 20.0, y - h - 40.0, x + w / 2.0 + 20.0, y + 30.0, 5.0) {
             continue;
         }
-        // garden: gravel, a low wall, flowers
-        c.add(&with(shape(&nf!("M{} {}h{}l{} {}h{}Z", x - w * 0.7, y + 32.0, w * 1.4, -12.0, -48.0, -w * 1.4 + 24.0), "#6e7060"), r#"opacity=".5""#));
-        c.add(&line(&nf!("M{} {}h{}", x - w * 0.7, y + 32.0, w * 1.4), "#8c8676", 4.0));
         let t = &RIVIERA_TONES[i % 5];
-        let mut v = house(c, rng, x, y, w, h, 40.0 * s, t, 0.6);
-        if i % 3 == 0 {
-            v += &house(c, rng, x + w * 0.28, y - h + 6.0, w * 0.26, 30.0 * s, 16.0 * s, t, 0.7);
-        }
-        v += &bougainvillea(rng, x - w * 0.42, y - h * 0.3, 18.0 * s);
-        v += &bougainvillea(rng, x + w * 0.5, y - 6.0, 12.0 * s);
-        l.put(y, v);
+        l.put(y, villa(c, rng, x, y, (w, h), kind, t));
         if i % 2 == 0 {
-            l.put(y + 6.0, tree(&cyp, x - w * 0.5 - 18.0, y + 6.0, 0.95 * s, false, 20.0));
-            l.put(y + 8.0, tree(&cyp, x + w * 0.5 + 16.0, y + 8.0, 0.82 * s, true, 20.0));
-        } else {
-            l.put(y + 14.0, tree(&palms[i % 3], x + w * 0.5 + 26.0, y + 14.0, 0.75 * s, i % 4 == 1, 60.0));
+            l.put(y + 6.0, tree(&cyp, x - w * 0.5 - 22.0, y + 6.0, 0.95 * s, false, 20.0));
+            l.put(y + 8.0, tree(&cyp, x + w * 0.5 + 20.0, y + 8.0, 0.82 * s, true, 20.0));
+        } else if tr.clear(x + w * 0.5 - 30.0, y - 200.0, x + w * 0.5 + 90.0, y + 14.0, 0.0) {
+            l.put(y + 14.0, tree(&palms[i % 3], x + w * 0.5 + 30.0, y + 14.0, 0.75 * s, i % 4 == 1, 60.0));
         }
     }
-    // olive groves on the terraces, umbrella pines on the slope
-    let olives = [olive_stamp(c, 0), olive_stamp(c, 1)];
-    for i in 0..110 {
-        let (x, y) = (rng.range(10.0, 540.0), rng.range(380.0, 1590.0));
-        let ok = tr.clear(x - 22.0, y - 46.0, x + 22.0, y, 15.0) && !near_any(&villas, x, y, 80.0) && (x - 200.0).abs() + (y - 600.0).abs() > 0.0;
-        if ok && !on_lane(x, y) {
-            l.put(y, tree(&olives[i % 2], x, y, depth(y), i % 3 == 0, 18.0));
-        }
-    }
+    // umbrella pines where the slope is too steep to dig
     let pines = [pine_stamp(c, 0), pine_stamp(c, 1)];
-    for (i, (x, y)) in [(480.0, 380.0), (30.0, 660.0), (520.0, 980.0), (30.0, 1160.0), (860.0, 1560.0), (250.0, 900.0)].into_iter().enumerate() {
+    for (i, (x, y)) in [(34.0, 600.0), (470.0, 640.0), (30.0, 1090.0), (262.0, 880.0), (700.0, 1120.0), (980.0, 1140.0), (40.0, 1380.0), (820.0, 1436.0)].into_iter().enumerate() {
         if tr.clear(x - 70.0, y - 110.0, x + 70.0, y, 5.0) {
             l.put(y, tree(&pines[i % 2], x, y, depth(y), false, 60.0));
         }
     }
 }
 
+/// A villa on its own terrace behind a balustrade: the house, and by `kind` a belvedere
+/// tower, a lower wing, a loggia of lit arches or a lantern on the roof; bougainvillea on
+/// its walls.
+fn villa(c: &mut Canvas, rng: &mut Rng, x: f32, y: f32, (w, h): (f32, f32), kind: usize, t: &Tone) -> String {
+    let s = depth(y);
+    // the terrace: gravel behind a retaining wall with a balustrade
+    let (x0, x1) = (x - w * 0.82, x + w * 0.82);
+    let mut v = with(shape(&nf!("M{} {}H{}L{} {}H{}Z", x0, y + 26.0, x1, x1 - 14.0, y - 22.0, x0 + 14.0), "#74766a"), r#"opacity=".55""#);
+    v += &rect(x0, y + 26.0, x1 - x0, 12.0, "#6c6a5e");
+    v += &rect(x0, y + 24.0, x1 - x0, 3.0, "#a8a290");
+    v += &with(band(&nf!("M{} {}H{}", x0, y + 20.0, x1), "#a8a290", 8.0), r#"stroke-dasharray="1.6 5" opacity=".8""#);
+    v += &rect(x0, y + 15.0, x1 - x0, 2.0, "#bcb6a2");
+    match kind {
+        0 => v += &house(c, rng, x - w * 0.5 - 12.0 * s, y - 2.0, 30.0 * s, h * 1.5, 18.0 * s, t, 0.7),
+        1 => v += &house(c, rng, x + w * 0.5 + 30.0 * s, y - 2.0, 62.0 * s, h * 0.68, 30.0 * s, t, 0.6),
+        _ => {}
+    }
+    v += &house(c, rng, x, y, w, h, 40.0 * s, t, 0.6);
+    if kind == 2 {
+        // a loggia of three lit arches on the ground floor
+        let aw = w * 0.2;
+        let win = c.linb("win", (0.0, 0.0), (0.0, 1.0), &[(0.0, "#e9a74e", 1.0), (0.55, "#ffd98a", 1.0), (1.0, "#fff0c4", 1.0)]);
+        let mut arches = String::new();
+        for i in 0..3 {
+            let ax = x - aw * 1.7 + i as f32 * aw * 1.2;
+            arches += &nf!("M{} {}v{}a{} {} 0 0 1 {} 0v{}Z", ax, y - 5.0, -h * 0.2, aw / 2.0, aw / 2.0, aw, h * 0.2);
+        }
+        v += &with(shape(&arches, &win), &format!(r#"stroke="{}" stroke-width="2.4""#, mix(t.wall, "#f4ecd8", 0.5)));
+    }
+    if kind == 3 {
+        v += &house(c, rng, x + w * 0.2, y - h + 4.0, w * 0.3, 30.0 * s, 16.0 * s, t, 0.8);
+    }
+    v += &bougainvillea(rng, x - w * 0.42, y - h * 0.3, 18.0 * s);
+    v += &bougainvillea(rng, x + w * 0.5, y - 6.0, 12.0 * s);
+    v
+}
+
+/// La Pigna, the old town: houses stacked wall to wall up the hill like the scales of a pine
+/// cone, the sanctuary at the top, the old wall and its gate at the foot.
+fn pigna(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
+    let cx = 236.0;
+    for (row, y) in [300.0, 342.0, 386.0, 432.0, 480.0].into_iter().enumerate() {
+        let half = 100.0 + row as f32 * 48.0;
+        let mut x = (cx - half).max(-14.0);
+        while x < cx + half {
+            let s = depth(y);
+            let (w, h) = (rng.range(44.0, 62.0) * s, rng.range(58.0, 98.0) * s);
+            let xc = x + w / 2.0;
+            let church = row == 0 && xc > cx - 70.0 && xc < cx + 98.0;
+            if !church && tr.clear(x - 4.0, y - h - 30.0, x + w + 4.0, y, 8.0) {
+                let t = &RIVIERA_TONES[(rng.next() * 5.0) as usize % 5];
+                l.put(y, house(c, rng, xc, y, w, h, 22.0 * s, t, 0.45));
+            }
+            x += w - 1.0;
+            if rng.next() < 0.14 {
+                x += 10.0;
+            }
+        }
+    }
+    l.put(298.0, church(c, cx, 298.0));
+    // the wall at the foot of the town, the gate where the lane leaves it
+    let mut s = with(rect(-20.0, 498.0, 486.0, 10.0, "#000"), r#"opacity=".3""#);
+    s += &rect(-20.0, 484.0, 484.0, 18.0, "#8e8672");
+    s += &rect(-20.0, 484.0, 484.0, 3.0, "#b8b09a");
+    s += &with(band("M-20 493H464", "#5e584c", 12.0), r#"stroke-dasharray="1.2 17" opacity=".6""#);
+    for x in [40.0, 150.0, 400.0] {
+        s += &shape(&nf!("M{} 502l4 -22h12l4 22Z", x), "#7c7462");
+    }
+    s += &rect(278.0, 466.0, 46.0, 38.0, "#9a917c");
+    s += &rect(274.0, 462.0, 54.0, 5.0, "#b8b09a");
+    s += &shape("M289 504v-18a12 12 0 0 1 24 0v18Z", "#1c1814");
+    let warm = c.glow("#ffc46a");
+    s += &ellipse(301.0, 496.0, 22.0, 16.0, &warm);
+    l.put(503.0, s);
+    let lp = lamp_post(c, 340.0, 512.0, 44.0, "#2a3238", "#ffd38a");
+    l.put(512.0, lp);
+}
+
 /// Whether (x, y) lies on the hillside lane (roughly).
 fn on_lane(x: f32, y: f32) -> bool {
-    let pts = [(470.0, 300.0), (380.0, 480.0), (330.0, 660.0), (250.0, 800.0), (330.0, 960.0), (560.0, 1080.0), (700.0, 1240.0), (840.0, 1420.0), (900.0, 1600.0)];
-    pts.windows(2).any(|w| {
+    RIVIERA_LANE.windows(2).any(|w| {
         let (a, b) = (w[0], w[1]);
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
@@ -1132,16 +1239,22 @@ fn church(c: &mut Canvas, x: f32, y: f32) -> String {
 fn riviera_gardens(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
     let lawn = c.radb("lawn5", 0.5, 0.45, &[(0.0, "#557a5c", 1.0), (1.0, "#365a4a", 1.0)]);
     let gravel = "#8c8676";
+    let mut bed = |c: &mut Canvas, x: f32, y: f32, rx: f32, ry: f32, col: &str| {
+        c.add(&ellipse(x, y + 2.0, rx + 3.0, ry + 2.0, "#1c3028"));
+        c.add(&ellipse(x, y, rx, ry, "#2a4636"));
+        let mut dots = String::new();
+        for _ in 0..(rx * ry / 14.0) as usize {
+            let a = rng.range(0.0, std::f32::consts::TAU);
+            let r = rng.next().sqrt() * 0.86;
+            dots += &nf!("M{} {}h.1", x + rx * r * a.cos(), y + ry * r * a.sin());
+        }
+        c.add(&line(&dots, col, 3.2));
+    };
     // inside the bend: a round lawn with a ring walk and beds
     c.add(&ellipse(1150.0, 1270.0, 190.0, 140.0, &lawn));
     c.add(&with(ellipse(1150.0, 1270.0, 122.0, 80.0, "none"), &format!(r#"stroke="{gravel}" stroke-width="12""#)));
     for (x, y, col) in [(1040.0, 1210.0, "#c04a6a"), (1258.0, 1210.0, "#d8a040"), (1040.0, 1330.0, "#d8a040"), (1258.0, 1330.0, "#c04a6a")] {
-        c.add(&ellipse(x, y, 30.0, 17.0, "#2a4636"));
-        let mut dots = String::new();
-        for _ in 0..30 {
-            dots += &nf!("M{} {}h.1", x + rng.range(-24.0, 24.0), y + rng.range(-12.0, 12.0));
-        }
-        c.add(&line(&dots, col, 3.2));
+        bed(c, x, y, 30.0, 17.0, col);
     }
     l.put(1290.0, bandstand(c, 1150.0, 1290.0));
     // the club's garden between the path and the club: lawn, hedges, a fountain, the drive
@@ -1149,12 +1262,26 @@ fn riviera_gardens(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
     let hedge = "M700 470C800 440 900 440 1010 470M700 780C820 800 940 800 1060 790";
     c.add(&line(hedge, "#1d3a2e", 16.0));
     c.add(&with(line(hedge, "#3f6a50", 10.0), r#"transform="translate(-2 -4)""#));
+    // borders of flowers before the hedges
+    c.add(&with(line(hedge, "#23423a", 9.0), r#"transform="translate(0 15)""#));
+    c.add(&with(line("M700 470C800 440 900 440 1010 470", "#d65a8a", 4.4), r#"stroke-dasharray=".1 7" transform="translate(0 15)""#));
+    c.add(&with(line("M700 780C820 800 940 800 1060 790", "#e8c060", 4.4), r#"stroke-dasharray=".1 7" transform="translate(0 15)""#));
     let drive = "M640 690C760 700 900 700 1110 696";
     c.add(&line(drive, "#5e5a4e", 40.0));
     c.add(&line(drive, gravel, 34.0));
     c.add(&with(band(drive, "#6e6a5c", 34.0), r#"stroke-dasharray="1.4 9" opacity=".6""#));
     c.add(&ellipse(1030.0, 640.0, 70.0, 32.0, gravel));
-    let fo = fountain(c, 860.0, 590.0, 46.0);
+    // the fountain in a round of gravel, beds like petals about it
+    let (fx, fy) = (860.0, 590.0);
+    c.add(&with(ellipse(fx, fy + 4.0, 92.0, 47.0, "none"), &format!(r#"stroke="{gravel}" stroke-width="11""#)));
+    for i in 0..8 {
+        let a = (i as f32 + 0.5) / 8.0 * std::f32::consts::TAU;
+        bed(c, fx + 132.0 * a.cos(), fy + 4.0 + 66.0 * a.sin(), 22.0, 11.0, if i % 2 == 0 { "#d65a8a" } else { "#e8c060" });
+    }
+    for (x, y, col) in [(760.0, 360.0, "#d9d6c6"), (900.0, 316.0, "#c04a6a"), (1020.0, 380.0, "#e8c060"), (716.0, 590.0, "#8e6eb4")] {
+        bed(c, x, y, 34.0, 15.0, col);
+    }
+    let fo = fountain(c, fx, fy, 46.0);
     c.add(&fo);
     l.put(676.0, motor_car(1000.0, 676.0, "#6e1a26", false));
     l.put(712.0, motor_car(1080.0, 712.0, "#1c2c4c", true));
@@ -1165,64 +1292,109 @@ fn riviera_gardens(c: &mut Canvas, tr: &Track, l: &mut Layer, rng: &mut Rng) {
     for t in tr.every(0.02, 0.98, 140.0, 120.0) {
         spots.push(tr.side_pt(t, -120.0));
     }
-    spots.extend([(990.0, 520.0), (760.0, 830.0), (1010.0, 830.0), (950.0, 370.0), (1040.0, 250.0), (990.0, 1230.0), (1300.0, 1260.0), (870.0, 230.0), (1230.0, 1370.0)]);
+    spots.extend([(1004.0, 540.0), (760.0, 830.0), (1010.0, 830.0), (950.0, 290.0), (1300.0, 1260.0), (1230.0, 1370.0)]);
     for (i, (x, y)) in spots.into_iter().enumerate() {
         let s = rng.range(0.85, 1.12) * depth(y);
         let h = 200.0 * s;
-        if tr.clear(x - h * 0.45, y - h * 1.2, x + h * 0.45, y + 4.0, 0.0) && !(x > 1060.0 && y < 820.0) {
+        if tr.clear(x - h * 0.45, y - h * 1.2, x + h * 0.45, y + 4.0, 0.0) && !(x > 1060.0 && y < 820.0) && !RIVIERA_VILLAS.iter().any(|v| (x - v.0).abs() < 110.0 && y > v.1 - 20.0 && y < v.1 + 230.0) {
             l.put(y, tree(&palms[i % 3], x, y, s, i % 2 == 0, 60.0));
         }
     }
-    let shr = shrub_stamp(c, "shr5", "#2f5444", "#d65a8a");
-    let shr2 = shrub_stamp(c, "shs5", "#2f5444", "#e8c060");
-    for i in 0..40 {
-        let (x, y) = (rng.range(660.0, 1080.0), rng.range(260.0, 840.0));
-        if tr.clear(x - 16.0, y - 26.0, x + 16.0, y, 8.0) && !(620.0..720.0).contains(&y) && (x - 860.0).abs() + (y - 590.0).abs() > 90.0 {
-            l.put(y, tree(if i % 2 == 0 { &shr } else { &shr2 }, x, y, depth(y), i % 3 == 0, 14.0));
-        }
-    }
-    for (x, y) in [(700.0, 760.0), (1060.0, 560.0), (800.0, 520.0), (1290.0, 1100.0)] {
+    for (x, y) in [(700.0, 760.0), (1060.0, 560.0), (690.0, 440.0), (1290.0, 1100.0)] {
         if tr.clear(x - 22.0, y - 28.0, x + 22.0, y, 5.0) {
             l.put(y, agave(rng, x, y));
         }
     }
 }
 
-/// The hill behind the club and the headland: villas among cypresses, pines and palms.
+/// The hill behind the club and the headland: the Russian church among cypresses, villas,
+/// pines and palms.
 fn riviera_heights(c: &mut Canvas, l: &mut Layer, rng: &mut Rng) {
     let cyp = cypress_stamp(c);
     let pines = [pine_stamp(c, 0), pine_stamp(c, 1)];
     let palms = [palm_stamp(c, 0), palm_stamp(c, 1), palm_stamp(c, 2)];
-    let olives = [olive_stamp(c, 0), olive_stamp(c, 1)];
     // garden walks of the hill
     c.add(&line("M1100 250C1250 230 1400 250 1560 236S1800 160 1920 170", "#5e5a4e", 22.0));
     c.add(&line("M1100 250C1250 230 1400 250 1560 236S1800 160 1920 170", "#8c8676", 17.0));
-    for (i, (x, y, w, h)) in [(1180.0, 200.0, 110.0, 70.0), (1400.0, 150.0, 96.0, 62.0), (1880.0, 480.0, 90.0, 70.0), (1250.0, 90.0, 80.0, 56.0), (1880.0, 1010.0, 84.0, 64.0)].into_iter().enumerate() {
+    l.put(428.0, place(1272.0, 428.0, 0.0, 1.36, &russian_church(c, 0.0, 0.0)));
+    for (i, (x, y, w, h, kind)) in [(1126.0, 300.0, 92.0, 62.0, 0), (1548.0, 356.0, 90.0, 64.0, 3), (1880.0, 480.0, 90.0, 70.0, 2), (1880.0, 1010.0, 84.0, 64.0, 0)].into_iter().enumerate() {
         let s = depth(y);
         let t = &RIVIERA_TONES[(i + 2) % 5];
-        let mut v = house(c, rng, x, y, w * s, h * s, 38.0 * s, t, 0.65);
-        v += &bougainvillea(rng, x - w * 0.4 * s, y - h * 0.3 * s, 16.0 * s);
-        l.put(y, v);
+        l.put(y, villa(c, rng, x, y, (w * s, h * s), kind, t));
     }
-    for i in 0..9 {
-        let x = 1606.0 + i as f32 * 32.0;
-        l.put(192.0, tree(&cyp, x, 192.0, 0.8, i % 2 == 0, 16.0));
-    }
-    for (i, (x, y)) in [(1090.0, 330.0), (1330.0, 260.0), (1560.0, 120.0), (1900.0, 360.0), (1080.0, 120.0), (1700.0, 90.0)].into_iter().enumerate() {
+    for (i, (x, y)) in [(1900.0, 360.0), (1690.0, 404.0)].into_iter().enumerate() {
         l.put(y, tree(&pines[i % 2], x, y, depth(y), i % 3 == 0, 60.0));
     }
     for (i, (x, y)) in [(1840.0, 600.0), (1880.0, 760.0), (1830.0, 900.0), (1900.0, 1180.0), (1820.0, 1080.0)].into_iter().enumerate() {
         l.put(y, tree(&palms[i % 3], x, y, 0.9 * depth(y), i % 2 == 1, 60.0));
     }
-    for (x, y) in [(1110.0, 420.0), (1290.0, 300.0), (1500.0, 280.0), (1780.0, 380.0), (1840.0, 960.0), (1520.0, 60.0), (1150.0, 50.0)] {
+    for (x, y) in [(1140.0, 436.0), (1378.0, 436.0), (1400.0, 420.0), (1500.0, 318.0), (1790.0, 392.0), (1612.0, 372.0), (1840.0, 960.0), (1580.0, 262.0), (1876.0, 268.0)] {
         l.put(y, tree(&cyp, x, y, depth(y), false, 18.0));
     }
-    for i in 0..30 {
-        let (x, y) = (rng.range(1080.0, 1900.0), rng.range(20.0, 160.0));
-        if !(1580.0..1890.0).contains(&x) || y < 150.0 {
-            l.put(y, tree(&olives[i % 2], x, y, depth(y), i % 2 == 0, 18.0));
+}
+
+/// The Russian church of Sanremo: brick and cream, kokoshnik gables, five onion domes with
+/// gilded crosses, and a bell tower under a tent roof.
+fn russian_church(c: &mut Canvas, x: f32, y: f32) -> String {
+    let (cream, brick, gold) = ("#c9bca2", "#98604e", "#d8b45a");
+    let dome = c.linb("oni", (0.0, 0.0), (1.0, 0.0), &[(0.0, "#3f7078", 1.0), (0.35, "#8fc4c2", 1.0), (0.6, "#4f8a8c", 1.0), (1.0, "#274a56", 1.0)]);
+    let shade = c.linb("hsh", (0.0, 0.0), (0.0, 1.0), &[(0.0, "#d0e0f8", 0.14), (0.55, "#000000", 0.0), (1.0, "#000000", 0.3)]);
+    let onion = |cx: f32, by: f32, k: f32| {
+        let mut s = shape(&nf!("M{} {}C{} {} {} {} {} {}C{} {} {} {} {} {}Z", cx - 12.0 * k, by, cx - 30.0 * k, by - 26.0 * k, cx - 7.0 * k, by - 36.0 * k, cx, by - 54.0 * k, cx + 7.0 * k, by - 36.0 * k, cx + 30.0 * k, by - 26.0 * k, cx + 12.0 * k, by), &dome);
+        s += &with(line(&nf!("M{} {}Q{} {} {} {}M{} {}Q{} {} {} {}", cx - 4.0 * k, by, cx - 11.0 * k, by - 26.0 * k, cx, by - 52.0 * k, cx + 4.0 * k, by, cx + 11.0 * k, by - 26.0 * k, cx, by - 52.0 * k), "#c9e4e0", 0.9), r#"opacity=".5""#);
+        s += &line(&nf!("M{} {}v{}M{} {}h{}M{} {}h{}", cx, by - 54.0 * k, -15.0 * k, cx - 5.0 * k, by - 63.0 * k, 10.0 * k, cx - 3.0 * k, by - 58.0 * k, 6.0 * k), gold, 1.5);
+        s
+    };
+    let mut s = ground_shadow(x + 12.0, y + 3.0, 92.0, 12.0, 0.35);
+    // the bell tower, its tent roof
+    let bx = x - 66.0;
+    s += &rect(bx - 14.0, y - 124.0, 28.0, 124.0, cream);
+    s += &rect(bx + 6.0, y - 124.0, 8.0, 124.0, &mix(cream, "#141c2c", 0.4));
+    s += &with(band(&nf!("M{} {}v{}", bx - 4.0, y - 8.0, -84.0), brick, 20.0), r#"stroke-dasharray="2 19" opacity=".7""#);
+    s += &shape(&nf!("M{} {}v-18a8 8 0 0 1 16 0v18Z", bx - 8.0, y - 96.0), "#241c18");
+    s += &circle(bx, y - 104.0, 4.6, gold);
+    s += &shape(&nf!("M{} {}L{} {}L{} {}Z", bx - 18.0, y - 124.0, bx, y - 176.0, bx + 18.0, y - 124.0), "#3f6e66");
+    s += &shape(&nf!("M{} {}L{} {}L{} {}Z", bx + 4.0, y - 124.0, bx, y - 176.0, bx + 18.0, y - 124.0), "#274a48");
+    s += &onion(bx, y - 172.0, 0.4);
+    // the body: brick courses, tall lit windows, the porch
+    s += &rect(x - 46.0, y - 92.0, 96.0, 92.0, cream);
+    s += &rect(x - 46.0, y - 92.0, 96.0, 92.0, &shade);
+    s += &with(line(&nf!("M{} {}h96M{} {}h96M{} {}h96", x - 46.0, y - 26.0, x - 46.0, y - 58.0, x - 46.0, y - 86.0), brick, 3.0), r#"opacity=".75""#);
+    for i in 0..3 {
+        let wx = x - 30.0 + i as f32 * 32.0;
+        if i != 1 {
+            s += &shape(&nf!("M{} {}v-20a6 6 0 0 1 12 0v20Z", wx - 6.0, y - 40.0), brick);
+            s += &shape(&nf!("M{} {}v-18a4 4 0 0 1 8 0v18Z", wx - 4.0, y - 42.0), "#ffd98a");
         }
     }
+    let mut gables = String::new();
+    for i in 0..3 {
+        gables += &nf!("M{} {}a16 16 0 0 1 32 0Z", x - 46.0 + i as f32 * 32.0, y - 92.0);
+    }
+    s += &with(shape(&gables, "#ded2ba"), &format!(r#"stroke="{brick}" stroke-width="2""#));
+    s += &rect(x - 15.0, y - 46.0, 34.0, 46.0, &mix(cream, "#ffffff", 0.2));
+    s += &shape(&nf!("M{} {}L{} {}L{} {}Z", x - 21.0, y - 46.0, x + 2.0, y - 70.0, x + 25.0, y - 46.0), "#3f6e66");
+    s += &shape(&nf!("M{} {}v-22a9 9 0 0 1 18 0v22Z", x - 7.0, y), "#3a2a20");
+    s += &shape(&nf!("M{} {}v-20a6.4 6.4 0 0 1 12.8 0v20Z", x - 4.4, y), "#ffcf7a");
+    let warm = c.glow("#ffc46a");
+    s += &ellipse(x + 2.0, y - 10.0, 36.0, 26.0, &warm);
+    // the five domes on their drums
+    for (dx, by, k) in [(-30.0, -106.0, 0.5), (34.0, -106.0, 0.5)] {
+        s += &rect(x + dx - 7.0, y + by, 14.0, 16.0, &mix(cream, "#ffffff", 0.1));
+        s += &onion(x + dx, y + by, k);
+    }
+    s += &rect(x - 11.0, y - 136.0, 26.0, 30.0, &mix(cream, "#ffffff", 0.1));
+    s += &rect(x + 7.0, y - 136.0, 8.0, 30.0, &mix(cream, "#141c2c", 0.35));
+    for i in 0..3 {
+        s += &rect(x - 7.0 + i as f32 * 7.0, y - 130.0, 3.6, 16.0, "#ffd98a");
+    }
+    s += &with(line(&nf!("M{} {}h26", x - 11.0, y - 134.0), brick, 2.6), "");
+    s += &onion(x + 2.0, y - 136.0, 0.86);
+    for (dx, by, k) in [(-14.0, -100.0, 0.42), (20.0, -100.0, 0.42)] {
+        s += &rect(x + dx - 5.0, y + by, 10.0, 10.0, &mix(cream, "#ffffff", 0.1));
+        s += &onion(x + dx, y + by, k);
+    }
+    s
 }
 
 /// A 1930s touring car seen from above and in front: long bonnet, running boards, chrome.
