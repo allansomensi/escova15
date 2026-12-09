@@ -691,7 +691,9 @@ fn house(c: &mut Canvas, rng: &mut Rng, x: f32, y: f32, w: f32, h: f32, d: f32, 
                 panes += &nf!("M{} {}h7v{}h-7Z", wx - 3.5, wy, wh);
                 lower += &nf!("M{} {}h7v{}h-7Z", wx - 3.5, wy + wh * 0.45, wh * 0.55);
                 n_lit += 1;
+                super::note_window(y, [wx - 3.5, wy, wx + 3.5, wy + wh], true, 5);
             } else {
+                super::note_window(y, [wx - 3.5, wy, wx + 3.5, wy + wh], false, 9);
                 shut += &nf!("M{} {}h7v{}h-7Z", wx - 3.5, wy, wh);
                 slats += &nf!("M{} {}v{}", wx, wy, wh);
             }
@@ -1277,6 +1279,7 @@ fn bandstand(c: &mut Canvas, x: f32, y: f32) -> String {
 /// Round basin with a jet of water.
 fn fountain(c: &mut Canvas, x: f32, y: f32, r: f32) -> String {
     note(y + r * 0.5, Life::Water { b: [x - r, y - r * 0.5, x + r, y + r * 0.5] });
+    note(y + r * 0.5, Life::Fountain { x, y, r: r * 0.9, top: y - 44.0 });
     let water = c.radb("fw5", 0.4, 0.3, &[(0.0, "#9cc0d8", 1.0), (1.0, "#2f5672", 1.0)]);
     let mut s = ground_shadow(x + 6.0, y + 6.0, r + 10.0, (r + 10.0) * 0.5, 0.3);
     s += &ellipse(x, y + 4.0, r + 6.0, (r + 6.0) * 0.5, "#6c7078");
@@ -1910,8 +1913,10 @@ fn gable_house(c: &mut Canvas, rng: &mut Rng, x: f32, y: f32, w: f32, h: f32, d:
         if rng.next() < lit {
             s += &lit_window(c, wx - ww / 2.0, wy, ww, wh, timber);
             s += &circle(wx, wy + wh / 2.0, ww * 2.4, &warm);
+            super::note_window(y, [wx - ww / 2.0, wy, wx + ww / 2.0, wy + wh], true, 3);
         } else {
             s += &rect(wx - ww / 2.0, wy, ww, wh, "#2a2e3e");
+            super::note_window(y, [wx - ww / 2.0, wy, wx + ww / 2.0, wy + wh], false, 4);
         }
         s += &rect(wx - ww / 2.0 - ww * 0.4, wy, ww * 0.36, wh, "#5a2a24");
         s += &rect(wx + ww / 2.0 + ww * 0.04, wy, ww * 0.36, wh, "#5a2a24");
@@ -3487,6 +3492,7 @@ fn piazzas(c: &mut Canvas, tr: &Track, l: &mut Layer) {
 /// overflows in veils, and a jet glittering in the lamplight.
 fn grand_fountain(c: &mut Canvas, x: f32, y: f32) -> String {
     note(y + 46.0, Life::Water { b: [x - 92.0, y - 40.0, x + 92.0, y + 44.0] });
+    note(y + 46.0, Life::Fountain { x, y: y + 2.0, r: 86.0, top: y - 96.0 });
     let water = c.radb("fw8", 0.4, 0.3, &[(0.0, "#a8c8e0", 1.0), (0.6, "#3a6a8a", 1.0), (1.0, "#1a3048", 1.0)]);
     let warm = c.glow("#ffd890");
     let mut s = ground_shadow(x + 8.0, y + 8.0, 112.0, 50.0, 0.35);
@@ -3632,8 +3638,10 @@ fn galleria(c: &mut Canvas, l: &mut Layer, rng: &mut Rng) {
             for (k, wy) in [top + 14.0, top + 44.0].into_iter().enumerate() {
                 if rng.next() < 0.65 {
                     s += &lit_window(c, x, wy, 9.0, 18.0 - k as f32 * 2.0, "#4a3a34");
+                    super::note_window(front, [x, wy, x + 9.0, wy + 18.0 - k as f32 * 2.0], true, 3);
                 } else {
                     s += &rect(x, wy, 9.0, 18.0, "#2a2a30");
+                    super::note_window(front, [x, wy, x + 9.0, wy + 18.0], false, 4);
                 }
             }
             s += &rect(x - 2.0, front - 28.0, 16.0, 26.0, &win);

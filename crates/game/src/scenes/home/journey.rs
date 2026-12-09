@@ -11,7 +11,9 @@ use escova_art::Icon;
 use escova_core::protocol::Look;
 use macroquad::prelude::*;
 
+use super::air::{self, NEAR};
 use super::alive::Alive;
+use super::route;
 use super::{page_bar, Page, TOP};
 use crate::app::Ctx;
 use crate::assets::Art;
@@ -71,10 +73,6 @@ const PUFFS: [(f32, f32, f32, u8); 3] = [(-70.0, 430.0, 330.0, 0), (5.0, 480.0, 
 /// height above the seam, width, shape.
 const BANK: [(f32, f32, f32, u8); 3] = [(-180.0, -35.0, 460.0, 1), (190.0, -50.0, 440.0, 3), (0.0, 35.0, 520.0, 0)];
 
-/// How much nearer than the map the out-of-focus clouds in front are: they move this much
-/// faster as it scrolls.
-const NEAR: f32 = 1.35;
-
 const SKY_TOP: u32 = 0x05040b;
 const SKY_LOW: u32 = 0x0f0c14;
 
@@ -128,6 +126,10 @@ pub struct JourneyPage {
     found: Vec<(usize, f32)>,
     /// What moves in each venue.
     alive: Alive,
+    /// The venue in view and since when, and the one whose sound the map plays (it follows
+    /// the view after a moment, so scrolling past a venue does not start its sound).
+    view: (usize, f32),
+    heard: Option<usize>,
 }
 
 impl JourneyPage {
@@ -144,7 +146,7 @@ impl JourneyPage {
                 }
             }
         }
-        JourneyPage { t: 0.0, scroll: Scroll::new(), placed: false, glide: None, dots, shown: [0.0; N], walk: None, follow: false, frontier: -1e4, found: vec![], alive: Alive::new() }
+        JourneyPage { t: 0.0, scroll: Scroll::new(), placed: false, glide: None, dots, shown: [0.0; N], walk: None, follow: false, frontier: -1e4, found: vec![], alive: Alive::new(), view: (0, 0.0), heard: None }
     }
 
     /// Glides to the next opponent next time the page is drawn.
@@ -153,6 +155,8 @@ impl JourneyPage {
         self.t = 0.0;
         self.shown = [0.0; N];
         self.follow = false;
+        self.view.1 = 0.0;
+        self.heard = None;
     }
 
     /// Where the player stands on the route (their next opponent, or the summit).
@@ -254,6 +258,15 @@ impl JourneyPage {
         let edge = if cur + 1 >= N { region_top(N - 1) - SKY } else { seam_y(cur) };
         self.frontier = c.ui.smooth(hid("journey-frontier"), edge, 1.6);
 
+        // the venue in view, and its sound once the view has settled on it
+        let v = Self::venue_in_view(c, k, off);
+        if v != self.view.0 {
+            self.view = (v, self.t);
+        }
+        if self.t - self.view.1 > 0.5 || self.heard.is_none() {
+            self.heard = Some(v).filter(|&v| v as u8 <= c.save.journey.venue());
+        }
+
         c.g.push_alpha(a);
         self.ground(c, k, off);
         self.regions(c, k, off);
@@ -261,16 +274,23 @@ impl JourneyPage {
         self.sky(c, k, off);
         self.mist(c, k, off);
         self.secrets(c, k, off);
-        self.trail(c, k, off, marker);
-        let open = self.stops(c, k, off, marker);
+        let flare = self.trail(c, k, off, marker);
+        let open = self.stops(c, k, off, marker, flare);
         self.crest(c, k, off);
         self.portrait(c, k, off, marker);
+        self.near_air(c, k, off);
         self.near_clouds(c, k, off);
         vignette(c);
         c.g.pop();
 
         // fixed: the venue in view, the way back to the portrait, the bar and the stars
-        self.venue_card(c, k, off);
+        self.venue_card(c);
+        if self.view.0 as u8 <= c.save.journey.venue() {
+            // the venue announces itself as it comes into view
+            let v = self.view.0 as u8;
+            let ty = if w >= 1400.0 { TOP + 104.0 } else { TOP + 18.0 + 176.0 + 78.0 };
+            route::title(c, w * 0.5, ty, &up(&trf("venue_n", &[&(v + 1), &VENUE_COUNT])), &data::venue_name(v), data::venue_place(v), self.t - self.view.1 - 0.35, c.fx.reduce_motion);
+        }
         self.jump_button(c, k, off, here, marker);
         let back = page_bar(c, tr("journey"));
         let total = c.save.journey.total_stars();
@@ -403,6 +423,7 @@ impl JourneyPage {
             let seed = n as u64 * 97;
             let day = n <= 5;
             self.alive.draw(c, n, top, k, t, day, &lit);
+            air::over(c, n, top, k, t, c.fx.reduce_motion, &lit);
             if day {
                 // cloud shadows, slow and broad
                 for i in 0..3u64 {
@@ -490,6 +511,9 @@ impl JourneyPage {
                 c.g.glow(x, y, r * 9.0, hexa(0xfff0d0, 0.10 * tw));
             }
         }
+        if !c.fx.reduce_motion {
+            route::shooting_stars(c, self.t, sky_bottom.min(c.g.h) * 0.8);
+        }
         // fireworks: a burst every second or so, each with its own colour
         let colors = [0xf3dfa2u32, 0xfff6dc, 0xe8a0a8, 0xa8d8ff, 0xf6c36a];
         let period = 1.1;
@@ -574,6 +598,25 @@ impl JourneyPage {
                     c.art.draw(&mut c.g, Art::Cloud((art + s as u8) % CLOUDS, false), x * k, sy + dy * k, ch(cw) * k, alpha(lighten(light(s), 0.2), fade));
                 }
             }
+        }
+    }
+
+    /// The weather of the venues in view, passing out of focus in front of the map (see
+    /// [`air::near`]).
+    fn near_air(&self, c: &mut Ctx, k: f32, off: f32) {
+        if c.fx.reduce_motion {
+            return;
+        }
+        for n in 0..N {
+            let top = region_top(n) * k - off;
+            if !air::near_in_view(c, top, k) {
+                continue;
+            }
+            let lit = |y: f32, col: Color| {
+                let (tint, drain) = self.shade(region_top(n) + y);
+                alpha(dim(col, tint), col.a * (1.0 - drain))
+            };
+            air::near(c, n, top, k, self.t, &lit);
         }
     }
 
@@ -669,9 +712,13 @@ impl JourneyPage {
     }
 
     /// The route walked so far, gilded dots along the path up to the portrait, then the road
-    /// ahead in faint ones, up to the bank of cloud at the edge of the open venues.
-    fn trail(&self, c: &mut Ctx, k: f32, off: f32, marker: f32) {
+    /// ahead in faint ones, up to the bank of cloud at the edge of the open venues. Light runs
+    /// up the walked dots, and a spark rides it into the stop where the player stands: returns
+    /// how brightly it has just landed there.
+    fn trail(&self, c: &mut Ctx, k: f32, off: f32, marker: f32) -> f32 {
         let h = c.g.h;
+        let t = self.t;
+        let still = c.fx.reduce_motion;
         let r = (4.2 * k).clamp(2.6, 5.0);
         for (i, &(x, y, u)) in self.dots.iter().enumerate() {
             let (sx, sy) = (x * k, y * k - off);
@@ -681,20 +728,51 @@ impl JourneyPage {
             if u > marker {
                 let fade = 1.0 - smooth((self.frontier + 260.0 - y) / 180.0);
                 if fade > 0.01 {
-                    c.g.circle(sx, sy + 1.0, r * 0.7 + 1.2, hexa(0x1a120a, 0.3 * fade));
-                    c.g.circle(sx, sy, r * 0.7, hexa(0xfff4dc, 0.55 * fade));
+                    let call = if still { 0.0 } else { route::beckon(u - marker, t) };
+                    if call > 0.02 {
+                        c.g.glow(sx, sy, r * 4.0, hexa(0xffe7a0, 0.3 * call * fade));
+                    }
+                    let rr = r * (0.7 + 0.25 * call);
+                    c.g.circle(sx, sy + 1.0, rr + 1.2, hexa(0x1a120a, 0.3 * fade));
+                    c.g.circle(sx, sy, rr, hexa(0xfff4dc, (0.55 + 0.4 * call) * fade));
                 }
                 continue;
             }
-            let shimmer = 0.75 + 0.25 * (self.t * 3.0 - i as f32 * 0.35).sin();
-            c.g.circle(sx, sy + 1.0, r + 1.6, hexa(0x1a120a, 0.55));
-            c.g.circle(sx, sy, r, Fill::v(alpha(hex(0xfff0c0), shimmer), alpha(BRASS, shimmer)));
+            let shimmer = 0.75 + 0.25 * (t * 3.0 - i as f32 * 0.35).sin();
+            let lit = if still { 0.0 } else { route::wave(u, t) };
+            let rr = r * (1.0 + 0.45 * lit);
+            if lit > 0.03 {
+                c.g.glow(sx, sy, r * 5.5, hexa(0xffe7a0, 0.5 * lit));
+            }
+            c.g.circle(sx, sy + 1.0, rr + 1.6, hexa(0x1a120a, 0.55));
+            c.g.circle(sx, sy, rr, Fill::v(alpha(hex(0xfff0c0), shimmer.max(lit)), alpha(mix(BRASS, hex(0xfff0c0), lit), shimmer.max(lit))));
         }
+        if still || self.walk.is_some() || marker > N as f32 {
+            return 0.0;
+        }
+        // the spark: along the last dots before the stop, then into it
+        let end = self.dots.partition_point(|d| d.2 <= marker);
+        let run = &self.dots[end.saturating_sub(44)..end];
+        let stop = route_point(marker);
+        let sy = stop.1 * k - off;
+        if run.len() < 2 || sy < -260.0 || sy > h + 400.0 {
+            return 0.0;
+        }
+        let at = |q: f32| {
+            let f = q.clamp(0.0, 1.0) * run.len() as f32;
+            let i = (f as usize).min(run.len() - 1);
+            let (a, b) = (run[i], run.get(i + 1).map_or(stop, |d| (d.0, d.1)));
+            let m = f - i as f32;
+            (lerp(a.0, b.0, m) * k, lerp(a.1, b.1, m) * k - off)
+        };
+        route::comet(c, t, &at)
     }
 
     /// The forty opponents along the path. Returns a stage that was clicked.
-    fn stops(&self, c: &mut Ctx, k: f32, off: f32, marker: f32) -> Option<usize> {
+    fn stops(&self, c: &mut Ctx, k: f32, off: f32, marker: f32, flare: f32) -> Option<usize> {
         let h = c.g.h;
+        let t = self.t;
+        let still = c.fx.reduce_motion;
         let next = c.save.journey.next_stage();
         let done = c.save.journey.finished();
         let mut open = None;
@@ -714,16 +792,23 @@ impl JourneyPage {
             let base = if boss { 36.0 } else { 30.0 } * (k * REGION_W / 1600.0).clamp(0.85, 1.35);
             let id = hid(&("journey-stop", i));
             let hover = c.ui.smooth(id ^ 1, 0.0, 10.0);
-            let r = base + if current { 6.0 + 2.0 * (self.t * 2.6).sin() } else { 0.0 } + hover * 3.0;
+            let r = base + if current { 6.0 + 2.0 * (self.t * 2.6).sin() + 3.0 * flare } else { 0.0 } + hover * 4.0;
             // the name plate sits under the medallion (and its stars), the Play chip under that
             let plate = sy + r + 16.0 + if cleared { 14.0 } else { 0.0 };
             let bottom = if current { plate + 58.0 } else { plate + 12.0 };
             let resp = c.ui.interact(id, Rect::new(sx - r.max(56.0), sy - r, r.max(56.0) * 2.0, bottom - (sy - r)), true);
             c.ui.smooth(id ^ 1, resp.hover_t, 10.0);
-            // light and shadow on the landing
+            let perfect = cleared && c.save.journey.stars[i] >= 3;
+            // light and shadow on the landing; the medallion lifts a little under the pointer
             c.g.soft_rect(sx - r * 1.1, sy + r * 0.55, r * 2.2, r * 0.7, r * 0.35, 10.0, hexa(0x000000, 0.45));
+            let sy = sy - hover * 4.0;
             if current {
-                c.g.glow(sx, sy, r * 5.0, hexa(0xffe7a0, 0.22 + 0.08 * (self.t * 2.6).sin()));
+                route::beacon(c, sx, sy, r, t, flare, still);
+            } else if perfect && !still {
+                route::halo(c, sx, sy, r, t, i as u64);
+            }
+            if unlocked && hover > 0.01 {
+                c.g.glow(sx, sy, r * 3.4, hexa(0xffe7a0, 0.16 * hover));
             }
             // the medallion
             let ring = if cleared || current { BRASS_HI } else if unlocked { BRASS } else { hex(0x6a5e50) };
@@ -736,8 +821,24 @@ impl JourneyPage {
                 c.g.text(&(i % STAGES_PER_VENUE + 1).to_string(), sx, sy - 2.0, TextOpts::label(r * 0.7).color(alpha(TEXT_DIM, 0.6)));
                 c.art.draw_fit(&mut c.g, Art::Icon(Icon::Lock), sx, sy + r * 0.5, r * 0.45, alpha(TEXT_DIM, 0.7));
             }
+            if !still {
+                if current {
+                    route::orbit(c, sx, sy, r, t);
+                } else if perfect {
+                    route::sweep(c, sx, sy, r, t, i as u64);
+                }
+            }
             if boss {
-                c.art.draw_fit(&mut c.g, Art::Icon(Icon::Crown), sx, sy - r - 10.0, 26.0, if unlocked { BRASS_HI } else { hex(0x6a5e50) });
+                // the crown of the venue's champion floats over the medallion
+                let float = if still || !unlocked { 0.0 } else { (t * 1.7 + i as f32).sin() * 2.6 };
+                let cy = sy - r - 11.0 + float;
+                if unlocked {
+                    c.g.glow(sx, cy, 30.0, hexa(0xffe7a0, 0.2 + 0.08 * (t * 2.2 + i as f32).sin()));
+                }
+                c.art.draw_fit(&mut c.g, Art::Icon(Icon::Crown), sx, cy, 26.0, if unlocked { BRASS_HI } else { hex(0x6a5e50) });
+                if unlocked && !still {
+                    route::twinkle(c, sx + 9.0, cy - 7.0, 8.0, t, 900 + i as u64, (3.5, 7.0));
+                }
             }
             // stars won, then the name on a small plate
             let ly = plate;
@@ -745,7 +846,11 @@ impl JourneyPage {
                 let stars = c.save.journey.stars[i];
                 for s in 0..3 {
                     let dx = (s as f32 - 1.0) * 20.0;
-                    widgets::star(c, sx + dx, sy + r + 4.0 - if s == 1 { 3.0 } else { 0.0 }, 20.0, (s as u8) < stars);
+                    let star_y = sy + r + 4.0 - if s == 1 { 3.0 } else { 0.0 };
+                    widgets::star(c, sx + dx, star_y, 20.0, (s as u8) < stars);
+                    if (s as u8) < stars && !still {
+                        route::twinkle(c, sx + dx + 3.0, star_y - 4.0, 8.0, t, (i * 3 + s) as u64, (5.0, 12.0));
+                    }
                 }
             }
             if unlocked {
@@ -756,8 +861,14 @@ impl JourneyPage {
                 c.g.text(st.name, sx, ly, TextOpts::body(fs, if current { BRASS_HI } else { TEXT }).style(Style::Bold).center());
             }
             if current {
-                let br = Rect::new(sx - 56.0, ly + 18.0, 112.0, 40.0);
+                // the Play chip breathes, and a gleam crosses it
+                let grow = if still { 0.0 } else { 2.0 + 2.0 * (t * 2.6).sin() + 3.0 * flare };
+                let br = Rect::new(sx - 56.0 - grow, ly + 18.0 - grow * 0.4, 112.0 + grow * 2.0, 40.0 + grow * 0.8);
+                c.g.glow(sx, br.y + br.h * 0.5, 80.0, hexa(0x7fe0a8, 0.14 + 0.1 * flare));
                 widgets::draw_button_body(&mut c.g, br, widgets::BtnStyle::Felt, resp.press_t, resp.hover_t);
+                if !still {
+                    route::chip(c, br, t);
+                }
                 c.g.text(tr("play"), sx, br.y + br.h * 0.5, TextOpts::caps(15.0, TEXT));
             }
             if resp.clicked {
@@ -816,7 +927,22 @@ impl JourneyPage {
         let lift = if marker > N as f32 { 180.0 } else { 104.0 };
         let py = sy - lift + bob;
         let size = 64.0;
-        c.g.soft_rect(sx - 26.0, sy - 8.0, 52.0, 16.0, 8.0, 8.0, hexa(0x000000, 0.35));
+        if !c.fx.reduce_motion {
+            if let Some((from, _, _)) = self.walk {
+                // gold dust along the stretch just walked
+                let back = (marker - from).clamp(0.0, 0.22);
+                route::dust(c, self.t, &|f| {
+                    let (x, y) = route_point(marker - back * f);
+                    (x * k, y * k - off)
+                });
+            } else {
+                route::footing(c, sx, sy, self.t);
+            }
+        }
+        // the shadow tightens as the pin rises
+        let near = 1.0 - (bob.abs() / 10.0).min(0.4);
+        c.g.soft_rect(sx - 26.0 * near, sy - 8.0 * near, 52.0 * near, 16.0 * near, 8.0 * near, 8.0, hexa(0x000000, 0.25 + 0.15 * near));
+        c.g.glow(sx, py, size * 1.5, hexa(0xffe7a0, 0.16 + 0.05 * (self.t * 1.8).sin()));
         let pin = hex(0x2a221b);
         c.g.quad([(sx - 13.0, py + size * 0.42), (sx + 13.0, py + size * 0.42), (sx, py + size * 0.5 + 22.0), (sx, py + size * 0.5 + 22.0)], [BRASS_HI, BRASS_HI, BRASS, BRASS]);
         c.g.circle(sx, py, size * 0.5 + 6.0, Fill::v(BRASS_HI, darken(BRASS, 0.3)));
@@ -825,13 +951,24 @@ impl JourneyPage {
         widgets::avatar(c, sx, py, size, &look, false);
     }
 
-    /// The venue in view, pinned under the bar: its name, stars, star rewards and story.
-    fn venue_card(&self, c: &mut Ctx, k: f32, off: f32) {
+    /// The venue a little below the middle of the view (the summit's above its region).
+    fn venue_in_view(c: &Ctx, k: f32, off: f32) -> usize {
         let mid = (off + c.g.h * 0.55) / k;
-        let v = (0..N).rev().find(|&n| mid < region_top(n) + REGION_H - OVERLAP * 0.5).unwrap_or(N - 1).min(N - 1);
-        // above the summit's region the card still shows it
-        let v = if mid < region_top(N - 1) { N - 1 } else { v };
-        let v = v as u8;
+        if mid < region_top(N - 1) {
+            return N - 1;
+        }
+        (0..N).rev().find(|&n| mid < region_top(n) + REGION_H - OVERLAP * 0.5).unwrap_or(N - 1).min(N - 1)
+    }
+
+    /// The venue whose sound the map plays: the one in view once it has stayed there a
+    /// moment; the venues not yet open are silent.
+    pub fn ambience(&self) -> Option<escova_sound::Ambience> {
+        escova_sound::Ambience::of_venue(self.heard? as u8)
+    }
+
+    /// The venue in view, pinned under the bar: its name, stars, star rewards and story.
+    fn venue_card(&self, c: &mut Ctx) {
+        let v = self.view.0 as u8;
         let r = Rect::new(22.0, TOP + 18.0, 384.0, 176.0);
         widgets::panel(&mut c.g, r);
         let cur = c.save.journey.venue();

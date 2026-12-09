@@ -2,10 +2,12 @@
 //! the Journey, quick matches, online play, the collection and the ranking; the day's
 //! challenges are pinned below it. Journey, Collection and Ranking open as pages.
 
-mod collection;
+mod air;
 mod alive;
+mod collection;
 mod journey;
 mod ranking;
+mod route;
 mod table;
 
 use escova_art::Icon;
@@ -83,6 +85,11 @@ impl Home {
     /// Whether this screen needs the online connection (ranking page open).
     pub fn online_busy(&self) -> bool {
         self.page == Page::Ranking
+    }
+
+    /// The sound of the place on screen: on the Journey's map, the venue in view.
+    pub fn ambience(&self) -> Option<escova_sound::Ambience> {
+        if self.page == Page::Journey { self.journey.ambience() } else { None }
     }
 
     /// Switches page with a short fade.

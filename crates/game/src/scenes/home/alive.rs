@@ -2,8 +2,9 @@
 //! can move ([`Life`]): trees, flags, cloth, water, boats, chimneys, lights, lanes. Here they
 //! come alive: displaced pieces of the region's own texture for what sways, waves and
 //! ripples ([`Gfx::warp`]), and small drawn things for the rest: smoke, glints on the water,
-//! flickering lamps, boats sailing by, people strolling up and down the path and the night
-//! express on its line.
+//! flickering lamps, windows lighting up and going dark, fountains playing, fish rising,
+//! boats sailing by, people strolling up and down the path and the night express on its
+//! line.
 
 use escova_art::journey::{self as map, Life, OVERLAP, REGION_H, REGION_W};
 use macroquad::prelude::*;
@@ -213,6 +214,8 @@ impl Alive {
             match *l {
                 Life::Smoke { x, y, k: s } if on(y - 60.0 * s, 140.0 * s) => smoke(c, x, y, s, top, k, t, day, i as u64, lit),
                 Life::Lamp { x, y, r, fire } if on(y, r) && DUSK[n] > 0.0 => lamp(c, x, y, r, fire, DUSK[n], top, k, t, i as u64, lit),
+                Life::Window { b, lit: on_art } if on(b[1], 30.0) && DUSK[n] > 0.0 => window(c, b, on_art, top, k, t, (n * 4099 + i) as u64, lit),
+                Life::Fountain { x, y, r, top: jet } if on(y, y - jet + 20.0) => fountain(c, x, y, r, jet, top, k, t, (n * 211 + i) as u64, day, lit),
                 _ => {}
             }
         }
@@ -235,6 +238,28 @@ impl Alive {
             let (sx, sy) = (x * k, top + y * k);
             c.g.glow_rect(sx, sy, 9.0 * k, 1.6 * k, 0.8 * k, 0.0, 1.2 * k, col);
             c.g.glow_rect(sx, sy, 1.4 * k, 5.0 * k, 0.7 * k, 0.0, 1.0 * k, alpha(col, col.a * 0.7));
+        }
+        // now and then a fish rises: a ring spreads on the water and is gone
+        for (j, &(x, y)) in glints.iter().enumerate().filter(|(j, _)| j % 4 == 0) {
+            if !on(y, 30.0) {
+                continue;
+            }
+            let period = 9.0 + 8.0 * hash01(n as u64 * 53 + j as u64 * 11);
+            let age = (t + hash01(n as u64 * 59 + j as u64 * 13) * period).rem_euclid(period);
+            if age > 2.4 {
+                continue;
+            }
+            let p = age / 2.4;
+            let foam = if day { hexa(0xf4fbff, 1.0) } else { hexa(0xcfdcf4, 0.8) };
+            for (ring, delay) in [(0, 0.0f32), (1, 0.22)] {
+                let q = ((p - delay) / (1.0 - delay)).clamp(0.0, 1.0);
+                if q <= 0.0 {
+                    continue;
+                }
+                let rx = (4.0 + 22.0 * out_cubic(q)) * k;
+                let a = (1.0 - q).powf(1.5) * if ring == 0 { 0.55 } else { 0.35 };
+                c.g.oval(x * k, top + y * k, rx, rx * 0.4, (1.4 * k).max(0.8), lit(y, alpha(foam, foam.a * a)));
+            }
         }
         // boats sailing across the open water
         for (j, lane) in lanes.iter().enumerate() {
@@ -290,6 +315,76 @@ fn lamp(c: &mut Ctx, x: f32, y: f32, r: f32, fire: bool, dusk: f32, top: f32, k:
     let col = lit(y, warm);
     c.g.glow(x * k, top + y * k, r * 1.6 * k, alpha(col, 0.2 * f * dusk));
     c.g.glow(x * k, top + y * k, r * 0.5 * k, alpha(col, 0.22 * f * dusk));
+}
+
+/// A window that someone lives behind. Lit in the art, its light breathes like a lamp's and
+/// goes out for a while now and then; dark in the art, it lights up for a while.
+#[allow(clippy::too_many_arguments)]
+fn window(c: &mut Ctx, b: [f32; 4], on_art: bool, top: f32, k: f32, t: f32, seed: u64, lit: Lit) {
+    let period = 26.0 + 40.0 * hash01(seed * 7 + 1);
+    let u = (t / period + hash01(seed * 7 + 2)).fract();
+    // the part of its cycle it spends changed, easing in and out over about a second
+    let span = if on_art { 0.22 } else { 0.34 };
+    let edge = 1.0 / period;
+    let changed = smooth(u / edge) * smooth((span - u) / edge);
+    let (x, y, w, h) = (b[0] * k, top + b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k);
+    let (cx, cy) = (x + w * 0.5, y + h * 0.5);
+    let my = (b[1] + b[3]) * 0.5;
+    let breath = 0.8 + 0.2 * (t * (1.1 + hash01(seed * 7 + 3)) + seed as f32).sin();
+    let glow = lit(my, hexa(0xffc870, 1.0));
+    if on_art {
+        if changed > 0.01 {
+            c.g.rrect(x - 0.3, y - 0.3, w + 0.6, h + 0.6, 0.4, lit(my, hexa(0x1d1b28, 0.86 * changed)));
+        }
+        c.g.glow(cx, cy, w.max(h) * 3.2, alpha(glow, 0.13 * breath * (1.0 - changed)));
+    } else if changed > 0.01 {
+        c.g.rrect(x, y, w, h, 0.4, lit(my, hexa(0xeeb256, 0.95 * changed)));
+        c.g.rrect(x, y + h * 0.45, w, h * 0.55, 0.4, lit(my, hexa(0xffe3a0, 0.9 * changed)));
+        c.g.glow(cx, cy, w.max(h) * 3.6, alpha(glow, 0.2 * breath * changed));
+    }
+}
+
+/// A fountain playing: the jet falling back in drops, rings spreading in the basin and a
+/// haze of spray, over the still water of the art.
+#[allow(clippy::too_many_arguments)]
+fn fountain(c: &mut Ctx, x: f32, y: f32, r: f32, jet: f32, top: f32, k: f32, t: f32, seed: u64, day: bool, lit: Lit) {
+    let rise = y - jet;
+    let water = if day { hexa(0xf2fbff, 1.0) } else { hexa(0xdcecff, 1.0) };
+    let px = |v: f32| v * k;
+    let py = |v: f32| top + v * k;
+    // rings spreading from where the water falls
+    for i in 0..3u64 {
+        let q = (t / 2.2 + i as f32 / 3.0 + hash01(seed * 5 + i)).fract();
+        let rx = r * (0.18 + 0.78 * q);
+        c.g.oval(px(x), py(y), px(rx), px(rx * 0.36), (1.6 * k).max(1.0), lit(y, alpha(water, 0.6 * (1.0 - q).powf(1.4) * smooth(q / 0.1))));
+    }
+    // the haze around the jet
+    c.g.soft_rect(px(x - r * 0.3), py(jet - rise * 0.05), px(r * 0.6), px(rise * 0.75), px(r * 0.3), px(r * 0.3), lit(jet, alpha(water, 0.10 + 0.03 * (t * 1.7 + seed as f32).sin())));
+    // the drops: up from the jet's mouth, out and down into the basin
+    const DROPS: u64 = 22;
+    for i in 0..DROPS {
+        let hsh = |j: u64| hash01(seed * 131 + i * 7 + j);
+        let life = 1.0 + 0.5 * hsh(0);
+        let p = (t / life + hsh(1)).fract();
+        let side = (hsh(2) - 0.5) * 2.0;
+        let reach = r * 0.62 * side;
+        let dx = reach * p;
+        // a toss up, then the fall to the water (farther back or nearer in the basin)
+        let land = y + (hsh(3) - 0.5) * r * 0.3;
+        let dy = jet + (land - jet) * p * p - rise * 0.13 * (4.0 * p * (1.0 - p)) * (0.5 + 0.5 * hsh(4));
+        let a = smooth(p / 0.08) * (1.0 - p * 0.35);
+        let rad = ((1.3 + 1.0 * hsh(5)) * k).max(0.9);
+        let (sx, sy) = (px(x + dx), py(dy));
+        c.g.circle(sx, sy, rad, lit(dy, alpha(water, 0.95 * a)));
+        if p > 0.9 {
+            // the splash where it lands
+            let q = (p - 0.9) / 0.1;
+            c.g.oval(sx, py(land), px(2.0 + 5.0 * q), px((2.0 + 5.0 * q) * 0.4), (1.0 * k).max(0.7), lit(land, alpha(water, 0.5 * (1.0 - q))));
+        }
+    }
+    // the light caught at the top of the jet
+    let spark = lit(jet, if day { hexa(0xffffff, 1.0) } else { hexa(0xfff0cc, 1.0) });
+    c.g.glow(px(x), py(jet + rise * 0.08), px(r * 0.9), alpha(spark, 0.12 + 0.05 * (t * 2.3 + seed as f32).sin()));
 }
 
 /// A small boat crossing a lane, there and back, with its wake.

@@ -866,6 +866,10 @@ fn window(sc: &mut Scene, s: &mut String, x: f32, y: f32, w: f32, h: f32, trim: 
     let key = format!("w{w}x{h}{trim}{shutter}{}{}{}{}", lit as u8, open as u8, balcony as u8, flowers as u8);
     let id = sc.sym(&key, |sc| window_body(sc, w, h, trim, shutter, lit, open, balcony, flowers));
     *s += &use_at(&id, x, y);
+    // where the lamps are on, some windows live (those whose pane shows)
+    if sc.light.lamps > 0.0 && (open || shutter.is_empty()) {
+        super::note_window(y + h + 60.0, [x, y, x + w, y + h], lit, 4);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1949,6 +1953,7 @@ fn fountain(sc: &mut Scene, x: f32, y: f32) {
     sc.taken.push([x - 50.0, y - 24.0, x + 50.0, y + 10.0]);
     sc.put(y, s);
     note(y, Life::Water { b: [x - 44.0, y - 26.0, x + 44.0, y + 4.0] });
+    note(y, Life::Fountain { x, y: y - 10.0, r: 41.0, top: y - 72.0 });
 }
 
 /// A stack of wooden crates heaped with lemons.
@@ -4152,6 +4157,7 @@ fn fountain_big(sc: &mut Scene, x: f32, y: f32) {
     s += &line_a(&format!("M{} {}q-22 -24 -40 26M{} {}q22 -24 40 26M{} {}v-26M{} {}q-30 -10 -52 50M{} {}q30 -10 52 50", n(x), n(y - 108.0), n(x), n(y - 108.0), n(x), n(y - 108.0), n(x - 26.0), n(y - 72.0), n(x + 26.0), n(y - 72.0)), "#eef8fa", 2.2, 0.85);
     sc.taken.push([x - 80.0, y - 30.0, x + 80.0, y + 10.0]);
     sc.put(y, s);
+    note(y, Life::Fountain { x, y: y - 14.0, r: 70.0, top: y - 134.0 });
 }
 
 /// Imperial palm: a tall smooth grey column of a trunk, a green crownshaft, arching fronds.

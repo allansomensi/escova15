@@ -69,14 +69,16 @@ impl Scene {
         }
     }
 
-    /// The background of the venue the match is played in: each Journey venue (and its
-    /// table, wherever it is used) has its own; the other tables are quiet.
+    /// The background of the venue on screen: the one the match is played in (each Journey
+    /// venue, and its table wherever it is used, has its own; the other tables are quiet), or
+    /// the one the Journey's map shows.
     pub fn ambience(&self) -> Option<escova_sound::Ambience> {
         match self {
             Scene::Table(t) => {
                 let venue = crate::data::TABLES.get(t.theme as usize)?.venue?;
                 escova_sound::Ambience::of_venue(venue)
             }
+            Scene::Home(h) => h.ambience(),
             _ => None,
         }
     }

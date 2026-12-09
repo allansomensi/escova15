@@ -209,6 +209,12 @@ pub enum Life {
     /// A light that flickers (a gas lamp, a lantern, a fire): its centre and the radius of its
     /// glow; `fire` for an open flame.
     Lamp { x: f32, y: f32, r: f32, fire: bool },
+    /// A window that someone lives behind: its pane. `lit` in the art, it goes dark now and
+    /// then; dark in the art, it lights up now and then.
+    Window { b: Box4, lit: bool },
+    /// A fountain playing: the centre and half width of its basin, and the height its jet
+    /// rises to.
+    Fountain { x: f32, y: f32, r: f32, top: f32 },
 }
 
 thread_local! {
@@ -229,6 +235,15 @@ pub(crate) fn green(c: &str) -> bool {
 pub(crate) fn note(y: f32, l: Life) {
     if !in_seam(y) {
         NOTES.with(|v| v.borrow_mut().push(l));
+    }
+}
+
+/// Records one window in `one_in` as living (see [`Life::Window`]), chosen by where it is so
+/// the choice never changes; `base` is the foot of its building.
+pub(crate) fn note_window(base: f32, b: Box4, lit: bool, one_in: u32) {
+    let h = ((b[0] * 7.3) as i32 as u32).wrapping_mul(2_654_435_761) ^ ((b[1] * 3.1) as i32 as u32).wrapping_mul(40_503);
+    if (h >> 7).is_multiple_of(one_in.max(1)) {
+        note(base, Life::Window { b, lit });
     }
 }
 
@@ -308,12 +323,23 @@ mod tests {
             assert!(count(|l| matches!(l, Life::Lamp { .. } | Life::Smoke { .. } | Life::Water { .. } | Life::Flag { .. } | Life::Hang { .. })) > 0, "region {n} is still");
             for l in life {
                 let b = match l {
-                    Life::Sway { b, .. } | Life::Flag { b, .. } | Life::Hang { b } | Life::Water { b } | Life::Fall { b } | Life::Float { b } => *b,
+                    Life::Sway { b, .. } | Life::Flag { b, .. } | Life::Hang { b } | Life::Water { b } | Life::Fall { b } | Life::Float { b } | Life::Window { b, .. } => *b,
                     Life::Smoke { x, y, .. } | Life::Lamp { x, y, .. } => [*x, *y, *x + 1.0, *y + 1.0],
+                    Life::Fountain { x, y, r, top } => {
+                        assert!(top < y, "region {n}: a fountain's jet rises above its basin: {l:?}");
+                        [*x - *r, *top, *x + *r, *y]
+                    }
                 };
                 assert!(b[0] < b[2] && b[1] < b[3], "region {n}: empty box {l:?}");
                 assert!(b[0] > -400.0 && b[2] < REGION_W + 400.0 && b[1] > -400.0 && b[3] < REGION_H + 400.0, "region {n}: {l:?} is off the map");
             }
+        }
+        // the fountains play, and the venues with lamps on have windows that live
+        for n in [1u8, 3, 4, 5, 8, 9] {
+            assert!(life(n).unwrap().iter().any(|l| matches!(l, Life::Fountain { .. })), "region {n} has no fountain playing");
+        }
+        for n in [3u8, 4, 5, 6, 8] {
+            assert!(life(n).unwrap().iter().filter(|l| matches!(l, Life::Window { .. })).count() >= 6, "region {n} has no living windows");
         }
         // the water: the bay of Naples, the harbour of Genoa, the sea at Sanremo
         for n in [0u8, 1, 5] {

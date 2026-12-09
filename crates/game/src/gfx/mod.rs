@@ -476,6 +476,25 @@ impl Gfx {
         }
     }
 
+    /// The outline of an ellipse (ripples spreading on water seen at an angle).
+    pub fn oval(&mut self, cx: f32, cy: f32, rx: f32, ry: f32, thick: f32, c: Color) {
+        if self.cur.alpha <= 0.002 || c.a <= 0.002 {
+            return;
+        }
+        let segs = ((rx.max(ry) * self.s * self.cur.a / 3.0).ceil() as usize).clamp(10, 48);
+        let col = alpha(c, c.a * self.cur.alpha);
+        self.use_mat(Mat::Default);
+        let h = thick * 0.5;
+        let p = |a: f32, d: f32| self.pt(cx + a.cos() * (rx + d), cy + a.sin() * (ry + d));
+        for i in 0..segs {
+            let t0 = i as f32 / segs as f32 * std::f32::consts::TAU;
+            let t1 = (i + 1) as f32 / segs as f32 * std::f32::consts::TAU;
+            let (p0, p1, p2, p3) = (p(t0, -h), p(t0, h), p(t1, h), p(t1, -h));
+            draw_triangle(p0, p1, p2, col);
+            draw_triangle(p0, p2, p3, col);
+        }
+    }
+
     // ───────────── textures ─────────────
 
     /// Draws a texture centered at (cx, cy) with rotation.
