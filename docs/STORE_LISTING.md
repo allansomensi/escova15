@@ -9,8 +9,10 @@ to 7 keywords of 40 characters and 21 words in all.
 Images are in `docs/store/` (see [Images](#images) at the end): the screenshots of each language
 and the Store logos, which are the same in every language.
 
-Leave **What's new in this version** empty on the first submission. **Short title**, **Sort
-title** and **Voice title** can stay empty (the product name is used).
+Leave **What's new in this version** empty on the first submission; for an update, paste the
+block of each language from [What's new in this version](#whats-new-in-this-version) (up to
+1,500 characters). **Short title**, **Sort title** and **Voice title** can stay empty (the
+product name is used).
 
 ---
 
@@ -405,6 +407,77 @@ jeu de cartes en ligne
 
 ```text
 © 2026 Escova 15
+```
+
+---
+
+## What's new in this version
+
+For version 0.1.3. The full notes are in `docs/releases/0.1.3.md`.
+
+### Português (Brasil)
+
+```
+• Jornada: o mapa foi redesenhado do zero, lugar por lugar. Nápoles, Gênova, a Serra Gaúcha, o Rio, Buenos Aires, Sanremo, Gramado no Natal, o vale do trem noturno, Milão e os jardins de Caserta agora são lugares de verdade, cada um com sua própria estrada.
+• O mapa está vivo: árvores ao vento, barcos na baía, chaminés, janelas que se acendem, fontes, gente passeando e o som de cada lugar.
+• Álbum de personagens, falas à mesa e baús escondidos no cenário.
+• Torneios: Copa e Arena contra o computador, Arena online a cada três horas e uma sala de troféus no perfil.
+• Online: revanche imediata, chat com emojis e progresso salvo na nuvem.
+• Italiano e francês, controle por teclado ou gamepad, três tamanhos de texto e alto contraste.
+• Pausar e retomar partidas offline, e recordes pessoais no perfil.
+• Para jogar online é preciso estar nesta versão.
+```
+
+### English (United States)
+
+```
+• Journey: the map is drawn again from the ground up, place by place. Naples, Genoa, the Serra Gaúcha, Rio, Buenos Aires, Sanremo, Gramado at Christmas, the valley of the night train, Milan and the gardens of Caserta are now real places, each with a road of its own.
+• The map is alive: trees in the wind, boats on the bay, chimneys, windows lighting up, fountains, people strolling and the sound of each place.
+• A character album, table talk and chests hidden in the scenery.
+• Tournaments: Cup and Arena against the computer, an online Arena every three hours and a trophy cabinet on the profile.
+• Online: instant rematch, chat with emoji and cloud save.
+• Italian and French, keyboard or gamepad controls, three text sizes and high contrast.
+• Pause and resume offline matches, and personal records on the profile.
+• Playing online needs this version.
+```
+
+### Español (España)
+
+```
+• Travesía: el mapa se ha dibujado de nuevo desde cero, lugar por lugar. Nápoles, Génova, la Serra Gaúcha, Río, Buenos Aires, Sanremo, Gramado en Navidad, el valle del tren nocturno, Milán y los jardines de Caserta son ahora lugares de verdad, cada uno con su propio camino.
+• El mapa está vivo: árboles al viento, barcos en la bahía, chimeneas, ventanas que se encienden, fuentes, gente paseando y el sonido de cada lugar.
+• Álbum de personajes, frases en la mesa y cofres escondidos en el paisaje.
+• Torneos: Copa y Arena contra el ordenador, Arena en línea cada tres horas y una vitrina de trofeos en el perfil.
+• En línea: revancha inmediata, chat con emojis y progreso guardado en la nube.
+• Italiano y francés, control con teclado o mando, tres tamaños de texto y alto contraste.
+• Pausar y reanudar partidas sin conexión, y récords personales en el perfil.
+• Para jugar en línea hace falta esta versión.
+```
+
+### Italiano (Italia)
+
+```
+• Viaggio: la mappa è stata ridisegnata da zero, luogo per luogo. Napoli, Genova, la Serra Gaúcha, Rio, Buenos Aires, Sanremo, Gramado a Natale, la valle del treno notturno, Milano e i giardini di Caserta sono ora luoghi veri, ognuno con la propria strada.
+• La mappa è viva: alberi al vento, barche nella baia, comignoli, finestre che si accendono, fontane, gente a passeggio e il suono di ogni luogo.
+• Album dei personaggi, battute al tavolo e forzieri nascosti nel paesaggio.
+• Tornei: Coppa e Arena contro il computer, Arena online ogni tre ore e una bacheca dei trofei nel profilo.
+• Online: rivincita immediata, chat con emoji e salvataggio nel cloud.
+• Italiano e francese, comandi da tastiera o gamepad, tre dimensioni del testo e alto contrasto.
+• Pausa e ripresa delle partite offline, e record personali nel profilo.
+• Per giocare online serve questa versione.
+```
+
+### Français (France)
+
+```
+• Voyage : la carte a été redessinée entièrement, lieu par lieu. Naples, Gênes, la Serra Gaúcha, Rio, Buenos Aires, Sanremo, Gramado à Noël, la vallée du train de nuit, Milan et les jardins de Caserte sont désormais de vrais lieux, chacun avec sa propre route.
+• La carte est vivante : arbres dans le vent, bateaux dans la baie, cheminées, fenêtres qui s'allument, fontaines, promeneurs et le son de chaque lieu.
+• Album des personnages, répliques à la table et coffres cachés dans le décor.
+• Tournois : Coupe et Arène contre l'ordinateur, Arène en ligne toutes les trois heures et une vitrine de trophées sur le profil.
+• En ligne : revanche immédiate, chat avec emojis et sauvegarde dans le cloud.
+• Italien et français, commandes au clavier ou à la manette, trois tailles de texte et contraste élevé.
+• Mettre en pause et reprendre les parties hors ligne, et records personnels sur le profil.
+• Jouer en ligne nécessite cette version.
 ```
 
 ---

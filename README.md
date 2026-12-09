@@ -20,7 +20,7 @@ computer opponents, the online server, every illustration (generated in code as 
 and every sound (synthesized). It is set in a classic card room: green baize, dark walnut,
 antique brass and ivory paper.
 
-Version **0.1.2**. The main target is the Microsoft Store (Windows 10/11, x64); the game also
+Version **0.1.3**. The main target is the Microsoft Store (Windows 10/11, x64); the game also
 builds and runs on Linux and macOS.
 
 ## Download
@@ -66,6 +66,9 @@ path and the night express runs on its line.
   the night express.
 - When you win, your portrait walks up the path to the next opponent. Every venue has a short
   story of the game in its place and time.
+- Every opponent you beat joins a character album with their story, and they talk at the
+  table. Each venue also hides three chests or purses of coins somewhere in its scenery, for
+  those who look closely.
 
 ### Play offline
 
