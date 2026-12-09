@@ -9,7 +9,7 @@ use super::*;
 use crate::assets::Art;
 use crate::data::JOURNEY;
 use crate::gfx::color::GOLD;
-use crate::i18n::trf;
+use crate::i18n::{trf, trn};
 use crate::overlays::Overlay;
 use crate::scenes::Go;
 use crate::ui::hid;
@@ -128,7 +128,7 @@ impl Table {
                     let track = 0.03 + (1.0 - fin) * 0.08;
                     title_digits(&mut c.g, &label, cx, cy - 18.0 + dy, TextOpts::title(50.0).track(track));
                     widgets::ornament(&mut c.g, cx, cy + 20.0 + dy, 240.0, alpha(BRASS, 0.85));
-                    let goal = crate::i18n::up(&trf("to_points", &[&self.cfg.target]));
+                    let goal = crate::i18n::up(&trn("to_points", self.cfg.target as u64, &[&self.cfg.target]));
                     c.g.text(&goal, cx, cy + 44.0 + dy, TextOpts::caps(13.0, mix(TEXT, BRASS_HI, 0.35)).track(0.2));
                     c.g.pop();
                 }
@@ -402,7 +402,7 @@ impl Table {
                     c.g.text("–", x - step * 0.5, ty, TextOpts::label(30.0).color(TEXT_DIM));
                 }
             }
-            c.g.text(&trf("to_points", &[&self.cfg.target]), cx, ty + 56.0, TextOpts::body(16.0, TEXT_DIM).center());
+            c.g.text(&trn("to_points", self.cfg.target as u64, &[&self.cfg.target]), cx, ty + 56.0, TextOpts::body(16.0, TEXT_DIM).center());
             c.g.pop();
         } else {
             for (k, &side) in order.iter().enumerate() {

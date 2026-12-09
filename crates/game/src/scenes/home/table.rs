@@ -75,6 +75,8 @@ impl Card {
 
 pub struct TablePage {
     t: f32,
+    /// Pointer position relative to the window centre, eased: drives the parallax.
+    par: Vec2,
 }
 
 /// Maps a point given in a card's own coordinates to the screen.
@@ -105,7 +107,7 @@ impl Frame {
 
 impl TablePage {
     pub fn new() -> TablePage {
-        TablePage { t: 0.0 }
+        TablePage { t: 0.0, par: Vec2::ZERO }
     }
 
     pub fn update(&mut self, c: &mut Ctx, a: f32) -> Option<Page> {
@@ -126,13 +128,22 @@ impl TablePage {
         c.g.stroke(tx + rail * 0.5, ty + rail * 0.5, tw - rail, th - rail, 96.0, 1.2, alpha(BRASS, 0.65));
         c.g.felt_round(tx + rail, ty + rail, tw - rail * 2.0, th - rail * 2.0, 86.0, &def.felt);
         c.g.stroke(tx + rail, ty + rail, tw - rail * 2.0, th - rail * 2.0, 86.0, 3.0, hexa(0x000000, 0.25));
+        let still = c.fx.reduce_motion;
+        // the pointer leans the scene a little: far things move less than near ones
+        let want = if still { Vec2::ZERO } else { (c.ui.inp.mouse - vec2(w * 0.5, h * 0.5)) / vec2(w * 0.5, h * 0.5) };
+        let want = want.clamp(vec2(-1.0, -1.0), vec2(1.0, 1.0));
+        self.par += (want - self.par) * (1.0 - (-c.g.dt * 3.0).exp());
+        self.lamp(c, Rect::new(tx + rail, ty + rail, tw - rail * 2.0, th - rail * 2.0), still);
         c.g.push_alpha(a);
         // logo
-        let ly = TOP + 92.0 + (self.t * 0.9).sin() * 2.0;
-        c.g.glow(w * 0.5, ly, 260.0, hexa(0xffe7a0, 0.07));
-        c.art.draw(&mut c.g, Art::Logo, w * 0.5, ly, 112.0, WHITE);
-        let nav = self.fan(c, w * 0.5, 470.0);
-        self.challenges(c, Rect::new(w * 0.5 - 540.0, h - 146.0, 1080.0, 92.0));
+        let ly = TOP + 92.0 + (self.t * 0.9).sin() * 2.0 + self.par.y * 3.0;
+        let lx = w * 0.5 + self.par.x * 4.0;
+        c.g.glow(lx, ly, 260.0, hexa(0xffe7a0, 0.07));
+        c.art.draw(&mut c.g, Art::Logo, lx, ly, 112.0, WHITE);
+        let nav = self.fan(c, w * 0.5 + self.par.x * 9.0, 470.0 + self.par.y * 6.0);
+        // the slips take what the felt offers, so long challenges keep their words
+        let cw = (w - 400.0).clamp(1080.0, 1200.0);
+        self.challenges(c, Rect::new(w * 0.5 - cw * 0.5, h - 146.0, cw, 92.0));
         c.g.pop();
         self.top_bar(c);
         // Escape on the main menu offers to close the game
@@ -140,6 +151,37 @@ impl TablePage {
             super::ask_quit(c);
         }
         nav
+    }
+
+    /// A warm lamp hanging over the felt, and dust turning slowly in its light.
+    fn lamp(&self, c: &mut Ctx, felt: Rect, still: bool) {
+        let t = self.t;
+        // a slow breath in the light, never a flicker
+        let breath = if still { 1.0 } else { 1.0 + (t * 0.7).sin() * 0.08 + (t * 1.9).sin() * 0.03 };
+        let (cx, cy) = (felt.x + felt.w * 0.5, felt.y + felt.h * 0.38);
+        c.g.glow_rect(cx, cy, felt.w * 0.62, felt.h * 0.72, felt.h * 0.36, 0.0, felt.h * 0.3, hexa(0xffd99a, 0.05 * breath));
+        c.g.glow(cx, felt.y + felt.h * 0.18, felt.h * 0.55, hexa(0xffe2b0, 0.035 * breath));
+        if still {
+            return;
+        }
+        // dust: each mote follows its own slow loop and fades in and out
+        const MOTES: usize = 26;
+        for i in 0..MOTES {
+            let k = i as f32;
+            let seed = |n: f32| ((k * 12.9898 + n * 78.233).sin() * 43758.547).fract().abs();
+            let life = 9.0 + seed(1.0) * 7.0;
+            let age = (t + seed(2.0) * life) % life / life;
+            let x = cx + (seed(3.0) - 0.5) * felt.w * 0.6 + (t * (0.15 + seed(4.0) * 0.2) + k).sin() * 22.0 + self.par.x * 14.0;
+            let y = cy + (seed(5.0) - 0.4) * felt.h * 0.7 - age * 70.0 + (t * 0.31 + k * 1.7).cos() * 8.0 + self.par.y * 10.0;
+            // brighter near the middle of the light
+            let d = ((x - cx) / (felt.w * 0.32)).powi(2) + ((y - cy) / (felt.h * 0.4)).powi(2);
+            let fade = (age * std::f32::consts::PI).sin() * (1.0 - d).clamp(0.0, 1.0);
+            if fade > 0.01 {
+                let r = 1.5 + seed(6.0) * 2.0;
+                c.g.glow(x, y, r * 6.0, hexa(0xffe6b8, 0.16 * fade));
+                c.g.circle(x, y, r * 0.55, hexa(0xfff1d6, 0.55 * fade));
+            }
+        }
     }
 
     /// Table theme shown: the equipped one or the current venue's.
@@ -224,7 +266,9 @@ impl TablePage {
             let lift = c.ui.smooth(id ^ 9, if hit == Some(i) { 1.0 } else { 0.0 }, 12.0);
             let f0 = rest[i];
             let up_dir = vec2(f0.sin, -f0.cos);
-            let pos = vec2(f0.cx, f0.cy) + up_dir * (lift * 26.0 - resp.press_t * 6.0);
+            // at rest each card breathes on its own beat
+            let bob = if c.fx.reduce_motion { 0.0 } else { (self.t * 1.1 + i as f32 * 0.9).sin() * 3.0 * (1.0 - lift) };
+            let pos = vec2(f0.cx, f0.cy) + up_dir * (lift * 26.0 - resp.press_t * 6.0 + bob);
             let f = Frame::new(pos.x, pos.y, f0.rot * (1.0 - 0.35 * lift));
             let k = enter(i, self.t).clamp(0.0, 1.0);
             c.g.push_alpha(k);
@@ -367,6 +411,21 @@ impl TablePage {
             let cp = f.p(0.0, -h * 0.5 + 30.0);
             c.g.text(&up(tr("continue")), cp.x, cp.y, TextOpts::body(13.0, hex(0x7a2430)).style(Style::Black).center().rot(rot));
         }
+        // now and then a gleam crosses the main card, as if it caught the lamp
+        if main && rot.abs() < 0.002 && !c.fx.reduce_motion {
+            const EVERY: f32 = 7.0;
+            const SWEEP: f32 = 1.2;
+            let u = ((self.t - 2.0).rem_euclid(EVERY)) / SWEEP;
+            if self.t > 2.0 && u < 1.0 {
+                let e = smooth(u);
+                let x = f.cx - w * 0.9 + e * w * 1.8;
+                let fade = (u * std::f32::consts::PI).sin();
+                c.g.push_clip(f.cx - w * 0.5 + 10.0, f.cy - h * 0.5 + 10.0, w - 20.0, h - 20.0);
+                c.g.glow_rect(x, f.cy, 46.0, h * 1.5, 20.0, 0.38, 18.0, hexa(0xfff2d0, 0.16 * fade));
+                c.g.glow_rect(x + 34.0, f.cy, 12.0, h * 1.5, 6.0, 0.38, 6.0, hexa(0xfff2d0, 0.12 * fade));
+                c.g.pop_clip();
+            }
+        }
         if badge > 0 {
             let bp = f.p(w * 0.5 - 12.0, -h * 0.5 + 12.0);
             widgets::dot(&mut c.g, bp.x, bp.y, badge);
@@ -398,7 +457,19 @@ impl TablePage {
             c.art.draw_fit(&mut c.g, Art::Icon(kind.icon()), s.x + 34.0, icy, 30.0, if q.claimed { alpha(TEXT_MUTED, 0.5) } else { hex(0x5a3a14) });
             let text = kind.text(q.target);
             let tx = s.x + 64.0;
-            let right_w = 120.0;
+            // the right column is as wide as what it holds: a check, the claim button,
+            // or the reward over the replace link
+            let (coins, _xp) = kind.reward(q.target);
+            let amount = widgets::fmt_num(coins);
+            let aw = c.g.measure(&amount, 18.0, Style::Black);
+            let right_w = if q.claimed {
+                48.0
+            } else if done {
+                120.0
+            } else {
+                let replace = if c.save.daily.rerolls < 1 { c.g.measure(tr("replace"), 13.0, Style::Bold) + 36.0 } else { 0.0 };
+                (aw + 40.0).max(replace).max(84.0)
+            };
             let avail = s.w - 64.0 - right_w - 24.0;
             let ink = if q.claimed { TEXT_MUTED } else { TEXT_DARK };
             // long challenges take two lines rather than shrinking
@@ -418,7 +489,6 @@ impl TablePage {
                 c.g.rrect(tx, icy + 10.0, (bw * t).max(6.0), 6.0, 3.0, Fill::h(hex(0xb48a3c), hex(0xd8b45e)));
             }
             c.g.text(&format!("{}/{}", q.progress.min(q.target), q.target), tx + bw, icy + 26.0, TextOpts::body(13.0, TEXT_MUTED).style(Style::Bold).right());
-            let (coins, _xp) = kind.reward(q.target);
             let rx = s.x + s.w - right_w * 0.5 - 12.0;
             if q.claimed {
                 c.art.draw_fit(&mut c.g, Art::Icon(Icon::Check), rx, icy, 28.0, hex(0x2e6a3a));
@@ -427,15 +497,14 @@ impl TablePage {
                     claim = Some((i, vec2(rx, icy)));
                 }
             } else {
-                let amount = widgets::fmt_num(coins);
-                let aw = c.g.measure(&amount, 18.0, Style::Black);
                 c.art.draw_fit(&mut c.g, Art::Coin, rx - aw * 0.5 - 6.0, icy - 6.0, 22.0, WHITE);
                 c.g.text(&amount, rx - aw * 0.5 + 8.0, icy - 6.0, TextOpts::body(18.0, hex(0x5a3a14)).style(Style::Black).left());
                 if c.save.daily.rerolls < 1 {
-                    let resp = c.ui.interact(hid(&("quest-reroll", i)), Rect::new(rx - 50.0, icy + 8.0, 100.0, 24.0), true);
+                    let lw = c.g.measure(tr("replace"), 13.0, Style::Bold) + 18.0;
+                    let resp = c.ui.interact(hid(&("quest-reroll", i)), Rect::new(rx - lw * 0.5 - 4.0, icy + 8.0, lw + 8.0, 24.0), true);
                     let col = mix(TEXT_MUTED, hex(0x7a2430), resp.hover_t);
-                    c.art.draw_fit(&mut c.g, Art::Icon(Icon::Refresh), rx - 30.0, icy + 20.0, 14.0, col);
-                    c.g.text(tr("replace"), rx - 18.0, icy + 20.0, TextOpts::body(13.0, col).style(Style::Bold).left());
+                    c.art.draw_fit(&mut c.g, Art::Icon(Icon::Refresh), rx - lw * 0.5 + 7.0, icy + 20.0, 14.0, col);
+                    c.g.text(tr("replace"), rx - lw * 0.5 + 18.0, icy + 20.0, TextOpts::body(13.0, col).style(Style::Bold).left());
                     if resp.clicked {
                         c.ui.sound(crate::ui::UiSound::Tap);
                         reroll = Some(i);

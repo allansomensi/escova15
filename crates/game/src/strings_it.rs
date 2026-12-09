@@ -141,6 +141,7 @@ pub const S: &[(&str, &str)] = &[
     ("leftovers_to", "Le carte rimaste in tavola vanno a {0}"),
     ("round_n", "Mano {0}"),
     ("to_points", "Si gioca ai {0} punti"),
+    ("to_points_one", "Si gioca a {0} punto"),
     ("next_round", "Prossima mano"),
     ("see_results", "Vedi risultati"),
     ("victory", "Vittoria!"),

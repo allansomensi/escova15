@@ -238,7 +238,7 @@ impl Table {
         }
         let fy = r.y + r.h - 17.0;
         widgets::separator(&mut c.g, r.x + 12.0, fy - 15.0, r.w - 24.0);
-        let goal = crate::i18n::trf("to_points", &[&self.cfg.target]);
+        let goal = crate::i18n::trn("to_points", self.cfg.target as u64, &[&self.cfg.target]);
         let round = if self.round > 0 { crate::i18n::trf("round_n", &[&self.round]) } else { String::new() };
         let rw = c.g.measure(&round, 14.0, Style::Bold);
         let fs = c.g.fit(&goal, 14.0, Style::Bold, r.w - 40.0 - rw - 12.0);

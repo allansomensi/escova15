@@ -81,7 +81,13 @@ impl Album {
             let selected = i == self.sel;
             let pop = out_cubic((self.t - 0.05 - i as f32 * 0.008) / 0.3).clamp(0.0, 1.0);
             let d = 54.0 * (0.85 + 0.15 * pop) + resp.hover_t * 4.0;
-            let fy = cy - 2.0;
+            // a long name takes two lines under a portrait raised a little, rather than
+            // shrinking past reading
+            let name = if known { st.name } else { "???" };
+            let fs = c.g.fit(name, 14.0, Style::Bold, cw - 8.0);
+            let lines = if fs < 14.0 * 0.85 && name.contains(' ') { c.g.fit_lines(name, 12.5, Style::Bold, cw - 8.0, 2).1 } else { vec![name.to_string()] };
+            let two = lines.len() > 1;
+            let (fs, fy, d, ny) = if two { (12.5, cy - 8.0, d * 0.88, 33.0) } else { (fs, cy - 2.0, d, 39.0) };
             c.g.push_alpha(pop);
             if selected {
                 c.g.glow(cx, fy, d * 1.3, hexa(0xffd890, 0.16));
@@ -94,9 +100,11 @@ impl Album {
                 c.g.ring(cx, fy, d * 0.5, 1.0, alpha(BRASS, 0.25 + resp.hover_t * 0.3));
                 c.g.text("?", cx, fy, TextOpts::title(28.0).color(alpha(TEXT_DIM, 0.5)));
             }
-            let name = if known { st.name } else { "???" };
-            let fs = c.g.fit(name, 14.0, Style::Bold, cw - 8.0);
-            c.g.text(name, cx, fy + 27.0 + 12.0, TextOpts::body(fs, if selected { BRASS_HI } else if known { TEXT } else { TEXT_FAINT }).style(Style::Bold).center());
+            let ink = if selected { BRASS_HI } else if known { TEXT } else { TEXT_FAINT };
+            let lh = crate::gfx::text::scaled(&c.g, fs) * 0.95;
+            for (k, l) in lines.iter().enumerate() {
+                c.g.text(l, cx, fy + ny + k as f32 * lh, TextOpts::body(fs, ink).style(Style::Bold).center());
+            }
             if known && !c.save.journey.album_seen.contains(&(i as u16)) {
                 widgets::dot(&mut c.g, cx + d * 0.4, fy - d * 0.34, 0);
             }
