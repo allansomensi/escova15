@@ -37,6 +37,11 @@ impl ProfileView {
 
     /// My profile opened on the achievements.
     pub fn achievements() -> ProfileView {
+        ProfileView { tab: 2, ..ProfileView::mine() }
+    }
+
+    /// My profile opened on the personal records.
+    pub fn records() -> ProfileView {
         ProfileView { tab: 1, ..ProfileView::mine() }
     }
 
@@ -79,10 +84,10 @@ impl ProfileView {
                     since: c.save.profile.created,
                 };
                 self.header(c, card, &me, true);
-                let tabs = [tr("statistics"), tr("achievements")];
-                let tw = 210.0;
+                let tabs = [tr("statistics"), tr("records"), tr("achievements")];
+                let tw = right.w / 3.0;
                 for (i, l) in tabs.iter().enumerate() {
-                    let badge = if i == 1 { c.save.ach_claimable() } else { 0 };
+                    let badge = if i == 2 { c.save.ach_claimable() } else { 0 };
                     if widgets::text_tab(c, ("profile-tab", i), Rect::new(right.x + i as f32 * tw, right.y, tw, 44.0), l, self.tab == i, badge) {
                         self.tab = i;
                         self.scroll = Scroll::new();
@@ -90,10 +95,10 @@ impl ProfileView {
                 }
                 widgets::separator(&mut c.g, right.x, right.y + 46.0, right.w);
                 let body = Rect::new(right.x, right.y + 62.0, right.w, right.h - 62.0);
-                if self.tab == 0 {
-                    self.my_stats(c, body);
-                } else {
-                    achievements_grid(c, body, &mut self.scroll, true);
+                match self.tab {
+                    0 => self.my_stats(c, body),
+                    1 => self.my_records(c, body),
+                    _ => achievements_grid(c, body, &mut self.scroll, true),
                 }
             }
             Some(name) => match c.online.profiles.get(&name).cloned() {
@@ -231,6 +236,64 @@ impl ProfileView {
             (Icon::Clock, tr("stat_time"), widgets::fmt_dur(s.seconds_played as i64)),
         ];
         self.grid(c, r, &rows);
+    }
+
+    /// Personal bests: five record cards and the fastest win at each points target.
+    fn my_records(&mut self, c: &mut Ctx, r: Rect) {
+        use crate::progress::RecordKind;
+        let rec = c.save.records.clone();
+        let cards: [(Icon, RecordKind, Option<crate::save::Record>); 5] = [
+            (Icon::Broom, RecordKind::EscovasMatch, rec.escovas_match),
+            (Icon::Sparkle, RecordKind::EscovasRound, rec.escovas_round),
+            (Icon::Target, RecordKind::HighScore, rec.high_score),
+            (Icon::Crown, RecordKind::Margin, rec.margin),
+            (Icon::Flame, RecordKind::Streak, rec.streak),
+        ];
+        let gap = 14.0;
+        let cw = (r.w - gap) * 0.5;
+        let ch = 104.0;
+        for (i, (icon, kind, best)) in cards.iter().enumerate() {
+            let x = r.x + (i % 2) as f32 * (cw + gap);
+            let y = r.y + (i / 2) as f32 * (ch + 12.0);
+            let k = out_cubic((self.t - i as f32 * 0.03) / 0.3).clamp(0.0, 1.0);
+            c.g.push_alpha(k);
+            let cell = Rect::new(x, y + (1.0 - k) * 8.0, cw, ch);
+            let value = best.as_ref().map(|b| b.value.to_string());
+            let detail = match (kind, best) {
+                (RecordKind::Streak, Some(_)) => trf("rec_current_streak", &[&c.save.stats.streak]),
+                (_, Some(b)) => record_detail(c, b),
+                _ => String::new(),
+            };
+            record_card(c, cell, *icon, &kind.label(), value.as_deref(), &detail);
+            c.g.pop();
+        }
+        // the sixth slot: fastest wins, one column per points target
+        let i = cards.len();
+        let x = r.x + (i % 2) as f32 * (cw + gap);
+        let y = r.y + (i / 2) as f32 * (ch + 12.0);
+        let k = out_cubic((self.t - i as f32 * 0.03) / 0.3).clamp(0.0, 1.0);
+        c.g.push_alpha(k);
+        let cell = Rect::new(x, y + (1.0 - k) * 8.0, cw, ch);
+        widgets::well(&mut c.g, cell, 8.0);
+        c.art.draw_fit(&mut c.g, Art::Icon(Icon::Hourglass), cell.x + 30.0, cell.y + 26.0, 24.0, BRASS);
+        c.g.text(&up(tr("rec_fastest")), cell.x + 54.0, cell.y + 26.0, TextOpts::caps(12.0, TEXT_DIM).left());
+        let targets = [11u32, 16, 21, 31];
+        let colw = (cell.w - 24.0) / targets.len() as f32;
+        for (j, t) in targets.iter().enumerate() {
+            let cx = cell.x + 12.0 + colw * (j as f32 + 0.5);
+            let best = rec.fastest.get(t);
+            let v = best.map(|b| widgets::fmt_dur(b.value as i64)).unwrap_or_else(|| "–".into());
+            let fs = c.g.fit(&v, 19.0, Style::Black, colw - 8.0);
+            c.g.text(&v, cx, cell.y + 64.0, TextOpts::label(fs).color(if best.is_some() { TEXT } else { TEXT_FAINT }));
+            c.g.text(&trf("rec_to", &[t]), cx, cell.y + 88.0, TextOpts::body(13.0, TEXT_FAINT).style(Style::Regular).center());
+        }
+        c.g.pop();
+        let note_y = r.y + 3.0 * (ch + 12.0) + 14.0;
+        if note_y < r.y + r.h - 10.0 {
+            let note = tr("rec_note");
+            let fs = c.g.fit(note, 15.0, Style::Italic, r.w);
+            c.g.text(note, r.x + r.w * 0.5, note_y, TextOpts::body(fs, TEXT_FAINT).style(Style::Italic).center());
+        }
     }
 
     fn public_stats(&mut self, c: &mut Ctx, r: Rect, p: &PublicProfile) {
@@ -516,5 +579,43 @@ impl ItemView {
         }
         widgets::modal_end(c);
         !close
+    }
+}
+
+/// "vs Nico · 21 pts · 3 Mar 2026" under a record.
+fn record_detail(_c: &Ctx, r: &crate::save::Record) -> String {
+    let mut parts = vec![];
+    if !r.opponent.is_empty() {
+        parts.push(trf("rec_vs", &[&r.opponent]));
+    }
+    if r.when > 0 {
+        parts.push(widgets::fmt_date(r.when));
+    }
+    parts.join("  ·  ")
+}
+
+/// A record: icon, label in small capitals, the value large and where it was set.
+fn record_card(c: &mut Ctx, r: Rect, icon: Icon, label: &str, value: Option<&str>, detail: &str) {
+    widgets::well(&mut c.g, r, 8.0);
+    let set = value.is_some();
+    c.g.circle(r.x + 44.0, r.y + r.h * 0.5, 28.0, hexa(0x000000, 0.25));
+    c.g.ring(r.x + 44.0, r.y + r.h * 0.5, 28.0, 1.0, alpha(BRASS, if set { 0.55 } else { 0.2 }));
+    c.art.draw_fit(&mut c.g, Art::Icon(icon), r.x + 44.0, r.y + r.h * 0.5, 26.0, if set { BRASS_HI } else { alpha(BRASS, 0.45) });
+    let lx = r.x + 88.0;
+    let lw = r.w - 100.0;
+    let lab = up(label);
+    let o = TextOpts::caps(12.0, TEXT_DIM).left();
+    c.g.text(&lab, lx, r.y + 26.0, o);
+    match value {
+        Some(v) => {
+            c.g.text(v, lx, r.y + 58.0, TextOpts::label(30.0).left().color(BRASS_HI));
+            if !detail.is_empty() {
+                let fs = c.g.fit(detail, 14.0, Style::Regular, lw);
+                c.g.text(detail, lx, r.y + 86.0, TextOpts::body(fs, TEXT_FAINT).style(Style::Regular).left());
+            }
+        }
+        None => {
+            c.g.text(tr("rec_none"), lx, r.y + 60.0, TextOpts::body(16.0, TEXT_FAINT).style(Style::Italic).left());
+        }
     }
 }

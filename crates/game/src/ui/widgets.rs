@@ -449,6 +449,28 @@ pub fn fmt_dur(secs: i64) -> String {
     }
 }
 
+/// A calendar date in the player's language: "3 Mar 2026" (UTC).
+pub fn fmt_date(t: u64) -> String {
+    let (y, m, d) = civil_date(t);
+    const MONTHS: [&str; 12] = ["month_1", "month_2", "month_3", "month_4", "month_5", "month_6", "month_7", "month_8", "month_9", "month_10", "month_11", "month_12"];
+    crate::i18n::trf("date_fmt", &[&d, &crate::i18n::tr(MONTHS[(m - 1) as usize]), &y])
+}
+
+/// (year, month 1..=12, day 1..=31) of a Unix time, in UTC.
+pub fn civil_date(t: u64) -> (i64, u32, u32) {
+    // Howard Hinnant's days-to-civil
+    let z = (t / 86400) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d)
+}
+
 // ───────────────────────── toggles, sliders, choices, fields ─────────────────────────
 
 /// On/off switch. Returns true when toggled (and flips `on`).
@@ -909,4 +931,14 @@ pub fn stat_row(c: &mut Ctx, r: Rect, icon: Icon, label: &str, value: &str) {
     let fs_l = c.g.fit(label, fs, Style::Bold, r.x + r.w - 32.0 - vw - lx);
     c.g.text(label, lx, r.y + r.h * 0.5, TextOpts::body(fs_l, TEXT_DIM));
     c.g.text(value, r.x + r.w - 16.0, r.y + r.h * 0.5, TextOpts::label(fs * 1.15).right());
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn civil_dates() {
+        assert_eq!(super::civil_date(0), (1970, 1, 1));
+        assert_eq!(super::civil_date(951_782_400), (2000, 2, 29));
+        assert_eq!(super::civil_date(1_796_774_400), (2026, 12, 9));
+    }
 }

@@ -99,6 +99,7 @@ enum Line {
     Rating,
     Unlocked,
     Challenges,
+    Records,
 }
 
 impl Table {
@@ -312,13 +313,16 @@ impl Table {
         widgets::modal_begin(c, t);
         widgets::panel(&mut c.g, r);
         heading_digits(&mut c.g, cx, r.y + 44.0, &trf("round_n", &[&self.round]), 34.0, pw - 120.0);
-        // column headers
-        let col_me = r.x + r.w - 236.0;
-        let col_them = r.x + r.w - 96.0;
+        // column headers: the local side first, then every other side (two, or three
+        // players each on their own)
+        let order = self.side_order();
+        let col_gap = if order.len() > 2 { 118.0 } else { 140.0 };
+        let cols: Vec<(f32, usize)> = order.iter().enumerate().map(|(k, &side)| (r.x + r.w - 96.0 - (order.len() - 1 - k) as f32 * col_gap, side)).collect();
+        let col_me = cols[0].0;
         let hy = r.y + 100.0;
-        for (col, team) in [(col_me, mt), (col_them, 1 - mt)] {
+        for &(col, team) in &cols {
             let name = self.team_name(team);
-            let fs = c.g.fit(&name, 15.0, Style::Bold, 116.0);
+            let fs = c.g.fit(&name, 15.0, Style::Bold, col_gap - 24.0);
             let tw = c.g.measure(&name, fs, Style::Bold);
             c.g.circle(col - tw * 0.5 - 10.0, hy, 3.5, team_color(team == mt));
             c.g.text(&name, col, hy, TextOpts::body(fs, TEXT_DIM).center());
@@ -346,7 +350,7 @@ impl Table {
             c.art.draw_fit(&mut c.g, Art::Icon(icon), rr.x + 26.0, y, 26.0, BRASS);
             let fs = c.g.fit(label, 19.0, Style::Bold, col_me - 60.0 - (rr.x + 52.0));
             c.g.text(label, rr.x + 52.0, y, TextOpts::body(fs, TEXT));
-            for (col, team) in [(col_me, mt), (col_them, 1 - mt)] {
+            for &(col, team) in &cols {
                 let v = l.values[team];
                 let won = l.points[team] > 0;
                 if won {
@@ -377,25 +381,31 @@ impl Table {
         if t > all_t {
             let k = out_cubic((t - all_t) / 0.35);
             c.g.push_alpha(k);
-            let s_me = c.ui.counter(hid("sum-me"), after[mt] as f32).round() as u32;
-            let s_them = c.ui.counter(hid("sum-them"), after[1 - mt] as f32).round() as u32;
-            c.g.text(&s_me.to_string(), cx - 72.0, ty, TextOpts::label(48.0));
-            c.g.text("–", cx, ty, TextOpts::label(30.0).color(TEXT_DIM));
-            c.g.text(&s_them.to_string(), cx + 72.0, ty, TextOpts::label(48.0));
-            c.g.circle(cx - 72.0, ty + 34.0, 3.0, TEAM_US);
-            c.g.circle(cx + 72.0, ty + 34.0, 3.0, TEAM_THEM);
+            // the totals count up, side by side with a dash between them
+            let step = 144.0;
+            let x0 = cx - (order.len() - 1) as f32 * step * 0.5;
+            for (k, &side) in order.iter().enumerate() {
+                let x = x0 + k as f32 * step;
+                let v = c.ui.counter(hid(&("sum-total", k)), after[side] as f32).round() as u32;
+                c.g.text(&v.to_string(), x, ty, TextOpts::label(48.0));
+                c.g.circle(x, ty + 34.0, 3.0, team_color(side == mt));
+                if k > 0 {
+                    c.g.text("–", x - step * 0.5, ty, TextOpts::label(30.0).color(TEXT_DIM));
+                }
+            }
             c.g.text(&trf("to_points", &[&self.cfg.target]), cx, ty + 56.0, TextOpts::body(16.0, TEXT_DIM).center());
             c.g.pop();
         } else {
-            c.ui.reset(hid("sum-me"));
-            c.ui.reset(hid("sum-them"));
-            c.ui.counter(hid("sum-me"), before[mt] as f32);
-            c.ui.counter(hid("sum-them"), before[1 - mt] as f32);
+            for (k, &side) in order.iter().enumerate() {
+                c.ui.reset(hid(&("sum-total", k)));
+                c.ui.counter(hid(&("sum-total", k)), before[side] as f32);
+            }
         }
         // continue
         let label = if last { tr("see_results") } else { tr("next_round") };
         let br = Rect::new(cx - 130.0, r.y + r.h - 84.0, 260.0, 58.0);
-        let auto = !last && t > 14.0;
+        // the computer playing for the player (QA) moves on by itself too
+        let auto = (!last && t > 14.0) || (crate::debug::autoplay() && t > all_t + 1.0);
         let clicked = widgets::button(c, "sum-next", br, Btn::new(label).brass().size(22.0).enabled(t > all_t * 0.5).pulse(t > all_t + 1.0));
         widgets::modal_end(c);
         if self.mode == Mode::Tutorial && t > all_t {
@@ -407,8 +417,9 @@ impl Table {
             if !s.last_round && !s.ready_sent {
                 self.driver.ready(c);
             }
-            c.ui.reset(hid("sum-me"));
-            c.ui.reset(hid("sum-them"));
+            for k in 0..order.len() {
+                c.ui.reset(hid(&("sum-total", k)));
+            }
             if s.last_round && let Some((winner, scores)) = self.game_over {
                 let won = winner == mt;
                 let sc = self.duel(&scores);
@@ -459,6 +470,9 @@ impl Table {
         }
         if !rw.quests_done.is_empty() {
             lines.push(Line::Challenges);
+        }
+        if !rw.records.is_empty() {
+            lines.push(Line::Records);
         }
         let line_h = |l: &Line| match l {
             Line::Journey(_) => 3.0 * 34.0 + 14.0 + if rw.first_clear { 28.0 } else { 0.0 },
@@ -735,6 +749,22 @@ impl Table {
                 let sw = c.g.measure(&s, 20.0, Style::Black);
                 c.g.text(&s, right, cy, TextOpts::label(20.0).right());
                 c.art.draw_fit(&mut c.g, Art::Icon(Icon::Check), right - sw - 16.0, cy, 20.0, GOOD);
+                if !rw.records.is_empty() {
+                    widgets::separator(&mut c.g, r.x, r.y + r.h - 1.0, r.w);
+                }
+            }
+            Line::Records => {
+                if first {
+                    c.sfx(Sfx::Star);
+                    c.fx.motes(r.x + 14.0, cy, 70.0, 10, alpha(BRASS_HI, 0.55));
+                }
+                c.art.draw_fit(&mut c.g, Art::Icon(Icon::Medal), r.x + 14.0, cy, 26.0, BRASS_HI);
+                label(c, tr("res_record"), cy);
+                let first_label = rw.records[0].label();
+                let s = if rw.records.len() > 1 { trf("res_record_more", &[&first_label, &(rw.records.len() - 1)]) } else { first_label };
+                let lw = c.g.measure_o(&crate::i18n::up(tr("res_record")), &TextOpts::caps(13.0, TEXT_DIM).track(0.14));
+                let fs = c.g.fit(&s, 17.0, Style::Bold, right - lx - lw - 24.0);
+                c.g.text(&s, right, cy, TextOpts::body(fs, BRASS_HI).right());
             }
         }
     }

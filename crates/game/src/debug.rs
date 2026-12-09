@@ -6,7 +6,7 @@
 //!   long the frame takes, so a frame number shows the same moment at any window size.
 //! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team` — screen to open after loading.
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
-//! * `ESCOVA_OVERLAY=settings|profile|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit`
+//! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
 //! * `ESCOVA_DEMO=1` — a progressed profile (levels, coins, items, stars) for screenshots.
 //!   `ESCOVA_CLEARED=n` sets how many Journey stages it has won, `ESCOVA_SEEN=n` the stage
@@ -173,6 +173,7 @@ impl Debug {
             let ov = match o.as_str() {
                 "settings" => Overlay::settings_home(),
                 "profile" => Overlay::Profile(Box::new(ProfileView::mine())),
+                "records" => Overlay::Profile(Box::new(ProfileView::records())),
                 "achievements" => Overlay::Profile(Box::new(ProfileView::achievements())),
                 "stage" => Overlay::Stage(Box::new(StageInfo::new(c.save.journey.next_stage()))),
                 "practice" => Overlay::Practice(Box::new(PracticeSetup::new())),
@@ -234,6 +235,18 @@ fn demo(c: &mut Ctx) {
     s.stats.online_wins = 58;
     s.stats.seconds_played = 61_000;
     s.stats.coins_earned = 21_400;
+    s.stats.streak = 3;
+    let rec = |value, days: u64, opponent: &str, target| Some(crate::save::Record { value, when: c.now.saturating_sub(days * 86400), mode: "practice".into(), opponent: opponent.into(), target });
+    s.records.escovas_match = rec(7, 12, "Don Bacco", 16);
+    s.records.escovas_round = rec(4, 3, "Lucía", 21);
+    s.records.high_score = rec(34, 20, "Maestro Astor", 31);
+    s.records.margin = rec(17, 8, "Nico", 21);
+    s.records.streak = rec(9, 5, "", 21);
+    for (t, secs) in [(11, 302), (21, 744)] {
+        if let Some(r) = rec(secs, 2, "Enzo", t) {
+            s.records.fastest.insert(t, r);
+        }
+    }
     for it in Item::all().into_iter().step_by(3) {
         s.owned.insert(it);
     }

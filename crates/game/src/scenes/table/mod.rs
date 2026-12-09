@@ -886,6 +886,7 @@ impl Table {
         self.out.scores = scores;
         self.out.forfeit = forfeit;
         self.out.seconds = self.time as u64;
+        self.out.target = self.cfg.target;
         self.out.trophies = delta;
         let rewards = if !self.recorded {
             self.recorded = true;

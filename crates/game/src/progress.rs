@@ -6,7 +6,8 @@ use escova_core::ai::Level;
 use escova_core::card::Rng;
 
 use crate::data::*;
-use crate::save::{MatchRecord, Quest, Save};
+use crate::i18n::{tr, trf};
+use crate::save::{MatchRecord, Quest, Record, Save};
 
 pub fn now() -> u64 {
     escova_core::protocol::now_secs()
@@ -49,6 +50,33 @@ pub struct MatchRewards {
     pub unlocked: Vec<Item>,
     pub venue_unlocked: Option<u8>,
     pub quests_done: Vec<usize>,
+    /// Personal records this match set.
+    pub records: Vec<RecordKind>,
+}
+
+/// The personal records kept on the records page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordKind {
+    EscovasMatch,
+    EscovasRound,
+    HighScore,
+    Margin,
+    Streak,
+    /// Fastest win to this many points.
+    Fastest(u32),
+}
+
+impl RecordKind {
+    pub fn label(self) -> String {
+        match self {
+            RecordKind::EscovasMatch => tr("rec_escovas_match").to_string(),
+            RecordKind::EscovasRound => tr("rec_escovas_round").to_string(),
+            RecordKind::HighScore => tr("rec_high_score").to_string(),
+            RecordKind::Margin => tr("rec_margin").to_string(),
+            RecordKind::Streak => tr("rec_streak").to_string(),
+            RecordKind::Fastest(t) => trf("rec_fastest_to", &[&t]),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +130,8 @@ pub struct Outcome {
     pub trophies: i32,
     pub forfeit: bool,
     pub seconds: u64,
+    /// Points the match was played to.
+    pub target: u32,
 }
 
 fn rng_for(s: &Save) -> Rng {
@@ -498,6 +528,7 @@ impl Save {
         q.sort();
         q.dedup();
         r.quests_done = q;
+        r.records = self.update_records(mode, o, t);
         // history
         self.history.push_front(MatchRecord {
             when: t,
@@ -511,6 +542,49 @@ impl Save {
             self.history.pop_back();
         }
         r
+    }
+
+    /// Keeps the personal bests up to date. Returns the records this match broke (a record
+    /// set for the first time counts too, from the second match on, so the first match
+    /// does not announce five of them at once).
+    pub fn update_records(&mut self, mode: Mode, o: &Outcome, t: u64) -> Vec<RecordKind> {
+        if mode == Mode::Tutorial || o.forfeit {
+            return vec![];
+        }
+        let quiet = self.stats.matches <= 1;
+        let make = |value: u32| Record { value, when: t, mode: mode.key().to_string(), opponent: o.opponent.clone(), target: o.target };
+        let mut out = vec![];
+        let mut beat = |slot: &mut Option<Record>, value: u32, kind: RecordKind| {
+            if value == 0 {
+                return;
+            }
+            let better = slot.as_ref().is_none_or(|r| value > r.value);
+            if better {
+                if slot.is_some() || !quiet {
+                    out.push(kind);
+                }
+                *slot = Some(make(value));
+            }
+        };
+        let rec = &mut self.records;
+        beat(&mut rec.escovas_match, o.escovas, RecordKind::EscovasMatch);
+        beat(&mut rec.escovas_round, o.best_round_escovas, RecordKind::EscovasRound);
+        beat(&mut rec.high_score, o.scores[0], RecordKind::HighScore);
+        if o.won {
+            beat(&mut rec.margin, o.scores[0].saturating_sub(o.scores[1]), RecordKind::Margin);
+            beat(&mut rec.streak, self.stats.streak, RecordKind::Streak);
+            if o.seconds > 0 && o.target > 0 {
+                let secs = o.seconds.min(u32::MAX as u64) as u32;
+                let prev = rec.fastest.get(&o.target);
+                if prev.is_none_or(|r| secs < r.value) {
+                    if prev.is_some() || !quiet {
+                        out.push(RecordKind::Fastest(o.target));
+                    }
+                    rec.fastest.insert(o.target, make(secs));
+                }
+            }
+        }
+        out
     }
 
     /// Things waiting for the player, per home menu card: (journey, collection, ranking,
@@ -594,6 +668,31 @@ mod tests {
         let r = s.claim_milestone(0, 2);
         assert_eq!(r, vec![Reward::Coins(venue_star_reward(0, 2))]);
         assert!(s.claim_milestone(0, 2).is_empty());
+    }
+
+    #[test]
+    fn records_follow_the_best_matches() {
+        let mut s = Save::default();
+        let t = 1_750_000_000;
+        let o = |won, scores, escovas, seconds| Outcome { won, scores, escovas, best_round_escovas: escovas.min(2), seconds, target: 21, opponent: "Nico".into(), ..Default::default() };
+        // the first match sets the records without announcing them
+        let r = s.record_match(Mode::Practice(Level::Easy), &o(true, [21, 9], 3, 600), t);
+        assert!(r.records.is_empty());
+        assert_eq!(s.records.escovas_match.as_ref().unwrap().value, 3);
+        assert_eq!(s.records.fastest[&21].value, 600);
+        // a slower win with more escovas
+        let r = s.record_match(Mode::Practice(Level::Easy), &o(true, [22, 4], 5, 700), t + 10);
+        assert!(r.records.contains(&RecordKind::EscovasMatch) && r.records.contains(&RecordKind::Margin) && r.records.contains(&RecordKind::Streak));
+        assert!(!r.records.iter().any(|k| matches!(k, RecordKind::Fastest(_))));
+        assert_eq!(s.records.streak.as_ref().unwrap().value, 2);
+        // a loss keeps the win records, a forfeit sets nothing
+        let r = s.record_match(Mode::Ranked, &Outcome { forfeit: true, ..o(true, [30, 0], 9, 10) }, t + 20);
+        assert!(r.records.is_empty());
+        let r = s.record_match(Mode::Practice(Level::Easy), &o(false, [12, 21], 1, 100), t + 30);
+        assert!(r.records.is_empty());
+        assert_eq!(s.records.fastest[&21].value, 600);
+        // the tutorial never counts
+        assert!(s.update_records(Mode::Tutorial, &o(true, [1, 0], 9, 5), t).is_empty());
     }
 
     #[test]

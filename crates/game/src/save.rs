@@ -171,6 +171,37 @@ pub struct MatchRecord {
     pub trophies: i32,
 }
 
+/// One personal best and the match it came from.
+#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
+#[serde(default)]
+pub struct Record {
+    pub value: u32,
+    pub when: u64,
+    /// Mode key, as in [`MatchRecord::mode`].
+    pub mode: String,
+    pub opponent: String,
+    /// Points the match was played to.
+    pub target: u32,
+}
+
+/// Personal bests, set by finished matches (never by forfeits or the tutorial).
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Records {
+    /// Most escovas in one match.
+    pub escovas_match: Option<Record>,
+    /// Most escovas in one round.
+    pub escovas_round: Option<Record>,
+    /// Most points in one match.
+    pub high_score: Option<Record>,
+    /// Widest winning margin.
+    pub margin: Option<Record>,
+    /// Longest run of wins in a row.
+    pub streak: Option<Record>,
+    /// Fastest win (seconds), for each points target.
+    pub fastest: BTreeMap<u32, Record>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PracticeCfg {
@@ -212,6 +243,7 @@ pub struct Save {
     pub practice: PracticeCfg,
     /// Countries faced online (for the globetrotter achievement).
     pub countries_met: BTreeSet<String>,
+    pub records: Records,
 }
 
 impl Default for Save {
@@ -236,6 +268,7 @@ impl Default for Save {
             history: VecDeque::new(),
             practice: PracticeCfg::default(),
             countries_met: BTreeSet::new(),
+            records: Records::default(),
         };
         s.fix();
         s
