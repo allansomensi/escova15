@@ -4266,12 +4266,13 @@ fn rio_town(sc: &mut Scene, water: &[P]) {
         (880.0, 1940.0, 130.0),
         (-40.0, 600.0, 130.0),
     ];
+    // the bandstand takes its place on the green before the houses crowd in
+    bandstand(sc, 1000.0, 1420.0);
     for (x0, x1, y) in rows {
         terrace(sc, &town, x0, x1, y);
     }
-    bandstand(sc, 930.0, 1300.0);
     let low = Town { floors: (1, 2), width: (60.0, 96.0), depth: (70.0, 100.0), ..town };
-    for (x0, x1, y) in [(640.0, 1110.0, 764.0), (560.0, 1110.0, 520.0), (560.0, 1110.0, 640.0), (820.0, 1300.0, 1380.0), (1100.0, 1400.0, 1250.0)] {
+    for (x0, x1, y) in [(640.0, 1110.0, 764.0), (560.0, 1110.0, 520.0), (560.0, 1110.0, 640.0), (1100.0, 1400.0, 1250.0)] {
         terrace(sc, &low, x0, x1, y);
     }
     for _ in 0..60 {

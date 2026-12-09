@@ -171,3 +171,24 @@ The Journey venues were already animated, so the home screen came next.
   cards move more than the logo, and the dust moves most.
 - Every few seconds a gleam crosses the Journey card.
 - All of it stops when Reduce motion is on.
+
+### The Journey map
+
+- The map plays the sound of the venue in view, once the view has rested on it for a
+  moment. Venues not yet open are silent.
+- Each venue has its own air: shafts of sun and dust in Naples, gulls over Genoa, leaves and
+  butterflies in the vineyard, confetti in Rio, jacaranda petals in Buenos Aires, lanterns
+  over Sanremo, frost in Gramado, mist by the night train, searchlights and camera flashes
+  at the opera, fireworks over the palace. A second layer drifts out of focus in front of
+  the map and passes faster than it.
+- Windows light up and go dark, fountains play, fish rise in the water.
+- Light runs up the walked trail and a spark rides it into the player's stop, which carries
+  a beacon. Stars and crowns glint, the pin stands on rings of light, and a venue shows its
+  title as it comes into view.
+- No two venues climb alike: each has a road with its own bends, and the seams between
+  venues fall at different places.
+- The ground is calmer: Rio's wave paving is worn paler on the plaza, the joint grids of the
+  town grounds are fainter, and rows of houses front on a lane that runs on to the road.
+- Reduce motion keeps the art and the light and stops everything that moves.
+- Cost, measured with software rendering at 1600×900 (the worst case): 3 to 5 ms more per
+  frame than the map before this work.
