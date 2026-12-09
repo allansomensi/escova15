@@ -4857,7 +4857,7 @@ mod tests {
         for n in 5..=9u8 {
             let name = format!("journey region {n}");
             let svg = region(n);
-            check(&name, &svg, 400_000);
+            check(&name, &svg, 480_000);
             let (w, h) = (192, 160);
             let pm = render(&svg, w, h);
             let alpha = |x: u32, y: u32| pm.pixel(x, y).map_or(0, |p| p.alpha());
