@@ -250,10 +250,7 @@ impl Pad {
                 }
             }
         }
-        let mut held = [false; 4];
-        for k in 0..4 {
-            held[k] = self.stick[k] || self.dpad[k];
-        }
+        let held = std::array::from_fn(|k| self.stick[k] || self.dpad[k]);
         (keys, held)
     }
 
@@ -286,8 +283,7 @@ mod tests {
 
     #[test]
     fn keys_show_then_move_then_press() {
-        let mut n = Nav::default();
-        n.cands = vec![(1, r(0.0, 0.0)), (2, r(200.0, 0.0))];
+        let mut n = Nav { cands: vec![(1, r(0.0, 0.0)), (2, r(200.0, 0.0))], ..Nav::default() };
         // the first arrow only shows the focus, next to the pointer
         let used = n.step(&[KeyCode::Right], false, vec2(220.0, 10.0), false, false);
         assert_eq!((n.on, n.focus, used), (true, 2, vec![KeyCode::Right]));

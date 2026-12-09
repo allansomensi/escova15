@@ -78,7 +78,7 @@ impl PracticeSetup {
         let col = (r.w - 2.0 * 28.0) / 3.0;
         widgets::section(c, r.x, oy, tr("players"), col);
         let pl = [tr("mode_1v1"), tr("mode_1v1v1"), tr("mode_2v2")];
-        let pi = (p.players as usize).clamp(2, 4) - 2;
+        let pi = p.players.clamp(2, 4) - 2;
         if let Some(i) = widgets::segmented(c, "pr-players", Rect::new(r.x, oy + 22.0, col, 52.0), &pl, pi) {
             c.save.practice.players = [2, 3, 4][i];
             c.mark();

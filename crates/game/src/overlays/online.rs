@@ -362,7 +362,7 @@ impl RoomView {
         let iw = a.w - 56.0;
         widgets::section(c, ix, a.y + 92.0, tr("players"), iw);
         let pl = [tr("mode_1v1"), tr("mode_1v1v1"), tr("mode_2v2")];
-        let pi = (self.players as usize).clamp(2, 4) - 2;
+        let pi = self.players.clamp(2, 4) - 2;
         if let Some(i) = widgets::segmented(c, "room-players", Rect::new(ix, a.y + 112.0, iw, 50.0), &pl, pi) {
             self.players = [2, 3, 4][i];
         }

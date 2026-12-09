@@ -510,7 +510,7 @@ impl Scroll {
             Some(self.off + (b - hi) + m)
         } else if let Some(d) = ui.nav.blocked {
             let s = if vertical { d.y } else { d.x };
-            (s != 0.0).then(|| self.off + s * len * 0.6)
+            (s != 0.0).then_some(self.off + s * len * 0.6)
         } else {
             None
         };
