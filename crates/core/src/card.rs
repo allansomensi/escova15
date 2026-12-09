@@ -114,8 +114,9 @@ pub fn new_deck() -> Vec<Card> {
     deck
 }
 
-/// xorshift64* generator: tiny, fast and deterministic across platforms.
-#[derive(Clone, Debug)]
+/// xorshift64* generator: tiny, fast and deterministic across platforms. Serializable, so
+/// a paused match goes on with the same deals and the same computer moves.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rng(u64);
 
 impl Rng {

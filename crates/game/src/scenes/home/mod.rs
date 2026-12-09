@@ -43,6 +43,8 @@ pub struct Home {
     journey: journey::JourneyPage,
     coll: collection::CollectionPage,
     rank: ranking::RankingPage,
+    /// The paused offline match: opponent and score [me, them].
+    paused: Option<(String, [u32; 2])>,
 }
 
 impl Home {
@@ -63,7 +65,14 @@ impl Home {
             journey: journey::JourneyPage::new(),
             coll: collection::CollectionPage::new(),
             rank: ranking::RankingPage::new(),
+            paused: crate::suspend::load().map(|s| (s.out.opponent.clone(), s.score())),
         };
+        if let Some((who, sc)) = &h.paused
+            && !c.resume_offered
+        {
+            c.push(Overlay::confirm(tr("paused_match"), &trf("resume_q", &[who, &sc[0], &sc[1]]), crate::overlays::Action::Resume));
+        }
+        c.resume_offered = true;
         if page == Page::Ranking {
             h.rank.opened(c);
         }
@@ -125,11 +134,46 @@ impl Home {
         if let Some(p) = nav {
             self.open(p);
         }
+        if self.page == Page::Table && self.switching.is_none() {
+            self.paused_pill(c, alpha_k);
+        }
         // arrivals bump the coin counter
         for a in std::mem::take(&mut c.fx.arrivals) {
             if a == Art::Coin {
                 c.ui.kick(hid(&("coins", "top")) ^ 2, 3.0);
             }
+        }
+    }
+
+    /// The paused match waits in the middle of the top bar.
+    fn paused_pill(&mut self, c: &mut Ctx, a: f32) {
+        let Some((who, sc)) = self.paused.clone() else { return };
+        let k = out_cubic((self.t - 0.3) / 0.4) * a;
+        if k <= 0.0 {
+            return;
+        }
+        let label = tr("resume_match");
+        let detail = format!("{}  {}–{}", trf("rec_vs", &[&who]), sc[0], sc[1]);
+        let lw = c.g.measure_o(&crate::i18n::up(label), &TextOpts::caps(14.0, BRASS_HI));
+        let dw = c.g.measure(&detail, 15.0, Style::Bold).min(220.0);
+        let w = 76.0 + lw.max(dw);
+        let r = Rect::new(c.g.w * 0.5 - w * 0.5, TOP * 0.5 - 30.0, w, 60.0);
+        c.g.push_alpha(k);
+        let resp = widgets::pressable_begin(c, hid("paused-pill"), r, true);
+        let pulse = 0.5 + 0.5 * (self.t * 2.4).sin();
+        c.g.glow(r.x + r.w * 0.5, r.y + r.h * 0.5, w * 0.7, hexa(0xffe0a0, 0.04 + 0.04 * pulse));
+        c.g.rrect(r.x, r.y, r.w, r.h, 30.0, Fill::v(hex(0x245c43), hex(0x133827)));
+        c.g.stroke(r.x, r.y, r.w, r.h, 30.0, 1.2, alpha(BRASS, 0.55 + 0.3 * resp.hover_t));
+        c.g.circle(r.x + 30.0, r.y + 30.0, 19.0, hexa(0x000000, 0.25));
+        c.art.draw_fit(&mut c.g, Art::Icon(escova_art::Icon::Play), r.x + 31.0, r.y + 30.0, 18.0, BRASS_HI);
+        c.g.text(&crate::i18n::up(label), r.x + 60.0, r.y + 20.0, TextOpts::caps(14.0, BRASS_HI).left());
+        let fs = c.g.fit(&detail, 15.0, Style::Bold, w - 76.0);
+        c.g.text(&detail, r.x + 60.0, r.y + 41.0, TextOpts::body(fs, TEXT_DIM).left());
+        widgets::pressable_end(c);
+        c.g.pop();
+        if resp.clicked {
+            c.ui.sound(crate::ui::UiSound::Tap);
+            c.go(Go::Resume);
         }
     }
 

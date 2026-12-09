@@ -11,8 +11,6 @@ Planned work, in no particular order.
 - **Character lines during matches**: Journey characters comment and tease during play, each with their own personality.
 
 ## Offline
-- **Personal records**: most escovas, fastest win, highest score and best streak, on a records screen.
-- **Pause and resume**: close the game in the middle of an offline match and pick it up exactly where it stopped.
 
 ## Tournaments
 - **Tournaments offline and online**: knockout brackets and arena (play as many matches as you can in a time window, points per win and streak), with trophies on the profile.

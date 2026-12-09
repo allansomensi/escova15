@@ -19,6 +19,7 @@ mod progress;
 mod save;
 mod scenes;
 mod screen;
+mod suspend;
 mod ui;
 
 use macroquad::prelude::*;

@@ -27,6 +27,8 @@ pub enum Go {
     Again(Mode, MatchConfig),
     /// An online match that the server started (seat, seats in the online inbox).
     Online,
+    /// The paused offline match.
+    Resume,
 }
 
 pub enum Scene {
@@ -87,7 +89,21 @@ fn theme_for(c: &Ctx, venue: u8) -> u16 {
 }
 
 pub fn build(c: &mut Ctx, go: Go) -> Scene {
+    // a new offline match takes the place of the paused one
+    if matches!(go, Go::Tutorial | Go::Journey(_) | Go::Practice(..) | Go::Again(..)) {
+        c.drop_suspended();
+    }
     match go {
+        Go::Resume => {
+            let Some(s) = crate::suspend::load() else {
+                c.drop_suspended();
+                return build(c, Go::Home);
+            };
+            let setup = Setup { mode: s.mode, cfg: s.cfg, me: s.me, seats: s.seats.clone(), driver: Driver::restore(&s), theme: s.theme };
+            let mut t = Table::new(c, setup);
+            t.restore(c, &s);
+            Scene::Table(Box::new(t))
+        }
         Go::Home => Scene::Home(Box::new(home::Home::new(c))),
         Go::Onboard => Scene::Onboard(Box::new(onboard::Onboard::new(c))),
         Go::Tutorial => {

@@ -277,6 +277,8 @@ pub enum Action {
     RerollQuest(usize),
     /// Close the game.
     Quit,
+    /// Pick up the paused offline match.
+    Resume,
 }
 
 impl Action {
@@ -284,6 +286,7 @@ impl Action {
     fn verb(&self) -> &'static str {
         match self {
             Action::Quit => tr("quit"),
+            Action::Resume => tr("resume"),
             _ => tr("confirm"),
         }
     }
@@ -327,6 +330,7 @@ pub fn perform(c: &mut Ctx, a: Action) {
             }
         }
         Action::Quit => c.quit = true,
+        Action::Resume => c.go(crate::scenes::Go::Resume),
     }
 }
 

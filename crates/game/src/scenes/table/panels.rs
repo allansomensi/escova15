@@ -775,7 +775,8 @@ impl Table {
         let Some(t) = self.menu_open else { return };
         self.menu_open = Some(t + c.g.dt);
         let chat = self.mode != Mode::Tutorial;
-        let mh = if chat { 486.0 } else { 422.0 };
+        let later = self.pausable();
+        let mh = if chat { 486.0 } else { 422.0 } + if later { 64.0 } else { 0.0 };
         c.ui.push_layer();
         let (r, close) = widgets::modal(c, "pause", 440.0, mh, tr("menu"), t);
         widgets::modal_begin(c, t);
@@ -827,6 +828,13 @@ impl Table {
                     let me = self.me;
                     self.chats.retain(|e| e.0 == me);
                 }
+            }
+            y += 64.0;
+        }
+        if later {
+            if widgets::button(c, "pm-later", Rect::new(x, y, bw, 52.0), Btn::new(tr("continue_later")).icon(Icon::Hourglass).size(18.0)) {
+                self.menu_open = None;
+                self.continue_later(c);
             }
             y += 64.0;
         }
@@ -899,8 +907,24 @@ impl Table {
                     self.waiting_server = 0.001;
                 }
             }
-            _ => c.go(Go::Home),
+            _ => {
+                c.drop_suspended();
+                c.go(Go::Home);
+            }
         }
+    }
+
+    /// Keeps the match for later and goes back to the menu.
+    fn continue_later(&mut self, c: &mut Ctx) {
+        // the last quiet moment, or the match as it is if there was none yet
+        let s = c.suspend.clone().or_else(|| self.suspended(c));
+        if let Some(s) = s {
+            crate::suspend::store_now(&s);
+            c.suspend = None;
+        }
+        // back on the menu the match waits in the top bar, without asking again
+        c.resume_offered = true;
+        c.go(Go::Home);
     }
 
     // ───────────── reconnecting ─────────────

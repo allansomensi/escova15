@@ -31,7 +31,7 @@ pub struct Local {
     pub m: Match,
     pub me: usize,
     pub levels: Vec<Level>,
-    rng: Rng,
+    pub rng: Rng,
     out: Vec<In>,
     /// Waiting for the scene to finish animating before the next bot move.
     think: f32,
@@ -42,6 +42,9 @@ pub struct Local {
     /// Turn timer (offline option): seconds left.
     pub clock: Option<f32>,
     pub timer: bool,
+    /// Counts every change to the match (a deal or a move), so the scene knows when to keep
+    /// a paused copy.
+    pub moves: u32,
 }
 
 pub struct OnlineDrv {
@@ -52,14 +55,14 @@ pub struct OnlineDrv {
 impl Driver {
     pub fn local(cfg: MatchConfig, me: usize, levels: Vec<Level>, seed: u64, dealer: usize, timer: bool) -> Driver {
         let m = Match::new(cfg, dealer);
-        Driver::Local(Box::new(Local { m, me, levels, rng: Rng::new(seed), out: vec![], think: 0.0, script: vec![], started: false, ready_for_next: false, clock: None, timer }))
+        Driver::Local(Box::new(Local { m, me, levels, rng: Rng::new(seed), out: vec![], think: 0.0, script: vec![], started: false, ready_for_next: false, clock: None, timer, moves: 0 }))
     }
 
     /// The tutorial: a stacked first deal that teaches a capture, the sette bello and an
     /// escova, then normal play against an easy opponent.
     pub fn tutorial() -> Driver {
         let cfg = MatchConfig { players: 2, target: 1, sevens: true, hand_size: 3 };
-        let mut d = Local { m: Match::new(cfg, 1), me: 0, levels: vec![Level::Easy, Level::Easy], rng: Rng::new(15), out: vec![], think: 0.0, script: vec![], started: true, ready_for_next: false, clock: None, timer: false };
+        let mut d = Local { m: Match::new(cfg, 1), me: 0, levels: vec![Level::Easy, Level::Easy], rng: Rng::new(15), out: vec![], think: 0.0, script: vec![], started: true, ready_for_next: false, clock: None, timer: false, moves: 0 };
         let c = |rank: u8, suit: Suit| Card { rank, suit };
         let mut ev = d.m.start_round(&mut d.rng);
         // replace the random deal by the lesson
@@ -86,6 +89,19 @@ impl Driver {
             d.out.push(In::Ev(e.for_viewer(Some(0))));
         }
         Driver::Local(Box::new(d))
+    }
+
+    /// A paused offline match, picked up where it stopped.
+    pub fn restore(s: &crate::suspend::Suspended) -> Driver {
+        Driver::Local(Box::new(Local { m: s.m.clone(), me: s.me, levels: s.levels.clone(), rng: s.rng.clone(), out: vec![], think: 0.0, script: vec![], started: true, ready_for_next: false, clock: None, timer: s.timer, moves: 0 }))
+    }
+
+    /// The offline match and its generator (None online).
+    pub fn as_local(&self) -> Option<&Local> {
+        match self {
+            Driver::Local(l) => Some(l),
+            Driver::Online(_) => None,
+        }
     }
 
     pub fn online(seat: usize) -> Driver {
@@ -197,6 +213,7 @@ impl Driver {
 
 impl Local {
     fn push(&mut self, ev: Vec<Event>) {
+        self.moves += 1;
         for e in ev {
             self.out.push(In::Ev(e.for_viewer(Some(self.me))));
         }

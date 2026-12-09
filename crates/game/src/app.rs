@@ -38,6 +38,10 @@ pub struct Ctx {
     pub coins_pos: Vec2,
     /// A dialog asked the home screen to show one of its pages.
     pub goto_page: Option<crate::scenes::home::Page>,
+    /// The latest quiet moment of the offline match on the table, written again on exit.
+    pub suspend: Option<crate::suspend::Suspended>,
+    /// The paused match was already offered when the game started.
+    pub resume_offered: bool,
 }
 
 impl Ctx {
@@ -59,6 +63,8 @@ impl Ctx {
             quit: false,
             coins_pos: vec2(1300.0, 44.0),
             goto_page: None,
+            suspend: None,
+            resume_offered: false,
         }
     }
 
@@ -79,6 +85,15 @@ impl Ctx {
     pub fn save_now(&mut self) {
         self.dirty = false;
         crate::save::store_now(&self.save);
+        if let Some(s) = &self.suspend {
+            crate::suspend::store_now(s);
+        }
+    }
+
+    /// Forgets the paused offline match.
+    pub fn drop_suspended(&mut self) {
+        self.suspend = None;
+        crate::suspend::clear();
     }
 
     pub fn go(&mut self, to: Go) {

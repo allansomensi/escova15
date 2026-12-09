@@ -4,7 +4,7 @@
 //!   (default 150) in the target screen. With `ESCOVA_SHOT_EVERY=n`, also one every `n`
 //!   frames before that, as `path_<frame>.png`. Time then advances 1/20 s every frame, however
 //!   long the frame takes, so a frame number shows the same moment at any window size.
-//! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team` — screen to open after loading.
+//! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team|trio|resume` — screen to open after loading.
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
 //! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
@@ -101,6 +101,7 @@ impl Debug {
             let mut it = v.split(':');
             match it.next().unwrap_or("") {
                 "onboard" => Go::Onboard,
+                "resume" => Go::Resume,
                 "tutorial" => Go::Tutorial,
                 "journey" => Go::Journey(it.next().and_then(|n| n.parse().ok()).unwrap_or(0)),
                 "practice" => Go::Practice(Level::Medium, MatchConfig::default()),

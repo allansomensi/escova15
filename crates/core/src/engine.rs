@@ -128,7 +128,8 @@ pub struct Snapshot {
     pub escova_cards: PerSide<Vec<Card>>,
 }
 
-#[derive(Clone)]
+/// A match in progress. Serializable so an offline match can be paused across launches.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Match {
     pub cfg: MatchConfig,
     pub phase: Phase,
@@ -500,6 +501,30 @@ mod tests {
         assert!(m.snapshot(None).hand.is_empty());
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Snapshot>(&json).unwrap(), s);
+    }
+
+    #[test]
+    fn a_match_survives_serialization() {
+        let mut rng = Rng::new(42);
+        let mut m = Match::new(MatchConfig { players: 3, ..Default::default() }, 1);
+        m.start_round(&mut rng);
+        for _ in 0..5 {
+            let (c, t) = m.ai_move(Level::Hard, &mut rng);
+            let p = m.turn;
+            m.play(p, c, &t, false).unwrap();
+        }
+        let json = serde_json::to_string(&(&m, &rng)).unwrap();
+        let (mut m2, mut rng2): (Match, Rng) = serde_json::from_str(&json).unwrap();
+        assert_eq!(m2.snapshot(Some(0)), m.snapshot(Some(0)));
+        assert_eq!(rng2, rng);
+        // both copies play on identically
+        for _ in 0..8 {
+            let a = m.ai_move(Level::Master, &mut rng);
+            let b = m2.ai_move(Level::Master, &mut rng2);
+            assert_eq!(a, b);
+            let p = m.turn;
+            assert_eq!(m.play(p, a.0, &a.1, false), m2.play(p, b.0, &b.1, false));
+        }
     }
 
     #[test]

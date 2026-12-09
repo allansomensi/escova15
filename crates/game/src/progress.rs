@@ -79,7 +79,7 @@ impl RecordKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mode {
     Tutorial,
     Practice(Level),
@@ -112,7 +112,8 @@ impl Mode {
 }
 
 /// What happened in a match, from the local player's point of view.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Outcome {
     pub won: bool,
     /// [my team, other team]

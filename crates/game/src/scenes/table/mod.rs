@@ -209,6 +209,8 @@ pub struct Table {
     pub(super) mouse_cache: Vec2,
     pub(super) play_from: usize,
     pub(super) clock_pending: Option<(usize, f32)>,
+    /// `moves` of the local driver when the match was last kept for pause and resume.
+    pub(super) kept_moves: u32,
 }
 
 pub const HAND_W: f32 = 146.0;
@@ -274,6 +276,7 @@ impl Table {
             mouse_cache: Vec2::ZERO,
             play_from: 0,
             clock_pending: None,
+            kept_moves: u32::MAX,
         };
         let opp: Vec<String> = (0..n).filter(|&p| t.side(p) != t.my_team()).map(|p| t.seats.get(p).map(|s| s.name.clone()).unwrap_or_default()).collect();
         t.out.opponent = opp.join(" & ");
@@ -520,6 +523,7 @@ impl Table {
         self.draw_summary(c);
         self.draw_result(c);
         self.draw_menu(c);
+        self.keep_for_resume(c);
         if self.lost && !c.online.is_online() {
             self.draw_reconnecting(c);
         } else if c.online.is_online() {
@@ -528,6 +532,60 @@ impl Table {
             }
             self.lost = false;
         }
+    }
+
+    /// Whether this match can be paused and picked up later (offline, not the tutorial).
+    pub(super) fn pausable(&self) -> bool {
+        !self.is_online() && self.mode != Mode::Tutorial
+    }
+
+    /// The match as it stands, for pause and resume.
+    pub(super) fn suspended(&self, c: &Ctx) -> Option<crate::suspend::Suspended> {
+        let l = self.driver.as_local()?;
+        Some(crate::suspend::Suspended {
+            version: crate::suspend::VERSION,
+            when: c.now,
+            mode: self.mode,
+            cfg: self.cfg,
+            me: self.me,
+            seats: self.seats.clone(),
+            theme: self.theme,
+            levels: l.levels.clone(),
+            timer: l.timer,
+            m: l.m.clone(),
+            rng: l.rng.clone(),
+            out: self.out.clone(),
+            time: self.time,
+            round_escovas: self.round_escovas,
+        })
+    }
+
+    /// At every quiet moment (nothing in flight, the player's or a computer's turn), keeps a
+    /// copy of the match on disk, so closing the game loses nothing.
+    fn keep_for_resume(&mut self, c: &mut Ctx) {
+        if !self.pausable() || self.result.is_some() || self.summary.is_some() || self.game_over.is_some() || !self.idle() || !self.queue.is_empty() {
+            return;
+        }
+        let Some(l) = self.driver.as_local() else { return };
+        if l.m.phase != escova_core::engine::Phase::Playing || !l.started || l.moves == self.kept_moves {
+            return;
+        }
+        self.kept_moves = l.moves;
+        if let Some(s) = self.suspended(c) {
+            crate::suspend::store(&s);
+            c.suspend = Some(s);
+        }
+    }
+
+    /// Picks up a paused match: the cards go back where they were.
+    pub fn restore(&mut self, c: &mut Ctx, s: &crate::suspend::Suspended) {
+        self.out = s.out.clone();
+        self.time = s.time;
+        self.round_escovas = s.round_escovas;
+        self.kept_moves = 0;
+        let snap = s.m.snapshot(Some(s.me));
+        self.resume(c, snap);
+        c.suspend = Some(s.clone());
     }
 
     /// Whether the local player may act now.
@@ -888,6 +946,9 @@ impl Table {
         self.out.seconds = self.time as u64;
         self.out.target = self.cfg.target;
         self.out.trophies = delta;
+        if self.pausable() {
+            c.drop_suspended();
+        }
         let rewards = if !self.recorded {
             self.recorded = true;
             let r = c.save.record_match(self.mode, &self.out, c.now);
@@ -913,6 +974,7 @@ impl Table {
     }
 
     fn resume(&mut self, c: &mut Ctx, snap: escova_core::engine::Snapshot) {
+        let online = self.is_online();
         let w = c.g.w;
         self.scores = snap.scores;
         self.round = snap.round;
@@ -984,7 +1046,7 @@ impl Table {
             };
         }
         self.relayout(w);
-        c.toast(tr("reconnected"), ToastKind::Good);
+        c.toast(tr(if online { "reconnected" } else { "match_resumed" }), ToastKind::Good);
     }
 
     /// Shows a quick chat bubble for a seat (`id` indexes `data::CHAT`).
