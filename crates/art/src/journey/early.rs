@@ -6172,20 +6172,19 @@ fn bandstand(sc: &mut Scene, x: f32, y: f32) {
 /// The hotel's forecourt, opening onto the avenue beside the corner block.
 const BA_COURT: [P; 6] = [(110.0, 736.0), (850.0, 736.0), (850.0, 664.0), (1300.0, 664.0), (1300.0, 884.0), (110.0, 884.0)];
 
-/// Grand Hotel, Buenos Aires, 1922, dusk: granite adoquines between brass rails climb past
-/// plazas of jacarandas, cast-iron candelabra and Beaux-Arts blocks with lit windows under
-/// slate mansards, the green dome of the Congress, and the Grand Hotel itself with its domes
-/// and flags, its glass canopy, the red carpet and a motor car at the door.
 fn buenos_aires() -> String {
     let light = Light { shadow: (0.25, -0.06), shade: "#1e1a3a", shade_a: 0.22, sun: "#b8b0e0", front: 0.12, side: -1.0, lamps: 0.85 };
     let mut sc = Scene::new(4, light, "#868090");
+    sc.lanes = false;
     ba_ground(&mut sc);
+    ba_streets(&mut sc);
     adoquines(&mut sc);
     hotel(&mut sc);
     ba_corner(&mut sc);
     congress(&mut sc, 1660.0, 620.0);
     ba_plazas(&mut sc);
     ba_avenue(&mut sc);
+    ba_tramway(&mut sc);
     ba_town(&mut sc);
     ba_trees(&mut sc);
     ba_light(&mut sc);
@@ -6202,6 +6201,28 @@ fn ba_ground(sc: &mut Scene) {
     }
     sc.flagstones(4.0, H, 24.0, 44.0, "#5a5666", 0.18);
 }
+
+/// The streets of the grid that show between the blocks, in dark setts: the street of the
+/// tram and the cross streets.
+fn ba_streets(sc: &mut Scene) {
+    let setts = Paving { stone: "#5e5c6a", kerb: "#aaa6b4", joint: "#464452", course: 13.0 };
+    let streets: [(&[P], f32); 4] = [
+        (&[(940.0, BA_TRAM), (1990.0, BA_TRAM)], 72.0),
+        (&[(834.0, 250.0), (834.0, 700.0)], 46.0),
+        (&[(128.0, 250.0), (128.0, 760.0)], 44.0),
+        (&[(1612.0, BA_TRAM), (1612.0, 1620.0)], 46.0),
+    ];
+    sc.streets(&streets, &setts);
+    // the rails, and the lamplight lying along them
+    let (y0, y1) = (BA_TRAM - 10.0, BA_TRAM + 8.0);
+    sc.ground += &line(&format!("M1056 {y0}H1970M1056 {y1}H1970"), "#2c2a34", 3.0);
+    sc.ground += &line_a(&format!("M1056 {}H1970M1056 {}H1970", y0 - 1.0, y1 - 1.0), "#d8d4e8", 1.0, 0.75);
+    sc.ground += &rect(1046.0, y0 - 6.0, 9.0, 30.0, "#3a2e2a");
+    sc.ground += &line_a(&format!("M1000 {BA_TRAM}H1960"), "#ffd8a0", 50.0, 0.05);
+}
+
+/// Where the tram runs, below the forecourt and the plaza of the Congress.
+const BA_TRAM: f32 = 1040.0;
 
 /// Granite adoquines laid in rows between granite kerbs, the forecourt in pale slabs, the
 /// landings in rings of setts with a brass rim.
@@ -6640,7 +6661,6 @@ fn congress(sc: &mut Scene, cx: f32, yb: f32) {
     sc.put(yb, s);
 }
 
-/// The hotel garden, the plaza of the Congress and the plaza of the May pyramid.
 fn ba_plazas(sc: &mut Scene) {
     // the hotel garden below the forecourt
     let lawn = [(130.0, 904.0), (720.0, 904.0), (668.0, 1046.0), (130.0, 1060.0)];
@@ -6663,44 +6683,65 @@ fn ba_plazas(sc: &mut Scene) {
         flower_bed(sc, c, 70.0, 22.0);
     }
     fountain_big(sc, mx, my + 14.0);
-    for (x, y) in [(1470.0, 690.0), (1470.0, 860.0), (1900.0, 860.0)] {
+    for (x, y) in [(1470.0, 690.0), (1470.0, 860.0), (1900.0, 860.0), (1900.0, 690.0)] {
         jacaranda(sc, x, y, 40.0);
     }
     kiosk(sc, 1510.0, 900.0);
-    for (x, y) in [(1090.0, 580.0), (330.0, 1120.0), (1240.0, 1120.0)] {
+    for (x, y) in [(770.0, 1010.0), (1250.0, 990.0), (520.0, 1150.0)] {
         poster_column(sc, x, y);
     }
     sc.taken.push([x0, y0, x1, y1]);
     sc.keep.push(([x0, 600.0, x1, 860.0], y1));
-    may_plaza(sc, (950.0, 1300.0));
+    may_plaza(sc, (985.0, 1290.0));
 }
 
-/// The plaza of the May pyramid: a round lawn quartered by gravel walks, flowers round the
-/// white obelisk, candelabra at the walks' ends and jacarandas about it.
+/// The Plaza de Mayo: a square of lawns behind a kerb, crossed by gravel walks to the white
+/// pyramid at its heart, flowers in every quarter, candelabra at the gates and jacarandas
+/// all round it.
 fn may_plaza(sc: &mut Scene, c: P) {
     let gravel = "#aaa4b0";
-    sc.ground += &ell(c, 216.0, 120.0, "#c4bece");
-    sc.ground += &ell(c, 208.0, 114.0, gravel);
-    sc.ground += &ell(c, 186.0, 98.0, "#4a6448");
-    sc.ground += &line(&format!("M{} {}H{}M{} {}V{}", n(c.0 - 196.0), n(c.1), n(c.0 + 196.0), n(c.0), n(c.1 - 104.0), n(c.1 + 104.0)), gravel, 22.0);
-    sc.ground += &ell(c, 80.0, 44.0, gravel);
-    flower_bed(sc, c, 58.0, 30.0);
+    let (x0, x1, y0, y1) = (c.0 - 215.0, c.0 + 215.0, c.1 - 162.0, c.1 + 162.0);
+    let edge = [(x0 + 84.0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0 + 84.0)];
+    sc.ground += &moved(&poly_d(&edge, true), (3.0, 4.0), sc.light.shade, 10.0, 0.2, "");
+    sc.ground += &format!(r##"<path d="{}" fill="{gravel}" stroke="#c4bece" stroke-width="8" stroke-linejoin="round"/>"##, poly_d(&edge, true));
+    sc.ground += &el(&poly_d(&inset(&edge, 20.0), true), "#4a6448");
+    sc.ground += &el_a(&poly_d(&inset(&edge, 20.0), true), "#5c7a52", 0.0);
+    for (q, rx, ry) in [((c.0 - 110.0, c.1 - 80.0), 70.0, 34.0), ((c.0 + 110.0, c.1 + 86.0), 76.0, 36.0)] {
+        sc.patch(q, rx, ry, "#587654", 0.6);
+    }
+    sc.ground += &line(&format!("M{} {}H{}M{} {}V{}", n(x0 + 6.0), n(c.1), n(x1 - 6.0), n(c.0), n(y0 + 6.0), n(y1 - 6.0)), gravel, 24.0);
+    sc.ground += &line(&format!("M{} {}L{} {}M{} {}L{} {}", n(x0 + 60.0), n(y0 + 60.0), n(x1 - 16.0), n(y1 - 16.0), n(x1 - 16.0), n(y0 + 16.0), n(x0 + 16.0), n(y1 - 16.0)), gravel, 15.0);
+    sc.ground += &ell(c, 104.0, 58.0, gravel);
+    sc.ground += &format!(r##"<ellipse cx="{}" cy="{}" rx="92" ry="50" fill="none" stroke="#8a8494" stroke-width="2" stroke-dasharray="3 8"/>"##, n(c.0), n(c.1));
+    flower_bed(sc, c, 60.0, 31.0);
+    for (dx, dy) in [(-116.0, -106.0), (116.0, -106.0), (-116.0, 110.0), (116.0, 110.0)] {
+        flower_bed(sc, (c.0 + dx * 0.36, c.1 + dy), 34.0, 11.0);
+    }
     obelisk(sc, c.0, c.1 + 4.0);
-    for (x, y) in [(c.0 - 206.0, c.1 + 2.0), (c.0 + 206.0, c.1 + 2.0)] {
+    for (x, y) in [(x0 + 6.0, c.1 + 2.0), (x1 - 6.0, c.1 + 2.0), (c.0 - 40.0, y0 + 12.0), (c.0 + 40.0, y0 + 12.0)] {
         if sc.fits([x - 26.0, y - 132.0, x + 26.0, y], [x - 8.0, y - 6.0, x + 8.0, y], -12.0) {
             candelabra(sc, x, y);
         }
     }
-    for k in 0..10 {
-        let a = (k as f32 + 0.5) / 10.0 * TAU;
-        let (x, y) = (c.0 + a.cos() * 250.0, c.1 + a.sin() * 140.0 + 10.0);
-        let s = 42.0;
-        if sc.fits([x - s, y - s * 1.9, x + s, y], [x - 10.0, y - 6.0, x + 10.0, y], -6.0) {
-            jacaranda(sc, x, y, s);
-            sc.taken.push([x - 24.0, y - 10.0, x + 24.0, y]);
+    let k = 42.0;
+    for (x, y) in [
+        (c.0 - 108.0, y0 + 36.0),
+        (c.0 + 104.0, y0 + 36.0),
+        (c.0 + 184.0, y0 + 40.0),
+        (x0 + 52.0, y0 + 96.0),
+        (x1 - 30.0, c.1 - 46.0),
+        (x0 + 30.0, c.1 - 40.0),
+        (x1 - 30.0, c.1 + 96.0),
+        (x0 + 30.0, c.1 + 100.0),
+        (c.0 - 120.0, y1 - 18.0),
+        (c.0 + 120.0, y1 - 18.0),
+    ] {
+        if y < 1440.0 {
+            jacaranda(sc, x, y, k);
+            sc.taken.push([x - 12.0, y - 8.0, x + 12.0, y]);
         }
     }
-    sc.taken.push([c.0 - 216.0, c.1 - 120.0, c.0 + 216.0, c.1 + 120.0]);
+    sc.taken.push([x0, y0, x1, y1]);
 }
 
 /// The May pyramid: a white obelisk on a stepped pedestal, crowned with a gilded orb.
@@ -6763,7 +6804,6 @@ fn brass_rails(sc: &mut Scene) {
     sc.ground += &line(&rails, "#d8b458", 2.4);
 }
 
-/// The avenue: brass rails, cast-iron candelabra along both kerbs and round the forecourt.
 fn ba_avenue(sc: &mut Scene) {
     brass_rails(sc);
     let len = sc.track.len;
@@ -6784,6 +6824,86 @@ fn ba_avenue(sc: &mut Scene) {
     }
     // the strip between the forecourt and the avenue stays clear for the cars and the lamps
     sc.taken.push([700.0, 884.0, 1300.0, 1000.0]);
+    // jacarandas between the lamps, wherever they do not stand before the road
+    let mut s = 100.0;
+    while s < len {
+        for side in [-1.0, 1.0] {
+            let p = sc.track.map(s, side * (HW + 50.0));
+            let k = 40.0;
+            let foot = [p.0 - 10.0, p.1 - 6.0, p.0 + 10.0, p.1];
+            if p.1 > 250.0 && p.1 < 1440.0 && sc.fits([p.0 - k, p.1 - k * 1.9, p.0 + k, p.1], foot, -8.0) {
+                jacaranda(sc, p.0, p.1, k);
+                sc.taken.push(foot);
+            }
+        }
+        s += 120.0;
+    }
+    // lamps along the pavement of the tram's street
+    for x in [1010.0, 1200.0, 1380.0, 1590.0, 1800.0] {
+        candelabra(sc, x, BA_TRAM - 36.0);
+    }
+}
+
+/// A tram of the Anglo-Argentine: dark green below the waist, cream above, every window lit,
+/// a clerestory roof, the headlamp and the trolley pole up to the wire.
+fn ba_tram(sc: &mut Scene, cx: f32, cy: f32, wire: f32) {
+    let (l, h) = (252.0, 74.0);
+    let (x0, yb) = (cx - l / 2.0, cy - 16.0);
+    let yt = yb - h;
+    sc.blot((cx + 18.0, cy + 2.0), l * 0.56, 14.0);
+    sc.soft += &ell_a((cx, cy + 12.0), l * 0.62, 22.0, "#ffd890", 0.16);
+    let mut s = String::new();
+    for wx in [x0 + 38.0, x0 + 70.0, x0 + l - 70.0, x0 + l - 38.0] {
+        s += &circ((wx, cy - 9.0), 9.5, "#121218");
+        s += &circ((wx, cy - 9.0), 3.4, "#4a4a58");
+    }
+    s += &rect(x0 + 24.0, cy - 22.0, 62.0, 9.0, "#1c1c26");
+    s += &rect(x0 + l - 86.0, cy - 22.0, 62.0, 9.0, "#1c1c26");
+    box3(&mut s, x0, yb, l, h, (11.0, -15.0), "#27503f", "#1a382c", "#2c2c38");
+    // the window band, every pane lit
+    s += &rect(x0, yt + 8.0, l, 34.0, "#e8dfc6");
+    let (k, gap) = (10, 5.0);
+    let pw = (l - 36.0 - gap * (k as f32 - 1.0)) / k as f32;
+    let glow = sc.glow.clone();
+    for i in 0..k {
+        s += &rect(x0 + 18.0 + i as f32 * (pw + gap), yt + 12.0, pw, 25.0, &glow);
+    }
+    s += &rect(x0, yt + 42.0, l, 3.4, "#d8b048");
+    s += &rect(x0, yb - 6.0, l, 2.4, "#d8b048");
+    s += &rect(x0 + 3.0, yt + 11.0, 11.0, h - 17.0, "#1a382c");
+    s += &rect(x0 + l - 14.0, yt + 11.0, 11.0, h - 17.0, "#1a382c");
+    s += &rect(cx - 19.0, yt + 50.0, 38.0, 13.0, "#e8dfc6");
+    s += &line(&format!("M{} {}h22", n(cx - 11.0), n(yt + 56.5)), "#27503f", 2.8);
+    // the roof and its clerestory
+    s += &rect(x0 - 6.0, yt - 5.0, l + 12.0, 7.0, "#22222c");
+    s += &el(&fine_d(&[(x0 + 20.0, yt - 5.0), (x0 + l - 20.0, yt - 5.0), (x0 + l - 10.0, yt - 19.0), (x0 + 30.0, yt - 19.0)]), "#34343f");
+    s += &dash(&format!("M{} {}H{}", n(x0 + 34.0), n(yt - 11.0), n(x0 + l - 24.0)), "#ffd98a", 5.0, 11.0, 7.0);
+    // the pole to the wire, the lamp
+    s += &line(&format!("M{} {}L{} {}", n(cx + 18.0), n(yt - 19.0), n(cx + 84.0), n(wire)), "#16161c", 2.0);
+    s += &circ((cx + 84.0, wire), 2.8, "#16161c");
+    s += &halo(sc, (x0 - 2.0, yb - 20.0), 40.0, 0.7);
+    s += &circ((x0 - 1.0, yb - 20.0), 5.6, "#fff6d8");
+    sc.taken.push([x0 - 8.0, cy - 26.0, x0 + l + 14.0, cy + 4.0]);
+    sc.keep.push(([x0 - 8.0, yt - 20.0, x0 + l + 14.0, cy], cy));
+    sc.put(cy, s);
+}
+
+/// The tramway: the wire on its poles, a lit car of the Anglo-Argentine coming up the street,
+/// a motor car behind it, the kiosk at the end of the line.
+fn ba_tramway(sc: &mut Scene) {
+    let kerb = BA_TRAM - 34.0;
+    let wire = BA_TRAM - 152.0;
+    let mut s = String::new();
+    let mut poles = String::new();
+    for x in [1096.0, 1300.0, 1470.0, 1700.0, 1900.0] {
+        let _ = write!(poles, "M{} {}V{}M{} {}h22", n(x), n(kerb), n(wire - 10.0), n(x - 4.0), n(wire - 4.0));
+    }
+    s += &line(&poles, "#1e1e24", 3.0);
+    s += &line_a(&format!("M1050 {}H1960", n(wire)), "#16161c", 1.2, 0.85);
+    sc.put(kerb, s);
+    ba_tram(sc, 1500.0, BA_TRAM + 10.0, wire);
+    automobile(sc, 1800.0, BA_TRAM + 30.0, -1.0);
+    kiosk(sc, 1150.0, kerb - 2.0);
 }
 
 /// A cast-iron candelabrum with three lit globes.
@@ -6840,7 +6960,6 @@ fn poster_column(sc: &mut Scene, x: f32, y: f32) {
     sc.put(y, s);
 }
 
-/// The city's Beaux-Arts blocks: stone and stucco, lit windows, slate mansards.
 fn ba_town(sc: &mut Scene) {
     let town = Town {
         walls: &["#e2d6c2", "#d4c4ae", "#e8dccc", "#c8b8a4", "#d8ccc0", "#e0c8b0"],
@@ -6854,50 +6973,46 @@ fn ba_town(sc: &mut Scene) {
         depth: (110.0, 160.0),
         flat: 0.0,
         hip: 0.9,
-        alley: 0.2,
+        alley: 0.0,
         shops: 0.0,
-        grand: 0.0,
+        grand: 0.2,
         arcade: 0.0,
         painted: 0.0,
     };
-    let rows: [(f32, f32, f32); 18] = [
-        (-40.0, 1940.0, 96.0),
-        (-40.0, 1120.0, 214.0),
-        (1240.0, 1940.0, 250.0),
-        (1240.0, 1940.0, 400.0),
-        (-40.0, 150.0, 480.0),
-        (-40.0, 150.0, 650.0),
-        (-40.0, 105.0, 900.0),
-        (1040.0, 1380.0, 1150.0),
-        (1380.0, 1940.0, 1120.0),
-        (1180.0, 1940.0, 1260.0),
-        (1180.0, 1940.0, 1400.0),
-        (1120.0, 1940.0, 1540.0),
-        (1080.0, 1940.0, 1680.0),
-        (-40.0, 440.0, 1190.0),
-        (-40.0, 470.0, 1320.0),
-        (-40.0, 540.0, 1460.0),
-        (-40.0, 660.0, 1600.0),
-        (-40.0, 780.0, 1740.0),
-    ];
-    for (x0, x1, y) in rows {
+    let cafes = Town { shops: 0.8, grand: 0.0, ..town };
+    let low = Town { floors: (3, 4), ..town };
+    for (x0, x1, y) in [
+        (-40.0, 100.0, 280.0),
+        (170.0, 806.0, 280.0),
+        (864.0, 1196.0, 280.0),
+        (1432.0, 1940.0, 280.0),
+        (-40.0, 100.0, 405.0),
+        (864.0, 1196.0, 405.0),
+        (1432.0, 1940.0, 405.0),
+        (-40.0, 100.0, 530.0),
+        (864.0, 1196.0, 530.0),
+        (-40.0, 100.0, 655.0),
+        (-40.0, 100.0, 790.0),
+        (-40.0, 100.0, 920.0),
+        (1240.0, 1586.0, 1310.0),
+        (1640.0, 1940.0, 1310.0),
+        (1240.0, 1586.0, 1436.0),
+        (1640.0, 1940.0, 1436.0),
+        (-40.0, 500.0, 1390.0),
+    ] {
         terrace(sc, &town, x0, x1, y);
     }
+    terrace(sc, &cafes, 1006.0, 1196.0, 652.0);
+    terrace(sc, &low, -40.0, 470.0, 1256.0);
 }
 
-/// Plane trees and jacarandas wherever the city leaves room.
+/// Plane trees along the pavement of the tram's street.
 fn ba_trees(sc: &mut Scene) {
-    for _ in 0..160 {
-        let (x, y) = (sc.rng.r(0.0, W), sc.rng.r(170.0, 1600.0));
-        let s = sc.rng.r(36.0, 48.0);
-        if sc.fits([x - s, y - s * 1.9, x + s, y], [x - 10.0, y - 6.0, x + 10.0, y], -6.0) {
-            if sc.rng.chance(0.45) {
-                jacaranda(sc, x, y, s);
-            } else {
-                small_tree(sc, x, y, s, ["#1f2e2a", "#30463a", "#526c56"], "");
-            }
-            sc.taken.push([x - s * 0.6, y - 10.0, x + s * 0.6, y]);
-        }
+    let plane = ["#1f2e2a", "#30463a", "#526c56"];
+    for x in [1096.0, 1300.0, 1486.0, 1694.0, 1900.0] {
+        let (x, y) = (x - 52.0, BA_TRAM - 40.0);
+        small_tree(sc, x, y, 40.0, plane, "");
+        sc.taken.push([x - 10.0, y - 6.0, x + 10.0, y]);
     }
 }
 
