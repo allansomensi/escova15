@@ -264,6 +264,8 @@ pub struct Save {
     pub records: Records,
     /// What the last check for a new version found (builds outside the Store).
     pub updates: crate::update::Updates,
+    /// What this device knows of the account's cloud save.
+    pub cloud: crate::cloud::CloudMeta,
 }
 
 impl Default for Save {
@@ -290,6 +292,7 @@ impl Default for Save {
             countries_met: BTreeSet::new(),
             records: Records::default(),
             updates: Default::default(),
+            cloud: Default::default(),
         };
         s.fix();
         s

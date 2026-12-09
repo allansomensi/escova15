@@ -15,8 +15,9 @@ use std::time::{Duration, Instant};
 use axum::extract::ws::{CloseFrame, Message};
 use escova_core::card::Rng;
 use escova_core::protocol::{
-    ClientMsg, ErrorCode, Look, MatchResult, NAME_MAX, PROTOCOL_VERSION, PublicProfile, QueueMode,
-    ServerMsg, clean_country, now_secs, sanitize_name,
+    ClientMsg, ErrorCode, LINK_CODE_LEN, LINK_SECONDS, Look, MatchResult, NAME_MAX,
+    PROTOCOL_VERSION, PublicProfile, QueueMode, ROOM_ALPHABET, ServerMsg, clean_country,
+    clean_link_code, now_secs, sanitize_name,
 };
 use escova_core::ranking::START_TROPHIES;
 use tokio::sync::{Notify, mpsc};
@@ -129,8 +130,15 @@ pub struct State {
     online_sent: u32,
     online_at: Instant,
     housekeeping_at: Instant,
+    /// Device link codes: code → (account token, expiry). One live code per account.
+    link_codes: HashMap<String, (String, Instant)>,
+    /// Failed link code redemptions per IP: (window start, count).
+    link_fails: HashMap<IpAddr, (Instant, u32)>,
     pub shutting_down: bool,
 }
+
+/// Wrong link codes an IP may try per hour.
+const LINK_FAILS_PER_HOUR: u32 = 10;
 
 impl State {
     pub fn new(cfg: Arc<Config>, rows: Vec<Row>) -> State {
@@ -161,6 +169,8 @@ impl State {
             online_sent: 0,
             online_at: now,
             housekeeping_at: now,
+            link_codes: HashMap::new(),
+            link_fails: HashMap::new(),
             shutting_down: false,
         };
         let mut rows = rows;
@@ -397,7 +407,68 @@ impl State {
                 };
                 self.send(cid, &m);
             }
+            ClientMsg::LinkCode => self.link_code(cid, token),
+            ClientMsg::Redeem { code } => self.redeem(cid, token, &code),
+            // need the store; answered by the connection task (see `crate::ws`)
+            ClientMsg::CloudGet | ClientMsg::CloudPut { .. } => {}
             ClientMsg::Hello { .. } | ClientMsg::Ping { .. } => {}
+        }
+    }
+
+    /// Issues a code another device can redeem to sign in to this account, replacing any
+    /// earlier code of the account.
+    fn link_code(&mut self, cid: ConnId, token: &str) {
+        let now = Instant::now();
+        self.link_codes.retain(|_, (t, exp)| t != token && *exp > now);
+        let code = loop {
+            let code: String = (0..LINK_CODE_LEN)
+                .map(|_| ROOM_ALPHABET[self.rng.below(ROOM_ALPHABET.len())] as char)
+                .collect();
+            if !self.link_codes.contains_key(&code) {
+                break code;
+            }
+        };
+        let secs = LINK_SECONDS;
+        self.link_codes.insert(code.clone(), (token.to_string(), now + Duration::from_secs(secs.into())));
+        self.send(cid, &ServerMsg::LinkCode { code, secs });
+    }
+
+    /// Answers a link code with the token of the account that issued it. Codes are single
+    /// use, and wrong guesses are limited per IP.
+    fn redeem(&mut self, cid: ConnId, token: &str, raw: &str) {
+        let now = Instant::now();
+        let Some(ip) = self.conns.get(&cid).map(|c| c.ip) else {
+            return;
+        };
+        let fails = self.link_fails.get(&ip).copied();
+        let fails = match fails {
+            Some((start, n)) if now.duration_since(start) < Duration::from_secs(3600) => n,
+            _ => 0,
+        };
+        if fails >= LINK_FAILS_PER_HOUR {
+            self.send(cid, &error(ErrorCode::RateLimited));
+            return;
+        }
+        let found = clean_link_code(raw).and_then(|code| {
+            let (t, exp) = self.link_codes.get(&code)?.clone();
+            (exp > now).then_some((code, t))
+        });
+        match found {
+            Some((code, t)) => {
+                self.link_codes.remove(&code);
+                if t != token {
+                    tracing::info!("device linked to an account");
+                }
+                self.send(cid, &ServerMsg::Linked { token: t });
+            }
+            None => {
+                let e = self.link_fails.entry(ip).or_insert((now, 0));
+                if now.duration_since(e.0) >= Duration::from_secs(3600) {
+                    *e = (now, 0);
+                }
+                e.1 += 1;
+                self.send(cid, &error(ErrorCode::BadLinkCode));
+            }
         }
     }
 
@@ -630,6 +701,9 @@ impl State {
                 .retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(3600));
             self.unseen_results
                 .retain(|_, (at, _)| now.duration_since(*at) < UNSEEN_RESULT_TTL);
+            self.link_codes.retain(|_, (_, exp)| *exp > now);
+            self.link_fails
+                .retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(3600));
         }
         self.reap();
     }

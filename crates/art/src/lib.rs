@@ -126,6 +126,8 @@ pub enum Icon {
     Fullscreen,
     Eye,
     Bell,
+    /// Cloud (cloud save).
+    Cloud,
     // progression
     /// Coin seen from the front, a ring with a small rosette.
     Coin,
@@ -184,7 +186,7 @@ impl Icon {
         Icon::Plus, Icon::Minus, Icon::ArrowLeft, Icon::ArrowRight, Icon::ChevronDown, Icon::ChevronUp, Icon::Lock,
         Icon::Info, Icon::Question, Icon::Warning, Icon::Refresh, Icon::Copy, Icon::Pencil, Icon::Exit, Icon::Clock,
         Icon::Hourglass, Icon::Calendar, Icon::Chat, Icon::SoundOn, Icon::SoundOff, Icon::MusicOn, Icon::MusicOff,
-        Icon::Wifi, Icon::WifiOff, Icon::Fullscreen, Icon::Eye, Icon::Bell, Icon::Coin, Icon::Star, Icon::StarOutline,
+        Icon::Wifi, Icon::WifiOff, Icon::Fullscreen, Icon::Eye, Icon::Bell, Icon::Cloud, Icon::Coin, Icon::Star, Icon::StarOutline,
         Icon::Trophy, Icon::Laurel, Icon::Crown, Icon::Medal, Icon::Flame, Icon::Target, Icon::Sparkle, Icon::Bolt,
         Icon::Heart, Icon::Shield, Icon::Swords, Icon::Hand, Icon::Cards, Icon::Deck, Icon::Felt, Icon::Ring, Icon::Broom,
         Icon::SetteBello, Icon::Sevens, Icon::Primiera, Icon::SuitCoins, Icon::SuitCups, Icon::SuitSwords, Icon::SuitClubs,

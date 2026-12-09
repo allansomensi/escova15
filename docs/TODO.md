@@ -9,7 +9,6 @@ Planned work, in no particular order.
 - **Tournaments offline and online**: knockout brackets and arena (play as many matches as you can in a time window, points per win and streak), with trophies on the profile.
 
 ## App
-- **Cloud save**: progress tied to the online account, so it carries over to another PC without losing anything.
 - **Mobile versions (Android and iOS)**: card games do very well there; the UI already has a base that adapts to the screen.
 
 ## Releases

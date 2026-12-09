@@ -10,7 +10,9 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use escova_core::protocol::{ClientMsg, ErrorCode, MAX_FRAME};
+use escova_core::protocol::{
+    CLOUD_FRAME, ClientMsg, ErrorCode, MAX_FRAME, ServerMsg, now_secs, valid_cloud_data,
+};
 use futures_util::stream::SplitSink;
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{Notify, mpsc};
@@ -25,6 +27,9 @@ const MAX_MESSAGE: usize = 16 * 1024;
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Invalid, oversized or rate-limited frames tolerated per minute before closing.
 const ABUSE_PER_MIN: u32 = 50;
+/// Shortest time between two cloud save uploads, and between two downloads, of a connection.
+const CLOUD_PUT_EVERY: Duration = Duration::from_secs(20);
+const CLOUD_GET_EVERY: Duration = Duration::from_secs(5);
 
 pub async fn ws_route(
     State(app): State<Arc<Shared>>,
@@ -131,6 +136,7 @@ async fn run(app: Arc<Shared>, socket: WebSocket, ip: IpAddr) {
         count: 0,
     };
     let mut rate_notice: Option<Instant> = None;
+    let mut cloud_times = CloudTimes::default();
     let mut logged = false;
     let hello_deadline = tokio::time::Instant::now() + cfg.hello_timeout;
     let mut last_rx = Instant::now();
@@ -161,7 +167,13 @@ async fn run(app: Arc<Shared>, socket: WebSocket, ip: IpAddr) {
                 last_rx = Instant::now();
                 let bad = match frame {
                     Message::Text(text) => {
-                        if text.len() > MAX_FRAME {
+                        // only cloud uploads may be longer than an ordinary frame
+                        let big = text.len() > MAX_FRAME;
+                        let parsed = (text.len() <= CLOUD_FRAME)
+                            .then(|| serde_json::from_str::<ClientMsg>(text.as_str()).ok())
+                            .flatten()
+                            .filter(|m| !big || matches!(m, ClientMsg::CloudPut { .. }));
+                        if big && parsed.is_none() {
                             true
                         } else if !bucket.take() {
                             if rate_notice.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
@@ -170,8 +182,11 @@ async fn run(app: Arc<Shared>, socket: WebSocket, ip: IpAddr) {
                             }
                             true
                         } else {
-                            match serde_json::from_str::<ClientMsg>(text.as_str()) {
-                                Ok(msg) => {
+                            match parsed {
+                                Some(msg @ (ClientMsg::CloudGet | ClientMsg::CloudPut { .. })) => {
+                                    !cloud(&app, cid, msg, &mut cloud_times).await
+                                }
+                                Some(msg) => {
                                     match app.lock().handle(cid, msg) {
                                         Flow::Close => break,
                                         Flow::LoggedIn => logged = true,
@@ -179,7 +194,7 @@ async fn run(app: Arc<Shared>, socket: WebSocket, ip: IpAddr) {
                                     }
                                     false
                                 }
-                                Err(_) => true,
+                                None => true,
                             }
                         }
                     }
@@ -199,6 +214,69 @@ async fn run(app: Arc<Shared>, socket: WebSocket, ip: IpAddr) {
     tracing::debug!(cid, "disconnected");
     drop(tx);
     let _ = tokio::time::timeout(Duration::from_secs(5), writer).await;
+}
+
+/// When a connection last read and wrote its cloud save.
+#[derive(Default)]
+struct CloudTimes {
+    get: Option<Instant>,
+    put: Option<Instant>,
+}
+
+/// Answers `CloudGet` and `CloudPut`, which wait on the store and so are kept out of the
+/// state lock. Returns false when the frame was abusive (invalid data).
+async fn cloud(app: &Shared, cid: u64, msg: ClientMsg, times: &mut CloudTimes) -> bool {
+    let (token, tx) = {
+        let st = app.lock();
+        let Some(conn) = st.conns.get(&cid) else {
+            return true;
+        };
+        (conn.token.clone(), conn.tx.clone())
+    };
+    let reply = |m: &ServerMsg| {
+        let _ = tx.try_send(encode(m));
+    };
+    let Some(token) = token else {
+        reply(&error(ErrorCode::NotLogged));
+        return true;
+    };
+    let (last, every) = match msg {
+        ClientMsg::CloudGet => (&mut times.get, CLOUD_GET_EVERY),
+        _ => (&mut times.put, CLOUD_PUT_EVERY),
+    };
+    if last.is_some_and(|t| t.elapsed() < every) {
+        reply(&error(ErrorCode::RateLimited));
+        return true;
+    }
+    *last = Some(Instant::now());
+    match msg {
+        ClientMsg::CloudGet => match app.store.cloud_get(&token).await {
+            Ok(save) => reply(&ServerMsg::Cloud { save }),
+            Err(e) => {
+                tracing::warn!("cloud save read failed: {e}");
+                reply(&error(ErrorCode::CloudUnavailable));
+            }
+        },
+        ClientMsg::CloudPut { base, data } => {
+            if !valid_cloud_data(&data) {
+                return false;
+            }
+            match app.store.cloud_put(&token, base, data, now_secs()).await {
+                Ok(Ok(saved)) => reply(&ServerMsg::CloudSaved {
+                    rev: saved.rev,
+                    at: saved.at,
+                }),
+                // someone else uploaded first: hand back what is stored now
+                Ok(Err(save)) => reply(&ServerMsg::Cloud { save }),
+                Err(e) => {
+                    tracing::warn!("cloud save write failed: {e}");
+                    reply(&error(ErrorCode::CloudUnavailable));
+                }
+            }
+        }
+        _ => {}
+    }
+    true
 }
 
 #[cfg(test)]

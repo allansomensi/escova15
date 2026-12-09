@@ -155,19 +155,23 @@ impl SettingsView {
 
         // ── bottom row
         let by = r.y + r.h - 66.0;
-        let n = if self.home { 3 } else { 2 };
-        let bw = 250.0;
-        let gap = 18.0;
+        let n = if self.home { 4 } else { 3 };
+        let gap = 16.0;
+        let bw = ((r.w - (n - 1) as f32 * gap) / n as f32).min(250.0);
         let x0 = r.x + r.w * 0.5 - (n as f32 * bw + (n - 1) as f32 * gap) * 0.5;
-        if widgets::button(c, "set-how", Rect::new(x0, by, bw, 62.0), Btn::new(tr("how_to_play")).icon(Icon::Book).size(17.0)) {
+        let at = |i: usize| Rect::new(x0 + i as f32 * (bw + gap), by, bw, 62.0);
+        if widgets::button(c, "set-how", at(0), Btn::new(tr("how_to_play")).icon(Icon::Book).size(17.0)) {
             c.push(Overlay::info(tr("how_to_play"), tr("rules_text")));
         }
-        if widgets::button(c, "set-credits", Rect::new(x0 + bw + gap, by, bw, 62.0), Btn::new(tr("credits")).icon(Icon::Info).size(17.0)) {
+        if widgets::button(c, "set-cloud", at(1), Btn::new(tr("cloud_save")).icon(Icon::Cloud).size(17.0)) {
+            c.push(Overlay::cloud());
+        }
+        if widgets::button(c, "set-credits", at(2), Btn::new(tr("credits")).icon(Icon::Info).size(17.0)) {
             let text = format!("{}\n\n{} {}", tr("credits_text"), tr("version"), version());
             c.push(Overlay::info(tr("credits"), &text));
         }
         let mut leave = false;
-        if self.home && widgets::button(c, "set-tut", Rect::new(x0 + 2.0 * (bw + gap), by, bw, 62.0), Btn::new(tr("replay_tutorial")).icon(Icon::Hand).size(17.0)) {
+        if self.home && widgets::button(c, "set-tut", at(3), Btn::new(tr("replay_tutorial")).icon(Icon::Hand).size(17.0)) {
             c.go(Go::Tutorial);
             leave = true;
         }

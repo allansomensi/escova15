@@ -21,6 +21,13 @@ pub const MAX_FRAME: usize = 4096;
 pub const CHAT_MAX: usize = 120;
 /// Seconds the players of a finished match have to agree on a rematch.
 pub const REMATCH_SECONDS: u32 = 30;
+/// Largest cloud save the server keeps (characters of base64, about 9 KB compressed).
+pub const CLOUD_MAX: usize = 12_000;
+/// Largest frame a `CloudPut` may use (the other messages stay under `MAX_FRAME`).
+pub const CLOUD_FRAME: usize = CLOUD_MAX + 256;
+/// Letters of a device link code and how long it lasts.
+pub const LINK_CODE_LEN: usize = 8;
+pub const LINK_SECONDS: u32 = 600;
 pub const NAME_MIN: usize = 3;
 pub const NAME_MAX: usize = 16;
 /// Alphabet of private room codes (no 0/O/1/I to avoid confusion).
@@ -149,6 +156,10 @@ pub enum ErrorCode {
     Replaced,
     ServerFull,
     Internal,
+    /// A device link code that is wrong or expired.
+    BadLinkCode,
+    /// Cloud saves are not kept by this server right now, or the save is too big.
+    CloudUnavailable,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -180,6 +191,37 @@ pub enum ClientMsg {
     Leaderboard { scope: Scope },
     GetProfile { name: String },
     Ping { stamp: u64 },
+    /// The account's cloud save (answered with `Cloud`).
+    CloudGet,
+    /// Stores the progress as revision `base + 1`, if the cloud is still at `base` (0 = no
+    /// save yet); otherwise the answer is `Cloud` with the newer save.
+    CloudPut { base: u64, data: String },
+    /// A code that moves this account to another device (answered with `LinkCode`).
+    LinkCode,
+    /// Takes over the account of another device with its code (answered with `Linked`).
+    Redeem { code: String },
+}
+
+/// Progress kept on the server for an account: compressed by the client, opaque here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudSave {
+    /// Revision, counting up from 1 with every upload.
+    pub rev: u64,
+    /// When it was uploaded (unix seconds).
+    pub at: u64,
+    pub data: String,
+}
+
+/// Whether `data` can be stored as a cloud save: base64, not empty, not too long.
+pub fn valid_cloud_data(data: &str) -> bool {
+    !data.is_empty() && data.len() <= CLOUD_MAX && data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+}
+
+/// A link code as typed: upper case, without spaces or dashes; None unless it has the right
+/// length and letters.
+pub fn clean_link_code(raw: &str) -> Option<String> {
+    let code: String = raw.chars().filter(|c| !c.is_whitespace() && *c != '-').flat_map(char::to_uppercase).collect();
+    (code.len() == LINK_CODE_LEN && code.bytes().all(|b| ROOM_ALPHABET.contains(&b))).then_some(code)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -214,6 +256,15 @@ pub enum ServerMsg {
     Leaderboard { scope: Scope, rows: Vec<RankRow>, me: Option<RankRow>, total: u32 },
     Profile { profile: PublicProfile },
     Pong { stamp: u64 },
+    /// The account's cloud save (None: nothing stored yet). Also the answer to a `CloudPut`
+    /// that lost to a newer save.
+    Cloud { save: Option<CloudSave> },
+    /// A `CloudPut` was stored as this revision.
+    CloudSaved { rev: u64, at: u64 },
+    /// The code to enter on the other device, and how many seconds it lasts.
+    LinkCode { code: String, secs: u32 },
+    /// The account the code belonged to: log in again with this token.
+    Linked { token: String },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -315,6 +366,18 @@ mod tests {
         assert_eq!(sanitize_name("x".repeat(17).as_str()), None);
         assert_eq!(sanitize_name("<b>Ana</b>"), Some("bAnab".into()));
         assert_eq!(sanitize_name("Puta Madre"), None);
+    }
+
+    #[test]
+    fn link_codes_and_cloud_data() {
+        assert_eq!(clean_link_code("abcd-efgh").as_deref(), Some("ABCDEFGH"));
+        assert_eq!(clean_link_code(" ABCD EFGH ").as_deref(), Some("ABCDEFGH"));
+        assert_eq!(clean_link_code("ABCDEFG"), None);
+        assert_eq!(clean_link_code("ABCDEFG0"), None, "0 and O are not in the alphabet");
+        assert!(valid_cloud_data("eJzLSM3JyQcABiwCFQ=="));
+        assert!(!valid_cloud_data(""));
+        assert!(!valid_cloud_data("not base64!"));
+        assert!(!valid_cloud_data(&"A".repeat(CLOUD_MAX + 1)));
     }
 
     #[test]

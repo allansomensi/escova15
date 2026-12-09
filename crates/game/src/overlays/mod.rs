@@ -1,6 +1,7 @@
 //! Dialogs and full-screen layers drawn above any scene.
 
 mod album;
+mod cloud;
 mod leagues;
 mod online;
 mod play;
@@ -21,6 +22,7 @@ use crate::ui::anim::*;
 use crate::ui::widgets::{self, Btn};
 
 pub use album::Album;
+pub use cloud::{CloudChoice, CloudView};
 pub use leagues::LeagueRoad;
 pub use online::{connection_status, OnlineMenu, RoomView, Search};
 pub use play::{PracticeSetup, StageInfo, VenueUnlock};
@@ -42,6 +44,8 @@ pub enum Overlay {
     Info(Box<InfoView>),
     Leagues(Box<LeagueRoad>),
     Album(Box<Album>),
+    Cloud(Box<CloudView>),
+    CloudChoice(Box<CloudChoice>),
 }
 
 impl Overlay {
@@ -56,6 +60,12 @@ impl Overlay {
     }
     pub fn info(title: &str, text: &str) -> Overlay {
         Overlay::Info(Box::new(InfoView { title: title.to_string(), text: text.to_string(), t: 0.0, scroll: crate::ui::Scroll::new() }))
+    }
+    pub fn cloud() -> Overlay {
+        Overlay::Cloud(Box::new(CloudView::new()))
+    }
+    pub fn cloud_choice(remote: escova_core::protocol::CloudSave, local: &crate::save::Save) -> Overlay {
+        Overlay::CloudChoice(Box::new(CloudChoice::new(remote, local)))
     }
     pub fn leagues() -> Overlay {
         Overlay::Leagues(Box::new(LeagueRoad::new()))
@@ -81,11 +91,13 @@ impl Overlay {
             Overlay::Venue(o) => o.update(c),
             Overlay::Info(o) => o.update(c),
             Overlay::Leagues(o) => o.update(c),
+            Overlay::Cloud(o) => o.update(c),
+            Overlay::CloudChoice(o) => o.update(c),
         }
     }
 
     pub fn online_busy(&self) -> bool {
-        matches!(self, Overlay::Online(_) | Overlay::Search(_) | Overlay::Room(_))
+        matches!(self, Overlay::Online(_) | Overlay::Search(_) | Overlay::Room(_) | Overlay::Cloud(_) | Overlay::CloudChoice(_))
     }
 }
 

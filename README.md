@@ -67,6 +67,9 @@ Play the computer at four levels (Easy, Medium, Hard, Master), 1 vs 1 or 2 vs 2,
   computer can fill the empty seats.
 - A chat with quick phrases, typed messages and emoji (filtered, rate-limited, and every
   player can be muted), and an instant rematch with the same players when a match ends.
+- **Cloud save**: the progress of the online account is kept on the server and follows you
+  to another computer. A one-time code shown on one computer links the other; when both
+  played since the last sync, the game asks which progress to keep.
 
 <p align="center">
   <img src="docs/images/leagues.jpg" alt="The league staircase, from Clubs to Settebello" width="100%">

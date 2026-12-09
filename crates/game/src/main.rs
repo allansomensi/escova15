@@ -8,6 +8,7 @@ mod assets;
 mod attention;
 mod audio;
 mod clipboard;
+mod cloud;
 mod data;
 mod debug;
 mod emoji;
@@ -49,6 +50,29 @@ fn conf() -> Conf {
 /// above them.
 const SCENE_LAYERS: usize = 4;
 
+/// What the cloud save sync asks of the app: write the save, reload after the progress was
+/// replaced, or ask which progress to keep. The choice waits for a settled menu (a scene
+/// change would close it).
+fn cloud_events(c: &mut Ctx, settled: bool) {
+    let sync = &mut c.online.cloud;
+    if std::mem::take(&mut sync.changed) {
+        c.mark();
+    }
+    if std::mem::take(&mut c.online.cloud.adopted) {
+        // a paused match belongs to the progress that was replaced
+        c.drop_suspended();
+        c.toast(i18n::tr("cloud_loaded"), ui::ToastKind::Good);
+        c.go(scenes::Go::Home);
+    }
+    if settled
+        && c.next.is_none()
+        && let Some(remote) = c.online.cloud.conflict.take()
+    {
+        let o = overlays::Overlay::cloud_choice(remote, &c.save);
+        c.push(o);
+    }
+}
+
 #[macroquad::main(conf)]
 async fn main() {
     // TLS for the online server (wss). `ring` keeps the Windows build free of a C/asm
@@ -80,6 +104,8 @@ async fn main() {
         c.ui.begin(s, dt);
 
         let busy = scene.online_busy() || c.overlays.iter().any(|o| o.online_busy());
+        // progress from the cloud waits for the end of a match, of loading, of a transition
+        c.online.cloud.hold = matches!(scene, Scene::Table(_) | Scene::Boot(_)) || fade.t.is_some();
         c.online.update(dt, &mut c.save, busy);
         if c.update.poll(&mut c.save.updates, c.now) {
             c.mark();
@@ -130,6 +156,7 @@ async fn main() {
         ui::widgets::draw_toasts(&mut c);
 
         dbg.frame(&mut c, &mut scene);
+        cloud_events(&mut c, matches!(scene, Scene::Home(_)) && fade.t.is_none());
 
         if fade.update(dt, c.next.is_some())
             && let Some(go) = c.next.take() {

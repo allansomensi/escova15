@@ -77,6 +77,8 @@ pub struct Online {
     /// The server replaced this session (same account elsewhere).
     pub replaced: bool,
     pub version_mismatch: bool,
+    /// The account's cloud save.
+    pub cloud: crate::cloud::Sync,
 }
 
 /// Disconnect after this long without online activity (lets the free server sleep).
@@ -108,6 +110,7 @@ impl Online {
             time: 0.0,
             replaced: false,
             version_mismatch: false,
+            cloud: crate::cloud::Sync::new(),
         }
     }
 
@@ -139,6 +142,7 @@ impl Online {
 
     pub fn disconnect(&mut self) {
         self.net = None;
+        self.cloud.on_closed();
         self.status = Status::Offline;
         self.queued = None;
         self.room = None;
@@ -278,6 +282,11 @@ impl Online {
             self.disconnect();
             return;
         }
+        // progress to upload while offline: connect for it now and then (never to take the
+        // account back from a device that replaced this one)
+        if self.net.is_none() && !self.replaced && !self.version_mismatch && self.cloud.wants_connection(dt, save) {
+            self.open(save);
+        }
         let mut events = vec![];
         if let Some(n) = &self.net {
             while let Ok(e) = n.rx.try_recv() {
@@ -301,6 +310,7 @@ impl Online {
                 NetEvent::Msg(m) => self.handle(m, save),
                 NetEvent::Closed(reason) => {
                     self.net = None;
+                    self.cloud.on_closed();
                     let was_online = self.status == Status::Online;
                     self.status = if self.replaced || self.version_mismatch { Status::Offline } else { Status::Failed };
                     self.error = Some(reason);
@@ -318,6 +328,12 @@ impl Online {
                     break;
                 }
             }
+        }
+        let mut out = vec![];
+        let busy = self.in_match || self.queued.is_some() || self.room.is_some();
+        self.cloud.tick(dt, save, self.is_online(), busy, &mut out);
+        for m in out {
+            self.send(m);
         }
         if self.is_online() {
             self.ping_t += dt;
@@ -338,6 +354,11 @@ impl Online {
                 save.online.token = Some(token);
                 save.online.registered = true;
                 self.apply_me(me, save);
+                let mut out = vec![];
+                self.cloud.on_welcome(save, &mut out);
+                for m in out {
+                    self.send(m);
+                }
                 if let Some(p) = self.pending.take() {
                     match p {
                         Pending::Queue(mode) => {
@@ -356,7 +377,20 @@ impl Online {
                         self.in_match = false;
                     }
                     ErrorCode::Version => self.version_mismatch = true,
-                    ErrorCode::Busy => {}
+                    // cloud answers stay out of the error queue: the cloud screen shows them
+                    ErrorCode::CloudUnavailable => {
+                        self.cloud.on_unavailable();
+                        return;
+                    }
+                    ErrorCode::BadLinkCode => {
+                        self.cloud.redeem = crate::cloud::Redeem::Bad;
+                        return;
+                    }
+                    ErrorCode::RateLimited if self.cloud.redeem == crate::cloud::Redeem::Waiting => {
+                        self.cloud.redeem = crate::cloud::Redeem::Limited;
+                        return;
+                    }
+                    ErrorCode::RateLimited if self.cloud.on_rate_limited(save) => return,
                     _ => {}
                 }
                 if matches!(code, ErrorCode::RoomNotFound | ErrorCode::RoomFull | ErrorCode::RoomPlaying) {
@@ -403,6 +437,22 @@ impl Online {
             ServerMsg::Profile { profile } => {
                 self.profiles.insert(profile.name.clone(), profile);
             }
+            ServerMsg::Cloud { save: remote } => {
+                let busy = self.in_match || self.queued.is_some() || self.room.is_some();
+                let mut out = vec![];
+                self.cloud.on_cloud(remote, save, busy, &mut out);
+                for m in out {
+                    self.send(m);
+                }
+            }
+            ServerMsg::CloudSaved { rev, at } => self.cloud.on_saved(rev, at, save),
+            ServerMsg::LinkCode { code, secs } => self.cloud.link = Some((code, self.time + f64::from(secs))),
+            ServerMsg::Linked { token } => {
+                self.cloud.on_linked(token, save);
+                // sign in again as the linked account
+                self.disconnect();
+                self.ensure(save);
+            }
             ServerMsg::Pong { stamp } => {
                 let now = (self.time * 1000.0) as u64;
                 self.rtt_ms = Some(now.saturating_sub(stamp) as u32);
@@ -421,6 +471,49 @@ impl Online {
             save.profile.name = me.name.clone();
         }
         self.me = Some(me);
+    }
+
+    /// Cloud save: asks the server for the account's save again (connecting if needed).
+    pub fn cloud_refresh(&mut self, save: &Save) {
+        self.ensure(save);
+        if self.is_online() {
+            let mut out = vec![];
+            self.cloud.refresh(&mut out);
+            for m in out {
+                self.send(m);
+            }
+        }
+    }
+
+    /// Cloud save: the player kept this device's progress over the cloud's revision `over`.
+    pub fn cloud_keep_local(&mut self, over: u64, save: &mut Save) {
+        let mut out = vec![];
+        self.cloud.keep_local(over, save, &mut out);
+        for m in out {
+            self.send(m);
+        }
+    }
+
+    /// Asks for a code to link another device (shown for a few minutes).
+    pub fn request_link_code(&mut self, save: &Save) {
+        self.ensure(save);
+        if self.is_online() {
+            self.send(ClientMsg::LinkCode);
+        }
+    }
+
+    /// Seconds the link code is still good for.
+    pub fn link_code(&self) -> Option<(&str, f64)> {
+        self.cloud.link.as_ref().map(|(c, until)| (c.as_str(), until - self.time)).filter(|(_, left)| *left > 0.0)
+    }
+
+    /// Redeems a code shown on another device.
+    pub fn redeem_link_code(&mut self, save: &Save, code: String) {
+        self.ensure(save);
+        if self.is_online() {
+            self.cloud.redeem = crate::cloud::Redeem::Waiting;
+            self.send(ClientMsg::Redeem { code });
+        }
     }
 
     pub fn take_error(&mut self) -> Option<ErrorCode> {
@@ -447,5 +540,7 @@ pub fn error_text(code: ErrorCode) -> &'static str {
         ErrorCode::Replaced => tr("err_replaced"),
         ErrorCode::ServerFull => tr("err_server_full"),
         ErrorCode::Internal => tr("err_generic"),
+        ErrorCode::BadLinkCode => tr("cloud_bad_code"),
+        ErrorCode::CloudUnavailable => tr("cloud_failed"),
     }
 }

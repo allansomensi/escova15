@@ -7,7 +7,7 @@
 //! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team|trio|resume|online` — screen to open
 //!   after loading (`online`: a made-up ranked match, with `ESCOVA_OVERLAY=chat|rematch`).
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
-//! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit`
+//! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit|cloud|cloud_choice`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
 //! * `ESCOVA_KEYS=40:Down,60:Enter` — keys pressed at those frames (Left, Right, Up, Down,
 //!   Enter, Space, Tab, Escape).
@@ -281,6 +281,20 @@ impl Debug {
                 }
                 "rewards" => Overlay::rewards(crate::i18n::tr("daily_challenges"), vec![Reward::Coins(250), Reward::Xp(40), Reward::Item { item: Item::new(Kind::Frame, 4), dup: 0 }]),
                 "leagues" => Overlay::leagues(),
+                "cloud" => {
+                    // a code on screen, and a sync a few hours ago
+                    c.online.cloud.link = Some(("K7MP3QXA".into(), 512.0));
+                    c.save.cloud.at = c.now.saturating_sub(3 * 3600 + 840);
+                    Overlay::cloud()
+                }
+                "cloud_choice" => {
+                    let mut theirs = c.save.clone();
+                    theirs.level += 6;
+                    theirs.coins += 7_300;
+                    theirs.stats.matches += 64;
+                    let remote = escova_core::protocol::CloudSave { rev: 3, at: c.now.saturating_sub(2 * 86400), data: crate::cloud::pack(&theirs).map(|p| p.0).unwrap_or_default() };
+                    Overlay::cloud_choice(remote, &c.save)
+                }
                 "album" => Overlay::Album(Box::new(crate::overlays::Album::new(c))),
                 "quit" => Overlay::confirm(crate::i18n::tr("quit_game"), crate::i18n::tr("quit_q"), Action::Quit),
                 "rules" => Overlay::info(crate::i18n::tr("how_to_play"), crate::i18n::tr("rules_text")),

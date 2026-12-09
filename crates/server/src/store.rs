@@ -5,13 +5,17 @@
 //!   development; Render's filesystem is ephemeral.
 //! * [`PgStore`]: Postgres via `tokio-postgres`, TLS through rustls (ring) with the
 //!   Mozilla roots, so hosted providers such as Neon, Supabase or Render work.
+//!
+//! Cloud saves (the players' progress, compressed by the game) are not kept in memory: they
+//! are read and written one at a time, next to the data file (a `cloud` folder with a file
+//! per account) or in their own Postgres table.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use escova_core::protocol::PublicProfile;
+use escova_core::protocol::{CloudSave, PublicProfile};
 use serde::{Deserialize, Serialize};
 use tokio_postgres::config::{Host, SslMode};
 use tokio_postgres::{Client, NoTls};
@@ -77,6 +81,24 @@ impl Store {
             Store::Pg(p) => p.save(rows).await,
         }
     }
+
+    /// The cloud save of an account (`token` is a valid token).
+    pub async fn cloud_get(&self, token: &str) -> Result<Option<CloudSave>, String> {
+        match self {
+            Store::File(f) => f.cloud_get(token).await,
+            Store::Pg(p) => p.cloud_get(token).await,
+        }
+    }
+
+    /// Stores `data` as revision `base + 1` if the account's save is still at `base` (0 =
+    /// none). Returns the stored save, or Err(the newer one) when another device got there
+    /// first.
+    pub async fn cloud_put(&self, token: &str, base: u64, data: String, at: u64) -> Result<Result<CloudSave, Option<CloudSave>>, String> {
+        match self {
+            Store::File(f) => f.cloud_put(token, base, data, at).await,
+            Store::Pg(p) => p.cloud_put(token, base, data, at).await,
+        }
+    }
 }
 
 // ───────────────────────── JSON file ─────────────────────────
@@ -95,11 +117,41 @@ struct FileIn {
 
 pub struct FileStore {
     path: PathBuf,
+    /// One cloud write at a time (the revision check and the write go together).
+    cloud: tokio::sync::Mutex<()>,
 }
 
 impl FileStore {
     pub fn new(path: PathBuf) -> FileStore {
-        FileStore { path }
+        FileStore { path, cloud: tokio::sync::Mutex::new(()) }
+    }
+
+    fn cloud_path(&self, token: &str) -> PathBuf {
+        let dir = self.path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        // tokens are 32 hex characters (checked at login), safe as file names
+        dir.join("cloud").join(format!("{token}.json"))
+    }
+
+    async fn cloud_get(&self, token: &str) -> Result<Option<CloudSave>, String> {
+        let path = self.cloud_path(token);
+        tokio::task::spawn_blocking(move || read_cloud(&path)).await.map_err(|e| e.to_string())?
+    }
+
+    async fn cloud_put(&self, token: &str, base: u64, data: String, at: u64) -> Result<Result<CloudSave, Option<CloudSave>>, String> {
+        let _one = self.cloud.lock().await;
+        let path = self.cloud_path(token);
+        tokio::task::spawn_blocking(move || {
+            let cur = read_cloud(&path)?;
+            if cur.as_ref().map_or(0, |c| c.rev) != base {
+                return Ok(Err(cur));
+            }
+            let save = CloudSave { rev: base + 1, at, data };
+            let bytes = serde_json::to_vec(&save).map_err(|e| e.to_string())?;
+            write_atomic(&path, &bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            Ok(Ok(save))
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
 
     async fn load(&self) -> Result<Vec<Row>, String> {
@@ -129,6 +181,14 @@ impl FileStore {
         })
         .await
         .map_err(|e| e.to_string())?
+    }
+}
+
+fn read_cloud(path: &Path) -> Result<Option<CloudSave>, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
     }
 }
 
@@ -164,6 +224,13 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS accounts (
     name_key TEXT UNIQUE NOT NULL,
     data JSONB NOT NULL,
     trophies INT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS cloud_saves (
+    token TEXT PRIMARY KEY,
+    rev BIGINT NOT NULL,
+    at BIGINT NOT NULL,
+    data TEXT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 )";
 
@@ -337,6 +404,49 @@ impl PgStore {
         .await
     }
 
+    async fn cloud_get(&self, token: &str) -> Result<Option<CloudSave>, String> {
+        let token = Arc::new(token.to_string());
+        let row = self
+            .with_client(move |c| {
+                let token = token.clone();
+                Box::pin(async move { c.query_opt("SELECT rev, at, data FROM cloud_saves WHERE token = $1", &[&*token]).await })
+            })
+            .await?;
+        Ok(row.map(|r| CloudSave { rev: r.get::<_, i64>(0) as u64, at: r.get::<_, i64>(1) as u64, data: r.get(2) }))
+    }
+
+    async fn cloud_put(&self, token: &str, base: u64, data: String, at: u64) -> Result<Result<CloudSave, Option<CloudSave>>, String> {
+        let args = Arc::new((token.to_string(), base as i64, data.clone(), at as i64));
+        // insert the first revision, or move rev `base` to `base + 1`; nothing when another
+        // device wrote in between
+        let stored = self
+            .with_client(move |c| {
+                let a = args.clone();
+                Box::pin(async move {
+                    let (token, base, data, at) = (&a.0, a.1, &a.2, a.3);
+                    if base == 0 {
+                        c.execute(
+                            "INSERT INTO cloud_saves (token, rev, at, data) VALUES ($1, 1, $2, $3) ON CONFLICT (token) DO NOTHING",
+                            &[token, &at, data],
+                        )
+                        .await
+                    } else {
+                        c.execute(
+                            "UPDATE cloud_saves SET rev = rev + 1, at = $3, data = $4, updated_at = now() WHERE token = $1 AND rev = $2",
+                            &[token, &base, &at, data],
+                        )
+                        .await
+                    }
+                })
+            })
+            .await?;
+        if stored == 1 {
+            Ok(Ok(CloudSave { rev: base + 1, at, data }))
+        } else {
+            Ok(Err(self.cloud_get(token).await?))
+        }
+    }
+
     /// Drops the private schema of a test run.
     #[cfg(test)]
     async fn drop_schema(&self) -> Result<(), String> {
@@ -479,6 +589,16 @@ mod tests {
         let mut back = store.load().await.unwrap();
         back.sort_by(|a, b| a.0.cmp(&b.0));
         assert_eq!(back, rows);
+        // cloud saves: revisions count up, a stale base loses to the newer save
+        let t = "c".repeat(32);
+        assert_eq!(store.cloud_get(&t).await.unwrap(), None);
+        let one = store.cloud_put(&t, 0, "AAAA".into(), 5).await.unwrap().unwrap();
+        assert_eq!((one.rev, one.at), (1, 5));
+        let two = store.cloud_put(&t, 1, "BBBB".into(), 6).await.unwrap().unwrap();
+        assert_eq!(two.rev, 2);
+        let lost = store.cloud_put(&t, 1, "CCCC".into(), 7).await.unwrap().unwrap_err();
+        assert_eq!(lost, Some(two.clone()));
+        assert_eq!(store.cloud_get(&t).await.unwrap(), Some(two));
         std::fs::write(&path, b"{ broken").unwrap();
         assert!(
             store.load().await.is_err(),

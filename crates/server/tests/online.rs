@@ -1273,11 +1273,30 @@ async fn postgres_store_end_to_end() {
             drop(p);
             server.shutdown().await.unwrap();
             let server = start(cfg).await.unwrap();
-            let p = Client::login(server.addr(), Some(&token), "ignored", "BR").await;
+            let mut p = Client::login(server.addr(), Some(&token), "ignored", "BR").await;
             assert_eq!(
                 (p.me.name.as_str(), p.me.trophies, p.me.wins + p.me.losses),
                 ("Paula Pg", trophies, 1)
             );
+            // cloud saves: the first upload and a stale one
+            let is_cloud =
+                |m: &ServerMsg| matches!(m, ServerMsg::Cloud { .. } | ServerMsg::CloudSaved { .. });
+            p.send(&ClientMsg::CloudPut { base: 0, data: "AAAA".into() }).await;
+            assert!(matches!(p.recv_until(is_cloud).await, ServerMsg::CloudSaved { rev: 1, .. }));
+            let mut q = Client::login(server.addr(), Some(&token), "ignored", "BR").await;
+            q.send(&ClientMsg::CloudPut { base: 0, data: "BBBB".into() }).await;
+            let ServerMsg::Cloud { save: Some(s) } = q.recv_until(is_cloud).await else {
+                panic!("stale upload accepted")
+            };
+            assert_eq!((s.rev, s.data.as_str()), (1, "AAAA"));
+            let mut p = Client::login(server.addr(), Some(&token), "ignored", "BR").await;
+            p.send(&ClientMsg::CloudPut { base: 1, data: "CCCC".into() }).await;
+            assert!(matches!(p.recv_until(is_cloud).await, ServerMsg::CloudSaved { rev: 2, .. }));
+            p.send(&ClientMsg::CloudGet).await;
+            let ServerMsg::Cloud { save: Some(s) } = p.recv_until(is_cloud).await else {
+                panic!("no cloud save")
+            };
+            assert_eq!((s.rev, s.data.as_str()), (2, "CCCC"));
             server.shutdown().await.unwrap();
             (admin_schema, token, trophies)
         }
@@ -1443,6 +1462,82 @@ async fn rematch_against_a_bot_starts_at_once() {
     assert_eq!((kind, seat2), (MatchKind::Ranked, seat));
     assert_eq!(seats2[1 - seat].name, seats[1 - seat].name);
     assert!(seats2[1 - seat].bot);
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cloud_save_and_device_link() {
+    use escova_core::protocol::{CLOUD_MAX, CloudSave};
+    let file = temp_file("cloud");
+    let server = start(test_config(file.clone())).await.unwrap();
+    let addr = server.addr();
+    let is_cloud = |m: &ServerMsg| matches!(m, ServerMsg::Cloud { .. } | ServerMsg::CloudSaved { .. });
+
+    let mut a = Client::login(addr, None, "Vera", "BR").await;
+    a.send(&ClientMsg::CloudGet).await;
+    assert_eq!(a.recv_until(is_cloud).await, ServerMsg::Cloud { save: None });
+    a.send(&ClientMsg::CloudPut { base: 0, data: "AAAA".into() }).await;
+    let ServerMsg::CloudSaved { rev, at } = a.recv_until(is_cloud).await else {
+        panic!("upload refused")
+    };
+    assert_eq!(rev, 1);
+    // uploads are spaced out per connection
+    a.send(&ClientMsg::CloudPut { base: 1, data: "BBBB".into() }).await;
+    a.expect_error(ErrorCode::RateLimited).await;
+
+    // a second device signs in to the same account with a one-time code
+    a.send(&ClientMsg::LinkCode).await;
+    let ServerMsg::LinkCode { code, secs } = a.recv_until(|m| matches!(m, ServerMsg::LinkCode { .. })).await
+    else {
+        unreachable!()
+    };
+    assert_eq!((code.len(), secs), (8, escova_core::protocol::LINK_SECONDS));
+    let mut b = Client::login(addr, None, "Phone", "BR").await;
+    assert_ne!(b.token, a.token);
+    let typed = format!("{}-{}", code[..4].to_lowercase(), &code[4..]);
+    b.send(&ClientMsg::Redeem { code: typed.clone() }).await;
+    let linked = b.recv_until(|m| matches!(m, ServerMsg::Linked { .. })).await;
+    assert_eq!(linked, ServerMsg::Linked { token: a.token.clone() });
+    b.send(&ClientMsg::Redeem { code: typed }).await;
+    b.expect_error(ErrorCode::BadLinkCode).await;
+
+    // the new device downloads the save; a stale upload gets the current save back
+    let mut b = Client::login(addr, Some(&a.token), "Phone", "BR").await;
+    assert_eq!(b.me.name, "Vera");
+    b.send(&ClientMsg::CloudGet).await;
+    let first = CloudSave { rev: 1, at, data: "AAAA".into() };
+    assert_eq!(b.recv_until(is_cloud).await, ServerMsg::Cloud { save: Some(first.clone()) });
+    b.send(&ClientMsg::CloudPut { base: 0, data: "CCCC".into() }).await;
+    assert_eq!(b.recv_until(is_cloud).await, ServerMsg::Cloud { save: Some(first) });
+
+    let mut c = Client::login(addr, Some(&a.token), "Vera", "BR").await;
+    c.send(&ClientMsg::CloudPut { base: 1, data: "DDDD".into() }).await;
+    assert!(matches!(c.recv_until(is_cloud).await, ServerMsg::CloudSaved { rev: 2, .. }));
+
+    // wrong guesses run out, per IP (the reused code above was the first)
+    let mut d = Client::login(addr, None, "Guess", "PT").await;
+    for _ in 0..9 {
+        d.send(&ClientMsg::Redeem { code: "AAAA-AAAA".into() }).await;
+        d.expect_error(ErrorCode::BadLinkCode).await;
+    }
+    d.send(&ClientMsg::Redeem { code: "AAAA-AAAA".into() }).await;
+    d.expect_error(ErrorCode::RateLimited).await;
+
+    // oversized or malformed uploads are not stored
+    let mut e = Client::login(addr, None, "Big", "PT").await;
+    e.send(&ClientMsg::CloudPut { base: 0, data: "A".repeat(CLOUD_MAX + 1) }).await;
+    e.send(&ClientMsg::CloudGet).await;
+    assert_eq!(e.recv_until(is_cloud).await, ServerMsg::Cloud { save: None });
+    let mut e = Client::login(addr, Some(&e.token.clone()), "Big", "PT").await;
+    e.send(&ClientMsg::CloudPut { base: 0, data: "not base64!".into() }).await;
+    e.send(&ClientMsg::Ping { stamp: 7 }).await;
+    e.recv_until(|m| matches!(m, ServerMsg::Pong { .. })).await;
+    let full = ClientMsg::CloudPut { base: 0, data: "A".repeat(CLOUD_MAX) };
+    let mut f = Client::login(addr, None, "Full", "PT").await;
+    f.send(&full).await;
+    assert!(matches!(f.recv_until(is_cloud).await, ServerMsg::CloudSaved { rev: 1, .. }));
+
     server.shutdown().await.unwrap();
     let _ = std::fs::remove_file(file);
 }
