@@ -413,71 +413,46 @@ jeu de cartes en ligne
 
 ## What's new in this version
 
-For version 0.1.3. The full notes are in `docs/releases/0.1.3.md`.
+For version 0.1.4. The full notes are in `docs/releases/0.1.4.md`.
 
 ### Português (Brasil)
 
 ```
-• Jornada: o mapa foi redesenhado do zero, lugar por lugar. Nápoles, Gênova, a Serra Gaúcha, o Rio, Buenos Aires, Sanremo, Gramado no Natal, o vale do trem noturno, Milão e os jardins de Caserta agora são lugares de verdade, cada um com sua própria estrada.
-• O mapa está vivo: árvores ao vento, barcos na baía, chaminés, janelas que se acendem, fontes, gente passeando e o som de cada lugar.
-• Álbum de personagens, falas à mesa e baús escondidos no cenário.
-• Torneios: Copa e Arena contra o computador, Arena online a cada três horas e uma sala de troféus no perfil.
-• Online: revanche imediata, chat com emojis e progresso salvo na nuvem.
-• Italiano e francês, controle por teclado ou gamepad, três tamanhos de texto e alto contraste.
-• Pausar e retomar partidas offline, e recordes pessoais no perfil.
-• Para jogar online é preciso estar nesta versão.
+• Conta com usuário e senha: crie em Configurações, Salvar na nuvem, e entre em qualquer outro aparelho para continuar com o mesmo progresso.
+• Não há e-mail para recuperar a senha: um aparelho ainda conectado sempre pode definir uma nova.
+• O código de aparelho continua disponível para vincular sem senha.
 ```
 
 ### English (United States)
 
 ```
-• Journey: the map is drawn again from the ground up, place by place. Naples, Genoa, the Serra Gaúcha, Rio, Buenos Aires, Sanremo, Gramado at Christmas, the valley of the night train, Milan and the gardens of Caserta are now real places, each with a road of its own.
-• The map is alive: trees in the wind, boats on the bay, chimneys, windows lighting up, fountains, people strolling and the sound of each place.
-• A character album, table talk and chests hidden in the scenery.
-• Tournaments: Cup and Arena against the computer, an online Arena every three hours and a trophy cabinet on the profile.
-• Online: instant rematch, chat with emoji and cloud save.
-• Italian and French, keyboard or gamepad controls, three text sizes and high contrast.
-• Pause and resume offline matches, and personal records on the profile.
-• Playing online needs this version.
+• An account with a user name and a password: create them in Settings, Cloud save, and sign in on any other device to carry on with the same progress.
+• There is no e-mail to recover a password: a device still signed in can always set a new one.
+• The device code is still there to link a device without a password.
 ```
 
 ### Español (España)
 
 ```
-• Travesía: el mapa se ha dibujado de nuevo desde cero, lugar por lugar. Nápoles, Génova, la Serra Gaúcha, Río, Buenos Aires, Sanremo, Gramado en Navidad, el valle del tren nocturno, Milán y los jardines de Caserta son ahora lugares de verdad, cada uno con su propio camino.
-• El mapa está vivo: árboles al viento, barcos en la bahía, chimeneas, ventanas que se encienden, fuentes, gente paseando y el sonido de cada lugar.
-• Álbum de personajes, frases en la mesa y cofres escondidos en el paisaje.
-• Torneos: Copa y Arena contra el ordenador, Arena en línea cada tres horas y una vitrina de trofeos en el perfil.
-• En línea: revancha inmediata, chat con emojis y progreso guardado en la nube.
-• Italiano y francés, control con teclado o mando, tres tamaños de texto y alto contraste.
-• Pausar y reanudar partidas sin conexión, y récords personales en el perfil.
-• Para jugar en línea hace falta esta versión.
+• Cuenta con usuario y contraseña: créalos en Ajustes, Guardado en la nube, y entra en cualquier otro dispositivo para seguir con el mismo progreso.
+• No hay correo para recuperar la contraseña: un dispositivo aún conectado siempre puede poner una nueva.
+• El código del dispositivo sigue disponible para vincular sin contraseña.
 ```
 
 ### Italiano (Italia)
 
 ```
-• Viaggio: la mappa è stata ridisegnata da zero, luogo per luogo. Napoli, Genova, la Serra Gaúcha, Rio, Buenos Aires, Sanremo, Gramado a Natale, la valle del treno notturno, Milano e i giardini di Caserta sono ora luoghi veri, ognuno con la propria strada.
-• La mappa è viva: alberi al vento, barche nella baia, comignoli, finestre che si accendono, fontane, gente a passeggio e il suono di ogni luogo.
-• Album dei personaggi, battute al tavolo e forzieri nascosti nel paesaggio.
-• Tornei: Coppa e Arena contro il computer, Arena online ogni tre ore e una bacheca dei trofei nel profilo.
-• Online: rivincita immediata, chat con emoji e salvataggio nel cloud.
-• Italiano e francese, comandi da tastiera o gamepad, tre dimensioni del testo e alto contrasto.
-• Pausa e ripresa delle partite offline, e record personali nel profilo.
-• Per giocare online serve questa versione.
+• Account con nome utente e password: creali in Impostazioni, Salvataggio cloud, ed entra da qualsiasi altro dispositivo per continuare con gli stessi progressi.
+• Non c'è un'e-mail per recuperare la password: un dispositivo ancora collegato può sempre impostarne una nuova.
+• Il codice del dispositivo resta disponibile per collegare senza password.
 ```
 
 ### Français (France)
 
 ```
-• Voyage : la carte a été redessinée entièrement, lieu par lieu. Naples, Gênes, la Serra Gaúcha, Rio, Buenos Aires, Sanremo, Gramado à Noël, la vallée du train de nuit, Milan et les jardins de Caserte sont désormais de vrais lieux, chacun avec sa propre route.
-• La carte est vivante : arbres dans le vent, bateaux dans la baie, cheminées, fenêtres qui s'allument, fontaines, promeneurs et le son de chaque lieu.
-• Album des personnages, répliques à la table et coffres cachés dans le décor.
-• Tournois : Coupe et Arène contre l'ordinateur, Arène en ligne toutes les trois heures et une vitrine de trophées sur le profil.
-• En ligne : revanche immédiate, chat avec emojis et sauvegarde dans le cloud.
-• Italien et français, commandes au clavier ou à la manette, trois tailles de texte et contraste élevé.
-• Mettre en pause et reprendre les parties hors ligne, et records personnels sur le profil.
-• Jouer en ligne nécessite cette version.
+• Un compte avec identifiant et mot de passe : crée-les dans Paramètres, Sauvegarde cloud, et ouvre ton compte sur n'importe quel autre appareil pour continuer avec la même progression.
+• Aucun e-mail ne permet de retrouver le mot de passe : un appareil encore connecté peut toujours en définir un nouveau.
+• Le code de l'appareil reste disponible pour associer un appareil sans mot de passe.
 ```
 
 ---

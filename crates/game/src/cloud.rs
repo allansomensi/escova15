@@ -474,6 +474,15 @@ impl Sync {
     /// Redeemed a link code, or signed in with a user name and password: the next sign-in
     /// uses `token` and takes that account's progress.
     pub fn on_linked(&mut self, token: String, save: &mut Save) {
+        if save.online.token.as_deref() == Some(token.as_str()) {
+            // signed in to the account this device already plays with: nothing to take
+            if self.sign_in == Auth::Waiting {
+                self.sign_in = Auth::Done;
+            } else {
+                self.redeem = Redeem::Done;
+            }
+            return;
+        }
         save.online.token = Some(token);
         save.cloud = CloudMeta { on: true, ..CloudMeta::default() };
         self.prefer_cloud = true;

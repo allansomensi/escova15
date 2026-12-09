@@ -112,7 +112,7 @@ Real install of a signed package (the certificate subject must equal the manifes
 .\packaging\windows\build-msix.ps1 -CreateDevCert
 # once, in an elevated PowerShell:
 Import-Certificate -FilePath .\packaging\windows\out\escova15-dev.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
-Add-AppxPackage -Path .\packaging\windows\out\Escova15_0.1.3.0_x64.msix
+Add-AppxPackage -Path .\packaging\windows\out\Escova15_0.1.4.0_x64.msix
 ```
 
 Check: Start menu entry and tiles, taskbar / Alt+Tab icon, the game starts and online play
@@ -131,7 +131,7 @@ Center publisher; trust its `.cer` as above), then, from an elevated prompt:
 ```powershell
 $appcert = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
 & $appcert reset
-& $appcert test -appxpackagepath .\packaging\windows\out\Escova15_0.1.3.0_x64.msix -reportoutputpath .\packaging\windows\out\wack.xml
+& $appcert test -appxpackagepath .\packaging\windows\out\Escova15_0.1.4.0_x64.msix -reportoutputpath .\packaging\windows\out\wack.xml
 ```
 
 (or the *Windows App Cert Kit* app > *Validate Store App*). Fix every failure before
@@ -149,12 +149,15 @@ submitting, then upload the unsigned build.
   Privacy policy URL: see below.
 * **Age ratings (IARC questionnaire)**: answer truthfully. For the current game: no violence,
   sexual content, bad language or drugs; no real gambling and no real-money purchases;
-  online multiplayer where other players see your nickname, country, cosmetics and
-  predefined quick-chat phrases (no free-text chat); no location sharing (the country is chosen by the
-  player); no ads. Expect an all-ages rating with a "Users Interact" notice.
+  online multiplayer where other players see your nickname, country, cosmetics,
+  predefined quick-chat phrases and, since 0.1.3, typed chat messages (filtered,
+  rate-limited, not stored, and every player can be muted): answer **yes** to users
+  exchanging free-text messages; no location sharing (the country is chosen by the
+  player); no ads. Expect a "Users Interact" notice.
 * **Privacy policy**: required, because the game connects to the internet and the server
   stores a player nickname, an optional country, cosmetics and match statistics, plus a
-  random account token kept on the device. No ads, no analytics, no real-money purchases,
+  random account token kept on the device and, for players who create a login, a user name
+  and a hash of their password. No ads, no analytics, no real-money purchases,
   no e-mail or real name. The game server already publishes the policy (English,
   Portuguese, Spanish; not yet in Italian or French) at `https://<server>/privacy`
   (production: `https://escova15.onrender.com/privacy`); set `CONTACT_EMAIL` on the server first (see
@@ -168,7 +171,8 @@ submitting, then upload the unsigned build.
     1080×1080 or 2160×2160, 2:3 poster art 720×1080 or 1440×2160. Optional 16:9 *Super hero
     art* 1920×1080 or 3840×2160 for featuring. No text other than the logo, nothing
     important near the edges.
-* **Notes for certification**: online play needs no account or credentials; offline modes
+* **Notes for certification**: online play needs no account or credentials (a user name
+  and a password are optional, to carry the progress to another device); offline modes
   work without internet.
 
 ## Generated assets

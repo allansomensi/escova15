@@ -219,6 +219,7 @@ async fn privacy(State(app): State<Arc<Shared>>) -> Response {
 <li>Suas escolhas de visual (avatar, moldura, verso das cartas) e o nível da conta.</li>
 <li>Estatísticas das partidas: troféus, recorde de troféus, vitórias, derrotas, escovas e sequências de vitórias, além de quando a conta foi criada e usada pela última vez.</li>
 <li>Um código aleatório da conta, gerado pelo servidor e guardado no seu dispositivo para reconhecer você. Ele não está ligado à sua identidade.</li>
+<li>Se você criar um login (Configurações, Salvar na nuvem): o usuário que você escolher e um hash com sal da sua senha (Argon2id), que permite ao servidor conferir a senha sem conhecê-la. A senha em si nunca é guardada.</li>
 <li>Seu salvamento na nuvem, enquanto a sincronização automática estiver ligada (Configurações, Salvar na nuvem): o progresso do jogo (moedas, coleção, Jornada, desafios, estatísticas e partidas recentes), para ser restaurado em outro computador. Suas configurações ficam no seu dispositivo.</li>
 </ul>
 <p>As mensagens digitadas no chat são repassadas aos outros jogadores da partida e <strong>não</strong> são armazenadas. Os códigos para vincular outro aparelho valem dez minutos e ficam apenas na memória.</p>
@@ -243,6 +244,7 @@ async fn privacy(State(app): State<Arc<Shared>>) -> Response {
 <li>Tus elecciones estéticas (avatar, marco, reverso de las cartas) y el nivel de la cuenta.</li>
 <li>Estadísticas de las partidas: trofeos, récord de trofeos, victorias, derrotas, escobas y rachas de victorias, además de cuándo se creó y se usó por última vez la cuenta.</li>
 <li>Un código aleatorio de cuenta, generado por el servidor y guardado en tu dispositivo para reconocerte. No está vinculado a tu identidad.</li>
+<li>Si creas un acceso (Ajustes, Guardado en la nube): el usuario que elijas y un hash con sal de tu contraseña (Argon2id), que permite al servidor comprobar la contraseña sin conocerla. La contraseña en sí nunca se guarda.</li>
 <li>Tu guardado en la nube, mientras la sincronización automática esté activada (Ajustes, Guardado en la nube): el progreso del juego (monedas, colección, Travesía, desafíos, estadísticas y partidas recientes), para restaurarlo en otro ordenador. Tus ajustes se quedan en tu dispositivo.</li>
 </ul>
 <p>Los mensajes escritos en el chat se envían a los demás jugadores de la partida y <strong>no</strong> se almacenan. Los códigos para vincular otro dispositivo duran diez minutos y solo se guardan en memoria.</p>
