@@ -189,6 +189,16 @@ The Journey venues were already animated, so the home screen came next.
   venues fall at different places.
 - The ground is calmer: Rio's wave paving is worn paler on the plaza, the joint grids of the
   town grounds are fainter, and rows of houses front on a lane that runs on to the road.
+- Every venue was redrawn as a place rather than a pattern. Naples, Genoa, Rio, Buenos Aires
+  and Milan are towns of streets and blocks with their houses wall to wall; the vineyard and
+  the coffee hills are planted along the contours; Sanremo has its terraces of flowers and
+  its old town on the hill; Gramado a village, a Christmas market and a lake swept for
+  skating under the Serra; the night express crosses a valley between granite domes and a
+  colonial village; Caserta has a composed garden of parterres, bosquets, a canal and an
+  oval of cypresses. Milan's Galleria, which fell inside a seam and was never drawn, is back.
+- The hidden chests and purses are harder to find: two thirds of their old size, a brief
+  glint once in thirteen to twenty-two seconds, and each tucked beside something in the new
+  scenery. The click target keeps a fingertip's width.
 - Reduce motion keeps the art and the light and stops everything that moves.
 - Cost, measured with software rendering at 1600×900 (the worst case): 3 to 5 ms more per
   frame than the map before this work.

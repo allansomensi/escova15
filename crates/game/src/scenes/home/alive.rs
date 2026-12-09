@@ -107,7 +107,10 @@ impl Alive {
                     }
                 }
                 // lanes where the row is long and clear of moored boats and of the path
-                // (a boardwalk across a harbour)
+                // (a boardwalk across a harbour); nobody sails on the palace's canal
+                if n == 9 {
+                    continue;
+                }
                 let y = (b[1] + b[3]) * 0.5;
                 let free = |x: f32| clear(x, y, 30.0) && off_path(x, y, 130.0);
                 let mut run: Option<f32> = None;
