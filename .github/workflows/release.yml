@@ -1,7 +1,7 @@
 # Releases a version when it reaches main: raise `version` in Cargo.toml ([workspace.package])
 # and merge. If there is no tag for that version yet, this creates the tag `v<version>` and its
-# GitHub release, then builds the MSIX on the tag (msix.yml), which attaches the package to the
-# release.
+# GitHub release, then builds on the tag the MSIX (msix.yml) and the downloads for Windows, macOS
+# and Linux (builds.yml), which attach their files to the release.
 #
 # Release notes come from docs/releases/<version>.md when that file exists, otherwise GitHub
 # writes them from the commits and pull requests since the previous release.
@@ -55,8 +55,9 @@ jobs:
           fi
           # a tag created with this workflow's token does not start other workflows by itself
           gh workflow run msix.yml --ref "$tag"
+          gh workflow run builds.yml --ref "$tag"
           {
             echo "### Released \`$tag\`"
             echo
-            echo "The MSIX is being built on the tag and will be attached to the release."
+            echo "The MSIX and the Windows, macOS and Linux builds are being made on the tag and will be attached to the release."
           } >> "$GITHUB_STEP_SUMMARY"

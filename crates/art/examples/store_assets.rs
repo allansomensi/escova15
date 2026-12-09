@@ -10,6 +10,9 @@
 //!   `_altform-unplated`).
 //! * `packaging/windows/escova15.ico`: multi-resolution icon embedded into `escova15.exe` by
 //!   `crates/game/build.rs` (16-64 px as 32-bit BMP entries, 128/256 px as PNG entries).
+//! * `packaging/macos/escova15-1024.png` (with the margin of macOS icons) and
+//!   `packaging/linux/escova15.png` (256 px): the icons of the macOS app and the Linux build,
+//!   see `.github/workflows/builds.yml`.
 //!
 //! The example adds no artwork of its own: icons are the app icon as drawn, tiles are the
 //! icon or the logo centered on a flat fill of the manifest's `BackgroundColor` (read from
@@ -318,6 +321,12 @@ fn main() {
     let ico_data = ico(&ICO_SIZES.map(|px| ctx.icon(px, 0.0)));
     std::fs::write(&ico_path, &ico_data).unwrap();
 
+    // macOS draws icons at about 80 % of their canvas; Linux icon themes use the full square
+    let mac = root.join("packaging/macos/escova15-1024.png");
+    std::fs::write(&mac, encode_png(&ctx.icon(1024, 100.0))).unwrap();
+    let linux = root.join("packaging/linux/escova15.png");
+    std::fs::write(&linux, encode_png(&ctx.icon(256, 0.0))).unwrap();
+
     files.sort();
     for (name, len) in &files {
         println!("{len:>9}  {name}");
@@ -325,5 +334,6 @@ fn main() {
     let total: usize = files.iter().map(|f| f.1).sum();
     println!("{} PNG files, {} KiB in {}", files.len(), total.div_ceil(1024), dir.display());
     println!("{} bytes: {} ({ICO_SIZES:?} px)", ico_data.len(), ico_path.display());
+    println!("{} and {}", mac.display(), linux.display());
     println!("tile background: {background} (AppxManifest.xml BackgroundColor)");
 }

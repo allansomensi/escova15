@@ -11,9 +11,6 @@ Planned work, in no particular order.
 ## App
 - **Mobile versions (Android and iOS)**: card games do very well there; the UI already has a base that adapts to the screen.
 
-## Releases
-- **Builds for every platform on each release**, as Snook Legend does: Windows (MSI and portable EXE), macOS and Linux, attached to the GitHub release, ready for itch.io and other sites (besides the Microsoft Store MSIX).
-
 ## Look and feel
 - **Full UI/UX audit of the whole game**: make every screen livelier and animated (transitions, idle motion, parallax, the Journey and the home screen first). The game must be really beautiful.
 

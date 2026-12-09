@@ -23,6 +23,21 @@ antique brass and ivory paper.
 Version **0.1.2**. The main target is the Microsoft Store (Windows 10/11, x64); the game also
 builds and runs on Linux and macOS.
 
+## Download
+
+Every [release](https://github.com/allansomensi/escova15/releases) has the game for each
+platform, each a single file with everything inside:
+
+| Platform | File |
+|---|---|
+| Windows 10/11 (x64) | `…-windows-x64.msi` (installer) or `…-windows-x64-portable.exe` (nothing to install) |
+| macOS 11 or newer (Apple silicon and Intel) | `…-macos-universal.dmg` or `.zip` |
+| Linux (x86_64) | `…-linux-x86_64.tar.gz` |
+
+A `.sha256` file next to each one holds its checksum. The macOS app is not notarized: open it
+the first time with right-click > *Open*. Versions downloaded here tell you when a newer one is
+out; the Microsoft Store updates its own.
+
 ## Features
 
 ### Journey
@@ -177,6 +192,9 @@ Store images and the package build script.
   Render's free plan with a free Postgres.
 - [docs/MS_STORE.md](docs/MS_STORE.md): building the MSIX package and publishing on the
   Microsoft Store.
+- [`.github/workflows/release.yml`](.github/workflows/release.yml): releasing a version (raise
+  `version` in `Cargo.toml` and merge to `main`); it starts
+  [`builds.yml`](.github/workflows/builds.yml), which builds and attaches the downloads above.
 
 ## Credits
 

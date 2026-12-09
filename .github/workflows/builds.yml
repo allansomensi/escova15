@@ -1,0 +1,232 @@
+# Builds the game for every desktop platform and, on a version tag, attaches the files to the
+# tag's GitHub release (release.yml starts it there, next to msix.yml):
+#
+#   Escova15-<version>-windows-x64.msi            installer (Program Files, Start menu)
+#   Escova15-<version>-windows-x64-portable.exe   the game alone, nothing to install
+#   Escova15-<version>-macos-universal.dmg / .zip  Escova 15.app (Apple silicon and Intel)
+#   Escova15-<version>-linux-x86_64.tar.gz        binary, .desktop file and icon
+#
+# plus a .sha256 file for each. The art and sounds are built into the executable, so every
+# download is the whole game. The save file lives in the user's data folder, so installing,
+# updating or removing never touches it. Outside a tag, open the run in the Actions tab,
+# "Artifacts", to download the builds.
+#
+# Optional repository variable (Settings > Secrets and variables > Actions > Variables):
+#   MSIX_PUBLISHER_DISPLAY_NAME   publisher shown in the Windows file properties and in the
+#                                 installer (the same one as the Store package)
+#
+# The macOS app is signed ad hoc, not with an Apple Developer ID: the first time, open it with
+# right-click > Open (or System Settings > Privacy & Security > Open Anyway).
+
+name: Builds
+
+on:
+  # Actions tab > Builds > Run workflow
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: builds-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+          if [ -z "$version" ]; then
+            echo "::error::Could not read [workspace.package] version from Cargo.toml"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF#refs/tags/v}" != "$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ESCOVA_COMPANY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --locked -p escova15
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force out | Out-Null
+          $base = "Escova15-$env:VERSION-windows-x64"
+          Copy-Item target/release/escova15.exe "out/$base-portable.exe"
+
+          $manufacturer = if ($env:ESCOVA_COMPANY_NAME) { $env:ESCOVA_COMPANY_NAME.Trim() } else { "Escova 15" }
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          wix build packaging/windows/escova15.wxs -arch x64 -ext WixToolset.UI.wixext `
+            -d "Version=$env:VERSION" -d "Manufacturer=$manufacturer" -d "Root=$PWD" `
+            -o "out/$base.msi"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+          Remove-Item out/*.wixpdb -ErrorAction SilentlyContinue
+          @(Get-ChildItem out -File) | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)" | Out-File -Encoding ascii "$($_.FullName).sha256"
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Escova15-windows
+          path: out/*
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" out/* --clobber
+
+  macos:
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build (Apple silicon and Intel)
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          cargo build --release --locked -p escova15 --target aarch64-apple-darwin
+          cargo build --release --locked -p escova15 --target x86_64-apple-darwin
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          base="Escova15-$VERSION-macos-universal"
+          app="out/stage/Escova 15.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          lipo -create -output "$app/Contents/MacOS/escova15" \
+            target/aarch64-apple-darwin/release/escova15 target/x86_64-apple-darwin/release/escova15
+          sed "s/__VERSION__/$VERSION/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+
+          iconset=out/escova15.iconset
+          mkdir -p "$iconset"
+          for px in 16 32 128 256 512; do
+            sips -z $px $px packaging/macos/escova15-1024.png --out "$iconset/icon_${px}x${px}.png" >/dev/null
+            sips -z $((px * 2)) $((px * 2)) packaging/macos/escova15-1024.png --out "$iconset/icon_${px}x${px}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$iconset" -o "$app/Contents/Resources/escova15.icns"
+
+          # Apple silicon only runs signed code: an ad hoc signature, no Developer ID
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+
+          ln -s /Applications out/stage/Applications
+          hdiutil create -volname "Escova 15" -srcfolder out/stage -fs HFS+ -format UDZO -ov "out/$base.dmg"
+          rm out/stage/Applications
+          ditto -c -k --keepParent "$app" "out/$base.zip"
+          rm -rf out/stage "$iconset"
+          (cd out && for f in *; do shasum -a 256 "$f" > "$f.sha256"; done)
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Escova15-macos
+          path: out/*
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" out/* --clobber
+
+  linux:
+    needs: version
+    # the oldest supported runner: the binary then runs on older glibc versions too
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev libudev-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --locked -p escova15
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          base="Escova15-$VERSION-linux-x86_64"
+          dir="out/$base"
+          mkdir -p "$dir"
+          install -m 755 target/release/escova15 "$dir/escova15"
+          install -m 644 packaging/linux/escova15.desktop packaging/linux/escova15.png "$dir/"
+          cat > "$dir/README.txt" <<EOF
+          Escova 15 $VERSION for Linux (x86_64)
+
+          Run ./escova15 to play. To add it to the application menu:
+
+            install -Dm755 escova15 ~/.local/bin/escova15
+            install -Dm644 escova15.desktop ~/.local/share/applications/escova15.desktop
+            install -Dm644 escova15.png ~/.local/share/icons/hicolor/256x256/apps/escova15.png
+
+          It needs OpenGL, ALSA (or PipeWire/PulseAudio through ALSA) and libudev, which
+          desktop distributions already have. The save file is in ~/.local/share/escova15.
+          EOF
+          tar -C out -czf "out/$base.tar.gz" "$base"
+          rm -rf "$dir"
+          (cd out && sha256sum "$base.tar.gz" > "$base.tar.gz.sha256")
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Escova15-linux
+          path: out/*
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" out/* --clobber

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Escova 15
+GenericName=Card game
+Comment=The card game of fifteen, played at a classic table
+Comment[pt_BR]=O jogo de cartas do quinze, numa mesa clássica
+Comment[es]=El juego de cartas del quince, en una mesa clásica
+Comment[it]=Il gioco di carte del quindici, a un tavolo classico
+Comment[fr]=Le jeu de cartes du quinze, à une table classique
+Exec=escova15
+Icon=escova15
+Terminal=false
+Categories=Game;CardGame;
+Keywords=escova;escoba;scopa;cards;
