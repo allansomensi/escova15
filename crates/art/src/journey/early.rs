@@ -1043,6 +1043,10 @@ struct Front {
     awning: &'static str,
     /// A palazzo: dressed stone below, a carriage portal, balconies along the main floor.
     grand: bool,
+    /// The ground floor open as an arcade, shops in its shade.
+    arcade: bool,
+    /// String courses, corner strips and a frieze painted on the plaster.
+    painted: bool,
 }
 
 /// Draws a house and registers its cast shadow. Returns the markup.
@@ -1097,8 +1101,25 @@ fn house_front(sc: &mut Scene, b: &House, fr: Front) -> String {
             s += &dash(&format!("M{} {}V{}", n(x), n(yb - fh - 3.0), n(yt + 8.0)), &lt(b.trim, 0.1), 9.0, 7.0, 5.0);
         }
     }
+    if fr.painted && b.floors > 1 {
+        // what the painter added: a course under each floor, strips up the corners, a frieze
+        let band = mix(b.trim, b.wall, 0.25);
+        let mut courses = String::new();
+        for fl in 1..b.floors {
+            let _ = write!(courses, "M{} {}H{}", n(x0), n(yb - fl as f32 * fh), n(x1));
+        }
+        s += &line(&courses, &band, 3.0);
+        s += &line_a(&format!("M{} {}V{}M{} {}V{}", n(x0 + 3.0), n(yt + 8.0), n(yb - 8.0), n(x1 - 3.0), n(yt + 8.0), n(yb - 8.0)), &band, 6.0, 0.8);
+        s += &rect(x0, yt + 8.0, b.w, 7.0, &dk(b.wall, 0.2));
+        s += &dash(&format!("M{} {}H{}", n(x0 + 4.0), n(yt + 11.5), n(x1 - 2.0)), &band, 3.0, 4.0, 5.0);
+    }
+    let arcade = fr.arcade && b.floors > 1;
     for fl in 0..b.floors {
         let top = yb - (fl + 1) as f32 * fh;
+        if fl == 0 && arcade {
+            arcade_front(sc, &mut s, b, fh);
+            continue;
+        }
         if fl == 0 && shop {
             shopfront(sc, &mut s, b, fh, fr.awning);
             continue;
@@ -1201,6 +1222,52 @@ fn shopfront(sc: &mut Scene, s: &mut String, b: &House, fh: f32, canvas: &str) {
     *s += &el(&cloth, &sc.canvas.clone());
     *s += &rect(ax0 - 5.0, ay1 - 1.0, ax1 - ax0 + 10.0, 4.5, &dk(canvas, 0.2));
     *s += &line_a(&format!("M{} {}H{}", n(ax0 - 5.0), n(ay1 - 1.0), n(ax1 + 5.0)), "#fff6e0", 1.0, 0.6);
+}
+
+/// The ground floor of a house as an arcade: stone piers and round arches, the shops deep in
+/// their shade with the goods set out between the piers.
+fn arcade_front(sc: &mut Scene, s: &mut String, b: &House, fh: f32) {
+    let (x0, x1, yb) = (b.x, b.x + b.w, b.y);
+    let bw = b.w / b.bays as f32;
+    let pier = (bw * 0.22).clamp(6.0, 11.0);
+    let ow = bw - pier;
+    let ry = (ow * 0.5).min(fh * 0.42);
+    let spring = yb - fh * 0.9 + ry;
+    let l = sc.light;
+    let stone = mix(&mix(b.wall, "#b3ab9b", 0.72), l.sun, l.front);
+    *s += &rect(x0, yb - fh, b.w, fh, &stone);
+    let goods = GOODS[sc.rng.i(GOODS.len())];
+    let open = sc.rng.i(b.bays as usize) as u32;
+    let mut dark = String::new();
+    let mut glow = String::new();
+    let mut wood = String::new();
+    let mut rim = String::new();
+    let mut dots = [String::new(), String::new(), String::new()];
+    for bay in 0..b.bays {
+        let ax = x0 + bay as f32 * bw + pier * 0.5;
+        let arch = format!("M{} {}V{}A{} {} 0 0 1 {} {}V{}", n(ax), n(yb), n(spring), n(ow * 0.5), n(ry), n(ax + ow), n(spring), n(yb));
+        dark += &arch;
+        dark.push('Z');
+        rim += &arch;
+        let _ = write!(glow, "M{} {}h{}v{}h{}Z", n(ax + 2.0), n(yb), n(ow - 4.0), n(-fh * 0.36), n(4.0 - ow));
+        if bay == open {
+            continue;
+        }
+        let _ = write!(wood, "M{} {}h{}v-9h{}Z", n(ax + 1.0), n(yb - 1.0), n(ow - 2.0), n(2.0 - ow));
+        let k = ((ow / 6.5) as usize).max(2);
+        for i in 0..k {
+            let _ = write!(dots[(i + bay as usize) % 3], "M{} {}h0", n(ax + 4.0 + i as f32 * (ow - 8.0) / (k - 1) as f32), n(yb - 12.0 - (i % 2) as f32 * 1.5));
+        }
+    }
+    *s += &el(&dark, "#2b2220");
+    *s += &el_a(&glow, "#7a5a3a", 0.5);
+    *s += &el(&wood, "#8a6038");
+    for (d, c) in dots.iter().zip(goods) {
+        *s += &line(d, c, 5.0);
+    }
+    *s += &line_a(&rim, &lt(&stone, 0.45), 1.6, 0.9);
+    *s += &rect(x0 - 1.5, yb - fh - 2.5, b.w + 3.0, 4.5, &lt(b.trim, 0.1));
+    *s += &line_a(&format!("M{} {}H{}", n(x0), n(yb - fh + 2.5), n(x1)), &dk(&stone, 0.5), 1.0, 0.4);
 }
 
 /// The roof of a house.
@@ -1329,6 +1396,10 @@ struct Town {
     shops: f32,
     /// Chance of a palazzo: wide, tall, with a carriage portal.
     grand: f32,
+    /// Chance of an arcade on the ground floor (a portico of shops).
+    arcade: f32,
+    /// Chance of a painted front: string courses, corner strips and a frieze.
+    painted: f32,
 }
 
 fn roof_h(r: Roof) -> f32 {
@@ -1366,11 +1437,13 @@ fn terrace(sc: &mut Scene, t: &Town, x0: f32, x1: f32, y: f32) {
             floors = t.floors.1;
         }
         let awning = if !grand && t.shops > 0.0 && sc.rng.chance(t.shops) { CANVAS[sc.rng.i(CANVAS.len())] } else { "" };
+        let arcade = !grand && t.arcade > 0.0 && sc.rng.chance(t.arcade);
+        let painted = t.painted > 0.0 && sc.rng.chance(t.painted);
         // the last house ends where the row does
-        if x + w > x1 {
-            if x1 - x < 56.0 {
-                break;
-            }
+        if x1 - x < 56.0 {
+            break;
+        }
+        if x + w + 56.0 > x1 {
             w = x1 - x;
         }
         let mut placed = false;
@@ -1391,9 +1464,11 @@ fn terrace(sc: &mut Scene, t: &Town, x0: f32, x1: f32, y: f32) {
                 bays: if grand { (w / 40.0) as u32 | 1 } else { (w / 40.0).max(2.0) as u32 },
                 shutter,
             };
-            if sc.fits(hb.vis(), hb.foot(), 0.0) {
-                let s = house_front(sc, &hb, Front { awning, grand });
-                sc.taken.push(hb.foot());
+            // its plot, without the lean of the view: the next house stands wall to wall
+            let plot = [hb.x + 1.0, hb.y + hb.depth().1, hb.x + hb.w - 1.0, hb.y];
+            if sc.fits(hb.vis(), plot, 0.0) {
+                let s = house_front(sc, &hb, Front { awning, grand, arcade, painted });
+                sc.taken.push(plot);
                 sc.put(hb.y - (hb.x + hb.w * 0.5 - 960.0).abs() * 0.002, s);
                 placed = true;
                 break;
@@ -2314,6 +2389,8 @@ fn naples_town(sc: &mut Scene) {
         alley: 0.08,
         shops: 0.0,
         grand: 0.08,
+        arcade: 0.0,
+        painted: 0.0,
     };
     church_dome(sc, 160.0, 1448.0);
     // behind the square, both sides of the street that leaves it northwards
@@ -2416,6 +2493,8 @@ fn naples_hill(sc: &mut Scene) {
         alley: 1.0,
         shops: 0.0,
         grand: 0.0,
+        arcade: 0.0,
+        painted: 0.0,
     };
     // each villa behind its garden wall: a lawn, a pair of cypresses, lemon trees
     for (x, w, y) in [(1470.0, 150.0, 664.0)] {
@@ -2825,27 +2904,32 @@ const GENOA_FAR: [P; 12] = [(-20.0, 1070.0), (120.0, 1062.0), (250.0, 1040.0), (
 /// The near quay, right to left, then along the bottom edge.
 const GENOA_NEAR: [P; 12] = [(1940.0, 1218.0), (1700.0, 1214.0), (1500.0, 1220.0), (1390.0, 1226.0), (1300.0, 1244.0), (1200.0, 1292.0), (1060.0, 1372.0), (940.0, 1442.0), (840.0, 1512.0), (760.0, 1590.0), (730.0, 1700.0), (-20.0, 1700.0)];
 
-/// Harbor Tavern, Genoa, 1888, bright morning: granite quays, a timber boardwalk across the
-/// harbour, the Lanterna on its rock, tall ships and a steamer, the painted houses stacked up
-/// the hill and the tavern on its stone pier.
+/// The shore of the Lanterna's headland, from the cathedral square round to the map's edge.
+const GENOA_HEAD: [P; 8] = [(196.0, 610.0), (236.0, 700.0), (292.0, 790.0), (326.0, 900.0), (322.0, 1000.0), (262.0, 1052.0), (130.0, 1080.0), (-40.0, 1088.0)];
+
 fn genoa() -> String {
     let light = Light { shadow: (-0.3, -0.12), shade: "#2c4060", shade_a: 0.22, sun: "#fff1cc", front: 0.12, side: 1.0, lamps: 0.0 };
     let mut sc = Scene::new(1, light, "#b9b09e");
+    sc.roof_life = 0.3;
+    sc.lanes = false;
     let water: Vec<P> = GENOA_FAR.iter().chain(GENOA_NEAR.iter()).copied().collect();
     genoa_ground(&mut sc, &water);
-    note_water(&water);
+    genoa_headland(&mut sc);
+    super::note_water_except(&water, &[[-60.0, 980.0, 345.0, 1170.0]]);
+    genoa_yards(&mut sc);
     let square = genoa_square(&mut sc);
     genoa_path(&mut sc, &water, &square);
     genoa_tavern(&mut sc);
-    lanterna(&mut sc, 150.0, 905.0);
+    lanterna(&mut sc, 100.0, 930.0);
     genoa_ships(&mut sc, &water);
     genoa_town(&mut sc);
+    genoa_quay(&mut sc);
     genoa_docks(&mut sc);
     sc.finish()
 }
 
-/// Stone quays and streets, the green hills above the town, the harbour water with its quay
-/// walls and the rock of the Lanterna.
+/// Stone quays and streets, the terraced hills above the town, the harbour water with its
+/// quay walls.
 fn genoa_ground(sc: &mut Scene, water: &[P]) {
     let tones = ["#c4bba8", "#aea591", "#bdb39e", "#cbc2ae", "#a59c88"];
     for i in 0..18 {
@@ -2854,17 +2938,29 @@ fn genoa_ground(sc: &mut Scene, water: &[P]) {
         sc.patch(c, rx, ry, tones[i % tones.len()], 0.5);
     }
     sc.flagstones(4.0, H, 24.0, 44.0, "#857c6a", 0.18);
-    // green hills behind the town at both top corners
-    let hills = [
-        vec![(-30.0, -60.0), (600.0, -60.0), (560.0, 40.0), (400.0, 130.0), (180.0, 170.0), (-30.0, 210.0)],
-        vec![(1240.0, -60.0), (1950.0, -60.0), (1950.0, 320.0), (1760.0, 250.0), (1560.0, 180.0), (1380.0, 100.0)],
-    ];
-    for h in &hills {
-        sc.ground += &el(&smooth_d(h, true), "#8a9a5e");
+    // the hills behind the town: terraces of olives climbing out of sight
+    let hill = [(-40.0, -60.0), (1960.0, -60.0), (1960.0, 246.0), (1700.0, 222.0), (1400.0, 240.0), (1100.0, 214.0), (800.0, 236.0), (520.0, 208.0), (260.0, 232.0), (-40.0, 216.0)];
+    let hg = sc.lin((0.0, 0.0), (0.0, 246.0), &[(0.0, "#7f9458", 1.0), (0.55, "#93a166", 1.0), (1.0, "#a9aa84", 0.0)]);
+    sc.ground += &el(&poly_d(&hill, true), &hg);
+    let mut dark = String::new();
+    let mut lit = String::new();
+    for (k, y0) in [40.0f32, 92.0, 144.0].iter().enumerate() {
+        let wave = |x: f32| y0 + 10.0 * (x * 0.006 + k as f32 * 1.7).sin() + 5.0 * (x * 0.017 + k as f32).sin();
+        let pts: Vec<P> = (0..=40).map(|i| (-20.0 + i as f32 * 49.0, wave(-20.0 + i as f32 * 49.0))).collect();
+        sc.ground += &line_a(&smooth_d(&pts.iter().map(|p| (p.0 - 2.0, p.1 + 4.0)).collect::<Vec<P>>(), false), "#4a5a34", 4.0, 0.25);
+        sc.ground += &line_a(&smooth_d(&pts, false), "#cfc6a6", 2.6, 0.75);
+        let mut x = sc.rng.r(0.0, 30.0);
+        while x < W {
+            if sc.rng.chance(0.8) {
+                let y = wave(x) - sc.rng.r(14.0, 24.0);
+                let _ = write!(dark, "M{} {}h0", ni(x), ni(y));
+                let _ = write!(lit, "M{} {}h0", ni(x + 2.0), ni(y - 3.0));
+            }
+            x += sc.rng.r(26.0, 44.0);
+        }
     }
-    for (c, rx, ry, col) in [((200.0, 40.0), 200.0, 60.0, "#7a8c52"), ((1650.0, 80.0), 240.0, 80.0, "#7a8c52"), ((1800.0, 200.0), 140.0, 50.0, "#9aa86a"), ((420.0, 30.0), 130.0, 40.0, "#9aa86a")] {
-        sc.patch(c, rx, ry, col, 0.7);
-    }
+    sc.ground += &line(&dark, "#56703f", 17.0);
+    sc.ground += &line(&lit, "#7d9858", 9.0);
     // the harbour
     let wg = sc.lin((0.0, 940.0), (0.0, 1600.0), &[(0.0, "#7ab2b4", 1.0), (0.3, "#5894a4", 1.0), (1.0, "#356a86", 1.0)]);
     sc.ground += &el(&smooth_d(water, true), &wg);
@@ -2893,28 +2989,167 @@ fn genoa_ground(sc: &mut Scene, water: &[P]) {
     sc.ground += &dash(&poly_d(&shifted(10.0), false), "#6e6758", 20.0, 1.4, 26.0);
     sc.ground += &line_a(&poly_d(&shifted(19.0), false), "#2e3a3c", 3.0, 0.6);
     sc.ground += &line(&poly_d(&top, false), "#d8d0bc", 4.0);
+    // steps cut into the quay, down to the water
+    let (sx, sy) = (892.0, 981.0);
+    sc.ground += &el(&fine_d(&[(sx, sy), (sx + 58.0, sy - 6.0), (sx + 58.0, sy + 20.0), (sx, sy + 26.0)]), "#a39b8a");
+    let mut treads = String::new();
+    for k in 1..5 {
+        let _ = write!(treads, "M{} {}l58 -6", n(sx), n(sy + k as f32 * 5.2));
+    }
+    sc.ground += &line_a(&treads, "#5e584c", 1.3, 0.7);
+    sc.ground += &line_a(&format!("M{} {}l58 -6", n(sx), n(sy + 25.0)), "#f4faf6", 1.6, 0.6);
     // the near quay's coping
     let near = &GENOA_NEAR[..11];
     sc.ground += &line(&poly_d(near, false), "#cfc7b2", 9.0);
     sc.ground += &line_a(&poly_d(&near.iter().map(|p| (p.0, p.1 - 5.0)).collect::<Vec<P>>(), false), "#2a4658", 2.5, 0.4);
-    // the rock of the Lanterna: a grassy top over a cliff dropping into the sea
-    let rock = [(-30.0, 560.0), (90.0, 600.0), (210.0, 690.0), (290.0, 800.0), (330.0, 920.0), (320.0, 1010.0), (250.0, 1060.0), (120.0, 1085.0), (-30.0, 1090.0)];
-    let foot: Vec<P> = rock[4..].iter().map(|p| (p.0, p.1 + 46.0)).collect();
-    let cliff = [rock[4..].to_vec(), foot.iter().rev().copied().collect()].concat();
-    let cg = sc.lin((0.0, 1000.0), (0.0, 1130.0), &[(0.0, "#8a7a64", 1.0), (1.0, "#5e5446", 1.0)]);
-    sc.ground += &el(&smooth_d(&cliff, true), &cg);
-    sc.ground += &line_a(&smooth_d(&foot, false), "#f4faf6", 2.5, 0.55);
-    sc.ground += &el(&smooth_d(&rock, true), "#a39478");
-    for (c, rx, ry) in [((90.0, 760.0), 110.0, 60.0), ((200.0, 900.0), 90.0, 50.0), ((60.0, 980.0), 80.0, 40.0)] {
-        sc.patch(c, rx, ry, "#8e9a62", 0.8);
-    }
 }
 
-/// The quay before the tavern, joining the path to the tavern's stone pier.
+/// The Lanterna's headland and the green slope behind it: grass above, bare stone at the
+/// brink, the cliff dropping to the surf, skerries offshore, a parapet towards the town and
+/// the path to the fort's gate.
+fn genoa_headland(sc: &mut Scene) {
+    let coast = curve(&GENOA_HEAD, 8);
+    let mut top = vec![(-40.0, 398.0), (196.0, 398.0)];
+    top.extend(coast.iter().copied());
+    let gg = sc.lin((0.0, 400.0), (0.0, 1090.0), &[(0.0, "#8a9a5e", 1.0), (0.5, "#97a066", 1.0), (1.0, "#a79f78", 1.0)]);
+    sc.ground += &el(&poly_d(&top, true), &gg);
+    for (c, rx, ry, col) in [((50.0, 500.0), 110.0, 46.0, "#7d9052"), ((120.0, 660.0), 96.0, 44.0, "#82945a"), ((60.0, 790.0), 84.0, 36.0, "#a8a674"), ((40.0, 980.0), 90.0, 40.0, "#8e9a62"), ((210.0, 960.0), 70.0, 34.0, "#a9a472")] {
+        sc.patch(c, rx, ry, col, 0.7);
+    }
+    // bare rock along the brink
+    let brink: Vec<P> = coast[18..].to_vec();
+    let inner: Vec<P> = offset(&brink, 1.0).iter().zip(&brink).enumerate().map(|(i, (o, b))| {
+        let k = 26.0 + 16.0 * ((i as f32 * 1.3).sin() * 0.5 + 0.5) + sc.rng.r(0.0, 8.0);
+        (b.0 + (o.0 - b.0) * k, b.1 + (o.1 - b.1) * k)
+    }).collect();
+    let band = [brink.clone(), inner.iter().rev().copied().collect()].concat();
+    sc.ground += &el(&smooth_d(&band, true), "#b7a686");
+    let mut cracks = String::new();
+    for (b, i) in brink.iter().zip(&inner).skip(1).step_by(2) {
+        let (a, c) = (lerp(*b, *i, sc.rng.r(0.1, 0.3)), lerp(*b, *i, sc.rng.r(0.6, 0.95)));
+        let _ = write!(cracks, "M{} {}L{} {}", ni(a.0), ni(a.1), ni(c.0 + sc.rng.r(-8.0, 8.0)), ni(c.1 + sc.rng.r(-4.0, 4.0)));
+    }
+    sc.ground += &line_a(&cracks, "#6e5e48", 1.3, 0.4);
+    // the cliff: from where the quay ends round to the edge of the map
+    let edge: Vec<P> = coast[32..].to_vec();
+    let foot: Vec<P> = edge.iter().enumerate().map(|(i, p)| {
+        let h = 58.0 * (i as f32 / 3.0).min(1.0);
+        (p.0 + sc.rng.r(-3.0, 3.0), p.1 + h + sc.rng.r(-4.0, 4.0) * (h / 58.0))
+    }).collect();
+    let face = [edge.clone(), foot.iter().rev().copied().collect()].concat();
+    let cg = sc.lin((0.0, 1000.0), (0.0, 1150.0), &[(0.0, "#b09c7e", 1.0), (0.4, "#8a765e", 1.0), (1.0, "#544a3e", 1.0)]);
+    sc.ground += &el(&poly_d(&face, true), &cg);
+    let mut facets = [String::new(), String::new()];
+    let mut seams = String::new();
+    for i in 0..edge.len() - 1 {
+        let q = [edge[i], edge[i + 1], foot[i + 1], foot[i]];
+        if i % 3 != 2 {
+            facets[i % 3] += &poly_d(&q, true);
+        }
+        if sc.rng.chance(0.7) {
+            let (a, b) = (lerp(edge[i], foot[i], sc.rng.r(0.05, 0.3)), lerp(edge[i], foot[i], sc.rng.r(0.55, 0.95)));
+            let _ = write!(seams, "M{} {}L{} {}", ni(a.0), ni(a.1), ni(b.0 + sc.rng.r(-5.0, 5.0)), ni(b.1));
+        }
+    }
+    sc.ground += &el_a(&facets[0], "#d8c6a4", 0.28);
+    sc.ground += &el_a(&facets[1], "#3a3026", 0.2);
+    for f in [0.34, 0.66] {
+        let strata: Vec<P> = edge.iter().zip(&foot).map(|(a, b)| lerp(*a, *b, f + sc.rng.r(-0.06, 0.06))).collect();
+        sc.ground += &line_a(&poly_d(&strata, false), "#3e3428", 1.6, 0.32);
+    }
+    sc.ground += &line_a(&seams, "#3a3026", 1.3, 0.4);
+    sc.ground += &line_a(&poly_d(&edge, false), "#e4d6b8", 2.2, 0.8);
+    // surf at its foot, and the skerries
+    sc.ground += &line_a(&smooth_d(&foot[2..], false), "#f4faf6", 9.0, 0.22);
+    sc.ground += &dash(&smooth_d(&foot[2..], false), "#fbfffc", 2.6, 15.0, 8.0);
+    for (x, y, r) in [(286.0, 1112.0, 13.0), (214.0, 1150.0, 17.0), (150.0, 1164.0, 9.0), (64.0, 1172.0, 15.0), (318.0, 1074.0, 8.0), (-4.0, 1166.0, 11.0)] {
+        sc.ground += &ell_a((x, y + r * 0.4), r * 1.5, r * 0.5, "#f4faf6", 0.4);
+        let rock = blob(&mut sc.rng, (x, y), r, r * 0.6, 7, 0.2);
+        sc.ground += &el(&smooth_d(&rock, true), "#5e5446");
+        sc.ground += &ell((x + r * 0.15, y - r * 0.2), r * 0.5, r * 0.24, "#9a8a70");
+    }
+    // broom in flower on the slope
+    let mut bush = String::new();
+    let mut bloom = String::new();
+    for (x, y) in [(96.0, 1000.0), (36.0, 930.0), (226.0, 1010.0), (20.0, 720.0), (150.0, 570.0), (88.0, 470.0), (268.0, 880.0), (20.0, 1040.0)] {
+        for _ in 0..5 {
+            let p = (x + sc.rng.r(-14.0, 14.0), y + sc.rng.r(-6.0, 6.0));
+            let _ = write!(bush, "M{} {}h0", ni(p.0), ni(p.1));
+            let _ = write!(bloom, "M{} {}h0", ni(p.0 + sc.rng.r(-3.0, 3.0)), ni(p.1 - sc.rng.r(1.0, 5.0)));
+        }
+    }
+    sc.ground += &line(&bush, "#5d7a44", 12.0);
+    sc.ground += &line(&bloom, "#f0d040", 4.5);
+    // the path to the fort's gate, the parapet between the headland and the town
+    let earth = Paving { stone: "#cfc29c", kerb: "#9a9a6c", joint: "#9a9a6c", course: 0.0 };
+    sc.street(&[(344.0, 922.0), (286.0, 954.0), (206.0, 972.0), (132.0, 962.0), (100.0, 926.0)], 11.0, &earth);
+    let kerb = poly_d(&coast[..33], false);
+    sc.ground += &line_a(&poly_d(&coast[..33].iter().map(|p| (p.0 - 3.0, p.1 + 1.0)).collect::<Vec<P>>(), false), sc.light.shade, 6.0, 0.18);
+    sc.ground += &line(&kerb, "#d9d2c0", 5.0);
+    sc.ground += &dash(&kerb, "#8f887a", 5.0, 1.2, 22.0);
+    // the battery on the rock: a low wall along the brink, outcrops of bare stone
+    for (x, y, r) in [(60.0, 1000.0, 15.0), (176.0, 1020.0, 11.0), (250.0, 914.0, 12.0), (24.0, 880.0, 10.0), (150.0, 1052.0, 9.0)] {
+        let rock = blob(&mut sc.rng, (x, y), r, r * 0.55, 7, 0.22);
+        sc.ground += &el_a(&smooth_d(&rock.iter().map(|p| (p.0 - 3.0, p.1 + 3.0)).collect::<Vec<P>>(), true), sc.light.shade, 0.2);
+        sc.ground += &el(&smooth_d(&rock, true), "#b3a488");
+        sc.ground += &ell((x + r * 0.2, y - r * 0.14), r * 0.5, r * 0.2, "#d2c4a6");
+    }
+    sc.wall(&[(-30.0, 1052.0), (60.0, 1056.0), (140.0, 1048.0), (222.0, 1020.0), (276.0, 972.0)], 9.0, "#bcb096");
+}
+
+/// What is laid flat on the ground about the town: the cathedral square, the alleys' shade,
+/// the granite of the working quay with its rails, the shipyard and its slip.
+fn genoa_yards(sc: &mut Scene) {
+    // piazza San Lorenzo, a band of slate set in its flags
+    let piazza = [(196.0, 604.0), (452.0, 604.0), (452.0, 784.0), (196.0, 784.0)];
+    sc.ground += &line_a(&poly_d(&piazza, true), sc.light.shade, 14.0, 0.1);
+    sc.ground += &el(&poly_d(&piazza, true), "#8f887a");
+    flag_fill(sc, &piazza, &["#dcd6c8", "#cec7b8", "#e4decf", "#c6bfae", "#d6d0c0"], 22.0, (30.0, 52.0));
+    sc.ground += &line_a("M210 642H430V770H210Z", "#54545c", 5.0, 0.5);
+    for r in [60.0, 66.0] {
+        sc.ground += &format!(r##"<ellipse cx="322" cy="708" rx="{}" ry="{}" fill="none" stroke="#54545c" stroke-width="2.4" stroke-opacity=".5"/>"##, n(r * 1.5), n(r * 0.62));
+    }
+    // the cathedral's steps
+    sc.ground += &rect(194.0, 608.0, 214.0, 24.0, "#e6e0d2");
+    sc.ground += &line_a("M194 614h214M194 620h214M194 626h214", "#6e685c", 1.2, 0.55);
+    sc.ground += &line_a("M194 632h214", sc.light.shade, 3.0, 0.3);
+    // the alleys between the blocks lie in shade
+    sc.ground += &el_a("M818 300h30v476h-30ZM194 180h48v226h-48Z", sc.light.shade, 0.3);
+    // the working quay in granite, a darker apron along its edge
+    let edge: Vec<P> = GENOA_NEAR[..10].iter().map(|p| (p.0, p.1 + 5.0)).collect();
+    let mut yard = edge.clone();
+    yard.extend([(760.0, 1640.0), (1960.0, 1640.0)]);
+    sc.ground += &el(&poly_d(&yard, true), "#958e80");
+    flag_fill(sc, &yard, &["#b9b2a2", "#ada696", "#c2bbab", "#a59e8e", "#b3ac9c"], 23.0, (30.0, 54.0));
+    let back = offset(&edge, -46.0);
+    let apron = [edge, back.into_iter().rev().collect()].concat();
+    sc.ground += &el_a(&poly_d(&apron, true), "#6e6858", 0.22);
+    // rails along the quay for the trucks
+    sc.ground += &dash("M1536 1275H1960", "#6a5a48", 20.0, 5.0, 13.0);
+    sc.ground += &line("M1536 1269H1960M1536 1281H1960", "#4a4844", 2.6);
+    sc.ground += &line_a("M1536 1268H1960M1536 1280H1960", "#e4e0d6", 0.9, 0.7);
+    // the shipyard: trodden earth strewn with chips, the slip running down into the water
+    let earth = blob(&mut sc.rng, (1166.0, 1420.0), 172.0, 84.0, 12, 0.1);
+    let eg = sc.radb((0.5, 0.5), 0.5, &[(0.0, "#d6c08e", 1.0), (0.7, "#cdb98a", 0.95), (1.0, "#c4b48c", 0.0)]);
+    sc.ground += &el(&smooth_d(&earth, true), &eg);
+    let mut chips = String::new();
+    for _ in 0..110 {
+        let a = sc.rng.f() * TAU;
+        let r = sc.rng.f().sqrt();
+        let _ = write!(chips, "M{} {}h{}", ni(1166.0 + a.cos() * 150.0 * r), ni(1424.0 + a.sin() * 66.0 * r), ni(sc.rng.r(3.0, 7.0)));
+    }
+    sc.ground += &line_a(&chips, "#f4e4b8", 1.8, 0.75);
+    sc.ground += &dash("M934 1420H1296", "#6a5236", 30.0, 6.0, 17.0);
+    sc.ground += &line("M930 1408H1296M930 1432H1296", "#4e3a26", 4.0);
+    sc.ground += &line_a("M930 1406.5H1296M930 1430.5H1296", "#c8a878", 1.0, 0.6);
+    sc.ground += &el_a("M920 1398h62l-22 46h-40Z", "#3f7890", 0.62);
+    sc.ground += &line_a("M962 1404q10 16 -6 38", "#f4faf6", 2.0, 0.7);
+}
+
 fn genoa_square(sc: &mut Scene) -> Vec<P> {
     let sq = vec![(560.0, 770.0), (1150.0, 776.0), (1700.0, 776.0), (1704.0, 1012.0), (1150.0, 1012.0), (1110.0, 962.0), (880.0, 982.0), (700.0, 996.0), (560.0, 1000.0)];
     sc.keep.push(([1100.0, 300.0, 1720.0, 776.0], 776.0));
-    sc.taken.push([560.0, 740.0, 1720.0, 1030.0]);
+    sc.taken.push([560.0, 782.0, 1720.0, 1030.0]);
     sq
 }
 
@@ -3520,29 +3755,52 @@ fn steamship(sc: &mut Scene, x: f32, y: f32, l: f32, dir: f32) {
 
 /// The ships in the harbour, and fishing boats wherever the water is open.
 fn genoa_ships(sc: &mut Scene, water: &[P]) {
-    sailing_ship(sc, 350.0, 1236.0, 330.0, 2, -1.0, true, "#2c2a2a", "#e6dcc4");
-    sailing_ship(sc, 470.0, 1486.0, 400.0, 3, 1.0, false, "#3a2c24", "#c8a050");
+    sailing_ship(sc, 380.0, 1272.0, 330.0, 2, -1.0, true, "#2c2a2a", "#e6dcc4");
+    sailing_ship(sc, 680.0, 1432.0, 360.0, 3, 1.0, false, "#3a2c24", "#c8a050");
     steamship(sc, 1720.0, 1192.0, 380.0, -1.0);
+    // a boat waiting at the steps, mooring buoys in the roads
+    gozzo(sc, 934.0, 1034.0, 0.8, false);
+    sc.taken.push([888.0, 1008.0, 980.0, 1048.0]);
+    // (the fishing boats keep out of the ships' rigging)
+    sc.taken.push([190.0, 950.0, 570.0, 1290.0]);
+    sc.taken.push([470.0, 1080.0, 960.0, 1450.0]);
+    for (x, y) in [(120.0, 1400.0), (1150.0, 1196.0)] {
+        buoy(sc, x, y);
+        sc.taken.push([x - 30.0, y - 30.0, x + 30.0, y + 10.0]);
+    }
     let mut placed = 0;
-    for _ in 0..200 {
-        if placed == 9 {
+    for _ in 0..300 {
+        if placed == 8 {
             break;
         }
-        let (x, y) = (sc.rng.r(40.0, 1880.0), sc.rng.r(1060.0, 1560.0));
+        let (x, y) = (sc.rng.r(40.0, 1880.0), sc.rng.r(1070.0, 1420.0));
         let foot = [x - 46.0, y - 26.0, x + 46.0, y + 14.0];
-        if !inside(water, (x - 40.0, y)) || !inside(water, (x + 40.0, y)) || !inside(water, (x, y - 30.0)) || !inside(water, (x, y + 20.0)) || !sc.fits([x - 46.0, y - 60.0, x + 46.0, y + 14.0], foot, 10.0) {
+        let wet = |dx: f32, dy: f32| inside(water, (x + dx, y + dy));
+        if x < 360.0 && y < 1220.0 || !wet(-70.0, 0.0) || !wet(70.0, 0.0) || !wet(0.0, -50.0) || !wet(0.0, 40.0) || !sc.fits([x - 46.0, y - 60.0, x + 46.0, y + 14.0], foot, 10.0) {
             continue;
         }
         let k = sc.rng.r(0.75, 1.05);
         let sail = sc.rng.chance(0.4);
         gozzo(sc, x, y, k, sail);
-        sc.taken.push(foot);
+        sc.taken.push([x - 90.0, y - 50.0, x + 90.0, y + 40.0]);
         placed += 1;
     }
 }
 
-/// The tall painted houses of Genoa stacked up the hill, the striped cathedral, the trees on
-/// the hills.
+/// A red mooring buoy riding in the harbour.
+fn buoy(sc: &mut Scene, x: f32, y: f32) {
+    let mut s = ell_a((x, y + 3.0), 14.0, 4.0, "#1c3040", 0.3);
+    s += &el(&format!("M{} {}q0 -15 9 -15q9 0 9 15Z", n(x - 9.0), n(y)), "#c8322e");
+    s += &rect(x - 8.5, y - 8.0, 17.0, 3.2, "#f4f0e4");
+    s += &line(&format!("M{} {}v-9", n(x), n(y - 15.0)), "#2b2c2e", 1.6);
+    s += &circ((x, y - 25.0), 2.4, "#2b2c2e");
+    s += &line_a(&format!("M{} {}h22", n(x - 11.0), n(y + 1.5)), "#f4faf6", 1.3, 0.6);
+    sc.put(y, s);
+    note(y, Life::Float { b: [x - 13.0, y - 30.0, x + 13.0, y + 6.0] });
+}
+
+/// The tall painted houses of Genoa packed up the hill, block behind block, with the alleys
+/// between them; the striped cathedral on its square; the Ripa with its arcade on the harbour.
 fn genoa_town(sc: &mut Scene) {
     let town = Town {
         walls: &["#e0a15a", "#d4744a", "#e8c27a", "#c95f48", "#efd6a6", "#e3b0a0", "#d99a62", "#f0c890", "#cf8a6a", "#e8b84e"],
@@ -3556,82 +3814,47 @@ fn genoa_town(sc: &mut Scene) {
         depth: (80.0, 120.0),
         flat: 0.12,
         hip: 0.3,
-        alley: 0.15,
+        alley: 0.0,
         shops: 0.0,
         grand: 0.0,
+        arcade: 0.0,
+        painted: 0.45,
     };
-    cathedral(sc, 330.0, 600.0);
-    // the cathedral square: a fountain, palms, fish stalls; nets drying on the quay
-    fountain(sc, 330.0, 770.0);
-    for (x, y, h) in [(250.0, 700.0, 190.0), (540.0, 690.0, 170.0), (300.0, 960.0, 200.0)] {
-        if sc.fits([x - 60.0, y - h - 40.0, x + 60.0, y], [x - 8.0, y - 6.0, x + 8.0, y], 0.0) {
-            palm(sc, x, y, h);
-            sc.taken.push([x - 8.0, y - 6.0, x + 8.0, y]);
-        }
-    }
-    for (x, y) in [(470.0, 850.0), (240.0, 830.0)] {
-        if sc.fits([x - 60.0, y - 110.0, x + 60.0, y], [x - 60.0, y - 30.0, x + 60.0, y], 0.0) {
-            stall(sc, x, y, "#3f7a5a");
-        }
-    }
-    net_rack(sc, 440.0, 975.0);
+    cathedral(sc, 300.0, 610.0);
     for (x0, x1, y) in [
-        (-40.0, 1940.0, 110.0),
-        (-40.0, 1940.0, 230.0),
-        (-40.0, 1940.0, 350.0),
-        (-40.0, 1090.0, 470.0),
-        (1730.0, 1940.0, 470.0),
-        (-40.0, 1090.0, 600.0),
-        (1730.0, 1940.0, 620.0),
-        (-40.0, 1110.0, 740.0),
-        (1720.0, 1940.0, 780.0),
-        (1730.0, 1940.0, 900.0),
+        (-40.0, 196.0, 280.0),
+        (240.0, 490.0, 280.0),
+        (630.0, 820.0, 280.0),
+        (846.0, 1940.0, 280.0),
+        (-40.0, 196.0, 405.0),
+        (240.0, 460.0, 405.0),
+        (600.0, 820.0, 405.0),
+        (846.0, 1096.0, 405.0),
+        (1100.0, 1726.0, 345.0),
+        (1730.0, 1940.0, 405.0),
+        (600.0, 820.0, 530.0),
+        (846.0, 1096.0, 530.0),
+        (1730.0, 1940.0, 530.0),
+        (560.0, 820.0, 650.0),
+        (846.0, 1096.0, 650.0),
+        (1730.0, 1940.0, 656.0),
     ] {
         terrace(sc, &town, x0, x1, y);
     }
-    // lower houses filling the gaps along the streets
-    let low = Town { floors: (2, 3), width: (52.0, 80.0), depth: (60.0, 90.0), alley: 0.3, ..town };
-    for (x0, x1, y) in [(-40.0, 1100.0, 350.0), (-40.0, 1100.0, 470.0), (-40.0, 1100.0, 600.0), (420.0, 1110.0, 740.0), (300.0, 560.0, 880.0)] {
-        terrace(sc, &low, x0, x1, y);
-    }
-    // plane trees and palms shading the squares left open
-    for _ in 0..140 {
-        let (x, y) = (sc.rng.r(200.0, 1100.0), sc.rng.r(220.0, 780.0));
-        let palm_tree = sc.rng.chance(0.25);
-        let s = sc.rng.r(26.0, 34.0);
-        let (top, foot) = (if palm_tree { y - 190.0 } else { y - s * 2.2 }, [x - 8.0, y - 6.0, x + 8.0, y]);
-        if sc.fits([x - s * 1.4, top, x + s * 1.4, y], foot, -8.0) {
-            if palm_tree {
-                palm(sc, x, y, s * 6.0);
-            } else {
-                small_tree(sc, x, y, s, ["#3f5a30", "#5f7d40", "#8fa860"], "");
-            }
-            sc.taken.push([x - s, y - 12.0, x + s, y + 4.0]);
-        }
-    }
-    // flower beds where anything taller would hide the path
-    for _ in 0..80 {
-        let (x, y) = (sc.rng.r(220.0, 1100.0), sc.rng.r(200.0, 780.0));
-        let (rx, ry) = (sc.rng.r(40.0, 70.0), sc.rng.r(20.0, 30.0));
-        let area = [x - rx, y - ry, x + rx, y + ry];
-        if sc.flat_ok(area) {
-            flower_bed(sc, (x, y), rx, ry);
-            sc.taken.push(area);
-        }
-    }
-    // cypresses and olive trees on the hills
-    for (x, y) in [(470.0, 60.0), (500.0, 70.0), (1500.0, 120.0), (1530.0, 130.0), (1840.0, 250.0), (90.0, 180.0)] {
-        if sc.fits([x - 10.0, y - 90.0, x + 10.0, y], [x - 4.0, y - 4.0, x + 4.0, y], 0.0) {
-            cypress(sc, x, y, 84.0);
-        }
-    }
-    for _ in 0..30 {
-        let (x, y) = if sc.rng.chance(0.5) { (sc.rng.r(-20.0, 560.0), sc.rng.r(10.0, 180.0)) } else { (sc.rng.r(1300.0, 1940.0), sc.rng.r(10.0, 300.0)) };
-        let s = sc.rng.r(20.0, 28.0);
-        let foot = [x - 8.0, y - 6.0, x + 8.0, y];
-        if sc.fits([x - s, y - s * 2.0, x + s, y], foot, 0.0) {
-            small_tree(sc, x, y, s, ["#4f6040", "#748a5c", "#a4b488"], "");
-            sc.taken.push(foot);
+    // the Ripa: one long front on the harbour, shops in the shade of its arcade
+    let ripa = Town { floors: (4, 5), floor_h: (38.0, 42.0), width: (84.0, 120.0), flat: 0.0, arcade: 1.0, painted: 0.75, ..town };
+    terrace(sc, &ripa, 560.0, 820.0, 770.0);
+    terrace(sc, &ripa, 846.0, 1096.0, 770.0);
+    // the houses on the quay beyond the tavern
+    let east = Town { shops: 0.6, floors: (3, 5), ..town };
+    terrace(sc, &east, 1772.0, 1940.0, 790.0);
+    terrace(sc, &east, 1772.0, 1940.0, 914.0);
+    // washing hung across the alleys
+    for (x0, x1, rows) in [(819.0, 847.0, &[405.0, 530.0, 650.0, 770.0][..]), (197.0, 241.0, &[405.0][..])] {
+        for y in rows {
+            let yy = y - sc.rng.r(70.0, 150.0);
+            let s = laundry(&mut sc.rng, (x0, yy), (x1, yy + 2.0), 5.0);
+            sc.put(y + 1.0, s);
         }
     }
 }
@@ -3675,8 +3898,99 @@ fn cathedral(sc: &mut Scene, x: f32, y: f32) {
     sc.put(y, s);
 }
 
-/// The working quay: warehouses, a derrick lifting a net of sacks, barrels, crates, rope and
-/// bollards along the edge.
+/// What stands on the quays of the old town: the fountain, lamps and benches of the cathedral
+/// square, the fish market, the cargo before the Ripa, and what the headland carries.
+fn genoa_quay(sc: &mut Scene) {
+    fountain(sc, 322.0, 720.0);
+    for (x, y) in [(206.0, 794.0), (438.0, 792.0), (650.0, 812.0), (872.0, 808.0), (1076.0, 808.0)] {
+        gas_lamp(sc, x, y, false);
+    }
+    bench(sc, 236.0, 764.0);
+    bench(sc, 408.0, 664.0);
+    tub_tree(sc, 214.0, 650.0);
+    tub_tree(sc, 386.0, 650.0);
+    // the fish market
+    stall(sc, 360.0, 866.0, "#3f7a5a");
+    stall(sc, 396.0, 960.0, "#b8493a");
+    let mut s = String::new();
+    for (x, y) in [(456.0, 880.0), (476.0, 894.0), (312.0, 976.0), (474.0, 972.0)] {
+        s += &ell((x, y), 14.0, 6.5, "#8a6a44");
+        s += &ell((x, y - 2.5), 11.5, 4.8, "#b9c6ce");
+        s += &line_a(&format!("M{} {}h12M{} {}h10", n(x - 7.0), n(y - 3.5), n(x - 3.0), n(y - 1.0)), "#f4f8fa", 1.3, 0.8);
+    }
+    sc.put(976.0, s);
+    // cargo landed before the Ripa
+    barrels(sc, 716.0, 884.0, 3);
+    crates(sc, 768.0, 900.0, 3, "#ee9a2a");
+    sacks(sc, 912.0, 936.0, 3);
+    cart(sc, 1020.0, 892.0);
+    barrels(sc, 1066.0, 936.0, 2);
+    let mut s = String::new();
+    for (x, y) in [(780.0, 980.0), (880.0, 972.0), (1000.0, 960.0), (1090.0, 952.0)] {
+        bollard(&mut s, x, y);
+    }
+    coil(&mut s, 838.0, 962.0, 17.0);
+    s += &format!(r#"<g transform="rotate(64 962 938)">{}</g>"#, anchor((962.0, 938.0), 2.3, "#2b2c2e"));
+    sc.put(960.0, s);
+    // the headland: pines behind the fort, the guns of the battery, agaves on the rock, and
+    // the flag of Saint George over the wall
+    for (x, y, k) in [(40.0, 520.0, 64.0), (150.0, 560.0, 52.0), (20.0, 700.0, 50.0), (24.0, 838.0, 42.0), (252.0, 896.0, 38.0)] {
+        stone_pine(sc, x, y, k);
+        sc.taken.push([x - 8.0, y - 8.0, x + 8.0, y]);
+    }
+    let mut s = String::new();
+    for (x, y) in [(36.0, 1040.0), (118.0, 1036.0), (204.0, 1010.0)] {
+        cannon(&mut s, x, y);
+    }
+    for (x, y, k) in [(262.0, 1010.0, 1.0), (176.0, 1060.0, 1.1), (84.0, 1074.0, 0.9), (10.0, 1072.0, 1.1), (300.0, 968.0, 0.8), (150.0, 996.0, 0.9)] {
+        agave(&mut s, x, y, k);
+    }
+    sc.put(1041.0, s);
+    sc.put(931.0, st_george((196.0, 866.0), 1.0, 1.0));
+}
+
+/// An agave: a rosette of stiff grey-green blades.
+fn agave(s: &mut String, x: f32, y: f32, k: f32) {
+    let mut d = String::new();
+    let mut ribs = String::new();
+    for i in 0..7 {
+        let a = -TAU * 0.5 * (0.06 + 0.88 * i as f32 / 6.0);
+        let (c, sn) = (a.cos(), a.sin());
+        let len = 16.0 * k * (0.78 + 0.22 * (i % 2) as f32);
+        let tip = (x + c * len, y + sn * len * 0.85);
+        let (px, py) = (-sn * 2.8 * k, c * 2.8 * k * 0.6);
+        let _ = write!(d, "M{} {}L{} {}L{} {}Z", n(x + px), n(y + py), n(tip.0), n(tip.1), n(x - px), n(y - py));
+        let _ = write!(ribs, "M{} {}L{} {}", n(x), n(y), n(tip.0), n(tip.1));
+    }
+    *s += &ell_a((x - 3.0, y + 1.0), 13.0 * k, 4.0 * k, "#2c4060", 0.2);
+    *s += &el(&d, "#6f8e7c");
+    *s += &line_a(&ribs, "#b4cdb8", 1.0, 0.7);
+}
+
+/// A gun of the battery on its truck carriage, laid out to sea.
+fn cannon(s: &mut String, x: f32, y: f32) {
+    *s += &ell_a((x - 2.0, y + 1.0), 15.0, 4.0, "#2c4060", 0.25);
+    *s += &el(&format!("M{} {}h18l-3 -7h-15Z", n(x - 10.0), n(y - 1.0)), "#7a5636");
+    *s += &circ((x - 6.0, y - 1.5), 3.8, "#3e2c1e");
+    *s += &circ((x + 5.0, y - 1.5), 3.8, "#3e2c1e");
+    *s += &line(&format!("M{} {}l21 3.5", n(x - 9.0), n(y - 11.0)), "#2b2c2e", 5.6);
+    *s += &line_a(&format!("M{} {}l19 3.2", n(x - 8.0), n(y - 12.6)), "#7a7c80", 1.2, 0.8);
+}
+
+/// The flag of Genoa, the red cross of Saint George, on its staff.
+fn st_george(p: P, dir: f32, k: f32) -> String {
+    let (x, y) = p;
+    let (w, h, top) = (30.0 * k, 19.0 * k, y - 50.0 * k);
+    let (x0, x1) = if dir > 0.0 { (x, x + w) } else { (x - w, x) };
+    note(y + 30.0, Life::Flag { b: [x0, top, x1, top + h], dir });
+    let mut s = line(&format!("M{} {}V{}", n(x), n(y), n(top - 3.0)), "#3a2e24", 1.8);
+    s += &rect(x0, top, w, h, "#f6f2e6");
+    s += &line(&format!("M{} {}h{}M{} {}v{}", n(x0), n(top + h / 2.0), n(w), n((x0 + x1) / 2.0), n(top), n(h)), "#c8322e", 4.2 * k);
+    s
+}
+
+/// The working quay with its customs shed, derrick and cargo, and the shipyard beside it: a
+/// hull on the stocks, timber seasoning, pitch on the boil.
 fn genoa_docks(sc: &mut Scene) {
     let store = Town {
         walls: &["#cdb999", "#bba584", "#d8c6a2", "#b39878"],
@@ -3684,32 +3998,39 @@ fn genoa_docks(sc: &mut Scene) {
         trim: "#e8dcc0",
         tile: "#646c74",
         terrace: "#a8a194",
-        floor_h: (40.0, 46.0),
-        floors: (2, 3),
-        width: (150.0, 230.0),
-        depth: (120.0, 160.0),
-        flat: 0.2,
-        hip: 0.5,
-        alley: 0.5,
+        floor_h: (48.0, 54.0),
+        floors: (1, 1),
+        width: (150.0, 190.0),
+        depth: (70.0, 90.0),
+        flat: 0.0,
+        hip: 0.0,
+        alley: 0.0,
         shops: 0.0,
         grand: 0.0,
+        arcade: 0.0,
+        painted: 0.0,
     };
-    for (x0, x1, y) in [(1400.0, 1940.0, 1430.0), (1380.0, 1940.0, 1580.0)] {
-        terrace(sc, &store, x0, x1, y);
-    }
-    derrick(sc, 1600.0, 1300.0);
-    barrels(sc, 1470.0, 1300.0, 3);
-    barrels(sc, 1830.0, 1290.0, 2);
-    crates(sc, 1700.0, 1340.0, 3, "#c83a2a");
-    crates(sc, 1110.0, 1400.0, 2, "#f2d23a");
+    terrace(sc, &store, 1764.0, 1940.0, 1436.0);
+    derrick(sc, 1628.0, 1326.0);
+    barrels(sc, 1800.0, 1262.0, 3);
+    barrels(sc, 1872.0, 1262.0, 2);
+    sacks(sc, 1560.0, 1384.0, 4);
+    crates(sc, 1690.0, 1372.0, 3, "#c83a2a");
+    crates(sc, 1716.0, 1420.0, 2, "#f2d23a");
+    timber(sc, 1590.0, 1432.0, 96.0);
+    gas_lamp(sc, 1528.0, 1318.0, false);
+    gas_lamp(sc, 1742.0, 1318.0, false);
     let mut s = String::new();
-    coil(&mut s, 1760.0, 1262.0, 18.0);
-    sc.put(1262.0, s);
-    let mut s = String::new();
-    for x in [1450.0, 1560.0, 1660.0, 1770.0, 1880.0] {
-        bollard(&mut s, x, 1232.0);
+    coil(&mut s, 1712.0, 1252.0, 16.0);
+    for x in [1560.0, 1660.0, 1770.0, 1880.0, 1316.0] {
+        bollard(&mut s, x, if x < 1400.0 { 1250.0 } else { 1236.0 });
     }
-    sc.put(1232.0, s);
+    sc.put(1236.0, s);
+    // the shipyard
+    hull_on_stocks(sc, 1166.0, 1420.0, 236.0);
+    timber(sc, 1226.0, 1336.0, 84.0);
+    timber(sc, 1262.0, 1362.0, 64.0);
+    pitch_pot(sc, 1160.0, 1326.0);
 }
 
 /// A wooden derrick on the quay, its boom swung out with a net full of sacks.
@@ -3734,6 +4055,137 @@ fn derrick(sc: &mut Scene, x: f32, y: f32) {
     s += &ell_a((nx, ny + 60.0), 30.0, 8.0, sc.light.shade, 0.25);
     sc.taken.push([x - 40.0, y - 20.0, x + 40.0, y]);
     sc.put(y, s);
+}
+
+/// A pile of full sacks, `k` along its bottom row.
+fn sacks(sc: &mut Scene, x: f32, y: f32, k: usize) {
+    sc.blot((x - 8.0, y - 2.0), 16.0 + k as f32 * 13.0, 8.0);
+    let id = sc.sym("sack", |_| {
+        let mut s = el("M-14 0Q-18 -8 -12 -13H12Q18 -8 14 0Z", "#cdb98c");
+        s += &el_a("M-14 0Q-16 -4 -15 -7H15Q16 -4 14 0Z", "#7a6644", 0.35);
+        s += &line_a("M-8 -13Q-10 -7 -8 0M3 -13Q5 -7 3 0", "#8a744c", 0.9, 0.5);
+        s += &line_a("M-11 -12.5H11", "#f4e8c6", 1.3, 0.8);
+        s
+    });
+    let mut s = String::new();
+    for row in 0..k {
+        let m = k - row;
+        for i in 0..m {
+            s += &use_at(&id, x + (i as f32 - (m - 1) as f32 / 2.0) * 27.0, y - row as f32 * 11.0);
+        }
+    }
+    sc.taken.push([x - k as f32 * 15.0, y - 14.0, x + k as f32 * 15.0, y]);
+    sc.put(y, s);
+}
+
+/// Sawn planks stacked to season.
+fn timber(sc: &mut Scene, x: f32, y: f32, w: f32) {
+    sc.blot((x - 10.0, y - 2.0), w * 0.62, 9.0);
+    let wood = "#cda66c";
+    let (x0, h) = (x - w / 2.0, 26.0);
+    let mut s = String::new();
+    box3(&mut s, x0, y, w, h, (13.0, -20.0), wood, &dk(wood, 0.25), &lt(wood, 0.28));
+    let mut d = String::new();
+    for k in 1..5 {
+        let _ = write!(d, "M{} {}h{}", n(x0), n(y - k as f32 * h / 5.0), n(w));
+    }
+    s += &line_a(&d, "#7a5a34", 1.1, 0.7);
+    s += &dash(&format!("M{} {}v{}M{} {}v{}", n(x0 + w * 0.22), n(y), n(-h), n(x0 + w * 0.74), n(y), n(-h)), "#8a6a40", 3.0, 2.0, 3.2);
+    s += &line_a(&format!("M{} {}h{}M{} {}h{}", n(x0 + 5.0), n(y - h - 7.0), n(w), n(x0 + 9.0), n(y - h - 14.0), n(w)), "#9a7a4a", 1.0, 0.6);
+    sc.taken.push([x0, y - 20.0, x0 + w + 13.0, y]);
+    sc.put(y, s);
+}
+
+/// A hull on the stocks, seen from her side with the bow to the right: the keel on its
+/// blocks, stem and sternpost, the frames standing, planked to the turn of the bilge, shored
+/// up on both sides, a staging along her.
+fn hull_on_stocks(sc: &mut Scene, x: f32, y: f32, l: f32) {
+    let (x0, x1, ky, hh) = (x - l / 2.0, x + l / 2.0, y - 10.0, l * 0.31);
+    sc.blot((x - 18.0, y + 3.0), l * 0.58, 14.0);
+    let stern = (x0 - 9.0, ky - hh * 0.94);
+    let bow = (x1 + 18.0, ky - hh);
+    let ctl = (x, ky - hh * 0.58);
+    let sheer = |t: f32| {
+        let u = 1.0 - t;
+        (u * u * stern.0 + 2.0 * u * t * ctl.0 + t * t * bow.0, u * u * stern.1 + 2.0 * u * t * ctl.1 + t * t * bow.1)
+    };
+    let keel = |t: f32| (x0 + (x1 - x0 - 6.0) * t, ky);
+    let mut s = String::new();
+    // the frames of the far side, then those of the near side
+    let k = (l / 14.0) as usize;
+    let mut far = String::new();
+    let mut ribs = String::new();
+    for i in 1..k {
+        let t = i as f32 / k as f32;
+        let (a, b) = (keel(t), sheer(t));
+        let _ = write!(far, "M{} {}L{} {}", n(a.0 + 6.0), n(a.1 - 3.0), n(b.0 + 6.0), n(b.1 - 5.0));
+        let _ = write!(ribs, "M{} {}Q{} {} {} {}", n(a.0), n(a.1), n(a.0 + (b.0 - a.0) * 0.15), n(a.1 + (b.1 - a.1) * 0.6), n(b.0), n(b.1));
+    }
+    s += &line_a(&far, "#8a6a42", 2.2, 0.65);
+    s += &line(&ribs, "#d2ae74", 3.4);
+    // ribbands holding the frames, and the sheer
+    let along = |f: f32| (0..=16).map(|i| lerp(keel(i as f32 / 16.0), sheer(i as f32 / 16.0), f)).collect::<Vec<P>>();
+    s += &line(&smooth_d(&along(0.74), false), "#a8834c", 2.4);
+    s += &line(&smooth_d(&along(1.0), false), "#b8925a", 3.6);
+    // planked up to the turn of the bilge
+    let turn = along(0.48);
+    let mut skin = vec![keel(0.0), keel(1.0)];
+    skin.extend(turn.iter().rev());
+    s += &el(&poly_d(&skin, true), "#a87848");
+    for f in [0.12, 0.24, 0.36] {
+        s += &line_a(&smooth_d(&along(f), false), "#6a4a2a", 1.1, 0.75);
+    }
+    let mut butts = String::new();
+    for i in 0..14 {
+        let t = (i as f32 + 0.3 + 0.4 * (i % 3) as f32) / 15.0;
+        let f = [0.0, 0.12, 0.24, 0.36][i % 4];
+        let (a, b) = (lerp(keel(t), sheer(t), f), lerp(keel(t), sheer(t), f + 0.12));
+        let _ = write!(butts, "M{} {}L{} {}", n(a.0), n(a.1), n(b.0), n(b.1));
+    }
+    s += &line_a(&butts, "#6a4a2a", 1.0, 0.7);
+    s += &line_a(&smooth_d(&turn, false), "#e6c890", 1.6, 0.8);
+    // keel, sternpost and stem; the blocks she stands on
+    s += &dash(&format!("M{} {}H{}", n(x0 + 8.0), n(y - 3.0), n(x1 - 8.0)), "#4a3626", 8.0, 13.0, 19.0);
+    s += &line(&format!("M{} {}H{}", n(x0 - 3.0), n(ky), n(x1 - 5.0)), "#6a4a2c", 6.0);
+    s += &line(&format!("M{} {}L{} {}", n(x0), n(ky + 2.0), n(stern.0), n(stern.1)), "#6a4a2c", 5.5);
+    s += &line(&format!("M{} {}Q{} {} {} {}", n(x1 - 8.0), n(ky), n(x1 + 12.0), n(ky - hh * 0.2), n(bow.0), n(bow.1)), "#6a4a2c", 6.0);
+    // shores, the staging and its ladder
+    let mut shores = String::new();
+    for (i, t) in [0.12f32, 0.32, 0.52, 0.72, 0.9].iter().enumerate() {
+        let p = lerp(keel(*t), sheer(*t), 0.42);
+        let lean = if i % 2 == 0 { -15.0 } else { 15.0 };
+        let _ = write!(shores, "M{} {}L{} {}", n(p.0 + lean), n(y + 8.0), n(p.0), n(p.1));
+    }
+    s += &line(&shores, "#7a5a36", 3.6);
+    let (p0, p1, py) = (x - l * 0.2, x + l * 0.22, ky - hh * 0.56);
+    s += &line(&format!("M{} {}V{}M{} {}V{}", n(p0), n(y + 6.0), n(ky - hh - 20.0), n(p1), n(y + 6.0), n(ky - hh - 20.0)), "#6a4c2e", 3.8);
+    s += &line(&format!("M{} {}H{}", n(p0 - 10.0), n(py), n(p1 + 10.0)), "#e0c48c", 4.5);
+    s += &line_a(&format!("M{} {}H{}", n(p0 - 10.0), n(py + 2.8), n(p1 + 10.0)), "#6a4a2a", 1.2, 0.8);
+    let (la, lb) = ((p0 - 34.0, y + 7.0), (p0 - 16.0, py));
+    s += &line(&format!("M{} {}L{} {}M{} {}L{} {}", n(la.0), n(la.1), n(lb.0), n(lb.1), n(la.0 + 9.0), n(la.1), n(lb.0 + 9.0), n(lb.1)), "#8a6a40", 2.0);
+    let mut rungs = String::new();
+    for i in 1..7 {
+        let p = lerp(la, lb, i as f32 / 7.0);
+        let _ = write!(rungs, "M{} {}h9", n(p.0), n(p.1));
+    }
+    s += &line(&rungs, "#8a6a40", 1.6);
+    sc.taken.push([x0 - 12.0, y - 18.0, x1 + 20.0, y + 8.0]);
+    sc.put(y + 8.0, s);
+}
+
+/// A cauldron of pitch slung from three poles over its fire.
+fn pitch_pot(sc: &mut Scene, x: f32, y: f32) {
+    sc.blot((x - 6.0, y), 24.0, 7.0);
+    let mut s = line(&format!("M{} {}L{} {}M{} {}L{} {}M{} {}L{} {}", n(x - 19.0), n(y), n(x), n(y - 54.0), n(x + 19.0), n(y), n(x), n(y - 54.0), n(x + 3.0), n(y - 9.0), n(x), n(y - 54.0)), "#5a4028", 3.2);
+    s += &line(&format!("M{} {}V{}", n(x), n(y - 54.0), n(y - 28.0)), "#2a2826", 1.3);
+    s += &el(&format!("M{} {}q2 -12 9 -17q1 8 4 9q2 -7 0 -11q9 7 7 19Z", n(x - 10.0), n(y)), "#f08a2a");
+    s += &el(&format!("M{} {}q2 -7 5 -10q3 5 4 10Z", n(x - 4.0), n(y)), "#ffd86a");
+    s += &el(&format!("M{} {}h24q0 15 -12 15q-12 0 -12 -15Z", n(x - 12.0), n(y - 28.0)), "#26241f");
+    s += &ell((x, y - 28.0), 12.0, 3.6, "#3e3a34");
+    sc.taken.push([x - 20.0, y - 10.0, x + 20.0, y]);
+    sc.put(y, s);
+    note(y, Life::Lamp { x, y: y - 8.0, r: 20.0, fire: true });
+    note(y, Life::Smoke { x, y: y - 34.0, k: 0.5 });
 }
 
 /// Fishing nets hung to dry between two poles, cork floats along the head rope.
@@ -4332,6 +4784,8 @@ fn vine_farms(sc: &mut Scene) {
         alley: 1.0,
         shops: 0.0,
         grand: 0.0,
+        arcade: 0.0,
+        painted: 0.0,
     };
     for (x0, x1, y) in [(1450.0, 1600.0, 980.0), (120.0, 260.0, 1150.0), (1560.0, 1720.0, 1420.0), (60.0, 200.0, 420.0), (1480.0, 1620.0, 700.0), (380.0, 520.0, 1000.0)] {
         terrace(sc, &farm, x0, x1, y);
@@ -4918,6 +5372,8 @@ fn rio_town(sc: &mut Scene, water: &[P]) {
         alley: 0.25,
         shops: 0.0,
         grand: 0.0,
+        arcade: 0.0,
+        painted: 0.0,
     };
     let rows: [(f32, f32, f32); 15] = [
         (-40.0, 1940.0, 250.0),
@@ -5736,6 +6192,8 @@ fn ba_town(sc: &mut Scene) {
         alley: 0.2,
         shops: 0.0,
         grand: 0.0,
+        arcade: 0.0,
+        painted: 0.0,
     };
     let rows: [(f32, f32, f32); 18] = [
         (-40.0, 1940.0, 96.0),
@@ -5796,7 +6254,7 @@ mod tests {
         for n in 0..5u8 {
             let name = format!("journey region {n}");
             let svg = region(n);
-            check(&name, &svg, 400_000);
+            check(&name, &svg, 480_000);
             assert_eq!(svg, region(n), "{name} is not deterministic");
             let (w, h) = (192, 160);
             let pm = render(&svg, w, h);
