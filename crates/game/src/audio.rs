@@ -27,7 +27,8 @@ pub struct Audio {
     duck: f32,
     last: HashMap<Sfx, f64>,
     time: f64,
-    /// Sounds requested before they finished loading are dropped; music waits.
+    /// The menu music and every effect are ready (the loading screen waits for this; the
+    /// match music may still be rendering: music waits for its track).
     pub loaded: bool,
 }
 
@@ -82,6 +83,13 @@ fn music_level(m: Music) -> f32 {
 impl Audio {
     pub fn new() -> Audio {
         let (tx, rx) = channel();
+        // the match music is only needed once a match starts: it renders on its own thread
+        // while the menu music and the effects (all the loading screen waits for) render
+        let battle_tx = tx.clone();
+        std::thread::spawn(move || {
+            let battle = escova_sound::render_music(Music::Battle);
+            let _ = battle_tx.send(Ready::Music(Music::Battle, escova_sound::wav_stereo(&battle)));
+        });
         std::thread::spawn(move || {
             // music first for the menu, then the effects
             let menu = escova_sound::render_music(Music::Menu);
@@ -92,8 +100,6 @@ impl Audio {
                     return;
                 }
             }
-            let battle = escova_sound::render_music(Music::Battle);
-            let _ = tx.send(Ready::Music(Music::Battle, escova_sound::wav_stereo(&battle)));
         });
         Audio {
             sfx: HashMap::new(),
@@ -139,6 +145,9 @@ impl Audio {
                     }
                 }
             }
+        }
+        if !self.loaded && self.music.contains_key(&Music::Menu) && self.sfx.len() >= Sfx::ALL.len() {
+            self.loaded = true;
         }
     }
 

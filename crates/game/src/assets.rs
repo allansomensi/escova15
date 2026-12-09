@@ -107,6 +107,19 @@ pub fn texture_rgba(w: u32, h: u32, rgba: &[u8]) -> Texture2D {
     t
 }
 
+/// Creates a linear-filtered texture without mipmaps, for art drawn at about its own size
+/// (the Journey's regions: rasterized for the window's width, never shrunk by more than a
+/// fifth). Skipping the mipmaps saves a third of the memory and the main-thread pass that
+/// builds them, the biggest hitch when a region arrives.
+pub fn texture_rgba_flat(w: u32, h: u32, rgba: &[u8]) -> Texture2D {
+    let t = pool::take(w as u16, h as u16, rgba);
+    let id = t.raw_miniquad_id();
+    let ctx = unsafe { get_internal_gl() }.quad_context;
+    ctx.texture_set_min_filter(id, MqFilter::Linear, MipmapFilterMode::None);
+    ctx.texture_set_mag_filter(id, MqFilter::Linear);
+    t
+}
+
 /// Decoded image waiting for upload.
 struct Decoded {
     slot: usize,
@@ -232,9 +245,17 @@ impl CardTextures {
     }
 }
 
+/// Height card faces are kept at (see [`decode_face`]).
+const FACE_H: u32 = 700;
+
 /// Decodes card `slot`. With `opt` (the fonts) the face is printed like an indexed deck.
 fn decode_face(slot: usize, bytes: &[u8], opt: Option<(&usvg::Options, Ink)>) -> Option<image::RgbaImage> {
-    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).ok()?.to_rgba8();
+    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).ok()?;
+    // The scans are 640×1000; a hand card is about 230 design units tall, ~550 px on a 4K
+    // screen. 448×700 keeps them sharp there and saves ~70 MB of texture memory (and makes
+    // the indexed print twice as fast).
+    let img = if img.height() > FACE_H { img.resize_exact(FACE_H * img.width() / img.height(), FACE_H, image::imageops::FilterType::CatmullRom) } else { img };
+    let img = img.to_rgba8();
     match (opt, escova_core::card::Card::from_id(slot as u8)) {
         (Some((opt, ink)), Some(card)) => Some(print_indexed(&img, card.value(), opt, ink)),
         _ => Some(img),
@@ -491,7 +512,8 @@ impl ArtCache {
             let used = self.frame;
             let e = self.map.entry(r.art).or_insert(Entry { tex: None, px: 0, pending: 0, used });
             if r.px >= e.px {
-                if let Some(old) = e.tex.replace(texture_rgba(r.w, r.h, &r.rgba)) {
+                let tex = if matches!(r.art, Art::Region(_)) { texture_rgba_flat(r.w, r.h, &r.rgba) } else { texture_rgba(r.w, r.h, &r.rgba) };
+                if let Some(old) = e.tex.replace(tex) {
                     pool::give(old);
                 }
                 e.px = r.px;

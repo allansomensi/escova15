@@ -60,7 +60,8 @@ impl Boot {
         widgets::ornament(&mut c.g, w * 0.5, by + 30.0 + lines.len() as f32 * 27.0 + 30.0, 140.0, alpha(BRASS, 0.4));
         c.g.pop();
         c.g.text(&format!("v{}", crate::app::version()), w - 20.0, h - 22.0, TextOpts::body(14.0, TEXT_FAINT).right());
-        let ready = c.cards.done() && (c.audio.loaded || self.t > 6.0) && self.t > 1.4;
+        // at least the logo's entrance (1 s), so a fast machine does not flash the screen
+        let ready = c.cards.done() && (c.audio.loaded || self.t > 6.0) && self.t > 1.0;
         if ready && !self.done {
             self.done = true;
             c.go(if c.save.onboarded { Go::Home } else { Go::Onboard });

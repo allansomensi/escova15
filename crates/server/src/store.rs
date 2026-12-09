@@ -382,9 +382,16 @@ impl PgStore {
             Box::pin(async move {
                 let tx = c.transaction().await?;
                 // Names may move between accounts within one batch (A renames, B takes A's old
-                // name). Park the keys of every account in the batch first so the UNIQUE
+                // name). Park the keys of the accounts whose name changes first so the UNIQUE
                 // constraint never sees a transient duplicate. '#' never appears in a real name.
-                tx.execute("UPDATE accounts SET name_key = '#' || token WHERE token = ANY($1)", &[&*tokens]).await?;
+                // Only renamed rows are touched: parking every row wrote each account twice.
+                tx.execute(
+                    "UPDATE accounts AS a SET name_key = '#' || a.token
+                     FROM unnest($1::text[], $2::text[]) AS u(t, k)
+                     WHERE a.token = u.t AND a.name_key <> u.k",
+                    &[&*tokens, &*keys],
+                )
+                .await?;
                 let upsert = tx
                     .prepare(
                         "INSERT INTO accounts (token, name_key, data, trophies, updated_at)

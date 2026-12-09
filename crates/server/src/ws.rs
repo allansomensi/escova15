@@ -185,7 +185,7 @@ async fn run(app: Arc<Shared>, socket: WebSocket, ip: IpAddr) {
                         } else {
                             match parsed {
                                 Some(msg @ (ClientMsg::CloudGet | ClientMsg::CloudPut { .. })) => {
-                                    !cloud(&app, cid, msg, &mut cloud_times).await
+                                    !cloud(&app, cid, msg, &mut cloud_times)
                                 }
                                 Some(msg) => {
                                     match app.lock().handle(cid, msg) {
@@ -225,8 +225,10 @@ struct CloudTimes {
 }
 
 /// Answers `CloudGet` and `CloudPut`, which wait on the store and so are kept out of the
-/// state lock. Returns false when the frame was abusive (invalid data).
-async fn cloud(app: &Shared, cid: u64, msg: ClientMsg, times: &mut CloudTimes) -> bool {
+/// state lock and off this connection's read loop: the store call runs as its own task, so
+/// a slow database (a flush under way) never holds up the player's moves. Returns false
+/// when the frame was abusive (invalid data).
+fn cloud(app: &Arc<Shared>, cid: u64, msg: ClientMsg, times: &mut CloudTimes) -> bool {
     let (token, tx) = {
         let st = app.lock();
         let Some(conn) = st.conns.get(&cid) else {
@@ -234,7 +236,7 @@ async fn cloud(app: &Shared, cid: u64, msg: ClientMsg, times: &mut CloudTimes) -
         };
         (conn.token.clone(), conn.tx.clone())
     };
-    let reply = |m: &ServerMsg| {
+    let reply = move |m: &ServerMsg| {
         let _ = tx.try_send(encode(m));
     };
     let Some(token) = token else {
@@ -250,33 +252,33 @@ async fn cloud(app: &Shared, cid: u64, msg: ClientMsg, times: &mut CloudTimes) -
         return true;
     }
     *last = Some(Instant::now());
-    match msg {
-        ClientMsg::CloudGet => match app.store.cloud_get(&token).await {
-            Ok(save) => reply(&ServerMsg::Cloud { save }),
-            Err(e) => {
-                tracing::warn!("cloud save read failed: {e}");
-                reply(&error(ErrorCode::CloudUnavailable));
-            }
-        },
-        ClientMsg::CloudPut { base, data } => {
-            if !valid_cloud_data(&data) {
-                return false;
-            }
-            match app.store.cloud_put(&token, base, data, now_secs()).await {
-                Ok(Ok(saved)) => reply(&ServerMsg::CloudSaved {
-                    rev: saved.rev,
-                    at: saved.at,
-                }),
+    if let ClientMsg::CloudPut { data, .. } = &msg
+        && !valid_cloud_data(data)
+    {
+        return false;
+    }
+    let app = app.clone();
+    tokio::spawn(async move {
+        match msg {
+            ClientMsg::CloudGet => match app.store.cloud_get(&token).await {
+                Ok(save) => reply(&ServerMsg::Cloud { save }),
+                Err(e) => {
+                    tracing::warn!("cloud save read failed: {e}");
+                    reply(&error(ErrorCode::CloudUnavailable));
+                }
+            },
+            ClientMsg::CloudPut { base, data } => match app.store.cloud_put(&token, base, data, now_secs()).await {
+                Ok(Ok(saved)) => reply(&ServerMsg::CloudSaved { rev: saved.rev, at: saved.at }),
                 // someone else uploaded first: hand back what is stored now
                 Ok(Err(save)) => reply(&ServerMsg::Cloud { save }),
                 Err(e) => {
                     tracing::warn!("cloud save write failed: {e}");
                     reply(&error(ErrorCode::CloudUnavailable));
                 }
-            }
+            },
+            _ => {}
         }
-        _ => {}
-    }
+    });
     true
 }
 

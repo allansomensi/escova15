@@ -33,16 +33,24 @@ use app::{Ctx, Fade};
 use gfx::{Fonts, Gfx};
 use scenes::Scene;
 
-fn conf() -> Conf {
+fn conf() -> macroquad::conf::Conf {
     let (w, h) = debug::window_size().unwrap_or((1600, 900));
-    Conf {
-        window_title: "Escova 15".into(),
-        window_width: w,
-        window_height: h,
-        high_dpi: true,
-        sample_count: 4,
-        window_resizable: true,
-        icon: assets::window_icon(),
+    macroquad::conf::Conf {
+        miniquad_conf: Conf {
+            window_title: "Escova 15".into(),
+            window_width: w,
+            window_height: h,
+            high_dpi: true,
+            sample_count: 4,
+            window_resizable: true,
+            icon: assets::window_icon(),
+            ..Default::default()
+        },
+        // Every batch slot keeps a buffer this size, and a frame keeps over a hundred slots
+        // (one per material or texture change). Our shapes are quads, so a whole frame is
+        // 1–5 thousand vertices: the default 10 000 per slot held ~60 MB for nothing.
+        draw_call_vertex_capacity: 4000,
+        draw_call_index_capacity: 6000,
         ..Default::default()
     }
 }
