@@ -12,8 +12,8 @@
 //! 14 Card Case, 15 Candlestick.
 use crate::kit::{f, poly};
 use crate::leagues::{
-    bead_grad, beads, club, crown_detail, crown_paths, crown_velvet, cubic, fold_grads, lin, lin_u, metal_grad, metal_grad_rev, mix,
-    pt, rad, ring, rosette, sym_path, Metal, Seg, GOLD,
+    GOLD, Metal, Seg, bead_grad, beads, club, crown_detail, crown_paths, crown_velvet, cubic,
+    fold_grads, lin, lin_u, metal_grad, metal_grad_rev, mix, pt, rad, ring, rosette, sym_path,
 };
 use crate::palette::*;
 
@@ -101,7 +101,11 @@ fn sto(s: &[(f32, &str, f32)]) -> String {
     s.iter()
         .map(|&(o, c, a)| {
             if a < 1.0 {
-                format!(r##"<stop offset="{}" stop-color="{c}" stop-opacity="{}"/>"##, f(o), f(a))
+                format!(
+                    r##"<stop offset="{}" stop-color="{c}" stop-opacity="{}"/>"##,
+                    f(o),
+                    f(a)
+                )
             } else {
                 format!(r##"<stop offset="{}" stop-color="{c}"/>"##, f(o))
             }
@@ -128,19 +132,49 @@ fn radu(id: &str, cx: f32, cy: f32, r: f32, s: &[(f32, &str, f32)]) -> String {
 
 /// Horizontal cylinder shading (bounding-box units), lit from the left.
 fn cyl(id: &str, m: &Metal) -> String {
-    lin(id, 0.0, 0.0, 1.0, 0.0, &[(0.0, &mix(m.lo, m.mid, 0.45)), (0.24, m.hi), (0.5, m.mid), (0.84, m.lo), (1.0, &mix(m.lo, m.mid, 0.5))])
+    lin(
+        id,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        &[
+            (0.0, &mix(m.lo, m.mid, 0.45)),
+            (0.24, m.hi),
+            (0.5, m.mid),
+            (0.84, m.lo),
+            (1.0, &mix(m.lo, m.mid, 0.5)),
+        ],
+    )
 }
 
 /// Vertical shading of a horizontal bar (bounding-box units), lit from above.
 fn bar(id: &str, m: &Metal) -> String {
-    lin(id, 0.0, 0.0, 0.0, 1.0, &[(0.0, m.hi), (0.45, m.mid), (0.85, m.lo), (1.0, &mix(m.lo, m.mid, 0.4))])
+    lin(
+        id,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        &[
+            (0.0, m.hi),
+            (0.45, m.mid),
+            (0.85, m.lo),
+            (1.0, &mix(m.lo, m.mid, 0.4)),
+        ],
+    )
 }
 
 /// Soft cast shadow of the silhouette `sil` (shapes without fill, already placed), lit from the
 /// top left: a few offset copies of fading opacity, no filter. `k` scales the darkness.
 fn cast(d: &mut String, b: &mut String, sil: &str, k: f32) {
     d.push_str(&format!(r##"<g id="sil">{sil}</g>"##));
-    for (dx, dy, op) in [(1.0f32, 1.5f32, 0.2f32), (2.2, 3.4, 0.14), (3.8, 5.8, 0.09), (5.8, 8.4, 0.05)] {
+    for (dx, dy, op) in [
+        (1.0f32, 1.5f32, 0.2f32),
+        (2.2, 3.4, 0.14),
+        (3.8, 5.8, 0.09),
+        (5.8, 8.4, 0.05),
+    ] {
         b.push_str(&format!(
             r##"<use href="#sil" fill="#000" opacity="{}" transform="translate({} {})"/>"##,
             f(op * k),
@@ -160,12 +194,31 @@ fn lum(c: &str) -> f32 {
 pub(crate) fn field(d: &mut String, b: &mut String, e: &str, tex: Tex) {
     let light = lum(e) > 0.5;
     let (hi, lo, ink) = if light {
-        (mix(e, "#ffffff", 0.45), mix(e, "#4a3418", 0.5), mix(e, "#3a2810", 0.6))
+        (
+            mix(e, "#ffffff", 0.45),
+            mix(e, "#4a3418", 0.5),
+            mix(e, "#3a2810", 0.6),
+        )
     } else {
-        (mix(e, "#ffffff", 0.16), mix(e, "#000000", 0.62), mix(e, "#ffffff", 0.55))
+        (
+            mix(e, "#ffffff", 0.16),
+            mix(e, "#000000", 0.62),
+            mix(e, "#ffffff", 0.55),
+        )
     };
     let edge = mix(e, &lo, 0.55);
-    d.push_str(&radu("fd", 100.0, 94.0, 106.0, &[(0.0, &hi, 1.0), (0.5, e, 1.0), (0.82, &edge, 1.0), (1.0, &lo, 1.0)]));
+    d.push_str(&radu(
+        "fd",
+        100.0,
+        94.0,
+        106.0,
+        &[
+            (0.0, &hi, 1.0),
+            (0.5, e, 1.0),
+            (0.82, &edge, 1.0),
+            (1.0, &lo, 1.0),
+        ],
+    ));
     b.push_str(r##"<circle cx="100" cy="100" r="100" fill="url(#fd)"/>"##);
     let op = if light { 0.2 } else { 0.13 };
     match tex {
@@ -177,18 +230,31 @@ pub(crate) fn field(d: &mut String, b: &mut String, e: &str, tex: Tex) {
                 let (x1, y1) = pt(100.0, 100.0, 99.5, a);
                 p.push_str(&format!("M{} {}L{} {}", f(x0), f(y0), f(x1), f(y1)));
             }
-            b.push_str(&format!(r##"<path d="{p}" stroke="{ink}" stroke-width=".55" opacity="{}"/>"##, f(op)));
+            b.push_str(&format!(
+                r##"<path d="{p}" stroke="{ink}" stroke-width=".55" opacity="{}"/>"##,
+                f(op)
+            ));
         }
         Tex::Rosette => {
-            b.push_str(&format!(r##"<g fill="none" stroke="{ink}" stroke-width=".5" opacity="{}">"##, f(op)));
+            b.push_str(&format!(
+                r##"<g fill="none" stroke="{ink}" stroke-width=".5" opacity="{}">"##,
+                f(op)
+            ));
             for i in 0..40 {
                 let (x, y) = pt(100.0, 100.0, 47.0, i as f32 * 9.0);
-                b.push_str(&format!(r##"<circle cx="{}" cy="{}" r="52"/>"##, f(x), f(y)));
+                b.push_str(&format!(
+                    r##"<circle cx="{}" cy="{}" r="52"/>"##,
+                    f(x),
+                    f(y)
+                ));
             }
             b.push_str("</g>");
         }
         Tex::Engine => {
-            b.push_str(&format!(r##"<g fill="none" stroke="{ink}" stroke-width=".5" opacity="{}">"##, f(op)));
+            b.push_str(&format!(
+                r##"<g fill="none" stroke="{ink}" stroke-width=".5" opacity="{}">"##,
+                f(op)
+            ));
             let mut r = 3.0;
             while r < 100.0 {
                 b.push_str(&format!(r##"<circle cx="100" cy="100" r="{}"/>"##, f(r)));
@@ -200,13 +266,19 @@ pub(crate) fn field(d: &mut String, b: &mut String, e: &str, tex: Tex) {
             d.push_str(&format!(
                 r##"<pattern id="dm" patternUnits="userSpaceOnUse" x="-2" y="-2" width="24" height="24"><path d="M0 0C6 3 6 9 12 12C18 15 18 21 24 24M24 0C18 3 18 9 12 12C6 15 6 21 0 24" fill="none" stroke="{ink}" stroke-width=".55"/><path d="M12 -3.4Q12.9 -0.9 15.4 0Q12.9 0.9 12 3.4Q11.1 0.9 8.6 0Q11.1 -0.9 12 -3.4ZM12 20.6Q12.9 23.1 15.4 24Q12.9 24.9 12 27.4Q11.1 24.9 8.6 24Q11.1 23.1 12 20.6ZM0 8.6Q0.9 11.1 3.4 12Q0.9 12.9 0 15.4Q-0.9 12.9 -3.4 12Q-0.9 11.1 0 8.6ZM24 8.6Q24.9 11.1 27.4 12Q24.9 12.9 24 15.4Q23.1 12.9 20.6 12Q23.1 11.1 24 8.6Z" fill="{ink}"/><circle cx="12" cy="12" r="1.1" fill="{ink}"/></pattern>"##
             ));
-            b.push_str(&format!(r##"<circle cx="100" cy="100" r="100" fill="url(#dm)" opacity="{}"/>"##, f(op * 0.85)));
+            b.push_str(&format!(
+                r##"<circle cx="100" cy="100" r="100" fill="url(#dm)" opacity="{}"/>"##,
+                f(op * 0.85)
+            ));
         }
         Tex::Linen => {
             d.push_str(&format!(
                 r##"<pattern id="ln" patternUnits="userSpaceOnUse" width="3" height="3"><path d="M0 .75H3M.75 0V3" stroke="{ink}" stroke-width=".55"/><path d="M0 2.25H3" stroke="{ink}" stroke-width=".3"/></pattern>"##
             ));
-            b.push_str(&format!(r##"<circle cx="100" cy="100" r="100" fill="url(#ln)" opacity="{}"/>"##, f(op * 0.85)));
+            b.push_str(&format!(
+                r##"<circle cx="100" cy="100" r="100" fill="url(#ln)" opacity="{}"/>"##,
+                f(op * 0.85)
+            ));
         }
     }
 }
@@ -219,9 +291,27 @@ pub(crate) fn hairline(b: &mut String) {
     ring(b, 100.0, 100.0, 99.3, "#000", 1.4, 0.3);
 }
 
-const WOOD: Metal = Metal { hi: "#e9c48c", mid: "#a06a3a", lo: "#5e3a1c", line: "#2c180a", deep: "#1a0e06" };
-const PEARL: Metal = Metal { hi: "#ffffff", mid: "#e8e2d4", lo: "#9c9484", line: "#5a5448", deep: "#3a362e" };
-const STEEL: Metal = Metal { hi: "#f6f7f5", mid: "#b9bdc5", lo: "#5d636e", line: "#2e323a", deep: "#1e2127" };
+const WOOD: Metal = Metal {
+    hi: "#e9c48c",
+    mid: "#a06a3a",
+    lo: "#5e3a1c",
+    line: "#2c180a",
+    deep: "#1a0e06",
+};
+const PEARL: Metal = Metal {
+    hi: "#ffffff",
+    mid: "#e8e2d4",
+    lo: "#9c9484",
+    line: "#5a5448",
+    deep: "#3a362e",
+};
+const STEEL: Metal = Metal {
+    hi: "#f6f7f5",
+    mid: "#b9bdc5",
+    lo: "#5d636e",
+    line: "#2e323a",
+    deep: "#1e2127",
+};
 
 // ───────────────────────── 0 Broom ─────────────────────────
 
@@ -245,8 +335,34 @@ fn broom(d: &mut String, b: &mut String) {
         ),
         1.0,
     );
-    d.push_str(&lin("st", 0.0, 0.0, 1.0, 0.0, &[(0.0, "#6e4e1c"), (0.22, "#ecd48c"), (0.5, "#cfa955"), (0.82, "#8a6626"), (1.0, "#5e4418")]));
-    d.push_str(&lin("wd", 0.0, 0.0, 1.0, 0.0, &[(0.0, "#3a2010"), (0.28, "#c48c54"), (0.52, "#94602f"), (0.85, "#4a2a14"), (1.0, "#5a3418")]));
+    d.push_str(&lin(
+        "st",
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        &[
+            (0.0, "#6e4e1c"),
+            (0.22, "#ecd48c"),
+            (0.5, "#cfa955"),
+            (0.82, "#8a6626"),
+            (1.0, "#5e4418"),
+        ],
+    ));
+    d.push_str(&lin(
+        "wd",
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        &[
+            (0.0, "#3a2010"),
+            (0.28, "#c48c54"),
+            (0.52, "#94602f"),
+            (0.85, "#4a2a14"),
+            (1.0, "#5a3418"),
+        ],
+    ));
     d.push_str(&cyl("br", &GOLD));
     b.push_str(&format!(r##"<g transform="{g}">"##));
     // hanging ring and turned handle
@@ -260,7 +376,13 @@ fn broom(d: &mut String, b: &mut String) {
         let t = (i as f32 + 0.5) / 46.0;
         let x0 = -9.5 + 19.0 * t;
         let x1 = -29.0 + 58.0 * t;
-        let s = format!("M{} 2Q{} 30 {} {}", f(x0), f((x0 + x1) / 2.0), f(x1), f(bottom(x1) - 0.6));
+        let s = format!(
+            "M{} 2Q{} 30 {} {}",
+            f(x0),
+            f((x0 + x1) / 2.0),
+            f(x1),
+            f(bottom(x1) - 0.6)
+        );
         if i % 2 == 0 {
             lt.push_str(&s)
         } else {
@@ -273,13 +395,22 @@ fn broom(d: &mut String, b: &mut String) {
     let mut rows = String::new();
     for y in [21.0f32, 37.0] {
         let w = 10.5 + y / 56.0 * 19.5 - 0.8;
-        rows.push_str(&format!("M{} {}Q0 {} {} {}", f(-w), f(y), f(y + 3.8), f(w), f(y)));
+        rows.push_str(&format!(
+            "M{} {}Q0 {} {} {}",
+            f(-w),
+            f(y),
+            f(y + 3.8),
+            f(w),
+            f(y)
+        ));
     }
     b.push_str(&format!(
         r##"<path d="{rows}" fill="none" stroke="#3e0a14" stroke-width="2.8" stroke-dasharray="3 1.7"/><path d="{rows}" fill="none" stroke="#b03a46" stroke-width="1.2" stroke-dasharray="3 1.7"/>"##
     ));
     // the wire-bound neck
-    b.push_str(&format!(r##"<path d="{neck}" fill="url(#st)" stroke="#5a4016" stroke-width=".8"/>"##));
+    b.push_str(&format!(
+        r##"<path d="{neck}" fill="url(#st)" stroke="#5a4016" stroke-width=".8"/>"##
+    ));
     for y in [-16.6f32, -12.2, -7.8, -3.4] {
         let w = 9.5 + (y + 18.0) / 19.0 * 1.1;
         b.push_str(&format!(
@@ -307,8 +438,22 @@ fn card_def(d: &mut String, w: f32, h: f32) {
     let (x, y) = (-w / 2.0, -h / 2.0);
     let i = 4.6;
     let (px, py, pw, ph) = (x + i, y + i, w - 2.0 * i, h - 2.0 * i);
-    d.push_str(&lin("iv", 0.0, 0.0, 0.5, 1.0, &[(0.0, "#fbf6e8"), (1.0, "#e2d3b0")]));
-    d.push_str(&lin("rd", 0.0, 0.0, 0.4, 1.0, &[(0.0, "#962838"), (1.0, "#5a1220")]));
+    d.push_str(&lin(
+        "iv",
+        0.0,
+        0.0,
+        0.5,
+        1.0,
+        &[(0.0, "#fbf6e8"), (1.0, "#e2d3b0")],
+    ));
+    d.push_str(&lin(
+        "rd",
+        0.0,
+        0.0,
+        0.4,
+        1.0,
+        &[(0.0, "#962838"), (1.0, "#5a1220")],
+    ));
     d.push_str(&format!(
         r##"<clipPath id="cpp"><rect x="{}" y="{}" width="{}" height="{}" rx="1.6"/></clipPath>"##,
         f(px),
@@ -332,7 +477,16 @@ fn card_def(d: &mut String, w: f32, h: f32) {
         ));
         o += 4.0;
     }
-    let rect = |k: f32, rx: f32| format!(r##"x="{}" y="{}" width="{}" height="{}" rx="{}""##, f(x + k), f(y + k), f(w - 2.0 * k), f(h - 2.0 * k), f(rx));
+    let rect = |k: f32, rx: f32| {
+        format!(
+            r##"x="{}" y="{}" width="{}" height="{}" rx="{}""##,
+            f(x + k),
+            f(y + k),
+            f(w - 2.0 * k),
+            f(h - 2.0 * k),
+            f(rx)
+        )
+    };
     d.push_str(&format!(
         r##"<g id="cd"><rect {} fill="url(#iv)" stroke="#9c7630" stroke-width="1.3"/><rect {} fill="none" stroke="{BRASS_HI}" stroke-width=".5" opacity=".8"/><rect {} fill="url(#rd)"/><path d="{lat}" clip-path="url(#cpp)" stroke="#f4e6c8" stroke-width=".45" opacity=".4"/><rect {} fill="none" stroke="#f4e6c8" stroke-width=".6" opacity=".85"/><ellipse rx="8" ry="11.5" fill="url(#iv)" stroke="{BRASS}" stroke-width="1.1"/>{}<circle r="1.4" fill="{BRASS_LINE}"/></g><rect id="cs" {}/>"##,
         rect(0.0, 4.0),
@@ -350,7 +504,10 @@ fn fan(d: &mut String, b: &mut String) {
     card_def(d, 54.0, 84.0);
     let tr = |r: f32| format!("translate(100 130) rotate({}) translate(0 -36)", f(r));
     let rots = [24.0f32, 0.0, -24.0];
-    let sil: String = rots.iter().map(|r| format!(r##"<use href="#cs" transform="{}"/>"##, tr(*r))).collect();
+    let sil: String = rots
+        .iter()
+        .map(|r| format!(r##"<use href="#cs" transform="{}"/>"##, tr(*r)))
+        .collect();
     cast(d, b, &sil, 1.0);
     for (k, r) in rots.iter().enumerate() {
         if k > 0 {
@@ -391,20 +548,64 @@ fn small_coin(r: f32) -> String {
 fn settebello(d: &mut String, b: &mut String) {
     let m = GOLD;
     // radiant gold-leaf burst behind the card
-    d.push_str(&radu("ry", 100.0, 100.0, 73.0, &[(0.3, BRASS_HI, 0.95), (0.72, BRASS, 0.6), (1.0, BRASS, 0.0)]));
+    d.push_str(&radu(
+        "ry",
+        100.0,
+        100.0,
+        73.0,
+        &[(0.3, BRASS_HI, 0.95), (0.72, BRASS, 0.6), (1.0, BRASS, 0.0)],
+    ));
     let mut p = String::new();
     for i in 0..36 {
         let a = i as f32 * 10.0 - 90.0;
         let (len, half) = if i % 2 == 0 { (73.0, 4.6) } else { (61.0, 3.2) };
-        p.push_str(&poly(&[pt(100.0, 100.0, 18.0, a - half), pt(100.0, 100.0, len, a), pt(100.0, 100.0, 18.0, a + half)]));
+        p.push_str(&poly(&[
+            pt(100.0, 100.0, 18.0, a - half),
+            pt(100.0, 100.0, len, a),
+            pt(100.0, 100.0, 18.0, a + half),
+        ]));
     }
     b.push_str(&format!(r##"<path d="{p}" fill="url(#ry)"/>"##));
     let g = "translate(100 101) rotate(-8)";
     let (w, h) = (68.0f32, 104.0f32);
-    let rect = |k: f32, rx: f32| format!(r##"x="{}" y="{}" width="{}" height="{}" rx="{}""##, f(-w / 2.0 + k), f(-h / 2.0 + k), f(w - 2.0 * k), f(h - 2.0 * k), f(rx));
-    cast(d, b, &format!(r##"<g transform="{g}"><rect {}/></g>"##, rect(0.0, 4.5)), 1.1);
-    d.push_str(&lin("iv", 0.0, 0.0, 0.5, 1.0, &[(0.0, "#fcf8ec"), (1.0, "#e8dbbc")]));
-    d.push_str(&lin("gl", 0.0, 0.0, 1.0, 1.0, &[(0.0, BRASS_HI), (0.3, BRASS), (0.5, "#f6e2a0"), (0.75, BRASS), (1.0, BRASS_LO)]));
+    let rect = |k: f32, rx: f32| {
+        format!(
+            r##"x="{}" y="{}" width="{}" height="{}" rx="{}""##,
+            f(-w / 2.0 + k),
+            f(-h / 2.0 + k),
+            f(w - 2.0 * k),
+            f(h - 2.0 * k),
+            f(rx)
+        )
+    };
+    cast(
+        d,
+        b,
+        &format!(r##"<g transform="{g}"><rect {}/></g>"##, rect(0.0, 4.5)),
+        1.1,
+    );
+    d.push_str(&lin(
+        "iv",
+        0.0,
+        0.0,
+        0.5,
+        1.0,
+        &[(0.0, "#fcf8ec"), (1.0, "#e8dbbc")],
+    ));
+    d.push_str(&lin(
+        "gl",
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        &[
+            (0.0, BRASS_HI),
+            (0.3, BRASS),
+            (0.5, "#f6e2a0"),
+            (0.75, BRASS),
+            (1.0, BRASS_LO),
+        ],
+    ));
     d.push_str(&metal_grad("rim", &m));
     d.push_str(&bead_grad("bd", &m));
     d.push_str(&fold_grads("pt", &m));
@@ -444,14 +645,49 @@ fn gold_coin(d: &mut String, b: &mut String) {
     let (r, sx, t) = (57.0f32, 0.8f32, 8.4f32);
     let rx = r * sx;
     let g = "translate(96 99) rotate(-12)";
-    let edge = format!("M0 {}H{}A{} {} 0 0 1 {} {}H0Z", f(-r), f(t), f(rx), f(r), f(t), f(r));
-    cast(d, b, &format!(r##"<g transform="{g}"><ellipse rx="{}" ry="{}"/><path d="{edge}"/></g>"##, f(rx), f(r)), 1.0);
+    let edge = format!(
+        "M0 {}H{}A{} {} 0 0 1 {} {}H0Z",
+        f(-r),
+        f(t),
+        f(rx),
+        f(r),
+        f(t),
+        f(r)
+    );
+    cast(
+        d,
+        b,
+        &format!(
+            r##"<g transform="{g}"><ellipse rx="{}" ry="{}"/><path d="{edge}"/></g>"##,
+            f(rx),
+            f(r)
+        ),
+        1.0,
+    );
     d.push_str(&metal_grad("rim", &m));
     d.push_str(&metal_grad_rev("stp", &m));
     d.push_str(&bead_grad("bd", &m));
     d.push_str(&fold_grads("pt", &m));
-    d.push_str(&lin("fld", 0.2, 0.0, 0.8, 1.0, &[(0.0, &mix(m.lo, m.mid, 0.55)), (0.55, &mix(m.lo, m.mid, 0.25)), (1.0, &mix(m.lo, m.mid, 0.6))]));
-    d.push_str(&lin("edg", 0.0, 0.0, 0.0, 1.0, &[(0.0, m.mid), (0.25, m.hi), (0.6, m.lo), (1.0, m.deep)]));
+    d.push_str(&lin(
+        "fld",
+        0.2,
+        0.0,
+        0.8,
+        1.0,
+        &[
+            (0.0, &mix(m.lo, m.mid, 0.55)),
+            (0.55, &mix(m.lo, m.mid, 0.25)),
+            (1.0, &mix(m.lo, m.mid, 0.6)),
+        ],
+    ));
+    d.push_str(&lin(
+        "edg",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        &[(0.0, m.mid), (0.25, m.hi), (0.6, m.lo), (1.0, m.deep)],
+    ));
     b.push_str(&format!(r##"<g transform="{g}"><path d="{edge}" fill="url(#edg)" stroke="{}" stroke-width="1.2"/>"##, m.line));
     // milled edge
     let mut p = String::new();
@@ -460,7 +696,10 @@ fn gold_coin(d: &mut String, b: &mut String) {
         let (x, y) = (rx * a.cos(), r * a.sin());
         p.push_str(&format!("M{} {}h{}", f(x + 0.6), f(y), f(t - 0.8)));
     }
-    b.push_str(&format!(r##"<path d="{p}" stroke="{}" stroke-width=".9" opacity=".6"/>"##, m.line));
+    b.push_str(&format!(
+        r##"<path d="{p}" stroke="{}" stroke-width=".9" opacity=".6"/>"##,
+        m.line
+    ));
     // the face
     b.push_str(&format!(
         r##"<g transform="scale({} 1)"><circle r="{}" fill="url(#rim)" stroke="{}" stroke-width="1.4"/>"##,
@@ -471,8 +710,16 @@ fn gold_coin(d: &mut String, b: &mut String) {
     ring(b, 0.0, 0.0, r - 1.5, m.hi, 1.0, 0.7);
     ring(b, 0.0, 0.0, r - 6.6, m.line, 6.4, 0.3);
     beads(b, 0.0, 0.0, r - 6.6, 52, 1.9, "url(#bd)", 0.0);
-    b.push_str(&format!(r##"<circle r="{}" fill="url(#stp)" stroke="{}" stroke-width="1"/>"##, f(r - 11.0), m.line));
-    b.push_str(&format!(r##"<circle r="{}" fill="url(#fld)" stroke="{}" stroke-width=".8"/>"##, f(r - 13.8), m.line));
+    b.push_str(&format!(
+        r##"<circle r="{}" fill="url(#stp)" stroke="{}" stroke-width="1"/>"##,
+        f(r - 11.0),
+        m.line
+    ));
+    b.push_str(&format!(
+        r##"<circle r="{}" fill="url(#fld)" stroke="{}" stroke-width=".8"/>"##,
+        f(r - 13.8),
+        m.line
+    ));
     let mut p = String::new();
     for i in 0..72 {
         let a = i as f32 * 5.0;
@@ -480,7 +727,10 @@ fn gold_coin(d: &mut String, b: &mut String) {
         let (x1, y1) = pt(0.0, 0.0, r - 14.5, a);
         p.push_str(&format!("M{} {}L{} {}", f(x0), f(y0), f(x1), f(y1)));
     }
-    b.push_str(&format!(r##"<path d="{p}" stroke="{}" stroke-width=".6" opacity=".3"/>"##, m.mid));
+    b.push_str(&format!(
+        r##"<path d="{p}" stroke="{}" stroke-width=".6" opacity=".3"/>"##,
+        m.mid
+    ));
     b.push_str(&format!(
         r##"<path d="M{} -3A{} {} 0 0 1 {} -3" fill="none" stroke="#000" stroke-width="2.2" opacity=".3"/>"##,
         f(-(r - 15.0)),
@@ -488,7 +738,10 @@ fn gold_coin(d: &mut String, b: &mut String) {
         f(r - 15.0),
         f(r - 15.0)
     ));
-    b.push_str(&format!(r##"<g transform="translate(1.3 1.9)" opacity=".45">{}</g>"##, rosette(32.0, 20.0, "#000", "#000", "none", 0.0)));
+    b.push_str(&format!(
+        r##"<g transform="translate(1.3 1.9)" opacity=".45">{}</g>"##,
+        rosette(32.0, 20.0, "#000", "#000", "none", 0.0)
+    ));
     b.push_str(&rosette(32.0, 20.0, "url(#pt)", "url(#ptr)", m.line, 1.0));
     b.push_str(&format!(
         r##"<circle r="7.4" fill="url(#bd)" stroke="{}" stroke-width="1"/><circle r="2.6" fill="{}"/></g></g>"##,
@@ -501,11 +754,30 @@ fn gold_coin(d: &mut String, b: &mut String) {
 fn cup(d: &mut String, b: &mut String) {
     let m = GOLD;
     let g = "translate(100 98) scale(.95)";
-    let bowl = sym_path((0.0, -56.0), &[Seg::L(34.0, -56.0), Seg::C(35.0, -30.0, 26.0, -10.0, 9.0, -5.0), Seg::L(0.0, -5.0)]);
-    let stem = sym_path((0.0, 10.0), &[Seg::L(4.6, 10.0), Seg::C(3.8, 20.0, 3.8, 28.0, 5.2, 34.0), Seg::L(0.0, 34.0)]);
+    let bowl = sym_path(
+        (0.0, -56.0),
+        &[
+            Seg::L(34.0, -56.0),
+            Seg::C(35.0, -30.0, 26.0, -10.0, 9.0, -5.0),
+            Seg::L(0.0, -5.0),
+        ],
+    );
+    let stem = sym_path(
+        (0.0, 10.0),
+        &[
+            Seg::L(4.6, 10.0),
+            Seg::C(3.8, 20.0, 3.8, 28.0, 5.2, 34.0),
+            Seg::L(0.0, 34.0),
+        ],
+    );
     let foot = sym_path(
         (0.0, 31.0),
-        &[Seg::L(5.0, 31.0), Seg::C(9.0, 41.0, 25.0, 43.0, 31.0, 48.5), Seg::L(32.0, 53.0), Seg::C(30.0, 57.0, 16.0, 59.0, 0.0, 59.0)],
+        &[
+            Seg::L(5.0, 31.0),
+            Seg::C(9.0, 41.0, 25.0, 43.0, 31.0, 48.5),
+            Seg::L(32.0, 53.0),
+            Seg::C(30.0, 57.0, 16.0, 59.0, 0.0, 59.0),
+        ],
     );
     let neck = "M-6.5 -7H6.5L5 4H-5Z";
     cast(
@@ -517,11 +789,33 @@ fn cup(d: &mut String, b: &mut String) {
         1.0,
     );
     d.push_str(&cyl("gc", &m));
-    d.push_str(&lin("gi", 0.0, 0.0, 1.0, 0.4, &[(0.0, m.lo), (0.6, &mix(m.lo, m.deep, 0.4)), (1.0, m.mid)]));
-    d.push_str(&lin("en", 0.0, 0.0, 0.0, 1.0, &[(0.0, "#c8343f"), (0.45, "#8e1626"), (1.0, "#4a0610")]));
-    d.push_str(&rad("ek", 0.38, 0.32, 0.7, &[(0.0, "#d84a54"), (0.5, "#8e1626"), (1.0, "#4a0610")]));
+    d.push_str(&lin(
+        "gi",
+        0.0,
+        0.0,
+        1.0,
+        0.4,
+        &[(0.0, m.lo), (0.6, &mix(m.lo, m.deep, 0.4)), (1.0, m.mid)],
+    ));
+    d.push_str(&lin(
+        "en",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        &[(0.0, "#c8343f"), (0.45, "#8e1626"), (1.0, "#4a0610")],
+    ));
+    d.push_str(&rad(
+        "ek",
+        0.38,
+        0.32,
+        0.7,
+        &[(0.0, "#d84a54"), (0.5, "#8e1626"), (1.0, "#4a0610")],
+    ));
     d.push_str(&bead_grad("bd", &m));
-    d.push_str(&format!(r##"<clipPath id="cb"><path d="{bowl}"/></clipPath>"##));
+    d.push_str(&format!(
+        r##"<clipPath id="cb"><path d="{bowl}"/></clipPath>"##
+    ));
     let l = m.line;
     b.push_str(&format!(r##"<g transform="{g}">"##));
     // foot, stem, knop and neck
@@ -566,13 +860,42 @@ fn sword(d: &mut String, b: &mut String) {
         ),
         1.0,
     );
-    d.push_str(&lin_u("sl", -8.5, 0.0, 0.0, 0.0, &[(0.0, "#8e949e"), (0.4, STEEL.hi), (1.0, "#d4d8de")]));
-    d.push_str(&lin_u("sr", 0.0, 0.0, 8.5, 0.0, &[(0.0, "#80868f"), (0.6, "#5a606b"), (1.0, "#8a909a")]));
+    d.push_str(&lin_u(
+        "sl",
+        -8.5,
+        0.0,
+        0.0,
+        0.0,
+        &[(0.0, "#8e949e"), (0.4, STEEL.hi), (1.0, "#d4d8de")],
+    ));
+    d.push_str(&lin_u(
+        "sr",
+        0.0,
+        0.0,
+        8.5,
+        0.0,
+        &[(0.0, "#80868f"), (0.6, "#5a606b"), (1.0, "#8a909a")],
+    ));
     d.push_str(&bar("gg", &m));
     d.push_str(&metal_grad("gb", &m));
     d.push_str(&bead_grad("bd", &m));
-    d.push_str(&cyl("gp", &Metal { hi: "#7a5236", mid: "#4a2c1a", lo: "#24140a", line: "#140a04", deep: "#0a0502" }));
-    d.push_str(&rad("rb", 0.38, 0.32, 0.7, &[(0.0, "#e05a64"), (0.5, "#9a1a2a"), (1.0, "#4a0610")]));
+    d.push_str(&cyl(
+        "gp",
+        &Metal {
+            hi: "#7a5236",
+            mid: "#4a2c1a",
+            lo: "#24140a",
+            line: "#140a04",
+            deep: "#0a0502",
+        },
+    ));
+    d.push_str(&rad(
+        "rb",
+        0.38,
+        0.32,
+        0.7,
+        &[(0.0, "#e05a64"), (0.5, "#9a1a2a"), (1.0, "#4a0610")],
+    ));
     let l = m.line;
     // blade: two facets meeting at the central ridge, bright bevels, a fuller and an etched ricasso
     b.push_str(&format!(
@@ -592,7 +915,20 @@ fn club_obj(d: &mut String, b: &mut String) {
     let (out, det) = club(&WOOD);
     let g = "translate(100 100) rotate(36) scale(.93) translate(0 2)";
     cast(d, b, &format!(r##"<g transform="{g}">{out}</g>"##), 1.0);
-    d.push_str(&lin_u("wd", -20.0, 0.0, 20.0, 0.0, &[(0.0, "#5a3418"), (0.24, "#cf9a5e"), (0.48, "#9e6638"), (0.8, "#5a3418"), (1.0, "#43260f")]));
+    d.push_str(&lin_u(
+        "wd",
+        -20.0,
+        0.0,
+        20.0,
+        0.0,
+        &[
+            (0.0, "#5a3418"),
+            (0.24, "#cf9a5e"),
+            (0.48, "#9e6638"),
+            (0.8, "#5a3418"),
+            (1.0, "#43260f"),
+        ],
+    ));
     d.push_str(&cyl("br", &GOLD));
     b.push_str(&format!(
         r##"<g transform="{g}"><g fill="url(#wd)" stroke="{}" stroke-width="1.4">{out}</g>{det}<path d="M-12 -40C-13 -20 -11 6 -9 36M10 -50C11 -24 10 4 8 32" fill="none" stroke="{}" stroke-width=".8" opacity=".45"/><path d="M-10.8 46Q0 49.5 10.8 46L10.4 52Q0 55.5 -10.4 52Z" fill="url(#br)" stroke="{BRASS_LINE}" stroke-width=".8"/><path d="M-10.6 48Q0 51.5 10.6 48" fill="none" stroke="{BRASS_HI}" stroke-width=".6" opacity=".8"/></g>"##,
@@ -606,8 +942,23 @@ fn crown(d: &mut String, b: &mut String) {
     let m = GOLD;
     let g = "translate(100 110) scale(1.1)";
     let velvet = "M-37 9C-40 -12 -30 -31 -17 -33C-10 -34 -4 -31 0 -27C4 -31 10 -34 17 -33C30 -31 40 -12 37 9Q0 19 -37 9Z";
-    cast(d, b, &format!(r##"<g transform="{g}">{}<path d="{velvet}"/></g>"##, crown_paths()), 1.0);
-    d.push_str(&lin_u("cg", -45.0, -55.0, 40.0, 40.0, &[(0.0, m.hi), (0.5, m.mid), (1.0, &mix(m.mid, m.lo, 0.7))]));
+    cast(
+        d,
+        b,
+        &format!(
+            r##"<g transform="{g}">{}<path d="{velvet}"/></g>"##,
+            crown_paths()
+        ),
+        1.0,
+    );
+    d.push_str(&lin_u(
+        "cg",
+        -45.0,
+        -55.0,
+        40.0,
+        40.0,
+        &[(0.0, m.hi), (0.5, m.mid), (1.0, &mix(m.mid, m.lo, 0.7))],
+    ));
     d.push_str(&cyl("cb", &m));
     d.push_str(&bead_grad("pl", &PEARL));
     let band = "M-42 8Q0 20 42 8L42 28Q0 40 -42 28Z";
@@ -626,7 +977,12 @@ fn crown(d: &mut String, b: &mut String) {
 /// Horse head in profile (chess knight), facing left, with a scalloped mane. Returns the
 /// outline and the engraved detail (stroke color `l`, highlight `h`).
 fn horse(l: &str, h: &str) -> (String, String) {
-    let bez = |t: f32| cubic([(10.0, -50.0), (32.0, -44.0), (47.0, -12.0), (42.0, 24.0)], t);
+    let bez = |t: f32| {
+        cubic(
+            [(10.0, -50.0), (32.0, -44.0), (47.0, -12.0), (42.0, 24.0)],
+            t,
+        )
+    };
     let n = 7;
     let mut d = String::from("M1 -66C5 -60 8 -55 10 -50");
     let mut grooves = String::new();
@@ -640,10 +996,21 @@ fn horse(l: &str, h: &str) -> (String, String) {
         let q = ((a.0 + c.0) / 2.0 + nx * 5.5, (a.1 + c.1) / 2.0 + ny * 5.5);
         d.push_str(&format!("Q{} {} {} {}", f(q.0), f(q.1), f(c.0), f(c.1)));
         if i + 1 < n {
-            grooves.push_str(&format!("M{} {}L{} {}", f(c.0 - nx * 0.5), f(c.1 - ny * 0.5), f(c.0 - nx * 9.0 + 1.0), f(c.1 - ny * 9.0 + 3.0)));
+            grooves.push_str(&format!(
+                "M{} {}L{} {}",
+                f(c.0 - nx * 0.5),
+                f(c.1 - ny * 0.5),
+                f(c.0 - nx * 9.0 + 1.0),
+                f(c.1 - ny * 9.0 + 3.0)
+            ));
         }
         let o = ((a.0 + c.0) / 2.0 - nx * 11.0, (a.1 + c.1) / 2.0 - ny * 11.0);
-        inner.push_str(&format!("{}{} {}", if i == 0 { 'M' } else { 'L' }, f(o.0), f(o.1)));
+        inner.push_str(&format!(
+            "{}{} {}",
+            if i == 0 { 'M' } else { 'L' },
+            f(o.0),
+            f(o.1)
+        ));
     }
     d.push_str("C40 36 41 47 45 58L-18 58C-15 44 -9 32 -5 23C-2 16 -5 10 -13 8C-21 7 -29 9 -35 8L-38 4.5L-44 5C-50 3 -52 -5 -47 -10C-38 -20 -22 -34 -10 -44C-6 -50 -3 -58 1 -66Z");
     let det = format!(
@@ -653,10 +1020,25 @@ fn horse(l: &str, h: &str) -> (String, String) {
 }
 
 fn knight(d: &mut String, b: &mut String) {
-    let m = Metal { hi: "#e8c890", mid: "#9a7240", lo: "#4e3418", line: "#2a1a0a", deep: "#1a1006" };
+    let m = Metal {
+        hi: "#e8c890",
+        mid: "#9a7240",
+        lo: "#4e3418",
+        line: "#2a1a0a",
+        deep: "#1a1006",
+    };
     let (head, det) = horse(m.line, m.hi);
     let x = |v: f32| f(13.5 + v);
-    let collar = format!("M{} 56H{}Q{} 60 {} 64H{}Q{} 60 {} 56Z", x(-24.0), x(24.0), x(27.5), x(24.0), x(-24.0), x(-27.5), x(-24.0));
+    let collar = format!(
+        "M{} 56H{}Q{} 60 {} 64H{}Q{} 60 {} 56Z",
+        x(-24.0),
+        x(24.0),
+        x(27.5),
+        x(24.0),
+        x(-24.0),
+        x(-27.5),
+        x(-24.0)
+    );
     let plinth = format!(
         "M{} 64H{}C{} 65.5 {} 68.5 {} 72V74Q{} 78 {} 74V72C{} 68.5 {} 65.5 {} 64Z",
         x(-23.0),
@@ -671,8 +1053,22 @@ fn knight(d: &mut String, b: &mut String) {
         x(-23.0)
     );
     let g = "translate(95.5 92) scale(.84)";
-    cast(d, b, &format!(r##"<g transform="{g}"><path d="{head}"/><path d="{collar}"/><path d="{plinth}"/></g>"##), 0.8);
-    d.push_str(&lin_u("hz", -45.0, -62.0, 42.0, 60.0, &[(0.0, m.hi), (0.45, m.mid), (1.0, &mix(m.lo, m.deep, 0.3))]));
+    cast(
+        d,
+        b,
+        &format!(
+            r##"<g transform="{g}"><path d="{head}"/><path d="{collar}"/><path d="{plinth}"/></g>"##
+        ),
+        0.8,
+    );
+    d.push_str(&lin_u(
+        "hz",
+        -45.0,
+        -62.0,
+        42.0,
+        60.0,
+        &[(0.0, m.hi), (0.45, m.mid), (1.0, &mix(m.lo, m.deep, 0.3))],
+    ));
     d.push_str(&cyl("bz", &m));
     b.push_str(&format!(
         r##"<g transform="{g}"><path d="{plinth}" fill="url(#bz)" stroke="{l}" stroke-width="1.1"/><path d="M{} 71.5Q{} 75.5 {} 71.5" fill="none" stroke="{l}" stroke-width=".9" opacity=".7"/><path d="M{} 66.2H{}" stroke="{h}" stroke-width=".8" opacity=".6"/><path d="{collar}" fill="url(#bz)" stroke="{l}" stroke-width="1.1"/><path d="{head}" fill="url(#hz)" stroke="{l}" stroke-width="1.2"/>{det}</g>"##,
@@ -691,7 +1087,13 @@ fn knight(d: &mut String, b: &mut String) {
 /// Ostrich plume along the cubic spine `s` (quill to tip), `w` its greatest half width.
 /// Returns the outline, the barbs on the lit side and the barbs on the shaded side.
 fn plume(s: [(f32, f32); 4], w: f32, n: usize) -> (String, String, String) {
-    let hw = |t: f32| w * (std::f32::consts::PI * t.powf(0.7)).sin().max(0.0).powf(0.6) * (1.0 - 0.3 * t);
+    let hw = |t: f32| {
+        w * (std::f32::consts::PI * t.powf(0.7))
+            .sin()
+            .max(0.0)
+            .powf(0.6)
+            * (1.0 - 0.3 * t)
+    };
     let norm = |t: f32| {
         let a = cubic(s, (t - 0.01).max(0.0));
         let c = cubic(s, (t + 0.01).min(1.0));
@@ -702,7 +1104,11 @@ fn plume(s: [(f32, f32); 4], w: f32, n: usize) -> (String, String, String) {
     let edge = |t: f32, side: f32, i: usize| {
         let p = cubic(s, t);
         let (nx, ny) = norm(t);
-        let wob = if side > 0.0 { (i as f32 * 1.9).sin() } else { (i as f32 * 2.3).cos() };
+        let wob = if side > 0.0 {
+            (i as f32 * 1.9).sin()
+        } else {
+            (i as f32 * 2.3).cos()
+        };
         let ww = hw(t) * (1.0 + 0.1 * wob) * side;
         (p.0 + nx * ww, p.1 + ny * ww)
     };
@@ -725,7 +1131,15 @@ fn plume(s: [(f32, f32); 4], w: f32, n: usize) -> (String, String, String) {
             let tt = (t + 0.07).min(1.0);
             let e = edge(tt, side * 0.92, i * 3);
             let c = cubic(s, (t + 0.02).min(1.0));
-            let seg = format!("M{} {}Q{} {} {} {}", f(p.0), f(p.1), f((c.0 + e.0) / 2.0), f((c.1 + e.1) / 2.0), f(e.0), f(e.1));
+            let seg = format!(
+                "M{} {}Q{} {} {} {}",
+                f(p.0),
+                f(p.1),
+                f((c.0 + e.0) / 2.0),
+                f((c.1 + e.1) / 2.0),
+                f(e.0),
+                f(e.1)
+            );
             if side > 0.0 {
                 la.push_str(&seg)
             } else {
@@ -740,23 +1154,73 @@ fn cap(d: &mut String, b: &mut String) {
     let g = "translate(100 105)";
     let crown = "M-50 8C-57 -2 -48 -14 -28 -18.5C-12 -21.5 14 -21.5 32 -16.5C50 -11.5 58 0 51 10Q0 22 -50 8Z";
     let band = "M-41 10Q0 24 41 10L42 21Q0 36 -42 21Z";
-    let spine = [(30.0f32, 5.0f32), (44.0, -34.0), (6.0, -68.0), (-44.0, -44.0)];
+    let spine = [
+        (30.0f32, 5.0f32),
+        (44.0, -34.0),
+        (6.0, -68.0),
+        (-44.0, -44.0),
+    ];
     let (pl, la, sh) = plume(spine, 12.5, 46);
-    let spine2 = [(34.0f32, 7.0f32), (56.0, -16.0), (52.0, -46.0), (28.0, -58.0)];
+    let spine2 = [
+        (34.0f32, 7.0f32),
+        (56.0, -16.0),
+        (52.0, -46.0),
+        (28.0, -58.0),
+    ];
     let (p2, la2, sh2) = plume(spine2, 7.0, 30);
     cast(
         d,
         b,
-        &format!(r##"<g transform="{g}"><path d="{crown}"/><path d="{band}"/><path d="{pl}"/><path d="{p2}"/></g>"##),
+        &format!(
+            r##"<g transform="{g}"><path d="{crown}"/><path d="{band}"/><path d="{pl}"/><path d="{p2}"/></g>"##
+        ),
         1.0,
     );
-    d.push_str(&rad("vv", 0.38, 0.15, 0.85, &[(0.0, "#c03848"), (0.45, "#8a1a2c"), (1.0, "#3a0612")]));
-    d.push_str(&lin("vb", 0.0, 0.0, 0.0, 1.0, &[(0.0, "#2e040c"), (0.35, "#7a1424"), (0.6, "#6a1020"), (1.0, "#2e040c")]));
-    d.push_str(&lin("pf", 0.0, 0.0, 1.0, 1.0, &[(0.0, "#fffaf0"), (0.55, "#eee4cc"), (1.0, "#b8a888")]));
-    d.push_str(&lin("pg", 0.0, 0.0, 1.0, 1.0, &[(0.0, BRASS_HI), (0.5, "#d8b46a"), (1.0, "#8a6a2a")]));
+    d.push_str(&rad(
+        "vv",
+        0.38,
+        0.15,
+        0.85,
+        &[(0.0, "#c03848"), (0.45, "#8a1a2c"), (1.0, "#3a0612")],
+    ));
+    d.push_str(&lin(
+        "vb",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        &[
+            (0.0, "#2e040c"),
+            (0.35, "#7a1424"),
+            (0.6, "#6a1020"),
+            (1.0, "#2e040c"),
+        ],
+    ));
+    d.push_str(&lin(
+        "pf",
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        &[(0.0, "#fffaf0"), (0.55, "#eee4cc"), (1.0, "#b8a888")],
+    ));
+    d.push_str(&lin(
+        "pg",
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        &[(0.0, BRASS_HI), (0.5, "#d8b46a"), (1.0, "#8a6a2a")],
+    ));
     d.push_str(&bead_grad("bd", &GOLD));
     d.push_str(&bead_grad("pl", &PEARL));
-    d.push_str(&rad("gm", 0.38, 0.32, 0.7, &[(0.0, "#6ad0a8"), (0.5, "#1f7a5a"), (1.0, "#0a3a28")]));
+    d.push_str(&rad(
+        "gm",
+        0.38,
+        0.32,
+        0.7,
+        &[(0.0, "#6ad0a8"), (0.5, "#1f7a5a"), (1.0, "#0a3a28")],
+    ));
     b.push_str(&format!(r##"<g transform="{g}">"##));
     // band with gold braid and a row of pearls
     b.push_str(&format!(
@@ -802,8 +1266,22 @@ fn score_pad(d: &mut String, b: &mut String) {
         ),
         1.0,
     );
-    d.push_str(&lin("pp", 0.0, 0.0, 0.4, 1.0, &[(0.0, "#fcf8ea"), (1.0, "#e4d6b4")]));
-    d.push_str(&lin("tp", 0.0, 0.0, 0.0, 1.0, &[(0.0, "#a03a44"), (0.45, "#6e1a26"), (1.0, "#3a0810")]));
+    d.push_str(&lin(
+        "pp",
+        0.0,
+        0.0,
+        0.4,
+        1.0,
+        &[(0.0, "#fcf8ea"), (1.0, "#e4d6b4")],
+    ));
+    d.push_str(&lin(
+        "tp",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        &[(0.0, "#a03a44"), (0.45, "#6e1a26"), (1.0, "#3a0810")],
+    ));
     d.push_str(&bead_grad("bd", &GOLD));
     b.push_str(&format!(
         r##"<g transform="{g}"><rect x="-31.2" y="-41" width="68" height="96" fill="#bfae88" stroke="#7a6a48" stroke-width=".5"/><rect x="-32.6" y="-41.6" width="68" height="96" fill="#d4c6a2" stroke="#8a7a58" stroke-width=".5"/><rect x="-34" y="-42.2" width="68" height="96" fill="url(#pp)" stroke="#9a8a66" stroke-width=".6"/>"##
@@ -829,7 +1307,13 @@ fn score_pad(d: &mut String, b: &mut String) {
                 ta.push_str(&format!("M{} {}l.3 {}", f(x), f(yc - 2.5), f(5.0)));
             }
             if n == 5 {
-                ta.push_str(&format!("M{} {}L{} {}", f(x0 - 1.4), f(yc + 2.0), f(x0 + 8.4), f(yc - 2.2)));
+                ta.push_str(&format!(
+                    "M{} {}L{} {}",
+                    f(x0 - 1.4),
+                    f(yc + 2.0),
+                    f(x0 + 8.4),
+                    f(yc - 2.2)
+                ));
             }
         }
     }
@@ -841,10 +1325,38 @@ fn score_pad(d: &mut String, b: &mut String) {
         r##"<rect x="-35" y="-48" width="70" height="10" rx="1.2" fill="url(#tp)" stroke="#2a050c" stroke-width=".7"/><path d="M-34 -46.6H34" stroke="#d06a72" stroke-width=".5" opacity=".5"/><g fill="url(#bd)" stroke="{BRASS_LINE}" stroke-width=".5"><rect x="-22" y="-44.4" width="9" height="2.4" rx="1.2"/><rect x="13" y="-44.4" width="9" height="2.4" rx="1.2"/></g></g>"##
     ));
     // pencil, its shadow on the pad first
-    d.push_str(&lin("pk", 0.0, 0.0, 0.0, 1.0, &[(0.0, "#4f8a6a"), (0.3, "#2a6048"), (0.36, "#1d4a36"), (0.66, "#143828"), (0.7, "#0e281c"), (1.0, "#0a1e15")]));
-    d.push_str(&lin("pw", 0.0, 0.0, 0.0, 1.0, &[(0.0, "#f0cc96"), (1.0, "#a87a48")]));
+    d.push_str(&lin(
+        "pk",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        &[
+            (0.0, "#4f8a6a"),
+            (0.3, "#2a6048"),
+            (0.36, "#1d4a36"),
+            (0.66, "#143828"),
+            (0.7, "#0e281c"),
+            (1.0, "#0a1e15"),
+        ],
+    ));
+    d.push_str(&lin(
+        "pw",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        &[(0.0, "#f0cc96"), (1.0, "#a87a48")],
+    ));
     d.push_str(&bar("pf", &GOLD));
-    d.push_str(&lin("pe", 0.0, 0.0, 0.0, 1.0, &[(0.0, "#c06a58"), (0.5, "#9a4a3a"), (1.0, "#5e2a1e")]));
+    d.push_str(&lin(
+        "pe",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        &[(0.0, "#c06a58"), (0.5, "#9a4a3a"), (1.0, "#5e2a1e")],
+    ));
     b.push_str(&format!(
         r##"<g transform="{gp}"><path d="{pencil}" fill="#000" opacity=".22" transform="translate(1.2 3)"/><path d="M-56 0L-44.6 -3.7V3.7Z" fill="url(#pw)" stroke="#6a4a26" stroke-width=".5"/><path d="M-56 0L-51.6 -1.45V1.45Z" fill="#3a3a42"/><path d="M-44.8 -3.7Q-43.2 -2.5 -44.4 -1.2Q-43 0 -44.4 1.2Q-43.2 2.5 -44.8 3.7H38V-3.7Z" fill="url(#pk)" stroke="#06140c" stroke-width=".5"/><path d="M-8 0H16" stroke="{BRASS}" stroke-width=".8" stroke-dasharray="2.4 .9" opacity=".9"/><path d="M32 -3.7V3.7M34 -3.7V3.7" stroke="{BRASS}" stroke-width=".7"/><rect x="38" y="-3.95" width="10" height="7.9" fill="url(#pf)" stroke="{BRASS_LINE}" stroke-width=".5"/><path d="M40 -3.9V3.9M41.4 -3.9V3.9M44.6 -3.9V3.9M46 -3.9V3.9" stroke="{BRASS_LINE}" stroke-width=".55"/><path d="M48 -3.6H55Q57 -3.6 57 0Q57 3.6 55 3.6H48Z" fill="url(#pe)" stroke="#4a1e14" stroke-width=".5"/></g>"##
     ));
@@ -857,7 +1369,15 @@ fn watch(d: &mut String, b: &mut String) {
     let (cx, cy, r) = (8.0f32, 10.0f32, 44.0f32);
     let top = cy - r;
     // chain from the bow, sweeping left and down, ending in a T-bar
-    let segs = [[(cx - 9.0, top - 22.0), (-24.0, -62.0), (-50.0, -40.0), (-55.0, -8.0)], [(-55.0, -8.0), (-60.0, 22.0), (-46.0, 46.0), (-30.0, 52.0)]];
+    let segs = [
+        [
+            (cx - 9.0, top - 22.0),
+            (-24.0, -62.0),
+            (-50.0, -40.0),
+            (-55.0, -8.0),
+        ],
+        [(-55.0, -8.0), (-60.0, 22.0), (-46.0, 46.0), (-30.0, 52.0)],
+    ];
     let mut links = String::new();
     let mut sil_links = String::new();
     let mut k = 0;
@@ -881,7 +1401,11 @@ fn watch(d: &mut String, b: &mut String) {
                     f(p.1)
                 ));
                 if k % 3 == 0 {
-                    sil_links.push_str(&format!(r##"<circle cx="{}" cy="{}" r="2.4"/>"##, f(p.0), f(p.1)));
+                    sil_links.push_str(&format!(
+                        r##"<circle cx="{}" cy="{}" r="2.4"/>"##,
+                        f(p.0),
+                        f(p.1)
+                    ));
                 }
                 k += 1;
             }
@@ -908,7 +1432,13 @@ fn watch(d: &mut String, b: &mut String) {
     d.push_str(&metal_grad("rim", &m));
     d.push_str(&metal_grad_rev("stp", &m));
     d.push_str(&cyl("cr", &m));
-    d.push_str(&rad("dl", 0.42, 0.36, 0.72, &[(0.0, "#fdf9ee"), (0.7, "#f0e6cc"), (1.0, "#d6c8a4")]));
+    d.push_str(&rad(
+        "dl",
+        0.42,
+        0.36,
+        0.72,
+        &[(0.0, "#fdf9ee"), (0.7, "#f0e6cc"), (1.0, "#d6c8a4")],
+    ));
     d.push_str(&format!(r##"<g id="ch" fill="none">{links}</g>"##));
     b.push_str(&format!(
         r##"<g transform="{g}"><use href="#ch" stroke="{BRASS_LINE}" stroke-width="2.1"/><use href="#ch" stroke="{BRASS}" stroke-width="1.1"/><use href="#ch" stroke="{BRASS_HI}" stroke-width=".4" transform="translate(-.3 -.4)"/><path d="{tbar}" fill="url(#cr)" stroke="{BRASS_LINE}" stroke-width=".6"/>"##
@@ -938,11 +1468,29 @@ fn watch(d: &mut String, b: &mut String) {
         by = f(top - 20.0)
     ));
     // case, bezel and dial
-    b.push_str(&format!(r##"<circle cx="{}" cy="{}" r="{}" fill="url(#rim)" stroke="{}" stroke-width="1.4"/>"##, f(cx), f(cy), f(r), m.line));
+    b.push_str(&format!(
+        r##"<circle cx="{}" cy="{}" r="{}" fill="url(#rim)" stroke="{}" stroke-width="1.4"/>"##,
+        f(cx),
+        f(cy),
+        f(r),
+        m.line
+    ));
     ring(b, cx, cy, r - 1.4, m.hi, 0.9, 0.75);
-    b.push_str(&format!(r##"<circle cx="{}" cy="{}" r="{}" fill="url(#stp)" stroke="{}" stroke-width="1"/>"##, f(cx), f(cy), f(r - 4.6), m.line));
+    b.push_str(&format!(
+        r##"<circle cx="{}" cy="{}" r="{}" fill="url(#stp)" stroke="{}" stroke-width="1"/>"##,
+        f(cx),
+        f(cy),
+        f(r - 4.6),
+        m.line
+    ));
     let rd = r - 7.2;
-    b.push_str(&format!(r##"<circle cx="{}" cy="{}" r="{}" fill="url(#dl)" stroke="{}" stroke-width=".8"/>"##, f(cx), f(cy), f(rd), m.line));
+    b.push_str(&format!(
+        r##"<circle cx="{}" cy="{}" r="{}" fill="url(#dl)" stroke="{}" stroke-width=".8"/>"##,
+        f(cx),
+        f(cy),
+        f(rd),
+        m.line
+    ));
     let ink = "#2a2219";
     ring(b, cx, cy, rd - 2.4, ink, 0.45, 0.8);
     ring(b, cx, cy, rd - 4.6, ink, 0.45, 0.8);
@@ -1035,7 +1583,12 @@ fn wine_glass(d: &mut String, b: &mut String) {
     let curve = [(24.0f32, rim), (28.0, -45.0), (31.0, -25.0), (26.0, -11.0)];
     let bowl = sym_path(
         (0.0, rim),
-        &[Seg::L(24.0, rim), Seg::C(28.0, -45.0, 31.0, -25.0, 26.0, -11.0), Seg::C(21.0, 1.0, 9.0, 6.0, 3.2, 8.0), Seg::L(0.0, 8.0)],
+        &[
+            Seg::L(24.0, rim),
+            Seg::C(28.0, -45.0, 31.0, -25.0, 26.0, -11.0),
+            Seg::C(21.0, 1.0, 9.0, 6.0, 3.2, 8.0),
+            Seg::L(0.0, 8.0),
+        ],
     );
     let stem = "M-3.2 7C-2.2 20 -2.2 36 -3 47H3C2.2 36 2.2 20 3.2 7Z";
     // half width of the bowl at the wine level
@@ -1051,13 +1604,38 @@ fn wine_glass(d: &mut String, b: &mut String) {
     cast(
         d,
         b,
-        &format!(r##"<g transform="{g}"><path d="{bowl}" opacity=".5"/><path d="{stem}"/><ellipse cy="50" rx="27" ry="6"/></g>"##),
+        &format!(
+            r##"<g transform="{g}"><path d="{bowl}" opacity=".5"/><path d="{stem}"/><ellipse cy="50" rx="27" ry="6"/></g>"##
+        ),
         0.9,
     );
-    d.push_str(&format!(r##"<clipPath id="cw"><path d="{bowl}"/></clipPath>"##));
-    d.push_str(&rad("wn", 0.62, 0.72, 0.75, &[(0.0, "#d0384a"), (0.35, "#8e1426"), (0.8, "#4a0612"), (1.0, "#2a0208")]));
-    d.push_str(&lin("ws", 0.0, 0.0, 1.0, 0.0, &[(0.0, "#5a0a18"), (0.5, "#a42234"), (1.0, "#6a0e1e")]));
-    d.push_str(&glow("ft", &[(0.0, "#ff8a8a", 0.35), (1.0, "#ff8a8a", 0.0)]));
+    d.push_str(&format!(
+        r##"<clipPath id="cw"><path d="{bowl}"/></clipPath>"##
+    ));
+    d.push_str(&rad(
+        "wn",
+        0.62,
+        0.72,
+        0.75,
+        &[
+            (0.0, "#d0384a"),
+            (0.35, "#8e1426"),
+            (0.8, "#4a0612"),
+            (1.0, "#2a0208"),
+        ],
+    ));
+    d.push_str(&lin(
+        "ws",
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        &[(0.0, "#5a0a18"), (0.5, "#a42234"), (1.0, "#6a0e1e")],
+    ));
+    d.push_str(&glow(
+        "ft",
+        &[(0.0, "#ff8a8a", 0.35), (1.0, "#ff8a8a", 0.0)],
+    ));
     let gl = "#eef6f2";
     b.push_str(&format!(
         r##"<g transform="{g}"><ellipse cy="50" rx="27" ry="6" fill="{gl}" fill-opacity=".1" stroke="{gl}" stroke-width="1.2" stroke-opacity=".6"/><ellipse cx="2" cy="50.5" rx="12" ry="3" fill="url(#ft)"/><path d="M-24 49Q-16 46 -6 45.6M8 54.8Q18 54 24 51.6" fill="none" stroke="#fff" stroke-width="1" stroke-linecap="round" opacity=".55"/><path d="{stem}" fill="{gl}" fill-opacity=".14" stroke="{gl}" stroke-width=".8" stroke-opacity=".55"/><path d="M-1 10V44" stroke="#fff" stroke-width=".8" opacity=".6"/><path d="M-6 46.6Q0 45 6 46.6" fill="none" stroke="{gl}" stroke-width="1" opacity=".6"/>"##
@@ -1089,12 +1667,19 @@ fn lamp(d: &mut String, b: &mut String) {
     let shade = "M-47 -15C-48.5 -22 -47.5 -32 -42 -37.5C-36 -42.5 -20 -44.5 0 -44.5C20 -44.5 36 -42.5 42 -37.5C47.5 -32 48.5 -22 47 -15Z";
     let base = sym_path(
         (0.0, 31.0),
-        &[Seg::L(7.0, 31.0), Seg::C(16.0, 32.0, 27.0, 36.0, 31.0, 42.0), Seg::L(33.0, 47.0), Seg::C(28.0, 50.5, 15.0, 51.5, 0.0, 51.5)],
+        &[
+            Seg::L(7.0, 31.0),
+            Seg::C(16.0, 32.0, 27.0, 36.0, 31.0, 42.0),
+            Seg::L(33.0, 47.0),
+            Seg::C(28.0, 50.5, 15.0, 51.5, 0.0, 51.5),
+        ],
     );
     cast(
         d,
         b,
-        &format!(r##"<g transform="{g}"><path d="{shade}"/><rect x="-48" y="-17" width="96" height="4.4" rx="2"/><rect x="-2.8" y="-14" width="5.6" height="46"/><path d="{base}"/></g>"##),
+        &format!(
+            r##"<g transform="{g}"><path d="{shade}"/><rect x="-48" y="-17" width="96" height="4.4" rx="2"/><rect x="-2.8" y="-14" width="5.6" height="46"/><path d="{base}"/></g>"##
+        ),
         1.0,
     );
     d.push_str(&lin(
@@ -1103,14 +1688,37 @@ fn lamp(d: &mut String, b: &mut String) {
         0.0,
         0.0,
         1.0,
-        &[(0.0, "#0a2e1e"), (0.22, "#1a6040"), (0.42, "#4aa478"), (0.5, "#2c8058"), (0.8, "#135438"), (1.0, "#2a7a52")],
+        &[
+            (0.0, "#0a2e1e"),
+            (0.22, "#1a6040"),
+            (0.42, "#4aa478"),
+            (0.5, "#2c8058"),
+            (0.8, "#135438"),
+            (1.0, "#2a7a52"),
+        ],
     ));
-    d.push_str(&glow("lg", &[(0.0, "#fff2c8", 0.95), (0.45, "#ffd98a", 0.55), (1.0, "#ffc860", 0.0)]));
-    d.push_str(&glow("pool", &[(0.0, "#ffd98a", 0.34), (0.6, "#ffc860", 0.12), (1.0, "#ffc860", 0.0)]));
+    d.push_str(&glow(
+        "lg",
+        &[
+            (0.0, "#fff2c8", 0.95),
+            (0.45, "#ffd98a", 0.55),
+            (1.0, "#ffc860", 0.0),
+        ],
+    ));
+    d.push_str(&glow(
+        "pool",
+        &[
+            (0.0, "#ffd98a", 0.34),
+            (0.6, "#ffc860", 0.12),
+            (1.0, "#ffc860", 0.0),
+        ],
+    ));
     d.push_str(&cyl("bs", &m));
     d.push_str(&bar("rimb", &m));
     d.push_str(&bead_grad("bd", &m));
-    b.push_str(&format!(r##"<g transform="{g}"><ellipse cy="10" rx="56" ry="42" fill="url(#pool)"/>"##));
+    b.push_str(&format!(
+        r##"<g transform="{g}"><ellipse cy="10" rx="56" ry="42" fill="url(#pool)"/>"##
+    ));
     // base and stem
     b.push_str(&format!(
         r##"<path d="{base}" fill="url(#bs)" stroke="{l}" stroke-width="1"/><path d="M-31 42.4Q0 48.6 31 42.4" fill="none" stroke="{l}" stroke-width=".9" opacity=".8"/><path d="M-30 41.2Q0 47.4 30 41.2" fill="none" stroke="{h}" stroke-width=".8" opacity=".7"/><path d="M-26 37Q0 31 26 37" fill="none" stroke="#ffe8a8" stroke-width="1.8" stroke-linecap="round" opacity=".55"/><rect x="-2.8" y="-14" width="5.6" height="46" fill="url(#bs)" stroke="{l}" stroke-width=".8"/><ellipse cy="4" rx="5.4" ry="2.6" fill="url(#bs)" stroke="{l}" stroke-width=".8"/><ellipse cy="30.5" rx="7.4" ry="2.4" fill="url(#bs)" stroke="{l}" stroke-width=".8"/>"##,
@@ -1146,17 +1754,53 @@ fn card_case(d: &mut String, b: &mut String) {
     let front = "M-28 -14H-10A10 10 0 0 0 10 -14H28V60H-28Z";
     let side = "M28 -14L35 -19V55L28 60Z";
     let flap = "M-24 -17L-20 -38Q-19 -41 -15 -41H23Q27 -41 28 -38L32 -17Z";
-    let card = |x: f32, top: f32, r: f32| format!("translate({} {}) rotate({}) translate(0 40)", f(x), f(top), f(r));
-    let cards = [(4.0f32, -50.0f32, 7.0f32), (-2.0, -48.0, -4.0), (1.0, -43.0, 1.0)];
-    let mut sil = format!(r##"<g transform="{g}"><path d="{front}"/><path d="{side}"/><path d="{flap}"/>"##);
+    let card = |x: f32, top: f32, r: f32| {
+        format!(
+            "translate({} {}) rotate({}) translate(0 40)",
+            f(x),
+            f(top),
+            f(r)
+        )
+    };
+    let cards = [
+        (4.0f32, -50.0f32, 7.0f32),
+        (-2.0, -48.0, -4.0),
+        (1.0, -43.0, 1.0),
+    ];
+    let mut sil =
+        format!(r##"<g transform="{g}"><path d="{front}"/><path d="{side}"/><path d="{flap}"/>"##);
     for (x, t, r) in cards {
-        sil.push_str(&format!(r##"<use href="#cs" transform="{}"/>"##, card(x, t, r)));
+        sil.push_str(&format!(
+            r##"<use href="#cs" transform="{}"/>"##,
+            card(x, t, r)
+        ));
     }
     sil.push_str("</g>");
     cast(d, b, &sil, 1.0);
-    d.push_str(&lin("bx", 0.0, 0.0, 0.3, 1.0, &[(0.0, "#34508a"), (0.5, "#1e3262"), (1.0, "#111d3c")]));
-    d.push_str(&lin("bs2", 0.0, 0.0, 0.0, 1.0, &[(0.0, "#182850"), (1.0, "#0a1228")]));
-    d.push_str(&lin("fl", 0.0, 0.0, 0.0, 1.0, &[(0.0, "#bdb398"), (1.0, "#ebe2cc")]));
+    d.push_str(&lin(
+        "bx",
+        0.0,
+        0.0,
+        0.3,
+        1.0,
+        &[(0.0, "#34508a"), (0.5, "#1e3262"), (1.0, "#111d3c")],
+    ));
+    d.push_str(&lin(
+        "bs2",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        &[(0.0, "#182850"), (1.0, "#0a1228")],
+    ));
+    d.push_str(&lin(
+        "fl",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        &[(0.0, "#bdb398"), (1.0, "#ebe2cc")],
+    ));
     d.push_str(&metal_grad("rim", &m));
     d.push_str(&bead_grad("bd", &m));
     d.push_str(&fold_grads("pt", &m));
@@ -1167,9 +1811,15 @@ fn card_case(d: &mut String, b: &mut String) {
     ));
     for (k, (x, t, r)) in cards.iter().enumerate() {
         if k > 0 {
-            b.push_str(&format!(r##"<use href="#cs" fill="#000" opacity=".2" transform="translate(1.4 1.8) {}"/>"##, card(*x, *t, *r)));
+            b.push_str(&format!(
+                r##"<use href="#cs" fill="#000" opacity=".2" transform="translate(1.4 1.8) {}"/>"##,
+                card(*x, *t, *r)
+            ));
         }
-        b.push_str(&format!(r##"<use href="#cd" transform="{}"/>"##, card(*x, *t, *r)));
+        b.push_str(&format!(
+            r##"<use href="#cd" transform="{}"/>"##,
+            card(*x, *t, *r)
+        ));
     }
     // shadow of the front panel's edge on the cards, then the side and front panels
     let border = "M-24.5 -10.5H-13.6A13.6 13.6 0 0 0 13.6 -10.5H24.5V56.5H-24.5Z";
@@ -1177,8 +1827,16 @@ fn card_case(d: &mut String, b: &mut String) {
     b.push_str(&format!(
         r##"<path d="M-28 -14H-10A10 10 0 0 0 10 -14H28V-10H-28Z" fill="#000" opacity=".3" transform="translate(0 -3)"/><path d="{side}" fill="url(#bs2)" stroke="#060a16" stroke-width=".8"/><path d="M28.6 -12.6L34.4 -16.6M28.6 57.6L34.4 53.6" stroke="{BRASS}" stroke-width=".7" opacity=".8"/><path d="{front}" fill="url(#bx)" stroke="#060a16" stroke-width=".9"/><path d="{border}" fill="none" stroke="{BRASS_LINE}" stroke-width="2.1"/><path d="{border}" fill="none" stroke="{BRASS}" stroke-width="1.1"/><path d="{inner}" fill="none" stroke="{BRASS}" stroke-width=".5" opacity=".8"/><path d="M-28 -14H-10A10 10 0 0 0 10 -14H28" fill="none" stroke="#6a82b8" stroke-width=".8" opacity=".7"/><ellipse cy="28" rx="15" ry="18.5" fill="none" stroke="{BRASS}" stroke-width=".6" opacity=".85"/><path d="M-12 46.5H12M-8 49H8" stroke="{BRASS}" stroke-width=".6" opacity=".7"/>"##
     ));
-    b.push_str(&format!(r##"<g transform="translate(0 28)">{}</g>"##, small_coin(12.5)));
-    for (x, y) in [(-24.5f32, -10.5f32), (24.5, -10.5), (-24.5, 56.5), (24.5, 56.5)] {
+    b.push_str(&format!(
+        r##"<g transform="translate(0 28)">{}</g>"##,
+        small_coin(12.5)
+    ));
+    for (x, y) in [
+        (-24.5f32, -10.5f32),
+        (24.5, -10.5),
+        (-24.5, 56.5),
+        (24.5, 56.5),
+    ] {
         b.push_str(&format!(r##"<path d="M{} {}l2.2 2.2l-2.2 2.2l-2.2 -2.2Z" fill="url(#bd)" stroke="{BRASS_LINE}" stroke-width=".4"/>"##, f(x), f(y - 2.2)));
     }
     b.push_str("</g>");
@@ -1191,7 +1849,12 @@ fn candlestick(d: &mut String, b: &mut String) {
     let g = "translate(100 104) scale(.98)";
     let foot = sym_path(
         (0.0, 30.0),
-        &[Seg::L(7.0, 30.0), Seg::C(9.0, 38.0, 24.0, 40.0, 30.0, 44.0), Seg::L(31.0, 48.0), Seg::C(28.0, 52.0, 15.0, 53.0, 0.0, 53.0)],
+        &[
+            Seg::L(7.0, 30.0),
+            Seg::C(9.0, 38.0, 24.0, 40.0, 30.0, 44.0),
+            Seg::L(31.0, 48.0),
+            Seg::C(28.0, 52.0, 15.0, 53.0, 0.0, 53.0),
+        ],
     );
     let stem = sym_path(
         (0.0, -9.0),
@@ -1213,12 +1876,45 @@ fn candlestick(d: &mut String, b: &mut String) {
         ),
         1.0,
     );
-    d.push_str(&radu("hl", 0.0, -55.0, 44.0, &[(0.0, "#fff0c0", 0.66), (0.18, "#ffd27a", 0.34), (0.45, "#ffc060", 0.09), (1.0, "#ffc060", 0.0)]));
+    d.push_str(&radu(
+        "hl",
+        0.0,
+        -55.0,
+        44.0,
+        &[
+            (0.0, "#fff0c0", 0.66),
+            (0.18, "#ffd27a", 0.34),
+            (0.45, "#ffc060", 0.09),
+            (1.0, "#ffc060", 0.0),
+        ],
+    ));
     d.push_str(&cyl("bs", &m));
-    d.push_str(&lin("cdl", 0.0, 0.0, 1.0, 0.0, &[(0.0, "#d8caa4"), (0.3, "#fffaec"), (0.6, "#f0e6cc"), (1.0, "#b8a880")]));
-    d.push_str(&glow("fl", &[(0.0, "#fffdf0", 1.0), (0.45, "#ffe08a", 1.0), (0.8, "#f0a040", 0.95), (1.0, "#d06020", 0.85)]));
+    d.push_str(&lin(
+        "cdl",
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        &[
+            (0.0, "#d8caa4"),
+            (0.3, "#fffaec"),
+            (0.6, "#f0e6cc"),
+            (1.0, "#b8a880"),
+        ],
+    ));
+    d.push_str(&glow(
+        "fl",
+        &[
+            (0.0, "#fffdf0", 1.0),
+            (0.45, "#ffe08a", 1.0),
+            (0.8, "#f0a040", 0.95),
+            (1.0, "#d06020", 0.85),
+        ],
+    ));
     let l = m.line;
-    b.push_str(&format!(r##"<g transform="{g}"><circle cy="-55" r="44" fill="url(#hl)"/>"##));
+    b.push_str(&format!(
+        r##"<g transform="{g}"><circle cy="-55" r="44" fill="url(#hl)"/>"##
+    ));
     // foot and baluster stem
     b.push_str(&format!(
         r##"<path d="{foot}" fill="url(#bs)" stroke="{l}" stroke-width="1"/><path d="M-30 44.6Q0 50.6 30 44.6" fill="none" stroke="{l}" stroke-width=".9" opacity=".8"/><path d="M-29 43.4Q0 49.4 29 43.4" fill="none" stroke="{h}" stroke-width=".7" opacity=".7"/><path d="M-9.4 35.6C-14 38.8 -20 40.6 -25 42.2" fill="none" stroke="#ffe8b0" stroke-width="1.5" stroke-linecap="round" opacity=".55"/><path d="{stem}" fill="url(#bs)" stroke="{l}" stroke-width="1"/><ellipse cy="30" rx="9" ry="2.8" fill="url(#bs)" stroke="{l}" stroke-width=".8"/><path d="M-7.4 5.5Q0 7.5 7.4 5.5M-10.4 24Q0 26.5 10.4 24" fill="none" stroke="{l}" stroke-width=".8" opacity=".7"/><path d="M-6 2.6Q-4 1.6 -2 1.4M-8.4 20.6Q-6 19.6 -3 19.4" fill="none" stroke="#fff0c0" stroke-width="1" stroke-linecap="round" opacity=".7"/>"##,
@@ -1257,7 +1953,9 @@ mod tests {
             for y in 0..200u32 {
                 for x in 0..200u32 {
                     let (p, q) = (a.pixel(x, y).unwrap(), z.pixel(x, y).unwrap());
-                    let diff = (p.red() as i32 - q.red() as i32).abs() + (p.green() as i32 - q.green() as i32).abs() + (p.blue() as i32 - q.blue() as i32).abs();
+                    let diff = (p.red() as i32 - q.red() as i32).abs()
+                        + (p.green() as i32 - q.green() as i32).abs()
+                        + (p.blue() as i32 - q.blue() as i32).abs();
                     if diff > 60 {
                         let (dx, dy) = (x as f32 + 0.5 - 100.0, y as f32 + 0.5 - 100.0);
                         far = far.max((dx * dx + dy * dy).sqrt());
@@ -1265,9 +1963,15 @@ mod tests {
                 }
             }
             if std::env::var("AVATAR_EXTENT").is_ok() {
-                println!("avatar {id} ({}): object reaches radius {far:.1}", super::NAMES[id as usize]);
+                println!(
+                    "avatar {id} ({}): object reaches radius {far:.1}",
+                    super::NAMES[id as usize]
+                );
             }
-            assert!(far < 70.0, "avatar {id} reaches radius {far} (the frame covers 78 and up)");
+            assert!(
+                far < 70.0,
+                "avatar {id} reaches radius {far} (the frame covers 78 and up)"
+            );
         }
     }
 
@@ -1281,13 +1985,21 @@ mod tests {
             assert!(seen.insert(s.clone()), "{name} repeats another avatar");
             let pm = render(&s, 200, 200);
             for (x, y) in [(0, 0), (199, 0), (0, 199), (199, 199), (14, 14), (185, 185)] {
-                assert_eq!(pm.pixel(x, y).unwrap().alpha(), 0, "{name} corner ({x}, {y})");
+                assert_eq!(
+                    pm.pixel(x, y).unwrap().alpha(),
+                    0,
+                    "{name} corner ({x}, {y})"
+                );
             }
             for r in [0.0f32, 20.0, 45.0, 64.0, 76.0] {
                 for a in 0..24 {
                     let t = (a as f32 * 15.0 + 7.0).to_radians();
                     let (x, y) = (100.0 + r * t.cos(), 100.0 + r * t.sin());
-                    assert_eq!(pm.pixel(x as u32, y as u32).unwrap().alpha(), 255, "{name} not opaque at r {r}, angle {a}");
+                    assert_eq!(
+                        pm.pixel(x as u32, y as u32).unwrap().alpha(),
+                        255,
+                        "{name} not opaque at r {r}, angle {a}"
+                    );
                 }
             }
         }

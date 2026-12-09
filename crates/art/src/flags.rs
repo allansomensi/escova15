@@ -100,7 +100,12 @@ fn hw(s: &[(f32, &str)]) -> String {
     let mut y = 0.0;
     for (i, (w, c)) in s.iter().enumerate() {
         if i > 0 {
-            let _ = write!(out, r#"<rect y="{}" width="60" height="{}" fill="{c}"/>"#, f(y), f(40.0 - y));
+            let _ = write!(
+                out,
+                r#"<rect y="{}" width="60" height="{}" fill="{c}"/>"#,
+                f(y),
+                f(40.0 - y)
+            );
         }
         y += 40.0 * w / total;
     }
@@ -116,19 +121,30 @@ fn v(c: &[&str]) -> String {
     let mut out = format!(r#"<rect width="60" height="40" fill="{}"/>"#, c[0]);
     for (i, col) in c.iter().enumerate().skip(1) {
         let x = i as f32 * w;
-        let _ = write!(out, r#"<rect x="{}" width="{}" height="40" fill="{col}"/>"#, f(x), f(60.0 - x));
+        let _ = write!(
+            out,
+            r#"<rect x="{}" width="{}" height="40" fill="{col}"/>"#,
+            f(x),
+            f(60.0 - x)
+        );
     }
     out
 }
 
 /// Five-pointed star, one point up.
 fn st(cx: f32, cy: f32, r: f32, col: &str) -> String {
-    format!(r#"<path d="{}" fill="{col}"/>"#, star(cx, cy, r, r * 0.382, 5, -90.0))
+    format!(
+        r#"<path d="{}" fill="{col}"/>"#,
+        star(cx, cy, r, r * 0.382, 5, -90.0)
+    )
 }
 
 /// Star rotated so its first point aims at angle `rot` degrees.
 fn st_rot(cx: f32, cy: f32, r: f32, rot: f32, col: &str) -> String {
-    format!(r#"<path d="{}" fill="{col}"/>"#, star(cx, cy, r, r * 0.382, 5, rot))
+    format!(
+        r#"<path d="{}" fill="{col}"/>"#,
+        star(cx, cy, r, r * 0.382, 5, rot)
+    )
 }
 
 /// Sun of May style sun: wavy rays and a disc.
@@ -165,9 +181,23 @@ fn nordic(bg: &str, border: Option<&str>, cross: &str, w: f32, hgt: f32) -> Stri
     let mut s = format!(r#"<rect width="60" height="40" fill="{bg}"/>"#);
     if let Some(b) = border {
         let (bx, by) = (ux, uy);
-        let _ = write!(s, r#"<rect x="{}" width="{}" height="40" fill="{b}"/><rect y="{}" width="60" height="{}" fill="{b}"/>"#, f(x0 - bx), f(cw + 2.0 * bx), f(y0 - by), f(ch + 2.0 * by));
+        let _ = write!(
+            s,
+            r#"<rect x="{}" width="{}" height="40" fill="{b}"/><rect y="{}" width="60" height="{}" fill="{b}"/>"#,
+            f(x0 - bx),
+            f(cw + 2.0 * bx),
+            f(y0 - by),
+            f(ch + 2.0 * by)
+        );
     }
-    let _ = write!(s, r#"<rect x="{}" width="{}" height="40" fill="{cross}"/><rect y="{}" width="60" height="{}" fill="{cross}"/>"#, f(x0), f(cw), f(y0), f(ch));
+    let _ = write!(
+        s,
+        r#"<rect x="{}" width="{}" height="40" fill="{cross}"/><rect y="{}" width="60" height="{}" fill="{cross}"/>"#,
+        f(x0),
+        f(cw),
+        f(y0),
+        f(ch)
+    );
     s
 }
 
@@ -183,7 +213,16 @@ fn brazil() -> String {
     let mut s = String::from(
         r##"<rect width="60" height="40" fill="#009c3b"/><path d="M30 4.8L55 20L30 35.2L5 20Z" fill="#fedf00"/><circle cx="30" cy="20" r="9.2" fill="#002776"/><path d="M21.2 17.6Q31 15.2 38.9 21.6" fill="none" stroke="#fff" stroke-width="1.9"/>"##,
     );
-    for (x, y, r) in [(25.0, 23.5, 0.55), (28.0, 26.0, 0.6), (31.5, 24.5, 0.55), (34.5, 26.5, 0.5), (30.0, 29.0, 0.55), (26.5, 20.6, 0.45), (35.5, 22.6, 0.45), (32.0, 21.0, 0.4)] {
+    for (x, y, r) in [
+        (25.0, 23.5, 0.55),
+        (28.0, 26.0, 0.6),
+        (31.5, 24.5, 0.55),
+        (34.5, 26.5, 0.5),
+        (30.0, 29.0, 0.55),
+        (26.5, 20.6, 0.45),
+        (35.5, 22.6, 0.45),
+        (32.0, 21.0, 0.4),
+    ] {
         let _ = write!(s, r##"<circle cx="{x}" cy="{y}" r="{r}" fill="#fff"/>"##);
     }
     s
@@ -194,11 +233,35 @@ fn portugal() -> String {
         r##"<rect width="60" height="40" fill="#da291c"/><rect width="24" height="40" fill="#046a38"/><g fill="none" stroke="#ffe000"><circle cx="24" cy="20" r="7.4" stroke-width="1.6"/><ellipse cx="24" cy="20" rx="7.4" ry="2.6" stroke-width="1"/><path d="M17.2 17.2L30.8 22.8M17.2 22.8L30.8 17.2" stroke-width=".9"/></g>"##,
     );
     s.push_str(r##"<path d="M19.6 13.6H28.4V20.6C28.4 24 26.2 25.8 24 26.4C21.8 25.8 19.6 24 19.6 20.6Z" fill="#da291c" stroke="#fff" stroke-width=".5"/><path d="M21.5 15.4H26.5V20.4C26.5 22.4 25.3 23.5 24 24C22.7 23.5 21.5 22.4 21.5 20.4Z" fill="#fff"/>"##);
-    for (x, y) in [(24.0, 17.2), (22.6, 19.4), (24.0, 19.4), (25.4, 19.4), (24.0, 21.6)] {
-        let _ = write!(s, r##"<rect x="{}" y="{}" width="1.1" height="1.4" rx=".3" fill="#003399"/>"##, f(x - 0.55), f(y - 0.7));
+    for (x, y) in [
+        (24.0, 17.2),
+        (22.6, 19.4),
+        (24.0, 19.4),
+        (25.4, 19.4),
+        (24.0, 21.6),
+    ] {
+        let _ = write!(
+            s,
+            r##"<rect x="{}" y="{}" width="1.1" height="1.4" rx=".3" fill="#003399"/>"##,
+            f(x - 0.55),
+            f(y - 0.7)
+        );
     }
-    for (x, y) in [(20.6, 14.6), (24.0, 14.5), (27.4, 14.6), (20.6, 19.0), (27.4, 19.0), (21.6, 23.4), (26.4, 23.4)] {
-        let _ = write!(s, r##"<rect x="{}" y="{}" width="1" height="1" fill="#ffe000"/>"##, f(x - 0.5), f(y - 0.5));
+    for (x, y) in [
+        (20.6, 14.6),
+        (24.0, 14.5),
+        (27.4, 14.6),
+        (20.6, 19.0),
+        (27.4, 19.0),
+        (21.6, 23.4),
+        (26.4, 23.4),
+    ] {
+        let _ = write!(
+            s,
+            r##"<rect x="{}" y="{}" width="1" height="1" fill="#ffe000"/>"##,
+            f(x - 0.5),
+            f(y - 0.5)
+        );
     }
     s
 }
@@ -215,10 +278,20 @@ fn uruguay() -> String {
     let mut s = String::from(r##"<rect width="60" height="40" fill="#fff"/>"##);
     let sh = 40.0 / 9.0;
     for i in (1..9).step_by(2) {
-        let _ = write!(s, r##"<rect y="{}" width="60" height="{}" fill="#0038a8"/>"##, f(i as f32 * sh), f(sh));
+        let _ = write!(
+            s,
+            r##"<rect y="{}" width="60" height="{}" fill="#0038a8"/>"##,
+            f(i as f32 * sh),
+            f(sh)
+        );
     }
     let side = 5.0 * sh;
-    let _ = write!(s, r##"<rect width="{}" height="{}" fill="#fff"/>"##, f(side), f(side));
+    let _ = write!(
+        s,
+        r##"<rect width="{}" height="{}" fill="#fff"/>"##,
+        f(side),
+        f(side)
+    );
     s.push_str(&sun(side / 2.0, side / 2.0, 7.2, 3.4, "#fcd116", "#8c6239"));
     s
 }
@@ -268,7 +341,10 @@ fn guatemala() -> String {
 
 fn central_american(blue: &str, wreath: bool) -> String {
     let mut s = h(&[blue, "#fff", blue]);
-    let _ = write!(s, r##"<circle cx="30" cy="20" r="4.6" fill="none" stroke="#d9a600" stroke-width=".9"/><path d="M30 16.4L33.4 22.4H26.6Z" fill="#5ab0e0" stroke="#d9a600" stroke-width=".45" stroke-linejoin="round"/><path d="M27.2 22.2L28.6 20.4L30 21.4L31.4 20L32.8 22.2Z" fill="#3a8a3a"/>"##);
+    let _ = write!(
+        s,
+        r##"<circle cx="30" cy="20" r="4.6" fill="none" stroke="#d9a600" stroke-width=".9"/><path d="M30 16.4L33.4 22.4H26.6Z" fill="#5ab0e0" stroke="#d9a600" stroke-width=".45" stroke-linejoin="round"/><path d="M27.2 22.2L28.6 20.4L30 21.4L31.4 20L32.8 22.2Z" fill="#3a8a3a"/>"##
+    );
     if wreath {
         s.push_str(r##"<path d="M24.6 19Q24.6 25.4 30 25.8Q35.4 25.4 35.4 19" fill="none" stroke="#2e8b3a" stroke-width="1" stroke-linecap="round"/>"##);
     }
@@ -280,15 +356,29 @@ fn usa() -> String {
     let sh = 40.0 / 13.0;
     s.push_str(r##"<rect width="60" height="40" fill="#fff"/>"##);
     for i in (0..13).step_by(2) {
-        let _ = write!(s, r##"<rect y="{}" width="60" height="{}" fill="#b22234"/>"##, f(i as f32 * sh), f(sh));
+        let _ = write!(
+            s,
+            r##"<rect y="{}" width="60" height="{}" fill="#b22234"/>"##,
+            f(i as f32 * sh),
+            f(sh)
+        );
     }
     let ch = 7.0 * sh;
-    let _ = write!(s, r##"<rect width="24" height="{}" fill="#3c3b6e"/><g fill="#fff">"##, f(ch));
+    let _ = write!(
+        s,
+        r##"<rect width="24" height="{}" fill="#3c3b6e"/><g fill="#fff">"##,
+        f(ch)
+    );
     for j in 0..9 {
         let y = ch / 10.0 * (j + 1) as f32;
         let (n, x0) = if j % 2 == 0 { (6, 2.0) } else { (5, 4.0) };
         for i in 0..n {
-            let _ = write!(s, r#"<circle cx="{}" cy="{}" r=".7"/>"#, f(x0 + 4.0 * i as f32), f(y));
+            let _ = write!(
+                s,
+                r#"<circle cx="{}" cy="{}" r=".7"/>"#,
+                f(x0 + 4.0 * i as f32),
+                f(y)
+            );
         }
     }
     s.push_str("</g>");
@@ -311,8 +401,16 @@ fn canada() -> String {
         (0.7, 4.4),
         (0.7, 9.8),
     ];
-    let mut pts: Vec<(f32, f32)> = half.iter().map(|(x, y)| (30.0 + x * 1.08, 20.0 + y * 1.08)).collect();
-    pts.extend(half.iter().rev().take(half.len() - 1).map(|(x, y)| (30.0 - x * 1.08, 20.0 + y * 1.08)));
+    let mut pts: Vec<(f32, f32)> = half
+        .iter()
+        .map(|(x, y)| (30.0 + x * 1.08, 20.0 + y * 1.08))
+        .collect();
+    pts.extend(
+        half.iter()
+            .rev()
+            .take(half.len() - 1)
+            .map(|(x, y)| (30.0 - x * 1.08, 20.0 + y * 1.08)),
+    );
     format!(
         r##"<rect width="60" height="40" fill="#fff"/><rect width="15" height="40" fill="#d52b1e"/><rect x="45" width="15" height="40" fill="#d52b1e"/><path d="{}" fill="#d52b1e" stroke="#d52b1e" stroke-width=".3" stroke-linejoin="round"/>"##,
         poly(&pts)
@@ -332,28 +430,56 @@ fn mozambique() -> String {
 }
 
 fn cape_verde() -> String {
-    let mut s = String::from(r##"<rect width="60" height="40" fill="#003893"/><rect y="20" width="60" height="10" fill="#fff"/><rect y="23.3" width="60" height="3.4" fill="#cf2027"/>"##);
+    let mut s = String::from(
+        r##"<rect width="60" height="40" fill="#003893"/><rect y="20" width="60" height="10" fill="#fff"/><rect y="23.3" width="60" height="3.4" fill="#cf2027"/>"##,
+    );
     for i in 0..10 {
         let a = (-90.0 + i as f32 * 36.0f32).to_radians();
-        s.push_str(&st(22.5 + 9.2 * a.cos(), 25.0 + 9.2 * a.sin(), 1.5, "#f7d116"));
+        s.push_str(&st(
+            22.5 + 9.2 * a.cos(),
+            25.0 + 9.2 * a.sin(),
+            1.5,
+            "#f7d116",
+        ));
     }
     s
 }
 
 fn korea() -> String {
-    let mut s = String::from(r##"<rect width="60" height="40" fill="#fff"/><g transform="translate(30 20) rotate(33.69)"><circle r="10" fill="#0047a0"/><path d="M-10 0A10 10 0 0 1 10 0A5 5 0 0 1 0 0A5 5 0 0 0 -10 0Z" fill="#cd2e3a"/></g>"##);
+    let mut s = String::from(
+        r##"<rect width="60" height="40" fill="#fff"/><g transform="translate(30 20) rotate(33.69)"><circle r="10" fill="#0047a0"/><path d="M-10 0A10 10 0 0 1 10 0A5 5 0 0 1 0 0A5 5 0 0 0 -10 0Z" fill="#cd2e3a"/></g>"##,
+    );
     // trigrams: (angle of the outward diagonal, bars from inner to outer; true = solid)
-    let tri = [(213.69, [true, true, true]), (326.31, [false, true, false]), (146.31, [true, false, true]), (33.69, [false, false, false])];
+    let tri = [
+        (213.69, [true, true, true]),
+        (326.31, [false, true, false]),
+        (146.31, [true, false, true]),
+        (33.69, [false, false, false]),
+    ];
     for (a, bars) in tri {
         let r = (a as f32).to_radians();
         let (cx, cy) = (30.0 + 18.3 * r.cos(), 20.0 + 18.3 * r.sin());
-        let _ = write!(s, r##"<g transform="translate({} {}) rotate({})" fill="#000">"##, f(cx), f(cy), a);
+        let _ = write!(
+            s,
+            r##"<g transform="translate({} {}) rotate({})" fill="#000">"##,
+            f(cx),
+            f(cy),
+            a
+        );
         for (i, solid) in bars.iter().enumerate() {
             let u = -2.5 + 2.5 * i as f32;
             if *solid {
-                let _ = write!(s, r#"<rect x="{}" y="-5" width="1.7" height="10"/>"#, f(u - 0.85));
+                let _ = write!(
+                    s,
+                    r#"<rect x="{}" y="-5" width="1.7" height="10"/>"#,
+                    f(u - 0.85)
+                );
             } else {
-                let _ = write!(s, r#"<rect x="{0}" y="-5" width="1.7" height="4.5"/><rect x="{0}" y=".5" width="1.7" height="4.5"/>"#, f(u - 0.85));
+                let _ = write!(
+                    s,
+                    r#"<rect x="{0}" y="-5" width="1.7" height="4.5"/><rect x="{0}" y=".5" width="1.7" height="4.5"/>"#,
+                    f(u - 0.85)
+                );
             }
         }
         s.push_str("</g>");
@@ -376,7 +502,14 @@ fn india() -> String {
     for i in 0..12 {
         let a = (i as f32 * 15.0).to_radians();
         let (dx, dy) = (4.9 * a.cos(), 4.9 * a.sin());
-        let _ = write!(spokes, "M{} {}L{} {}", f(30.0 - dx), f(20.0 - dy), f(30.0 + dx), f(20.0 + dy));
+        let _ = write!(
+            spokes,
+            "M{} {}L{} {}",
+            f(30.0 - dx),
+            f(20.0 - dy),
+            f(30.0 + dx),
+            f(20.0 + dy)
+        );
     }
     format!(
         r##"{}<circle cx="30" cy="20" r="5.3" fill="none" stroke="#000080" stroke-width=".9"/><path d="{spokes}" stroke="#000080" stroke-width=".4"/><circle cx="30" cy="20" r="1.1" fill="#000080"/>"##,
@@ -385,15 +518,24 @@ fn india() -> String {
 }
 
 fn seven_star(cx: f32, cy: f32, r: f32) -> String {
-    format!(r##"<path d="{}" fill="#fff"/>"##, poly(&star_pts(cx, cy, r, r * 0.45, 7, -90.0)))
+    format!(
+        r##"<path d="{}" fill="#fff"/>"##,
+        poly(&star_pts(cx, cy, r, r * 0.45, 7, -90.0))
+    )
 }
 
 fn australia() -> String {
-    let mut s = String::from(r##"<rect width="60" height="40" fill="#012169"/><g transform="scale(.5)">"##);
+    let mut s =
+        String::from(r##"<rect width="60" height="40" fill="#012169"/><g transform="scale(.5)">"##);
     s.push_str(&union_jack("ajc"));
     s.push_str("</g>");
     s.push_str(&seven_star(15.0, 30.5, 4.8));
-    for (x, y, r) in [(45.0, 34.0, 2.4), (37.6, 18.0, 2.2), (45.0, 7.0, 2.2), (51.6, 15.6, 2.2)] {
+    for (x, y, r) in [
+        (45.0, 34.0, 2.4),
+        (37.6, 18.0, 2.2),
+        (45.0, 7.0, 2.2),
+        (51.6, 15.6, 2.2),
+    ] {
         s.push_str(&seven_star(x, y, r));
     }
     s.push_str(&st(48.4, 21.6, 1.3, "#fff"));
@@ -408,7 +550,12 @@ fn greece() -> String {
     let mut s = String::from(r##"<rect width="60" height="40" fill="#0d5eaf"/>"##);
     let sh = 40.0 / 9.0;
     for i in (1..9).step_by(2) {
-        let _ = write!(s, r##"<rect y="{}" width="60" height="{}" fill="#fff"/>"##, f(i as f32 * sh), f(sh));
+        let _ = write!(
+            s,
+            r##"<rect y="{}" width="60" height="{}" fill="#fff"/>"##,
+            f(i as f32 * sh),
+            f(sh)
+        );
     }
     let side = 5.0 * sh;
     let _ = write!(
@@ -458,7 +605,10 @@ mod tests {
             let s = super::svg(c).unwrap_or_else(|| panic!("no flag for {c}"));
             check(c, &s, 6_000);
             let pm = render(&s, 60, 40);
-            assert!(pm.pixels().iter().all(|p| p.alpha() == 255), "flag {c} is not full bleed");
+            assert!(
+                pm.pixels().iter().all(|p| p.alpha() == 255),
+                "flag {c} is not full bleed"
+            );
         }
     }
 

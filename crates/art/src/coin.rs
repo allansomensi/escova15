@@ -42,8 +42,14 @@ pub fn svg() -> String {
         r##"<defs><linearGradient id="rim" x1="0.18" y1="0.08" x2="0.82" y2="0.92"><stop offset="0" stop-color="{BRASS_HI}"/><stop offset="0.48" stop-color="{BRASS}"/><stop offset="1" stop-color="#8a6326"/></linearGradient><radialGradient id="field" cx="0.4" cy="0.36" r="0.7"><stop offset="0" stop-color="#d8b261"/><stop offset="0.62" stop-color="#b58b39"/><stop offset="1" stop-color="#916a27"/></radialGradient><linearGradient id="wall" x1="0.2" y1="0.1" x2="0.8" y2="0.9"><stop offset="0" stop-color="{BRASS_LO}"/><stop offset="1" stop-color="#fbeec4"/></linearGradient><linearGradient id="relief" x1="0.25" y1="0.1" x2="0.75" y2="0.9"><stop offset="0" stop-color="#fcf0c8"/><stop offset="1" stop-color="#d0a64e"/></linearGradient></defs>"##
     );
     // edge line, polished rim
-    s += &format!(r##"<circle cx="64" cy="64" r="{}" fill="{BRASS_LINE}"/>"##, f(r));
-    s += &format!(r##"<circle cx="64" cy="64" r="{}" fill="url(#rim)"/>"##, f(r - 1.8));
+    s += &format!(
+        r##"<circle cx="64" cy="64" r="{}" fill="{BRASS_LINE}"/>"##,
+        f(r)
+    );
+    s += &format!(
+        r##"<circle cx="64" cy="64" r="{}" fill="url(#rim)"/>"##,
+        f(r - 1.8)
+    );
     // beading on the rim
     let n = 36;
     let mut beads = String::new();
@@ -51,15 +57,27 @@ pub fn svg() -> String {
     for k in 0..n {
         let a = (k as f32 * 360.0 / n as f32).to_radians();
         let (x, y) = (c + 52.6 * a.cos(), c + 52.6 * a.sin());
-        beads += &format!("M{} {}a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0Z", f(x - 2.5), f(y));
-        shade += &format!("M{} {}a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0Z", f(x - 2.0), f(y + 0.7));
+        beads += &format!(
+            "M{} {}a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0Z",
+            f(x - 2.5),
+            f(y)
+        );
+        shade += &format!(
+            "M{} {}a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0Z",
+            f(x - 2.0),
+            f(y + 0.7)
+        );
     }
-    s += &format!(r##"<path d="{shade}" fill="{BRASS_LO}" opacity="0.55"/><path d="{beads}" fill="url(#relief)"/>"##);
+    s += &format!(
+        r##"<path d="{shade}" fill="{BRASS_LO}" opacity="0.55"/><path d="{beads}" fill="url(#relief)"/>"##
+    );
     // recessed field: a shadowed wall at the top left, a lit one at the bottom right
     s += r##"<circle cx="64" cy="64" r="47.2" fill="url(#wall)"/>"##;
     s += r##"<circle cx="64" cy="64" r="45.6" fill="url(#field)"/>"##;
     // a fine engraved ring around the rosette
-    s += &format!(r##"<circle cx="64" cy="64" r="40.5" fill="none" stroke="{BRASS_LO}" stroke-width="1.2" opacity="0.7"/>"##);
+    s += &format!(
+        r##"<circle cx="64" cy="64" r="40.5" fill="none" stroke="{BRASS_LO}" stroke-width="1.2" opacity="0.7"/>"##
+    );
     // rosette in relief: eight petals and a boss, outlined by an engraved line
     let mut petals = String::new();
     for k in 0..8 {
@@ -67,16 +85,30 @@ pub fn svg() -> String {
         let (len, w) = if k % 2 == 0 { (36.0, 8.2) } else { (26.0, 6.2) };
         petals += &petal(c, c, deg, 4.0, len, w);
     }
-    s += &format!(r##"<path d="{petals}" fill="{BRASS_LO}" opacity="0.6" transform="translate(0.9 1.4)"/>"##);
-    s += &format!(r##"<path d="{petals}" fill="url(#relief)" stroke="{BRASS_LINE}" stroke-width="2.3" stroke-linejoin="round"/>"##);
+    s += &format!(
+        r##"<path d="{petals}" fill="{BRASS_LO}" opacity="0.6" transform="translate(0.9 1.4)"/>"##
+    );
+    s += &format!(
+        r##"<path d="{petals}" fill="url(#relief)" stroke="{BRASS_LINE}" stroke-width="2.3" stroke-linejoin="round"/>"##
+    );
     // petal ribs
     let mut ribs = String::new();
     for k in (0..8).step_by(2) {
         let a = (k as f32 * 45.0 - 90.0).to_radians();
-        ribs += &format!("M{} {}L{} {}", f(c + 12.0 * a.cos()), f(c + 12.0 * a.sin()), f(c + 27.0 * a.cos()), f(c + 27.0 * a.sin()));
+        ribs += &format!(
+            "M{} {}L{} {}",
+            f(c + 12.0 * a.cos()),
+            f(c + 12.0 * a.sin()),
+            f(c + 27.0 * a.cos()),
+            f(c + 27.0 * a.sin())
+        );
     }
-    s += &format!(r##"<path d="{ribs}" stroke="{BRASS_LO}" stroke-width="1.3" stroke-linecap="round" opacity="0.75"/>"##);
-    s += &format!(r##"<circle cx="64" cy="64" r="9" fill="url(#rim)" stroke="{BRASS_LINE}" stroke-width="2"/>"##);
+    s += &format!(
+        r##"<path d="{ribs}" stroke="{BRASS_LO}" stroke-width="1.3" stroke-linecap="round" opacity="0.75"/>"##
+    );
+    s += &format!(
+        r##"<circle cx="64" cy="64" r="9" fill="url(#rim)" stroke="{BRASS_LINE}" stroke-width="2"/>"##
+    );
     s += r##"<circle cx="61.8" cy="61.6" r="3" fill="#fff6da" opacity="0.8"/>"##;
     // bright bevels: the outer rim catches the light at the top left, the field wall below
     s += r##"<path d="M17.5 50A48 48 0 0 1 50 17.5" fill="none" stroke="#fff7dc" stroke-width="1.4" stroke-linecap="round" opacity="0.75"/>"##;

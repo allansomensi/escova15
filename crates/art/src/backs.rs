@@ -9,8 +9,22 @@ use std::fmt::Write as _;
 
 /// English display names of the designs, by id.
 pub const NAMES: [&str; 16] = [
-    "Royal Blue", "Crimson", "Emerald", "Ivory", "Deco", "Azulejo", "Bordeaux", "Compass", "Olive", "Sunburst",
-    "Lagoon", "Laurel", "Banknote", "Celestial", "Settebello", "The Legend",
+    "Royal Blue",
+    "Crimson",
+    "Emerald",
+    "Ivory",
+    "Deco",
+    "Azulejo",
+    "Bordeaux",
+    "Compass",
+    "Olive",
+    "Sunburst",
+    "Lagoon",
+    "Laurel",
+    "Banknote",
+    "Celestial",
+    "Settebello",
+    "The Legend",
 ];
 
 pub fn svg(id: u16) -> String {
@@ -118,7 +132,13 @@ fn leaf_at(base: Pt, deg: f32, len: f32, w: f32, bend: f32) -> String {
 
 /// Circle as path data.
 fn cp(c: Pt, r: f32) -> String {
-    format!("M{} {}a{r} {r} 0 1 0 {d} 0a{r} {r} 0 1 0 -{d} 0Z", n(c.0 - r), n(c.1), r = n(r), d = n(2.0 * r))
+    format!(
+        "M{} {}a{r} {r} 0 1 0 {d} 0a{r} {r} 0 1 0 -{d} 0Z",
+        n(c.0 - r),
+        n(c.1),
+        r = n(r),
+        d = n(2.0 * r)
+    )
 }
 
 /// Dots for a round-capped stroke.
@@ -127,14 +147,23 @@ fn dots(pts: &[Pt]) -> String {
 }
 
 fn circle_pts(c: Pt, r: f32, k: usize, off: f32) -> Vec<Pt> {
-    (0..k).map(|i| pol(c, r, off + 360.0 * i as f32 / k as f32)).collect()
+    (0..k)
+        .map(|i| pol(c, r, off + 360.0 * i as f32 / k as f32))
+        .collect()
 }
 
 /// Annular sector from angle `a0` to `a1` (degrees, clockwise on screen).
 fn wedge(c: Pt, r0: f32, r1: f32, a0: f32, a1: f32) -> String {
     let lg = if a1 - a0 > 180.0 { 1 } else { 0 };
     if r0 <= 0.0 {
-        return format!("M{}L{}A{} {} 0 {lg} 1 {}Z", p(c), p(pol(c, r1, a0)), n(r1), n(r1), p(pol(c, r1, a1)));
+        return format!(
+            "M{}L{}A{} {} 0 {lg} 1 {}Z",
+            p(c),
+            p(pol(c, r1, a0)),
+            n(r1),
+            n(r1),
+            p(pol(c, r1, a1))
+        );
     }
     format!(
         "M{}L{}A{r1} {r1} 0 {lg} 1 {}L{}A{r0} {r0} 0 {lg} 0 {}Z",
@@ -151,7 +180,13 @@ fn wedge(c: Pt, r0: f32, r1: f32, a0: f32, a1: f32) -> String {
 /// Arc (open) of radius r from a0 to a1, clockwise.
 fn arc(c: Pt, r: f32, a0: f32, a1: f32) -> String {
     let lg = if a1 - a0 > 180.0 { 1 } else { 0 };
-    format!("M{}A{} {} 0 {lg} 1 {}", p(pol(c, r, a0)), n(r), n(r), p(pol(c, r, a1)))
+    format!(
+        "M{}A{} {} 0 {lg} 1 {}",
+        p(pol(c, r, a0)),
+        n(r),
+        n(r),
+        p(pol(c, r, a1))
+    )
 }
 
 /// Wavy ring r(θ) = r + a·sin(kθ + ph).
@@ -170,7 +205,10 @@ fn troch(c: Pt, r: f32, d: f32, k: f32, steps: usize) -> Vec<Pt> {
     (0..steps)
         .map(|i| {
             let t = TAU * i as f32 / steps as f32;
-            (c.0 + r * t.cos() + d * (k * t).cos(), c.1 + r * t.sin() + d * (k * t).sin())
+            (
+                c.0 + r * t.cos() + d * (k * t).cos(),
+                c.1 + r * t.sin() + d * (k * t).sin(),
+            )
         })
         .collect()
 }
@@ -207,14 +245,28 @@ fn lobes(c: Pt, k: usize, d: f32, r: f32, rot: f32) -> String {
 
 /// Rectangle inset `i` from the card edges.
 fn rr(i: f32, rx: f32, attrs: &str) -> String {
-    format!(r#"<rect x="{0}" y="{0}" width="{1}" height="{2}" rx="{3}" {attrs}/>"#, n(i), n(W - 2.0 * i), n(H - 2.0 * i), n(rx))
+    format!(
+        r#"<rect x="{0}" y="{0}" width="{1}" height="{2}" rx="{3}" {attrs}/>"#,
+        n(i),
+        n(W - 2.0 * i),
+        n(H - 2.0 * i),
+        n(rx)
+    )
 }
 
 /// A row of dots on a rounded rectangle, spaced so the row is two-way symmetric.
 fn dot_rect(i: f32, rx: f32, gap: f32, wd: f32, col: &str) -> String {
     let per = 2.0 * (W - 2.0 * i + H - 2.0 * i) - (8.0 - TAU) * rx;
     let cnt = 2.0 * (per / (2.0 * gap)).round();
-    rr(i, rx, &format!(r#"fill="none" stroke="{col}" stroke-width="{}" stroke-linecap="round" stroke-dasharray="0 {}""#, n(wd), f3(per / cnt)))
+    rr(
+        i,
+        rx,
+        &format!(
+            r#"fill="none" stroke="{col}" stroke-width="{}" stroke-linecap="round" stroke-dasharray="0 {}""#,
+            n(wd),
+            f3(per / cnt)
+        ),
+    )
 }
 
 fn f3(v: f32) -> String {
@@ -238,14 +290,24 @@ fn quad(id: &str, inner: &str) -> String {
 fn ring_uses(id: &str, c: Pt, count: usize, step: f32) -> String {
     let mut s = String::new();
     for i in 1..count {
-        let _ = write!(s, r##"<use href="#{id}" transform="rotate({} {} {})"/>"##, n(step * i as f32), n(c.0), n(c.1));
+        let _ = write!(
+            s,
+            r##"<use href="#{id}" transform="rotate({} {} {})"/>"##,
+            n(step * i as f32),
+            n(c.0),
+            n(c.1)
+        );
     }
     s
 }
 
 /// Guilloche band: one closed lathe curve plus rotated copies.
 fn guil(id: &str, c: Pt, pts: &[Pt], copies: usize, step: f32, attrs: &str) -> String {
-    format!(r#"<path id="{id}" d="{}" {attrs}/>{}"#, rel(pts, true), ring_uses(id, c, copies, step))
+    format!(
+        r#"<path id="{id}" d="{}" {attrs}/>{}"#,
+        rel(pts, true),
+        ring_uses(id, c, copies, step)
+    )
 }
 
 /// User-space pattern whose tile centre sits on the card centre.
@@ -295,7 +357,12 @@ fn lin(id: &str, stops: &[(&str, f32)]) -> String {
 }
 
 fn radial(id: &str, c: Pt, r: f32, stops: &[(&str, f32)]) -> String {
-    let mut s = format!(r#"<radialGradient id="{id}" gradientUnits="userSpaceOnUse" cx="{}" cy="{}" r="{}">"#, n(c.0), n(c.1), n(r));
+    let mut s = format!(
+        r#"<radialGradient id="{id}" gradientUnits="userSpaceOnUse" cx="{}" cy="{}" r="{}">"#,
+        n(c.0),
+        n(c.1),
+        n(r)
+    );
     for (col, o) in stops {
         let _ = write!(s, r#"<stop offset="{}" stop-color="{col}"/>"#, f3(*o));
     }
@@ -335,7 +402,9 @@ fn royal() -> String {
     m += &cp((68.0, 0.0), 3.0);
     m += &cp((22.0, -76.0), 2.4);
     let curl = rel(&spiral((50.0, -46.0), 9.0, 2.0, -30.0, -330.0, 30), false);
-    let vein = format!("M0 -22C8 -22 12 -12 12 0M16 -12C30 -24 42 -28 52 -33M0 -30V-56M22 -6C34 -4 46 -3 58 -2{curl}");
+    let vein = format!(
+        "M0 -22C8 -22 12 -12 12 0M16 -12C30 -24 42 -28 52 -33M0 -30V-56M22 -6C34 -4 46 -3 58 -2{curl}"
+    );
     let mut cm = String::new();
     cm += &leaf((3.0, -3.0), (22.0, -26.0), 7.0, 0.0);
     cm += &leaf((0.0, -6.0), (0.0, -30.0), 4.0, 0.0);
@@ -361,10 +430,22 @@ fn royal() -> String {
     let defs = format!(r#"<defs>{tile}{}</defs>"#, field_clip("rk", 54.0, 12.0));
     let mut s = defs + &bg(margin);
     s += &rr(54.0, 12.0, &format!(r#"fill="{ground}""#));
-    let _ = write!(s, r#"<g clip-path="url(#rk)">{}</g>"#, tiled("rt", tw, th, 54.0, 1));
-    s += &rr(41.0, 20.0, &format!(r#"fill="none" stroke="{gold}" stroke-width="2.2""#));
+    let _ = write!(
+        s,
+        r#"<g clip-path="url(#rk)">{}</g>"#,
+        tiled("rt", tw, th, 54.0, 1)
+    );
+    s += &rr(
+        41.0,
+        20.0,
+        &format!(r#"fill="none" stroke="{gold}" stroke-width="2.2""#),
+    );
     s += &dot_rect(47.5, 16.0, 6.5, 2.2, gold);
-    s += &rr(54.0, 12.0, &format!(r#"fill="none" stroke="{gold}" stroke-width="1""#));
+    s += &rr(
+        54.0,
+        12.0,
+        &format!(r#"fill="none" stroke="{gold}" stroke-width="1""#),
+    );
     s
 }
 
@@ -375,9 +456,15 @@ fn royal() -> String {
 fn crimson() -> String {
     let iv = "#f2e4c4";
     let mesh = {
-        let a: Vec<Pt> = (0..=16).map(|i| (2.0 * i as f32, 6.0 + 4.4 * (TAU * i as f32 / 16.0).sin())).collect();
+        let a: Vec<Pt> = (0..=16)
+            .map(|i| (2.0 * i as f32, 6.0 + 4.4 * (TAU * i as f32 / 16.0).sin()))
+            .collect();
         let b: Vec<Pt> = a.iter().map(|q| (q.0, 12.0 - q.1)).collect();
-        format!(r#"<path d="{}{}" fill="none" stroke="{iv}" stroke-width=".7" stroke-opacity=".28"/>"#, rel(&a, false), rel(&b, false))
+        format!(
+            r#"<path d="{}{}" fill="none" stroke="{iv}" stroke-width=".7" stroke-opacity=".28"/>"#,
+            rel(&a, false),
+            rel(&b, false)
+        )
     };
     let mut s = format!(
         "<defs>{}{}</defs>",
@@ -387,7 +474,13 @@ fn crimson() -> String {
     s += &bg("#4c0a15");
     s += &rr(50.0, 12.0, r#"fill="url(#cg)""#);
     s += &rr(88.0, 4.0, r#"fill="url(#cm)""#);
-    let line = |w: f32, o: f32| format!(r#"fill="none" stroke="{iv}" stroke-width="{}" stroke-opacity="{}""#, n(w), f3(o));
+    let line = |w: f32, o: f32| {
+        format!(
+            r#"fill="none" stroke="{iv}" stroke-width="{}" stroke-opacity="{}""#,
+            n(w),
+            f3(o)
+        )
+    };
     // braided border: four interlaced waves between corner rosettes
     let (i0, dep) = (52.0, 34.0);
     let unit = |m: &dyn Fn(Pt) -> Pt, _j: usize, _k: usize| {
@@ -396,43 +489,133 @@ fn crimson() -> String {
             let pts: Vec<Pt> = (0..=12)
                 .map(|i| {
                     let u = 28.0 * i as f32 / 12.0;
-                    m((u, dep / 2.0 + 12.0 * (TAU * u / 28.0 + ph as f32 * TAU / 4.0).sin()))
+                    m((
+                        u,
+                        dep / 2.0 + 12.0 * (TAU * u / 28.0 + ph as f32 * TAU / 4.0).sin(),
+                    ))
                 })
                 .collect();
             d += &rel(&pts, false);
         }
         d
     };
-    let _ = write!(s, r#"<path d="{}" {} stroke-linecap="round"/>"#, band(i0, dep, 28.0, &unit), line(0.8, 0.85));
+    let _ = write!(
+        s,
+        r#"<path d="{}" {} stroke-linecap="round"/>"#,
+        band(i0, dep, 28.0, &unit),
+        line(0.8, 0.85)
+    );
     s += &rr(i0, 10.0, &line(1.2, 0.9));
     s += &rr(i0 + dep, 4.0, &line(1.2, 0.9));
     s += &rr(40.0, 18.0, &line(1.6, 0.9));
     let cc = (i0 + dep / 2.0, i0 + dep / 2.0);
-    let mut corner = format!(r##"<rect x="{0}" y="{0}" width="{1}" height="{1}" fill="#6e1322" stroke="{iv}" stroke-opacity=".9"/>"##, n(i0), n(dep));
-    corner += &guil("c6", cc, &troch(cc, 7.0, 6.0, -5.0, 96), 3, 20.0, &line(0.6, 0.9));
-    corner += &format!(r#"<circle cx="{}" cy="{}" r="14" {}/>"#, n(cc.0), n(cc.1), line(0.8, 0.9));
+    let mut corner = format!(
+        r##"<rect x="{0}" y="{0}" width="{1}" height="{1}" fill="#6e1322" stroke="{iv}" stroke-opacity=".9"/>"##,
+        n(i0),
+        n(dep)
+    );
+    corner += &guil(
+        "c6",
+        cc,
+        &troch(cc, 7.0, 6.0, -5.0, 96),
+        3,
+        20.0,
+        &line(0.6, 0.9),
+    );
+    corner += &format!(
+        r#"<circle cx="{}" cy="{}" r="14" {}/>"#,
+        n(cc.0),
+        n(cc.1),
+        line(0.8, 0.9)
+    );
     s += &quad("cq", &corner);
     // central rosette
     let _ = write!(s, r#"<circle cx="320" cy="500" r="216" fill="url(#cg)"/>"#);
-    s += &guil("c1", C, &wring(C, 186.0, 19.0, 18.0, 0.0, 216), 6, 360.0 / 18.0 / 6.0, &line(0.8, 0.85));
-    s += &guil("c2", C, &troch(C, 124.0, 20.0, -15.0, 384), 4, 360.0 / 16.0 / 4.0, &line(0.8, 0.8));
-    s += &guil("c3", C, &troch(C, 48.0, 35.0, -11.0, 288), 3, 10.0, &line(0.8, 0.9));
-    for (r, w) in [(209.0, 1.4), (215.0, 0.7), (162.0, 1.0), (95.0, 1.2), (12.0, 1.0)] {
-        let _ = write!(s, r#"<circle cx="320" cy="500" r="{}" {}/>"#, n(r), line(w, 0.9));
+    s += &guil(
+        "c1",
+        C,
+        &wring(C, 186.0, 19.0, 18.0, 0.0, 216),
+        6,
+        360.0 / 18.0 / 6.0,
+        &line(0.8, 0.85),
+    );
+    s += &guil(
+        "c2",
+        C,
+        &troch(C, 124.0, 20.0, -15.0, 384),
+        4,
+        360.0 / 16.0 / 4.0,
+        &line(0.8, 0.8),
+    );
+    s += &guil(
+        "c3",
+        C,
+        &troch(C, 48.0, 35.0, -11.0, 288),
+        3,
+        10.0,
+        &line(0.8, 0.9),
+    );
+    for (r, w) in [
+        (209.0, 1.4),
+        (215.0, 0.7),
+        (162.0, 1.0),
+        (95.0, 1.2),
+        (12.0, 1.0),
+    ] {
+        let _ = write!(
+            s,
+            r#"<circle cx="320" cy="500" r="{}" {}/>"#,
+            n(r),
+            line(w, 0.9)
+        );
     }
-    s += &format!(r#"<path d="{}" stroke="{iv}" stroke-width="2.6" stroke-linecap="round" stroke-opacity=".9"/>"#, dots(&circle_pts(C, 223.0, 90, 0.0)));
+    s += &format!(
+        r#"<path d="{}" stroke="{iv}" stroke-width="2.6" stroke-linecap="round" stroke-opacity=".9"/>"#,
+        dots(&circle_pts(C, 223.0, 90, 0.0))
+    );
     // satellite rosettes, top and bottom
     let rc = (320.0, 170.0);
     let mut sat = String::from(r#"<circle cx="320" cy="170" r="70" fill="url(#cg)"/>"#);
-    sat += &guil("c4", rc, &wring(rc, 52.0, 9.0, 12.0, 0.0, 144), 5, 6.0, &line(0.7, 0.85));
-    sat += &guil("c5", rc, &troch(rc, 18.0, 14.0, -7.0, 160), 3, 15.0, &line(0.7, 0.9));
+    sat += &guil(
+        "c4",
+        rc,
+        &wring(rc, 52.0, 9.0, 12.0, 0.0, 144),
+        5,
+        6.0,
+        &line(0.7, 0.85),
+    );
+    sat += &guil(
+        "c5",
+        rc,
+        &troch(rc, 18.0, 14.0, -7.0, 160),
+        3,
+        15.0,
+        &line(0.7, 0.9),
+    );
     for (r, w) in [(64.0, 1.0), (68.0, 0.6), (37.0, 0.8)] {
-        let _ = write!(sat, r#"<circle cx="320" cy="170" r="{}" {}/>"#, n(r), line(w, 0.9));
+        let _ = write!(
+            sat,
+            r#"<circle cx="320" cy="170" r="{}" {}/>"#,
+            n(r),
+            line(w, 0.9)
+        );
     }
     for x in [-1.0f32, 1.0] {
-        let pts: Vec<Pt> = (0..=80).map(|i| (320.0 + x * (74.0 + 2.0 * i as f32), 170.0 + 6.0 * (TAU * i as f32 / 10.0).sin())).collect();
+        let pts: Vec<Pt> = (0..=80)
+            .map(|i| {
+                (
+                    320.0 + x * (74.0 + 2.0 * i as f32),
+                    170.0 + 6.0 * (TAU * i as f32 / 10.0).sin(),
+                )
+            })
+            .collect();
         let pts2: Vec<Pt> = pts.iter().map(|q| (q.0, 340.0 - q.1)).collect();
-        sat += &format!(r#"<path d="{}{}" {}/>"#, rel(&pts, false), rel(&pts2, false), line(0.8, 0.8));
+        sat += &format!(
+            r#"<path d="{}{}" {}/>"#,
+            rel(&pts, false),
+            rel(&pts2, false),
+            line(0.8, 0.8)
+        );
     }
     s += &two("cs", &sat);
     s
@@ -466,7 +649,13 @@ fn emerald() -> String {
         for c in [(ox + tw / 2.0, oy), (ox, oy + th / 2.0)] {
             for k in 0..4 {
                 small.push(pol(c, 7.5, 45.0 + 90.0 * k as f32));
-                fl += &leaf_at(c, 90.0 * k as f32, if k % 2 == 0 { 7.0 } else { 9.0 }, 2.2, 0.0);
+                fl += &leaf_at(
+                    c,
+                    90.0 * k as f32,
+                    if k % 2 == 0 { 7.0 } else { 9.0 },
+                    2.2,
+                    0.0,
+                );
             }
         }
     }
@@ -479,16 +668,36 @@ fn emerald() -> String {
     let mut s = format!("<defs>{tile}{}</defs>", field_clip("ek", 55.0, 10.0));
     s += &bg(margin);
     s += &rr(55.0, 10.0, &format!(r#"fill="{ground}""#));
-    let _ = write!(s, r#"<g clip-path="url(#ek)">{slats}{}</g>"#, tiled("et", 2.0 * tw, 2.0 * th, 55.0, 1));
+    let _ = write!(
+        s,
+        r#"<g clip-path="url(#ek)">{slats}{}</g>"#,
+        tiled("et", 2.0 * tw, 2.0 * th, 55.0, 1)
+    );
     // a window in the trellis, following its slats
     let (a, b) = (2.0 * tw, 2.0 * th);
-    let dia = |k: f32| poly_d(&[(C.0, C.1 - b * k), (C.0 + a * k, C.1), (C.0, C.1 + b * k), (C.0 - a * k, C.1)]);
+    let dia = |k: f32| {
+        poly_d(&[
+            (C.0, C.1 - b * k),
+            (C.0 + a * k, C.1),
+            (C.0, C.1 + b * k),
+            (C.0 - a * k, C.1),
+        ])
+    };
     let mut ros = String::new();
     for k in 0..4 {
         let l = if k % 2 == 0 { 46.0 } else { 70.0 };
         ros += &leaf_at(pol(C, 8.0, 90.0 * k as f32), 90.0 * k as f32, l, 10.0, 0.0);
-        ros += &leaf_at(pol(C, 8.0, 45.0 + 90.0 * k as f32), 45.0 + 90.0 * k as f32, 30.0, 6.0, 0.0);
-        ros += &cp(pol(C, if k % 2 == 0 { 62.0 } else { 88.0 }, 90.0 * k as f32), 3.2);
+        ros += &leaf_at(
+            pol(C, 8.0, 45.0 + 90.0 * k as f32),
+            45.0 + 90.0 * k as f32,
+            30.0,
+            6.0,
+            0.0,
+        );
+        ros += &cp(
+            pol(C, if k % 2 == 0 { 62.0 } else { 88.0 }, 90.0 * k as f32),
+            3.2,
+        );
     }
     let _ = write!(
         s,
@@ -496,11 +705,23 @@ fn emerald() -> String {
         dia(1.0),
         dia(1.0),
         dia(0.88),
-        dots(&(0..8).map(|k| pol(C, 38.0, 22.5 + 45.0 * k as f32)).collect::<Vec<_>>())
+        dots(
+            &(0..8)
+                .map(|k| pol(C, 38.0, 22.5 + 45.0 * k as f32))
+                .collect::<Vec<_>>()
+        )
     );
-    s += &rr(40.0, 20.0, &format!(r#"fill="none" stroke="{gold}" stroke-width="1.8""#));
+    s += &rr(
+        40.0,
+        20.0,
+        &format!(r#"fill="none" stroke="{gold}" stroke-width="1.8""#),
+    );
     s += &dot_rect(47.5, 15.0, 7.0, 2.4, gold);
-    s += &rr(55.0, 10.0, &format!(r#"fill="none" stroke="{gold}" stroke-width="1.2""#));
+    s += &rr(
+        55.0,
+        10.0,
+        &format!(r#"fill="none" stroke="{gold}" stroke-width="1.2""#),
+    );
     s
 }
 
@@ -511,7 +732,13 @@ fn ivory() -> String {
     let (paper, sepia, brass, tint) = ("#f1e8d3", "#5a3b20", "#a8823c", "#e7dabb");
     let diaper = format!(
         r#"<path d="M0 0L9 12L18 0M0 24L9 12L18 24" fill="none" stroke="{sepia}" stroke-opacity=".16" stroke-width=".7"/><path d="{}" stroke="{sepia}" stroke-opacity=".4" stroke-width="1.6" stroke-linecap="round"/>"#,
-        dots(&[(9.0, 12.0), (0.0, 0.0), (18.0, 0.0), (0.0, 24.0), (18.0, 24.0)])
+        dots(&[
+            (9.0, 12.0),
+            (0.0, 0.0),
+            (18.0, 0.0),
+            (0.0, 24.0),
+            (18.0, 24.0)
+        ])
     );
     let mut s = format!("<defs>{}</defs>", pat("id", 18.0, 24.0, "", &diaper));
     s += &bg(paper);
@@ -522,20 +749,50 @@ fn ivory() -> String {
     s += &rr(74.0, 4.0, &ln(0.8));
     s += &rr(78.0, 2.0, &ln(1.6));
     // Greek key band
-    let key = [(0.0, 8.0), (0.0, 0.0), (8.0, 0.0), (8.0, 6.0), (4.0, 6.0), (4.0, 4.0), (6.0, 4.0), (6.0, 2.0), (2.0, 2.0), (2.0, 8.0), (10.0, 8.0)];
+    let key = [
+        (0.0, 8.0),
+        (0.0, 0.0),
+        (8.0, 0.0),
+        (8.0, 6.0),
+        (4.0, 6.0),
+        (4.0, 4.0),
+        (6.0, 4.0),
+        (6.0, 2.0),
+        (2.0, 2.0),
+        (2.0, 8.0),
+        (10.0, 8.0),
+    ];
     let (i0, dep) = (48.0, 22.0);
     let unit = |m: &dyn Fn(Pt) -> Pt, _j: usize, _k: usize| {
-        let pts: Vec<Pt> = key.iter().map(|q| m((q.0 * 2.2, 2.2 + q.1 * 2.2))).collect();
+        let pts: Vec<Pt> = key
+            .iter()
+            .map(|q| m((q.0 * 2.2, 2.2 + q.1 * 2.2)))
+            .collect();
         rel(&pts, false)
     };
-    let _ = write!(s, r#"<path d="{}" {} stroke-linecap="square"/>"#, band(i0, dep, 22.0, &unit), ln(1.5));
-    let mut corner = format!(r#"<rect x="{0}" y="{0}" width="{1}" height="{1}" {2}/>"#, n(i0 + 2.0), n(dep - 4.0), ln(1.2));
+    let _ = write!(
+        s,
+        r#"<path d="{}" {} stroke-linecap="square"/>"#,
+        band(i0, dep, 22.0, &unit),
+        ln(1.5)
+    );
+    let mut corner = format!(
+        r#"<rect x="{0}" y="{0}" width="{1}" height="{1}" {2}/>"#,
+        n(i0 + 2.0),
+        n(dep - 4.0),
+        ln(1.2)
+    );
     let cc = (i0 + dep / 2.0, i0 + dep / 2.0);
     let mut pet = String::new();
     for k in 0..4 {
         pet += &leaf_at(cc, 45.0 + 90.0 * k as f32, 8.0, 3.0, 0.0);
     }
-    let _ = write!(corner, r#"<path d="{pet}" fill="{sepia}"/><circle cx="{}" cy="{}" r="2" fill="{paper}"/>"#, n(cc.0), n(cc.1));
+    let _ = write!(
+        corner,
+        r#"<path d="{pet}" fill="{sepia}"/><circle cx="{}" cy="{}" r="2" fill="{paper}"/>"#,
+        n(cc.0),
+        n(cc.1)
+    );
     // engraved corner fan with scrolls running along both edges
     let fc = (80.0, 80.0);
     let mut fl = arc(fc, 30.0, 0.0, 90.0) + &arc(fc, 36.0, 0.0, 90.0) + &arc(fc, 10.0, 0.0, 90.0);
@@ -553,16 +810,32 @@ fn ivory() -> String {
             })
             .collect();
         fl += &rel(&sc, false);
-        let sp: Vec<Pt> = spiral((fc.0 + 132.0, fc.1 + 10.0), 7.0, 1.2, -60.0, 330.0, 30).into_iter().map(f).collect();
+        let sp: Vec<Pt> = spiral((fc.0 + 132.0, fc.1 + 10.0), 7.0, 1.2, -60.0, 330.0, 30)
+            .into_iter()
+            .map(f)
+            .collect();
         fl += &rel(&sp, false);
-        acc += &leaf(f((fc.0 + 62.0, fc.1 + 14.0)), f((fc.0 + 82.0, fc.1 + 26.0)), 4.0, -1.5);
-        acc += &leaf(f((fc.0 + 92.0, fc.1 + 12.0)), f((fc.0 + 104.0, fc.1 + 24.0)), 3.0, -1.0);
+        acc += &leaf(
+            f((fc.0 + 62.0, fc.1 + 14.0)),
+            f((fc.0 + 82.0, fc.1 + 26.0)),
+            4.0,
+            -1.5,
+        );
+        acc += &leaf(
+            f((fc.0 + 92.0, fc.1 + 12.0)),
+            f((fc.0 + 104.0, fc.1 + 24.0)),
+            3.0,
+            -1.0,
+        );
         acc += &cp(f((fc.0 + 110.0, fc.1 + 4.0)), 1.8);
     }
     acc += &leaf(pol(fc, 40.0, 45.0), pol(fc, 66.0, 45.0), 6.0, 0.0);
     acc += &cp(pol(fc, 72.0, 45.0), 2.4);
     acc += &cp(fc, 4.0);
-    corner += &format!(r#"<path d="{fl}" {}/><path d="{acc}" fill="{sepia}"/>"#, ln(1.0));
+    corner += &format!(
+        r#"<path d="{fl}" {}/><path d="{acc}" fill="{sepia}"/>"#,
+        ln(1.0)
+    );
     s += &quad("ic", &corner);
     // medallion
     let mut med = String::new();
@@ -572,20 +845,66 @@ fn ivory() -> String {
         let t = TAU * i as f32 / 160.0;
         let (c, sn) = (t.cos(), t.sin());
         let l = if i % 4 == 0 { 30.0 } else { 20.0 };
-        let _ = write!(rays, "M{} {}L{} {}", n(C.0 + (rx + 8.0) * c), n(C.1 + (ry + 8.0) * sn), n(C.0 + (rx + 8.0 + l) * c), n(C.1 + (ry + 8.0 + l) * sn));
+        let _ = write!(
+            rays,
+            "M{} {}L{} {}",
+            n(C.0 + (rx + 8.0) * c),
+            n(C.1 + (ry + 8.0) * sn),
+            n(C.0 + (rx + 8.0 + l) * c),
+            n(C.1 + (ry + 8.0 + l) * sn)
+        );
     }
-    let _ = write!(med, r#"<ellipse cx="320" cy="500" rx="{}" ry="{}" fill="{paper}"/><path d="{rays}" {}/>"#, n(rx + 44.0), n(ry + 44.0), ln(0.8));
-    let _ = write!(med, r#"<ellipse cx="320" cy="500" rx="{}" ry="{}" fill="{tint}" stroke="{sepia}" stroke-width="2.4"/>"#, n(rx), n(ry));
-    let _ = write!(med, r#"<ellipse cx="320" cy="500" rx="{}" ry="{}" {}/>"#, n(rx - 8.0), n(ry - 8.0), ln(0.8));
+    let _ = write!(
+        med,
+        r#"<ellipse cx="320" cy="500" rx="{}" ry="{}" fill="{paper}"/><path d="{rays}" {}/>"#,
+        n(rx + 44.0),
+        n(ry + 44.0),
+        ln(0.8)
+    );
+    let _ = write!(
+        med,
+        r#"<ellipse cx="320" cy="500" rx="{}" ry="{}" fill="{tint}" stroke="{sepia}" stroke-width="2.4"/>"#,
+        n(rx),
+        n(ry)
+    );
+    let _ = write!(
+        med,
+        r#"<ellipse cx="320" cy="500" rx="{}" ry="{}" {}/>"#,
+        n(rx - 8.0),
+        n(ry - 8.0),
+        ln(0.8)
+    );
     let _ = write!(med, r#"<g transform="translate(320 500) scale(1 1.38)">"#);
-    med += &guil("i1", O, &wring(O, 84.0, 12.0, 16.0, 0.0, 192), 4, 360.0 / 16.0 / 4.0, &ln(0.6));
-    med += &guil("i2", O, &troch(O, 34.0, 24.0, -9.0, 200), 3, 12.0, &format!(r#"fill="none" stroke="{brass}" stroke-width=".8""#));
-    let _ = write!(med, r#"<circle r="66" {}/><circle r="100" {}/></g>"#, ln(0.8), ln(1.0));
+    med += &guil(
+        "i1",
+        O,
+        &wring(O, 84.0, 12.0, 16.0, 0.0, 192),
+        4,
+        360.0 / 16.0 / 4.0,
+        &ln(0.6),
+    );
+    med += &guil(
+        "i2",
+        O,
+        &troch(O, 34.0, 24.0, -9.0, 200),
+        3,
+        12.0,
+        &format!(r#"fill="none" stroke="{brass}" stroke-width=".8""#),
+    );
+    let _ = write!(
+        med,
+        r#"<circle r="66" {}/><circle r="100" {}/></g>"#,
+        ln(0.8),
+        ln(1.0)
+    );
     let mut ros = String::new();
     for k in 0..8 {
         ros += &leaf_at(C, 22.5 + 45.0 * k as f32, 18.0, 5.0, 0.0);
     }
-    let _ = write!(med, r#"<path d="{ros}" fill="{brass}" stroke="{sepia}" stroke-width=".6"/><circle cx="320" cy="500" r="5" fill="{sepia}"/>"#);
+    let _ = write!(
+        med,
+        r#"<path d="{ros}" fill="{brass}" stroke="{sepia}" stroke-width=".6"/><circle cx="320" cy="500" r="5" fill="{sepia}"/>"#
+    );
     // palmettes above and below, smaller ones at the sides
     let (p1, l1) = palmette((320.0, 326.0), -90.0, 50.0, 7);
     let (p2, l2) = palmette((194.0, 500.0), 180.0, 34.0, 5);
@@ -603,7 +922,10 @@ fn ivory() -> String {
 /// Black and gold Art Deco: rising fans, a sunray lozenge and stepped corners.
 fn deco() -> String {
     let (ink, gold, pale) = ("#0f0e0d", "#c9a24a", "#e8cf8e");
-    let mut s = format!("<defs>{}</defs>", lin("dg", &[(pale, 0.0), (gold, 0.5), ("#8a6a2c", 1.0)]));
+    let mut s = format!(
+        "<defs>{}</defs>",
+        lin("dg", &[(pale, 0.0), (gold, 0.5), ("#8a6a2c", 1.0)])
+    );
     s += &bg(ink);
     let ln = |w: f32, c: &str| format!(r#"fill="none" stroke="{c}" stroke-width="{}""#, n(w));
     // pinstripes
@@ -613,7 +935,11 @@ fn deco() -> String {
         let _ = write!(ps, "M{} 64V936", n(x));
         x += 14.0;
     }
-    let _ = write!(s, r#"<path d="{ps}" {} stroke-opacity=".16"/>"#, ln(1.0, gold));
+    let _ = write!(
+        s,
+        r#"<path d="{ps}" {} stroke-opacity=".16"/>"#,
+        ln(1.0, gold)
+    );
     s += &rr(38.0, 18.0, &ln(2.6, gold));
     s += &rr(46.0, 13.0, &ln(1.0, gold));
     // stepped inner frame
@@ -642,7 +968,14 @@ fn deco() -> String {
             (x0 + a, y0 + b),
         ])
     };
-    let _ = write!(s, r#"<path d="{}" {}/><path d="{}" {}/>"#, st(58.0, 30.0, 14.0), ln(1.8, gold), st(64.0, 30.0, 14.0), ln(0.8, gold));
+    let _ = write!(
+        s,
+        r#"<path d="{}" {}/><path d="{}" {}/>"#,
+        st(58.0, 30.0, 14.0),
+        ln(1.8, gold),
+        st(64.0, 30.0, 14.0),
+        ln(0.8, gold)
+    );
     // top fan (and its rotated twin)
     let fc = (320.0, 64.0);
     let mut fan = String::new();
@@ -650,7 +983,8 @@ fn deco() -> String {
         let a = 180.0 / 13.0 * (i as f32 + 0.5);
         fan += &wedge(fc, 44.0, 150.0, a - 2.4, a + 2.4);
     }
-    let mut fan_l = arc(fc, 158.0, 0.0, 180.0) + &arc(fc, 165.0, 0.0, 180.0) + &arc(fc, 36.0, 0.0, 180.0);
+    let mut fan_l =
+        arc(fc, 158.0, 0.0, 180.0) + &arc(fc, 165.0, 0.0, 180.0) + &arc(fc, 36.0, 0.0, 180.0);
     for i in 0..13 {
         let a = 180.0 / 13.0 * i as f32;
         fan_l += &arc(fc, 150.0, a + 2.6, a + 180.0 / 13.0 - 2.6);
@@ -687,17 +1021,38 @@ fn deco() -> String {
     s += &quad("dq", &corner);
     s += &two("dh", &half);
     // central sunray lozenge
-    let lz = |k: f32| poly_d(&[(320.0, 500.0 - 214.0 * k), (320.0 + 146.0 * k, 500.0), (320.0, 500.0 + 214.0 * k), (320.0 - 146.0 * k, 500.0)]);
+    let lz = |k: f32| {
+        poly_d(&[
+            (320.0, 500.0 - 214.0 * k),
+            (320.0 + 146.0 * k, 500.0),
+            (320.0, 500.0 + 214.0 * k),
+            (320.0 - 146.0 * k, 500.0),
+        ])
+    };
     let _ = write!(s, r#"<path d="{}" fill="{ink}"/>"#, lz(1.08));
     let mut rays = String::new();
     for i in 0..48 {
         let t = i as f32 / 48.0;
         let q = lozenge_pt(t, 146.0, 214.0);
         let a = if i % 2 == 0 { 0.0 } else { 0.18 };
-        let _ = write!(rays, "M{}L{}", p((320.0 + q.0 * (0.26 + a), 500.0 + q.1 * (0.26 + a))), p((320.0 + q.0 * 0.95, 500.0 + q.1 * 0.95)));
+        let _ = write!(
+            rays,
+            "M{}L{}",
+            p((320.0 + q.0 * (0.26 + a), 500.0 + q.1 * (0.26 + a))),
+            p((320.0 + q.0 * 0.95, 500.0 + q.1 * 0.95))
+        );
     }
     let _ = write!(s, r#"<path d="{rays}" {}/>"#, ln(1.5, gold));
-    let _ = write!(s, r#"<path d="{}" {}/><path d="{}" {}/><path d="{}" {}/>"#, lz(1.0), ln(2.2, gold), lz(1.08), ln(0.9, gold), lz(0.22), ln(1.4, gold));
+    let _ = write!(
+        s,
+        r#"<path d="{}" {}/><path d="{}" {}/><path d="{}" {}/>"#,
+        lz(1.0),
+        ln(2.2, gold),
+        lz(1.08),
+        ln(0.9, gold),
+        lz(0.22),
+        ln(1.4, gold)
+    );
     let _ = write!(
         s,
         r#"<circle cx="320" cy="500" r="30" fill="{ink}" stroke="{gold}" stroke-width="1.4"/><circle cx="320" cy="500" r="22" {}/><path d="{}" fill="url(#dg)"/>"#,
@@ -737,7 +1092,8 @@ fn azulejo() -> String {
     let h = t / 2.0;
     let c = (h, h);
     // a quarter of the ornament; four turns about the tile centre complete the tile
-    let (mut dark, mut midf, mut light, mut lines) = (String::new(), String::new(), String::new(), String::new());
+    let (mut dark, mut midf, mut light, mut lines) =
+        (String::new(), String::new(), String::new(), String::new());
     // central rosette
     dark += &leaf_at(pol(c, 8.0, -90.0), -90.0, 36.0, 10.0, 0.0);
     light += &leaf_at(pol(c, 14.0, -90.0), -90.0, 22.0, 4.0, 0.0);
@@ -753,9 +1109,26 @@ fn azulejo() -> String {
     dark += &leaf((h, 0.0), (h, 22.0), 6.5, 0.0);
     dark += &leaf((h - 3.0, 2.0), (h - 19.0, 12.0), 4.0, 3.0);
     dark += &leaf((h + 3.0, 2.0), (h + 19.0, 12.0), 4.0, -3.0);
-    lines += &format!("M{} 0C{} 18 {} 22 {} 34", n(h - 28.0), n(h - 26.0), n(h - 16.0), n(h - 10.0));
-    lines += &format!("M{} 0C{} 18 {} 22 {} 34", n(h + 28.0), n(h + 26.0), n(h + 16.0), n(h + 10.0));
-    let dot_pts = [pol(c, 40.0, -45.0), (h, 30.0), (h - 30.0, 26.0), (h + 30.0, 26.0)];
+    lines += &format!(
+        "M{} 0C{} 18 {} 22 {} 34",
+        n(h - 28.0),
+        n(h - 26.0),
+        n(h - 16.0),
+        n(h - 10.0)
+    );
+    lines += &format!(
+        "M{} 0C{} 18 {} 22 {} 34",
+        n(h + 28.0),
+        n(h + 26.0),
+        n(h + 16.0),
+        n(h + 10.0)
+    );
+    let dot_pts = [
+        pol(c, 40.0, -45.0),
+        (h, 30.0),
+        (h - 30.0, 26.0),
+        (h + 30.0, 26.0),
+    ];
     let mut tile = format!(
         r#"<g id="at"><path d="{}" fill="none" stroke="{mid}" stroke-width="2.2" stroke-linecap="round"/><path d="{}" fill="{wash}"/><path d="{}" fill="{mid}"/><path d="{}" fill="{cob}"/><path d="{}" stroke="{cob}" stroke-width="3.6" stroke-linecap="round"/>"#,
         turns(&lines, c, 4),
@@ -778,11 +1151,19 @@ fn azulejo() -> String {
     }
     let mut s = format!("<defs>{tile}{}</defs>", field_clip("ak", 58.0, 6.0));
     s += &bg(glaze);
-    let _ = write!(s, r#"<g clip-path="url(#ak)"><path d="{joints}" stroke="{joint}" stroke-width="2"/>{}</g>"#, tiled("at", t, t, 58.0, 1));
+    let _ = write!(
+        s,
+        r#"<g clip-path="url(#ak)"><path d="{joints}" stroke="{joint}" stroke-width="2"/>{}</g>"#,
+        tiled("at", t, t, 58.0, 1)
+    );
     let ln = |w: f32| format!(r#"fill="none" stroke="{cob}" stroke-width="{}""#, n(w));
     s += &rr(58.0, 6.0, &ln(3.0));
     s += &rr(36.0, 18.0, &ln(2.2));
-    s += &rr(43.0, 12.0, &format!(r#"fill="none" stroke="{cob}" stroke-width="7""#));
+    s += &rr(
+        43.0,
+        12.0,
+        &format!(r#"fill="none" stroke="{cob}" stroke-width="7""#),
+    );
     s += &dot_rect(43.0, 12.0, 9.0, 2.6, glaze);
     s += &rr(51.0, 8.0, &ln(1.2));
     s
@@ -792,7 +1173,8 @@ fn azulejo() -> String {
 
 /// Wine-red paisley in interlocking two-way pairs, gold outlines and an arabesque border.
 fn bordeaux() -> String {
-    let (margin, ground, fill, gold, deep) = ("#3d0b19", "#5a1426", "#7a2338", "#c9a24a", "#40101d");
+    let (margin, ground, fill, gold, deep) =
+        ("#3d0b19", "#5a1426", "#7a2338", "#c9a24a", "#40101d");
     let body = "M0 46C-30 46 -42 18 -34 -6C-26 -28 -6 -36 8 -50C16 -58 20 -66 30 -70C40 -72 48 -62 40 -56C36 -53 32 -56 34 -60C32 -50 28 -46 30 -38C38 -20 40 8 26 30C18 42 8 46 0 46Z";
     let mut fl = String::new();
     for k in 0..6 {
@@ -827,16 +1209,33 @@ fn bordeaux() -> String {
         }
         dd.push(c);
     }
-    for (i, c) in [(tw * 0.5, th * 0.06), (tw * 0.5, th * 0.94)].iter().enumerate() {
+    for (i, c) in [(tw * 0.5, th * 0.06), (tw * 0.5, th * 0.94)]
+        .iter()
+        .enumerate()
+    {
         for k in 0..3 {
-            sprig += &leaf_at(*c, 30.0 + 180.0 * i as f32 + 120.0 * k as f32, 8.0, 2.6, 0.0);
+            sprig += &leaf_at(
+                *c,
+                30.0 + 180.0 * i as f32 + 120.0 * k as f32,
+                8.0,
+                2.6,
+                0.0,
+            );
         }
     }
-    let _ = write!(tile, r#"<path d="{}" stroke="{gold}" stroke-width="2.6" stroke-linecap="round"/><path d="{sprig}" fill="{gold}"/></g>"#, dots(&dd));
+    let _ = write!(
+        tile,
+        r#"<path d="{}" stroke="{gold}" stroke-width="2.6" stroke-linecap="round"/><path d="{sprig}" fill="{gold}"/></g>"#,
+        dots(&dd)
+    );
     let mut s = format!("<defs>{tile}{}</defs>", field_clip("bk", 76.0, 6.0));
     s += &bg(margin);
     s += &rr(76.0, 6.0, &format!(r#"fill="{ground}""#));
-    let _ = write!(s, r#"<g clip-path="url(#bk)">{}</g>"#, tiled("bt", tw, th, 76.0, 1));
+    let _ = write!(
+        s,
+        r#"<g clip-path="url(#bk)">{}</g>"#,
+        tiled("bt", tw, th, 76.0, 1)
+    );
     let ln = |w: f32| format!(r#"fill="none" stroke="{gold}" stroke-width="{}""#, n(w));
     s += &rr(38.0, 18.0, &ln(2.2));
     s += &rr(46.0, 12.0, &ln(0.8));
@@ -845,14 +1244,31 @@ fn bordeaux() -> String {
     // arabesque band: a running stem with alternating leaves and curls
     let (i0, dep) = (46.0, 26.0);
     let stem = |m: &dyn Fn(Pt) -> Pt, _j: usize, _k: usize| {
-        let pts: Vec<Pt> = (0..=12).map(|i| m((30.0 * i as f32 / 12.0, dep / 2.0 + 5.0 * (TAU * i as f32 / 12.0).sin()))).collect();
-        let c1: Vec<Pt> = spiral((22.0, dep / 2.0 + 1.0), 4.0, 1.0, 180.0, 300.0, 12).into_iter().map(m).collect();
+        let pts: Vec<Pt> = (0..=12)
+            .map(|i| {
+                m((
+                    30.0 * i as f32 / 12.0,
+                    dep / 2.0 + 5.0 * (TAU * i as f32 / 12.0).sin(),
+                ))
+            })
+            .collect();
+        let c1: Vec<Pt> = spiral((22.0, dep / 2.0 + 1.0), 4.0, 1.0, 180.0, 300.0, 12)
+            .into_iter()
+            .map(m)
+            .collect();
         rel(&pts, false) + &rel(&c1, false)
     };
     let leaves = |m: &dyn Fn(Pt) -> Pt, _j: usize, _k: usize| {
-        leaf(m((7.5, dep / 2.0 + 5.0)), m((17.0, dep - 3.0)), 3.2, 1.0) + &leaf(m((22.5, dep / 2.0 - 5.0)), m((32.0, 3.0)), 3.2, -1.0)
+        leaf(m((7.5, dep / 2.0 + 5.0)), m((17.0, dep - 3.0)), 3.2, 1.0)
+            + &leaf(m((22.5, dep / 2.0 - 5.0)), m((32.0, 3.0)), 3.2, -1.0)
     };
-    let _ = write!(s, r#"<path d="{}" {} stroke-linecap="round"/><path d="{}" fill="{gold}"/>"#, band(i0, dep, 30.0, &stem), ln(1.1), band(i0, dep, 30.0, &leaves));
+    let _ = write!(
+        s,
+        r#"<path d="{}" {} stroke-linecap="round"/><path d="{}" fill="{gold}"/>"#,
+        band(i0, dep, 30.0, &stem),
+        ln(1.1),
+        band(i0, dep, 30.0, &leaves)
+    );
     let mut corner = String::new();
     let cc = (i0 + dep / 2.0, i0 + dep / 2.0);
     for k in 0..4 {
@@ -866,7 +1282,9 @@ fn bordeaux() -> String {
 
 /// Navy chart with portolan rhumb lines, a gold compass rose and a graduated neat line.
 fn compass() -> String {
-    let (margin, sea, gold, pale, dark, line) = ("#0d1a30", "#152a4a", "#c9a24a", "#ead08c", "#8c6a2a", "#5a4218");
+    let (margin, sea, gold, pale, dark, line) = (
+        "#0d1a30", "#152a4a", "#c9a24a", "#ead08c", "#8c6a2a", "#5a4218",
+    );
     let mut s = format!(
         r#"<defs><clipPath id="kc">{}</clipPath>{}</defs>"#,
         rr(58.0, 8.0, ""),
@@ -896,15 +1314,31 @@ fn compass() -> String {
     let mut ticks = String::new();
     for i in 0..72 {
         let a = i as f32 * 5.0;
-        let l = if i % 6 == 0 { 14.0 } else if i % 2 == 0 { 9.0 } else { 6.0 };
-        let _ = write!(ticks, "M{}L{}", p(pol(C, 130.0, a)), p(pol(C, 130.0 + l, a)));
+        let l = if i % 6 == 0 {
+            14.0
+        } else if i % 2 == 0 {
+            9.0
+        } else {
+            6.0
+        };
+        let _ = write!(
+            ticks,
+            "M{}L{}",
+            p(pol(C, 130.0, a)),
+            p(pol(C, 130.0 + l, a))
+        );
     }
     let _ = write!(
         s,
         r#"<circle cx="320" cy="500" r="150" fill="{margin}" fill-opacity=".55"/><path d="{ticks}" stroke="{gold}" stroke-width="1"/><circle cx="320" cy="500" r="130" fill="none" stroke="{gold}" stroke-width="1.4"/><circle cx="320" cy="500" r="146" fill="none" stroke="{gold}" stroke-width=".8"/><circle cx="320" cy="500" r="150" fill="none" stroke="{gold}" stroke-width="1.6"/><circle cx="320" cy="500" r="96" fill="none" stroke="{gold}" stroke-width=".8" stroke-dasharray="2 3"/>"#
     );
     // the rose: 32 points in four tiers, each split into a light and a dark half
-    let tiers = [(3, 106.0, 30.0, 5.625), (2, 126.0, 36.0, 11.25), (1, 178.0, 28.0, 22.5), (0, 236.0, 34.0, 45.0)];
+    let tiers = [
+        (3, 106.0, 30.0, 5.625),
+        (2, 126.0, 36.0, 11.25),
+        (1, 178.0, 28.0, 22.5),
+        (0, 236.0, 34.0, 45.0),
+    ];
     for (tier, len, rb, da) in tiers {
         let (lt, dk) = match tier {
             0 => (pale, dark),
@@ -928,7 +1362,10 @@ fn compass() -> String {
             a1 += &poly_d(&[C, pol(C, rb, a - da), tip]);
             a2 += &poly_d(&[C, tip, pol(C, rb, a + da)]);
         }
-        let _ = write!(s, r#"<g stroke="{line}" stroke-width=".8" stroke-linejoin="round"><path d="{a1}" fill="{lt}"/><path d="{a2}" fill="{dk}"/></g>"#);
+        let _ = write!(
+            s,
+            r#"<g stroke="{line}" stroke-width=".8" stroke-linejoin="round"><path d="{a1}" fill="{lt}"/><path d="{a2}" fill="{dk}"/></g>"#
+        );
     }
     let _ = write!(
         s,
@@ -939,9 +1376,22 @@ fn compass() -> String {
     s += &rr(38.0, 18.0, &ln(2.0));
     s += &rr(46.0, 12.0, &ln(0.9));
     s += &rr(54.0, 9.0, &ln(0.9));
-    let unit = |m: &dyn Fn(Pt) -> Pt, j: usize, _k: usize| if j.is_multiple_of(2) { poly_d(&[m((0.0, 0.0)), m((20.0, 0.0)), m((20.0, 8.0)), m((0.0, 8.0))]) } else { String::new() };
-    let _ = write!(s, r#"<path d="{}" fill="{gold}"/>"#, band(46.0, 8.0, 20.0, &unit));
-    s += &quad("kq", &format!(r#"<rect x="46" y="46" width="8" height="8" fill="{gold}"/>"#));
+    let unit = |m: &dyn Fn(Pt) -> Pt, j: usize, _k: usize| {
+        if j.is_multiple_of(2) {
+            poly_d(&[m((0.0, 0.0)), m((20.0, 0.0)), m((20.0, 8.0)), m((0.0, 8.0))])
+        } else {
+            String::new()
+        }
+    };
+    let _ = write!(
+        s,
+        r#"<path d="{}" fill="{gold}"/>"#,
+        band(46.0, 8.0, 20.0, &unit)
+    );
+    s += &quad(
+        "kq",
+        &format!(r#"<rect x="46" y="46" width="8" height="8" fill="{gold}"/>"#),
+    );
     s
 }
 
@@ -951,17 +1401,27 @@ fn bez(p0: Pt, p1: Pt, p2: Pt, p3: Pt, t: f32) -> (Pt, f32) {
     let u = 1.0 - t;
     let x = u * u * u * p0.0 + 3.0 * u * u * t * p1.0 + 3.0 * u * t * t * p2.0 + t * t * t * p3.0;
     let y = u * u * u * p0.1 + 3.0 * u * u * t * p1.1 + 3.0 * u * t * t * p2.1 + t * t * t * p3.1;
-    let dx = 3.0 * u * u * (p1.0 - p0.0) + 6.0 * u * t * (p2.0 - p1.0) + 3.0 * t * t * (p3.0 - p2.0);
-    let dy = 3.0 * u * u * (p1.1 - p0.1) + 6.0 * u * t * (p2.1 - p1.1) + 3.0 * t * t * (p3.1 - p2.1);
+    let dx =
+        3.0 * u * u * (p1.0 - p0.0) + 6.0 * u * t * (p2.0 - p1.0) + 3.0 * t * t * (p3.0 - p2.0);
+    let dy =
+        3.0 * u * u * (p1.1 - p0.1) + 6.0 * u * t * (p2.1 - p1.1) + 3.0 * t * t * (p3.1 - p2.1);
     ((x, y), dy.atan2(dx).to_degrees())
 }
 
 /// Olive branch along a cubic, as SVG: stem, leaves (top sides and silvery undersides) with
 /// engraved midribs, and fruit.
 fn olive_branch(id: &str, c: [Pt; 4], leaves: usize, size: f32, fruit: &[f32]) -> String {
-    let (sage, deep, under, wood, cream, fruit_a, fruit_b) = ("#76875a", "#34401f", "#aab592", "#5d5136", "#efe8d2", "#333c1d", "#6b7a3a");
+    let (sage, deep, under, wood, cream, fruit_a, fruit_b) = (
+        "#76875a", "#34401f", "#aab592", "#5d5136", "#efe8d2", "#333c1d", "#6b7a3a",
+    );
     let stem = format!("M{}C{} {} {}", p(c[0]), p(c[1]), p(c[2]), p(c[3]));
-    let (mut up, mut und, mut ribs, mut ped, mut fr) = (String::new(), String::new(), String::new(), String::new(), String::new());
+    let (mut up, mut und, mut ribs, mut ped, mut fr) = (
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+    );
     for i in 0..leaves {
         let t = 0.04 + 0.92 * i as f32 / (leaves - 1) as f32;
         let (b, a) = bez(c[0], c[1], c[2], c[3], t);
@@ -970,7 +1430,13 @@ fn olive_branch(id: &str, c: [Pt; 4], leaves: usize, size: f32, fruit: &[f32]) -
         let ang = a + side * (24.0 + 14.0 * ((i * 3 % 4) as f32 / 3.0));
         let tip = pol(b, len, ang);
         let l = leaf(b, tip, len * 0.19, side * len * 0.05);
-        let _ = write!(ribs, "M{}Q{} {}", p(pol(b, 3.0, ang)), p(pol(pol(b, len * 0.5, ang), side * len * 0.04, ang + 90.0)), p(pol(b, len * 0.86, ang)));
+        let _ = write!(
+            ribs,
+            "M{}Q{} {}",
+            p(pol(b, 3.0, ang)),
+            p(pol(pol(b, len * 0.5, ang), side * len * 0.04, ang + 90.0)),
+            p(pol(b, len * 0.86, ang))
+        );
         if i % 3 == 1 {
             und += &l;
         } else {
@@ -1002,11 +1468,21 @@ fn olive_branch(id: &str, c: [Pt; 4], leaves: usize, size: f32, fruit: &[f32]) -
 /// Engraved olive branches in sage green on cream, forming a two-way wreath.
 fn olive() -> String {
     let (cream, sage, deep, tint) = ("#efe8d2", "#76875a", "#34401f", "#dfe0c4");
-    let mut s = String::from(r#"<defs><clipPath id="oc"><ellipse cx="320" cy="500" rx="106" ry="176"/></clipPath></defs>"#);
+    let mut s = String::from(
+        r#"<defs><clipPath id="oc"><ellipse cx="320" cy="500" rx="106" ry="176"/></clipPath></defs>"#,
+    );
     s += &bg(cream);
     let ln = |w: f32| format!(r#"fill="none" stroke="{deep}" stroke-width="{}""#, n(w));
-    s += &rr(38.0, 18.0, &format!(r#"fill="{tint}" stroke="{deep}" stroke-width="2.4""#));
-    s += &rr(58.0, 6.0, &format!(r#"fill="{cream}" stroke="{deep}" stroke-width="1.2""#));
+    s += &rr(
+        38.0,
+        18.0,
+        &format!(r#"fill="{tint}" stroke="{deep}" stroke-width="2.4""#),
+    );
+    s += &rr(
+        58.0,
+        6.0,
+        &format!(r#"fill="{cream}" stroke="{deep}" stroke-width="1.2""#),
+    );
     s += &rr(45.0, 12.0, &ln(0.8));
     s += &dot_rect(51.5, 9.0, 7.0, 2.0, sage);
     s += &rr(63.0, 4.0, &ln(0.6));
@@ -1024,10 +1500,25 @@ fn olive() -> String {
         ln(0.5)
     );
     // wreath: one branch up the left side, its twin down the right
-    s += &olive_branch("ow", [(334.0, 808.0), (60.0, 776.0), (64.0, 250.0), (328.0, 190.0)], 54, 56.0, &[0.12, 0.28, 0.42, 0.58, 0.74]);
+    s += &olive_branch(
+        "ow",
+        [(334.0, 808.0), (60.0, 776.0), (64.0, 250.0), (328.0, 190.0)],
+        54,
+        56.0,
+        &[0.12, 0.28, 0.42, 0.58, 0.74],
+    );
     s += r##"<use href="#ow" transform="rotate(180 320 500)"/>"##;
     // corner sprigs
-    s += &quad("oq", &olive_branch("os", [(90.0, 236.0), (88.0, 160.0), (120.0, 104.0), (214.0, 92.0)], 16, 38.0, &[0.38, 0.62]));
+    s += &quad(
+        "oq",
+        &olive_branch(
+            "os",
+            [(90.0, 236.0), (88.0, 160.0), (120.0, 104.0), (214.0, 92.0)],
+            16,
+            38.0,
+            &[0.38, 0.62],
+        ),
+    );
     // central emblem: four leaves and a pair of olives, two-way
     let mut cl = String::new();
     let mut rib = String::new();
@@ -1051,7 +1542,12 @@ fn sunburst() -> String {
     let mut s = format!(
         "<defs>{}{}<clipPath id=\"sc\">{}</clipPath></defs>",
         radial("sr", C, 560.0, &[("#1f3066", 0.0), ("#101a3e", 1.0)]),
-        radial("sg", C, 130.0, &[(pale, 0.0), (gold, 0.6), ("#a9822f", 1.0)]),
+        radial(
+            "sg",
+            C,
+            130.0,
+            &[(pale, 0.0), (gold, 0.6), ("#a9822f", 1.0)]
+        ),
         rr(56.0, 10.0, "")
     );
     s += &bg("#080f26");
@@ -1059,17 +1555,30 @@ fn sunburst() -> String {
     let mut w = String::new();
     for i in 0..36 {
         let a = i as f32 * 10.0;
-        let _ = write!(w, "{}", poly_d(&[C, pol(C, 800.0, a - 2.5), pol(C, 800.0, a + 2.5)]));
+        let _ = write!(
+            w,
+            "{}",
+            poly_d(&[C, pol(C, 800.0, a - 2.5), pol(C, 800.0, a + 2.5)])
+        );
     }
     let _ = write!(s, r#"<path d="{w}" fill="url(#sr)" clip-path="url(#sc)"/>"#);
     // halo of fine rays
     let mut rays = String::new();
     for i in 0..144 {
         let a = i as f32 * 2.5;
-        let l = if i % 4 == 0 { 216.0 } else if i % 2 == 0 { 190.0 } else { 172.0 };
+        let l = if i % 4 == 0 {
+            216.0
+        } else if i % 2 == 0 {
+            190.0
+        } else {
+            172.0
+        };
         let _ = write!(rays, "M{}L{}", p(pol(C, 132.0, a)), p(pol(C, l, a)));
     }
-    let _ = write!(s, r#"<circle cx="320" cy="500" r="228" fill="{night}" fill-opacity=".5"/><path d="{rays}" stroke="{gold}" stroke-width="1.1"/>"#);
+    let _ = write!(
+        s,
+        r#"<circle cx="320" cy="500" r="228" fill="{night}" fill-opacity=".5"/><path d="{rays}" stroke="{gold}" stroke-width="1.1"/>"#
+    );
     let _ = write!(
         s,
         r#"<path d="{}" stroke="{gold}" stroke-width="3.6" stroke-linecap="round"/><circle cx="320" cy="500" r="226" fill="none" stroke="{gold}" stroke-width="1.2"/><circle cx="320" cy="500" r="128" fill="none" stroke="{gold}" stroke-width="1.2"/>"#,
@@ -1101,14 +1610,33 @@ fn sunburst() -> String {
     let mut cs = String::new();
     for k in 0..8 {
         let a = 45.0 * k as f32;
-        cs += &leaf_at(pol(cc, 4.0, a), a, if k % 2 == 0 { 14.0 } else { 9.0 }, 3.0, 0.0);
+        cs += &leaf_at(
+            pol(cc, 4.0, a),
+            a,
+            if k % 2 == 0 { 14.0 } else { 9.0 },
+            3.0,
+            0.0,
+        );
     }
-    s += &quad("sq", &format!(r#"<path d="{cs}" fill="{gold}"/><circle cx="86" cy="86" r="2.4" fill="{night}"/>"#));
+    s += &quad(
+        "sq",
+        &format!(
+            r#"<path d="{cs}" fill="{gold}"/><circle cx="86" cy="86" r="2.4" fill="{night}"/>"#
+        ),
+    );
     s
 }
 
 fn star_path(c: Pt, ro: f32, ri: f32, k: usize, rot: f32) -> String {
-    let pts: Vec<Pt> = (0..2 * k).map(|i| pol(c, if i % 2 == 0 { ro } else { ri }, rot + 180.0 * i as f32 / k as f32)).collect();
+    let pts: Vec<Pt> = (0..2 * k)
+        .map(|i| {
+            pol(
+                c,
+                if i % 2 == 0 { ro } else { ri },
+                rot + 180.0 * i as f32 / k as f32,
+            )
+        })
+        .collect();
     poly_d(&pts)
 }
 
@@ -1121,7 +1649,8 @@ fn lagoon() -> String {
     let g = 60.0f32;
     let r = g / std::f32::consts::SQRT_2;
     // a block of 2×2 cells, one circle per lattice point; their overlaps draw rosettes
-    let (mut outer, mut inner, mut fl, mut dd) = (String::new(), String::new(), String::new(), Vec::new());
+    let (mut outer, mut inner, mut fl, mut dd) =
+        (String::new(), String::new(), String::new(), Vec::new());
     for (ox, oy) in [(0.0, 0.0), (g, 0.0), (0.0, g), (g, g)] {
         let lc = (ox + g / 2.0, oy + g / 2.0);
         outer += &cp(lc, r);
@@ -1137,10 +1666,18 @@ fn lagoon() -> String {
         r#"<g id="lt"><path d="{outer}" fill="none" stroke="{silver}" stroke-width="1.1"/><path d="{inner}" fill="none" stroke="{dim}" stroke-opacity=".55" stroke-width=".7"/><path d="{}" stroke="{silver}" stroke-width="3.2" stroke-linecap="round"/><path d="{fl}" fill="{silver}"/></g>"#,
         dots(&dd)
     );
-    let mut s = format!("<defs>{tile}{}{}</defs>", field_clip("lk", 56.0, 10.0), radial("lg", C, 560.0, &[("#15646d", 0.0), (teal, 1.0)]));
+    let mut s = format!(
+        "<defs>{tile}{}{}</defs>",
+        field_clip("lk", 56.0, 10.0),
+        radial("lg", C, 560.0, &[("#15646d", 0.0), (teal, 1.0)])
+    );
     s += &bg(margin);
     s += &rr(56.0, 10.0, r#"fill="url(#lg)""#);
-    let _ = write!(s, r#"<g clip-path="url(#lk)">{}</g>"#, tiled("lt", 2.0 * g, 2.0 * g, 56.0, 1));
+    let _ = write!(
+        s,
+        r#"<g clip-path="url(#lk)">{}</g>"#,
+        tiled("lt", 2.0 * g, 2.0 * g, 56.0, 1)
+    );
     // quatrefoil window with tracery
     let qf = lobes(C, 4, 64.0, 74.0, -90.0);
     let qf2 = lobes(C, 4, 64.0, 86.0, -90.0);
@@ -1156,13 +1693,25 @@ fn lagoon() -> String {
         let lc = pol(C, 76.0, a);
         tr += &cp(lc, 26.0);
         for j in 0..4 {
-            lv += &leaf_at(pol(lc, 3.0, a + 90.0 * j as f32), a + 90.0 * j as f32, if j == 0 { 20.0 } else { 17.0 }, 5.0, 0.0);
+            lv += &leaf_at(
+                pol(lc, 3.0, a + 90.0 * j as f32),
+                a + 90.0 * j as f32,
+                if j == 0 { 20.0 } else { 17.0 },
+                5.0,
+                0.0,
+            );
         }
         lv += &cp(pol(C, 58.0, a + 45.0), 3.0);
     }
     tr += &cp(C, 42.0);
     for k in 0..8 {
-        lv += &leaf_at(pol(C, 5.0, 45.0 * k as f32), 45.0 * k as f32, if k % 2 == 0 { 34.0 } else { 26.0 }, 6.5, 0.0);
+        lv += &leaf_at(
+            pol(C, 5.0, 45.0 * k as f32),
+            45.0 * k as f32,
+            if k % 2 == 0 { 34.0 } else { 26.0 },
+            6.5,
+            0.0,
+        );
     }
     let _ = write!(
         s,
@@ -1181,20 +1730,30 @@ fn lagoon() -> String {
 /// Dark green regency stripes, a gold laurel garland around a medal with a double
 /// fleur-de-lis, and a running laurel border.
 fn laurel() -> String {
-    let (margin, green, stripe, gold, pale, dark) = ("#0a231b", "#12352a", "#163d31", "#c9a24a", "#ecd58f", "#6e5020");
+    let (margin, green, stripe, gold, pale, dark) = (
+        "#0a231b", "#12352a", "#163d31", "#c9a24a", "#ecd58f", "#6e5020",
+    );
     let mut stripes = String::new();
     for k in -13..=13 {
         let _ = write!(stripes, "M{} 78h9v844h-9Z", n(C.0 - 4.5 + 18.0 * k as f32));
     }
     let mut s = format!(
         "<defs>{}{}<clipPath id=\"lk\">{}</clipPath></defs>",
-        radial("lgg", C, 200.0, &[(pale, 0.0), (gold, 0.7), ("#9c7a32", 1.0)]),
+        radial(
+            "lgg",
+            C,
+            200.0,
+            &[(pale, 0.0), (gold, 0.7), ("#9c7a32", 1.0)]
+        ),
         lin("lgf", &[(pale, 0.0), (gold, 0.6), ("#8a6a2c", 1.0)]),
         rr(78.0, 6.0, "")
     );
     s += &bg(margin);
     s += &rr(78.0, 6.0, &format!(r#"fill="{green}""#));
-    let _ = write!(s, r#"<path d="{stripes}" fill="{stripe}" clip-path="url(#lk)"/>"#);
+    let _ = write!(
+        s,
+        r#"<path d="{stripes}" fill="{stripe}" clip-path="url(#lk)"/>"#
+    );
     let ln = |w: f32| format!(r#"fill="none" stroke="{gold}" stroke-width="{}""#, n(w));
     s += &rr(38.0, 18.0, &ln(2.2));
     s += &rr(44.0, 13.0, &ln(0.8));
@@ -1206,20 +1765,51 @@ fn laurel() -> String {
     let unit = |m: &dyn Fn(Pt) -> Pt, j: usize, k: usize| {
         let mid = dep / 2.0;
         if 2 * j + 1 == k {
-            return cp(m((per / 2.0, mid)), 3.4) + &cp(m((per / 2.0 - 7.0, mid - 5.0)), 2.2) + &cp(m((per / 2.0 + 7.0, mid + 5.0)), 2.2);
+            return cp(m((per / 2.0, mid)), 3.4)
+                + &cp(m((per / 2.0 - 7.0, mid - 5.0)), 2.2)
+                + &cp(m((per / 2.0 + 7.0, mid + 5.0)), 2.2);
         }
         let fwd = 2 * j + 1 > k;
         let u = |x: f32| if fwd { x } else { per - x };
-        leaf(m((u(1.0), mid)), m((u(15.0), mid - 9.5)), 3.6, if fwd { 1.0 } else { -1.0 }) + &leaf(m((u(11.0), mid)), m((u(25.0), mid + 9.5)), 3.6, if fwd { -1.0 } else { 1.0 })
+        leaf(
+            m((u(1.0), mid)),
+            m((u(15.0), mid - 9.5)),
+            3.6,
+            if fwd { 1.0 } else { -1.0 },
+        ) + &leaf(
+            m((u(11.0), mid)),
+            m((u(25.0), mid + 9.5)),
+            3.6,
+            if fwd { -1.0 } else { 1.0 },
+        )
     };
-    let stem = |m: &dyn Fn(Pt) -> Pt, j: usize, k: usize| if 2 * j + 1 == k { String::new() } else { format!("M{}L{}", p(m((0.0, dep / 2.0))), p(m((per, dep / 2.0)))) };
-    let _ = write!(s, r#"<path d="{}" {}/><path d="{}" fill="{gold}"/>"#, band(i0, dep, per, &stem), ln(1.2), band(i0, dep, per, &unit));
+    let stem = |m: &dyn Fn(Pt) -> Pt, j: usize, k: usize| {
+        if 2 * j + 1 == k {
+            String::new()
+        } else {
+            format!("M{}L{}", p(m((0.0, dep / 2.0))), p(m((per, dep / 2.0))))
+        }
+    };
+    let _ = write!(
+        s,
+        r#"<path d="{}" {}/><path d="{}" fill="{gold}"/>"#,
+        band(i0, dep, per, &stem),
+        ln(1.2),
+        band(i0, dep, per, &unit)
+    );
     let mut corner = String::new();
     let cc = (i0 + dep / 2.0, i0 + dep / 2.0);
     for k in 0..4 {
         corner += &leaf_at(cc, 45.0 + 90.0 * k as f32, 10.0, 4.0, 0.0);
     }
-    s += &quad("lq", &format!(r#"<path d="{corner}" fill="{gold}"/><circle cx="{}" cy="{}" r="2" fill="{margin}"/>"#, n(cc.0), n(cc.1)));
+    s += &quad(
+        "lq",
+        &format!(
+            r#"<path d="{corner}" fill="{gold}"/><circle cx="{}" cy="{}" r="2" fill="{margin}"/>"#,
+            n(cc.0),
+            n(cc.1)
+        ),
+    );
     // garland
     let r = 168.0;
     let mut lv = String::new();
@@ -1237,7 +1827,9 @@ fn laurel() -> String {
             lv += &l2;
         }
     }
-    let berries: Vec<Pt> = (0..20).map(|i| pol(C, r + 2.0, i as f32 * 18.0 + 4.5)).collect();
+    let berries: Vec<Pt> = (0..20)
+        .map(|i| pol(C, r + 2.0, i as f32 * 18.0 + 4.5))
+        .collect();
     let _ = write!(
         s,
         r##"<circle cx="320" cy="500" r="{}" fill="none" stroke="{dark}" stroke-width="2.4"/><g stroke="{dark}" stroke-width=".7"><path d="{lv2}" fill="#a8873c"/><path d="{lv}" fill="url(#lgg)"/></g><path d="{}" stroke="{pale}" stroke-width="4" stroke-linecap="round"/>"##,
@@ -1247,7 +1839,12 @@ fn laurel() -> String {
     // clasps top and bottom
     let clasp = format!(
         r#"<path d="{}" fill="url(#lgf)" stroke="{dark}" stroke-width=".9"/><circle cx="320" cy="{}" r="2.6" fill="{dark}"/>"#,
-        poly_d(&[(320.0, 500.0 - r - 16.0), (330.0, 500.0 - r), (320.0, 500.0 - r + 16.0), (310.0, 500.0 - r)]),
+        poly_d(&[
+            (320.0, 500.0 - r - 16.0),
+            (330.0, 500.0 - r),
+            (320.0, 500.0 - r + 16.0),
+            (310.0, 500.0 - r)
+        ]),
         n(500.0 - r)
     );
     s += &two("lb", &clasp);
@@ -1273,8 +1870,13 @@ fn laurel() -> String {
 fn banknote() -> String {
     let (paper, ink, mid, light) = ("#e2e7d1", "#143a27", "#2f6448", "#8db095");
     let waves = {
-        let a: Vec<Pt> = (0..=16).map(|i| (3.0 * i as f32, 4.0 + 2.6 * (TAU * i as f32 / 16.0).sin())).collect();
-        format!(r#"<path d="{}" fill="none" stroke="{light}" stroke-width=".8"/>"#, rel(&a, false))
+        let a: Vec<Pt> = (0..=16)
+            .map(|i| (3.0 * i as f32, 4.0 + 2.6 * (TAU * i as f32 / 16.0).sin()))
+            .collect();
+        format!(
+            r#"<path d="{}" fill="none" stroke="{light}" stroke-width=".8"/>"#,
+            rel(&a, false)
+        )
     };
     let mut s = format!(
         "<defs>{}{}</defs>",
@@ -1303,29 +1905,85 @@ fn banknote() -> String {
         }
         out
     };
-    let rb = ribbon((94.0, 242.0), (94.0, 758.0), 8.0) + &ribbon((546.0, 242.0), (546.0, 758.0), 8.0) + &ribbon((226.0, 186.0), (414.0, 186.0), 9.0) + &ribbon((226.0, 814.0), (414.0, 814.0), 9.0);
+    let rb = ribbon((94.0, 242.0), (94.0, 758.0), 8.0)
+        + &ribbon((546.0, 242.0), (546.0, 758.0), 8.0)
+        + &ribbon((226.0, 186.0), (414.0, 186.0), 9.0)
+        + &ribbon((226.0, 814.0), (414.0, 814.0), 9.0);
     let _ = write!(s, r#"<path d="{rb}" {}/>"#, line(mid, 0.8));
     // central oval rosette over a clear window
-    let _ = write!(s, r#"<ellipse cx="320" cy="500" rx="200" ry="270" fill="url(#ng)"/><g transform="translate(320 500) scale(1 1.32)">"#);
-    s += &guil("n1", O, &wring(O, 168.0, 20.0, 20.0, 0.0, 240), 7, 360.0 / 20.0 / 7.0, &line(ink, 0.75));
-    s += &guil("n2", O, &troch(O, 112.0, 16.0, -17.0, 432), 4, 360.0 / 18.0 / 4.0, &line(mid, 0.85));
-    s += &guil("n3", O, &troch(O, 40.0, 32.0, -13.0, 336), 4, 360.0 / 14.0 / 4.0, &line(ink, 0.75));
+    let _ = write!(
+        s,
+        r#"<ellipse cx="320" cy="500" rx="200" ry="270" fill="url(#ng)"/><g transform="translate(320 500) scale(1 1.32)">"#
+    );
+    s += &guil(
+        "n1",
+        O,
+        &wring(O, 168.0, 20.0, 20.0, 0.0, 240),
+        7,
+        360.0 / 20.0 / 7.0,
+        &line(ink, 0.75),
+    );
+    s += &guil(
+        "n2",
+        O,
+        &troch(O, 112.0, 16.0, -17.0, 432),
+        4,
+        360.0 / 18.0 / 4.0,
+        &line(mid, 0.85),
+    );
+    s += &guil(
+        "n3",
+        O,
+        &troch(O, 40.0, 32.0, -13.0, 336),
+        4,
+        360.0 / 14.0 / 4.0,
+        &line(ink, 0.75),
+    );
     for (r, w) in [(194.0, 1.6), (199.0, 0.7), (142.0, 1.0), (84.0, 1.0)] {
         let _ = write!(s, r#"<circle r="{}" {}/>"#, n(r), line(ink, w));
     }
     s += "</g>";
     // corner rosettes
     let cc = (150.0, 186.0);
-    let mut cr = format!(r#"<circle cx="{}" cy="{}" r="74" fill="{paper}"/>"#, n(cc.0), n(cc.1));
-    cr += &guil("n4", cc, &wring(cc, 56.0, 12.0, 12.0, 0.0, 144), 5, 6.0, &line(ink, 0.75));
-    cr += &guil("n5", cc, &troch(cc, 22.0, 15.0, -9.0, 200), 3, 13.0, &line(mid, 0.85));
+    let mut cr = format!(
+        r#"<circle cx="{}" cy="{}" r="74" fill="{paper}"/>"#,
+        n(cc.0),
+        n(cc.1)
+    );
+    cr += &guil(
+        "n4",
+        cc,
+        &wring(cc, 56.0, 12.0, 12.0, 0.0, 144),
+        5,
+        6.0,
+        &line(ink, 0.75),
+    );
+    cr += &guil(
+        "n5",
+        cc,
+        &troch(cc, 22.0, 15.0, -9.0, 200),
+        3,
+        13.0,
+        &line(mid, 0.85),
+    );
     for (r, w) in [(70.0, 1.4), (40.0, 0.8)] {
-        let _ = write!(cr, r#"<circle cx="{}" cy="{}" r="{}" {}/>"#, n(cc.0), n(cc.1), n(r), line(ink, w));
+        let _ = write!(
+            cr,
+            r#"<circle cx="{}" cy="{}" r="{}" {}/>"#,
+            n(cc.0),
+            n(cc.1),
+            n(r),
+            line(ink, w)
+        );
     }
     s += &quad("nq", &cr);
     // border: dark band with a light rope
     s += &rr(36.0, 18.0, &line(ink, 2.0));
-    s += &rr(47.0, 13.0, &format!(r#"fill="none" stroke="{ink}" stroke-width="14""#));
+    s += &rr(
+        47.0,
+        13.0,
+        &format!(r#"fill="none" stroke="{ink}" stroke-width="14""#),
+    );
     let rope = |ph: f32| {
         let mut pts = Vec::new();
         let i = 47.0;
@@ -1344,7 +2002,13 @@ fn banknote() -> String {
         }
         rel(&pts, true)
     };
-    let _ = write!(s, r#"<path d="{}{}" {}/>"#, rope(0.0), rope(std::f32::consts::PI), line(paper, 0.8));
+    let _ = write!(
+        s,
+        r#"<path d="{}{}" {}/>"#,
+        rope(0.0),
+        rope(std::f32::consts::PI),
+        line(paper, 0.8)
+    );
     s += &rr(60.0, 6.0, &line(ink, 1.2));
     s
 }
@@ -1373,7 +2037,13 @@ fn celestial() -> String {
     let mut limb = String::new();
     for i in 0..120 {
         let a = i as f32 * 3.0;
-        let l = if i % 10 == 0 { 12.0 } else if i % 5 == 0 { 8.0 } else { 4.5 };
+        let l = if i % 10 == 0 {
+            12.0
+        } else if i % 5 == 0 {
+            8.0
+        } else {
+            4.5
+        };
         let _ = write!(limb, "M{}L{}", p(pol(C, 240.0, a)), p(pol(C, 240.0 + l, a)));
     }
     let _ = write!(
@@ -1413,11 +2083,47 @@ fn celestial() -> String {
     );
     // constellations
     let cons: [(Pt, &[Pt]); 5] = [
-        ((104.0, 110.0), &[(0.0, 0.0), (24.0, 22.0), (50.0, 8.0), (72.0, 32.0), (98.0, 14.0)]),
-        ((396.0, 96.0), &[(0.0, 0.0), (26.0, 8.0), (50.0, 4.0), (70.0, 18.0), (96.0, 20.0), (100.0, 46.0), (74.0, 44.0), (70.0, 18.0)]),
-        ((452.0, 300.0), &[(0.0, 40.0), (34.0, 0.0), (64.0, 34.0), (40.0, 74.0), (0.0, 40.0)]),
-        ((96.0, 300.0), &[(0.0, 0.0), (20.0, 52.0), (54.0, 58.0), (76.0, 8.0)]),
-        ((180.0, 210.0), &[(0.0, 0.0), (30.0, -12.0), (58.0, 4.0), (84.0, -6.0)]),
+        (
+            (104.0, 110.0),
+            &[
+                (0.0, 0.0),
+                (24.0, 22.0),
+                (50.0, 8.0),
+                (72.0, 32.0),
+                (98.0, 14.0),
+            ],
+        ),
+        (
+            (396.0, 96.0),
+            &[
+                (0.0, 0.0),
+                (26.0, 8.0),
+                (50.0, 4.0),
+                (70.0, 18.0),
+                (96.0, 20.0),
+                (100.0, 46.0),
+                (74.0, 44.0),
+                (70.0, 18.0),
+            ],
+        ),
+        (
+            (452.0, 300.0),
+            &[
+                (0.0, 40.0),
+                (34.0, 0.0),
+                (64.0, 34.0),
+                (40.0, 74.0),
+                (0.0, 40.0),
+            ],
+        ),
+        (
+            (96.0, 300.0),
+            &[(0.0, 0.0), (20.0, 52.0), (54.0, 58.0), (76.0, 8.0)],
+        ),
+        (
+            (180.0, 210.0),
+            &[(0.0, 0.0), (30.0, -12.0), (58.0, 4.0), (84.0, -6.0)],
+        ),
     ];
     let mut cl = String::new();
     let mut nodes = Vec::new();
@@ -1458,9 +2164,17 @@ fn celestial() -> String {
     let mut sr = String::new();
     for i in 0..16 {
         let a = i as f32 * 22.5;
-        sr += &poly_d(&[pol(C, 50.0, a - 7.0), pol(C, 104.0, a), pol(C, 50.0, a + 7.0)]);
+        sr += &poly_d(&[
+            pol(C, 50.0, a - 7.0),
+            pol(C, 104.0, a),
+            pol(C, 50.0, a + 7.0),
+        ]);
         let b = a + 11.25;
-        sr += &poly_d(&[pol(C, 50.0, b - 4.0), pol(C, 80.0, b), pol(C, 50.0, b + 4.0)]);
+        sr += &poly_d(&[
+            pol(C, 50.0, b - 4.0),
+            pol(C, 80.0, b),
+            pol(C, 50.0, b + 4.0),
+        ]);
     }
     let _ = write!(
         s,
@@ -1481,15 +2195,31 @@ fn celestial() -> String {
 fn settebello() -> String {
     let (black, green, gold, pale, dark) = ("#06130e", "#0c2a1f", "#c9a24a", "#f3dfa2", "#5a4218");
     let mesh = {
-        let a: Vec<Pt> = (0..=16).map(|i| (1.75 * i as f32, 5.0 + 3.6 * (TAU * i as f32 / 16.0).sin())).collect();
+        let a: Vec<Pt> = (0..=16)
+            .map(|i| (1.75 * i as f32, 5.0 + 3.6 * (TAU * i as f32 / 16.0).sin()))
+            .collect();
         let b: Vec<Pt> = a.iter().map(|q| (q.0, 10.0 - q.1)).collect();
-        format!(r#"<path d="{}{}" fill="none" stroke="{gold}" stroke-width=".6" stroke-opacity=".22"/>"#, rel(&a, false), rel(&b, false))
+        format!(
+            r#"<path d="{}{}" fill="none" stroke="{gold}" stroke-width=".6" stroke-opacity=".22"/>"#,
+            rel(&a, false),
+            rel(&b, false)
+        )
     };
     let mut s = format!(
         "<defs>{}{}{}{}</defs>",
         pat("tp", 28.0, 10.0, "", &mesh),
-        radial("tg", C, 560.0, &[("#123a2b", 0.0), (green, 0.5), (black, 1.0)]),
-        radial("tc", C, 104.0, &[(pale, 0.0), (gold, 0.65), ("#8a6a2c", 1.0)]),
+        radial(
+            "tg",
+            C,
+            560.0,
+            &[("#123a2b", 0.0), (green, 0.5), (black, 1.0)]
+        ),
+        radial(
+            "tc",
+            C,
+            104.0,
+            &[(pale, 0.0), (gold, 0.65), ("#8a6a2c", 1.0)]
+        ),
         lin("tl", &[(pale, 0.0), (gold, 0.55), ("#8a6a2c", 1.0)])
     );
     s += &bg(black);
@@ -1497,17 +2227,42 @@ fn settebello() -> String {
     s += &rr(56.0, 10.0, r#"fill="url(#tp)""#);
     let ln = |w: f32| format!(r#"fill="none" stroke="{gold}" stroke-width="{}""#, n(w));
     // guilloche crown around the coin
-    let _ = write!(s, r#"<circle cx="320" cy="500" r="200" fill="{black}" fill-opacity=".7"/>"#);
-    s += &guil("t1", C, &wring(C, 172.0, 16.0, 24.0, 0.0, 288), 6, 360.0 / 24.0 / 6.0, &ln(0.7));
-    s += &guil("t2", C, &troch(C, 132.0, 10.0, -23.0, 432), 3, 360.0 / 24.0 / 3.0, &ln(0.6));
+    let _ = write!(
+        s,
+        r#"<circle cx="320" cy="500" r="200" fill="{black}" fill-opacity=".7"/>"#
+    );
+    s += &guil(
+        "t1",
+        C,
+        &wring(C, 172.0, 16.0, 24.0, 0.0, 288),
+        6,
+        360.0 / 24.0 / 6.0,
+        &ln(0.7),
+    );
+    s += &guil(
+        "t2",
+        C,
+        &troch(C, 132.0, 10.0, -23.0, 432),
+        3,
+        360.0 / 24.0 / 3.0,
+        &ln(0.6),
+    );
     for (r, w) in [(194.0, 1.6), (199.0, 0.6), (150.0, 1.0), (116.0, 1.2)] {
         let _ = write!(s, r#"<circle cx="320" cy="500" r="{}" {}/>"#, n(r), ln(w));
     }
-    s += &format!(r#"<path d="{}" stroke="{gold}" stroke-width="3" stroke-linecap="round"/>"#, dots(&circle_pts(C, 207.0, 72, 0.0)));
+    s += &format!(
+        r#"<path d="{}" stroke="{gold}" stroke-width="3" stroke-linecap="round"/>"#,
+        dots(&circle_pts(C, 207.0, 72, 0.0))
+    );
     // the oro coin
     s += &coin_d(C, 100.0, "tc", dark);
     // corner roundels with the suits
-    let spots = [((126.0, 160.0), 0u8, 0.0), ((514.0, 160.0), 1, 0.0), ((126.0, 840.0), 3, 180.0), ((514.0, 840.0), 2, 180.0)];
+    let spots = [
+        ((126.0, 160.0), 0u8, 0.0),
+        ((514.0, 160.0), 1, 0.0),
+        ((126.0, 840.0), 3, 180.0),
+        ((514.0, 840.0), 2, 180.0),
+    ];
     for (c, suit, rot) in spots {
         let _ = write!(
             s,
@@ -1517,14 +2272,23 @@ fn settebello() -> String {
             x = n(c.0),
             y = n(c.1)
         );
-        let _ = write!(s, r#"<g transform="translate({} {}) rotate({rot})">{}</g>"#, n(c.0), n(c.1), suit_d(suit, dark));
+        let _ = write!(
+            s,
+            r#"<g transform="translate({} {}) rotate({rot})">{}</g>"#,
+            n(c.0),
+            n(c.1),
+            suit_d(suit, dark)
+        );
     }
     // palmettes on the axes
     let (p1, l1) = palmette((320.0, 288.0), -90.0, 46.0, 7);
     let (p2, l2) = palmette((108.0, 500.0), 180.0, 30.0, 5);
     s += &two(
         "tf",
-        &format!(r#"<path d="{p1}{p2}" fill="url(#tl)" stroke="{dark}" stroke-width=".8"/><path d="{l1}{l2}" {}/><circle cx="320" cy="288" r="4" fill="{gold}"/><circle cx="108" cy="500" r="3" fill="{gold}"/>"#, ln(1.1)),
+        &format!(
+            r#"<path d="{p1}{p2}" fill="url(#tl)" stroke="{dark}" stroke-width=".8"/><path d="{l1}{l2}" {}/><circle cx="320" cy="288" r="4" fill="{gold}"/><circle cx="108" cy="500" r="3" fill="{gold}"/>"#,
+            ln(1.1)
+        ),
     );
     // border
     s += &rr(38.0, 18.0, &ln(2.4));
@@ -1550,13 +2314,40 @@ fn legend() -> String {
     };
     let mut s = format!(
         "<defs>{}{}{}{}{}{}{}<clipPath id=\"xk\">{}</clipPath></defs>",
-        radial("xb", C, 620.0, &[("#2b2030", 0.0), ("#16101a", 0.5), (black, 1.0)]),
+        radial(
+            "xb",
+            C,
+            620.0,
+            &[("#2b2030", 0.0), ("#16101a", 0.5), (black, 1.0)]
+        ),
         lin("xg", &[(pale, 0.0), (gold, 0.55), ("#8a6a2c", 1.0)]),
-        radial("tl", C, 260.0, &[(pale, 0.0), (gold, 0.7), ("#8a6a2c", 1.0)]),
-        radial("xc", O, 40.0, &[(pale, 0.0), (gold, 0.62), ("#86662a", 1.0)]),
-        radial("xi", C, 230.0, &[("#fffaf0", 0.0), ("#f3e8cc", 0.55), ("#d6c294", 1.0)]),
-        radial("xr", C, 330.0, &[(gold, 0.0), (gold, 0.55), ("#8a6a2c", 1.0)]),
-        format!(r#"<radialGradient id="xh" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="{pale}" stop-opacity=".35"/><stop offset=".6" stop-color="{gold}" stop-opacity=".12"/><stop offset="1" stop-color="{gold}" stop-opacity="0"/></radialGradient>"#),
+        radial(
+            "tl",
+            C,
+            260.0,
+            &[(pale, 0.0), (gold, 0.7), ("#8a6a2c", 1.0)]
+        ),
+        radial(
+            "xc",
+            O,
+            40.0,
+            &[(pale, 0.0), (gold, 0.62), ("#86662a", 1.0)]
+        ),
+        radial(
+            "xi",
+            C,
+            230.0,
+            &[("#fffaf0", 0.0), ("#f3e8cc", 0.55), ("#d6c294", 1.0)]
+        ),
+        radial(
+            "xr",
+            C,
+            330.0,
+            &[(gold, 0.0), (gold, 0.55), ("#8a6a2c", 1.0)]
+        ),
+        format!(
+            r#"<radialGradient id="xh" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="{pale}" stop-opacity=".35"/><stop offset=".6" stop-color="{gold}" stop-opacity=".12"/><stop offset="1" stop-color="{gold}" stop-opacity="0"/></radialGradient>"#
+        ),
         rr(56.0, 10.0, "")
     );
     s += &bg(black);
@@ -1568,13 +2359,20 @@ fn legend() -> String {
         let a = i as f32 * 3.0;
         fine += &wedge(C, 0.0, 720.0, a, a + 0.9);
     }
-    let _ = write!(s, r#"<path d="{fine}" fill="{gold}" fill-opacity=".07" clip-path="url(#xk)"/>"#);
+    let _ = write!(
+        s,
+        r#"<path d="{fine}" fill="{gold}" fill-opacity=".07" clip-path="url(#xk)"/>"#
+    );
     // the sunburst: long and short flames from the cartouche's rim
     let mut long = String::new();
     let mut short = String::new();
     for i in 0..36 {
         let a = i as f32 * 10.0;
-        let (len, half) = if i % 2 == 0 { (128.0, 3.6) } else { (78.0, 3.0) };
+        let (len, half) = if i % 2 == 0 {
+            (128.0, 3.6)
+        } else {
+            (78.0, 3.0)
+        };
         let tri = poly_d(&[on(a - half, 6.0), on(a, len), on(a + half, 6.0)]);
         if i % 2 == 0 {
             long += &tri;
@@ -1582,12 +2380,24 @@ fn legend() -> String {
             short += &tri;
         }
     }
-    let _ = write!(s, r#"<path d="{long}" fill="url(#xr)" stroke="{dark}" stroke-width=".8"/><path d="{short}" fill="url(#xr)" fill-opacity=".75" stroke="{dark}" stroke-width=".6"/>"#);
+    let _ = write!(
+        s,
+        r#"<path d="{long}" fill="url(#xr)" stroke="{dark}" stroke-width=".8"/><path d="{short}" fill="url(#xr)" fill-opacity=".75" stroke="{dark}" stroke-width=".6"/>"#
+    );
     // beads at the tips of the long rays
     let tips: Vec<Pt> = (0..18).map(|i| on(i as f32 * 20.0, 140.0)).collect();
-    let _ = write!(s, r#"<path d="{}" stroke="{pale}" stroke-width="5" stroke-linecap="round"/>"#, dots(&tips));
+    let _ = write!(
+        s,
+        r#"<path d="{}" stroke="{pale}" stroke-width="5" stroke-linecap="round"/>"#,
+        dots(&tips)
+    );
     // a warm glow behind the cartouche
-    let _ = write!(s, r#"<ellipse cx="320" cy="500" rx="{}" ry="{}" fill="url(#xh)"/>"#, n(rx + 90.0), n(ry + 90.0));
+    let _ = write!(
+        s,
+        r#"<ellipse cx="320" cy="500" rx="{}" ry="{}" fill="url(#xh)"/>"#,
+        n(rx + 90.0),
+        n(ry + 90.0)
+    );
     // the cartouche
     let _ = write!(
         s,
@@ -1603,13 +2413,38 @@ fn legend() -> String {
     );
     let rim: Vec<Pt> = (0..64).map(|i| on(i as f32 * 360.0 / 64.0, 6.0)).collect();
     let rim2: Vec<Pt> = (0..48).map(|i| on(i as f32 * 7.5 + 3.75, -16.0)).collect();
-    let _ = write!(s, r#"<path d="{}" stroke="{pale}" stroke-width="2.6" stroke-linecap="round"/><path d="{}" stroke="{gold}" stroke-width="2" stroke-linecap="round"/>"#, dots(&rim), dots(&rim2));
+    let _ = write!(
+        s,
+        r#"<path d="{}" stroke="{pale}" stroke-width="2.6" stroke-linecap="round"/><path d="{}" stroke="{gold}" stroke-width="2" stroke-linecap="round"/>"#,
+        dots(&rim),
+        dots(&rim2)
+    );
     // the seven coins of the settebello, 2-3-2, with a ruby in the middle one
-    let coins = [(-50.0, -122.0), (50.0, -122.0), (-80.0, 0.0), (0.0, 0.0), (80.0, 0.0), (-50.0, 122.0), (50.0, 122.0)];
+    let coins = [
+        (-50.0, -122.0),
+        (50.0, -122.0),
+        (-80.0, 0.0),
+        (0.0, 0.0),
+        (80.0, 0.0),
+        (-50.0, 122.0),
+        (50.0, 122.0),
+    ];
     for (k, (dx, dy)) in coins.iter().enumerate() {
         let r = if k == 3 { 40.0 } else { 34.0 };
-        let _ = write!(s, r#"<circle cx="{}" cy="{}" r="{}" fill="{dark}" fill-opacity=".25"/>"#, n(C.0 + dx), n(C.1 + dy + 3.0), n(r + 1.0));
-        let _ = write!(s, r#"<g transform="translate({} {})">{}</g>"#, n(C.0 + dx), n(C.1 + dy), coin_d(O, r, "xc", dark));
+        let _ = write!(
+            s,
+            r#"<circle cx="{}" cy="{}" r="{}" fill="{dark}" fill-opacity=".25"/>"#,
+            n(C.0 + dx),
+            n(C.1 + dy + 3.0),
+            n(r + 1.0)
+        );
+        let _ = write!(
+            s,
+            r#"<g transform="translate({} {})">{}</g>"#,
+            n(C.0 + dx),
+            n(C.1 + dy),
+            coin_d(O, r, "xc", dark)
+        );
     }
     let _ = write!(
         s,
@@ -1635,7 +2470,13 @@ fn legend() -> String {
         t1 = n(cy - 18.0),
         m2 = n(cy + 2.0)
     );
-    let jewels: Vec<Pt> = vec![(270.0, cy - 8.0), (286.0, cy - 22.0), (320.0, cy - 34.0), (354.0, cy - 22.0), (370.0, cy - 8.0)];
+    let jewels: Vec<Pt> = vec![
+        (270.0, cy - 8.0),
+        (286.0, cy - 22.0),
+        (320.0, cy - 34.0),
+        (354.0, cy - 22.0),
+        (370.0, cy - 8.0),
+    ];
     s += &two(
         "xw",
         &format!(
@@ -1650,13 +2491,22 @@ fn legend() -> String {
     // corner stars
     let star = star_path((122.0, 150.0), 30.0, 9.0, 4, -90.0);
     let star2 = star_path((122.0, 150.0), 16.0, 5.0, 4, -45.0);
-    s += &quad("xq", &format!(r#"<path d="{star}" fill="url(#xg)" stroke="{dark}" stroke-width=".9"/><path d="{star2}" fill="{gold}" fill-opacity=".55"/><circle cx="122" cy="150" r="4.5" fill="{ruby}" stroke="{dark}" stroke-width=".8"/>"#));
+    s += &quad(
+        "xq",
+        &format!(
+            r#"<path d="{star}" fill="url(#xg)" stroke="{dark}" stroke-width=".9"/><path d="{star2}" fill="{gold}" fill-opacity=".55"/><circle cx="122" cy="150" r="4.5" fill="{ruby}" stroke="{dark}" stroke-width=".8"/>"#
+        ),
+    );
     // the border: gold rules, a jewelled row and a fine inner line
     s += &rr(36.0, 20.0, &ln(3.0));
     s += &rr(43.0, 14.0, &ln(0.9));
     s += &dot_rect(49.5, 12.0, 7.0, 2.2, pale);
     s += &rr(56.0, 10.0, &ln(1.6));
-    s += &rr(68.0, 8.0, &format!(r#"fill="none" stroke="{gold}" stroke-opacity=".45" stroke-width=".8""#));
+    s += &rr(
+        68.0,
+        8.0,
+        &format!(r#"fill="none" stroke="{gold}" stroke-opacity=".45" stroke-width=".8""#),
+    );
     s
 }
 
@@ -1668,7 +2518,13 @@ fn coin_d(c: Pt, r: f32, grad: &str, dark: &str) -> String {
     }
     let mut ros2 = String::new();
     for k in 0..8 {
-        ros2 += &leaf_at(pol(c, r * 0.08, -67.5 + 45.0 * k as f32), -67.5 + 45.0 * k as f32, r * 0.3, r * 0.07, 0.0);
+        ros2 += &leaf_at(
+            pol(c, r * 0.08, -67.5 + 45.0 * k as f32),
+            -67.5 + 45.0 * k as f32,
+            r * 0.3,
+            r * 0.07,
+            0.0,
+        );
     }
     format!(
         r#"<circle cx="{x}" cy="{y}" r="{}" fill="url(#{grad})" stroke="{dark}" stroke-width="{}"/><path d="{}" stroke="{dark}" stroke-width="{}" stroke-linecap="round"/><circle cx="{x}" cy="{y}" r="{}" fill="none" stroke="{dark}" stroke-width="{}"/><circle cx="{x}" cy="{y}" r="{}" fill="none" stroke="{dark}" stroke-width="{}"/><path d="{ros}" fill="none" stroke="{dark}" stroke-width="{}"/><path d="{ros2}" fill="{dark}" fill-opacity=".55"/><circle cx="{x}" cy="{y}" r="{}" fill="{dark}"/>"#,
@@ -1712,12 +2568,28 @@ fn palmette(base: Pt, dir: f32, size: f32, k: usize) -> (String, String) {
         let t = i as f32 / (k - 1) as f32 - 0.5;
         let a = dir + t * 128.0;
         let l = size * (1.0 - 0.5 * (2.0 * t).powi(2));
-        petals += &leaf_at(pol(base, size * 0.1, a), a, l, size * 0.13, -t * size * 0.16);
+        petals += &leaf_at(
+            pol(base, size * 0.1, a),
+            a,
+            l,
+            size * 0.13,
+            -t * size * 0.16,
+        );
     }
     let mut lines = String::new();
     for s in [-1.0f32, 1.0] {
         let c = pol(base, size * 0.28, dir + s * 95.0);
-        lines += &rel(&spiral(c, size * 0.2, size * 0.04, dir + 180.0 + s * 20.0, -s * 400.0, 30), false);
+        lines += &rel(
+            &spiral(
+                c,
+                size * 0.2,
+                size * 0.04,
+                dir + 180.0 + s * 20.0,
+                -s * 400.0,
+                30,
+            ),
+            false,
+        );
     }
     (petals, lines)
 }
@@ -1733,7 +2605,12 @@ fn tiled(id: &str, w: f32, h: f32, inset: f32, extra: i32) -> String {
     let mut s = String::new();
     for j in -my..=my {
         for i in -mx..=mx {
-            let _ = write!(s, r##"<use href="#{id}" x="{}" y="{}"/>"##, n(x0 + i as f32 * w), n(y0 + j as f32 * h));
+            let _ = write!(
+                s,
+                r##"<use href="#{id}" x="{}" y="{}"/>"##,
+                n(x0 + i as f32 * w),
+                n(y0 + j as f32 * h)
+            );
         }
     }
     s
@@ -1772,7 +2649,12 @@ fn xf(d: &str, m: [f32; 6]) -> String {
         }
     }
     flush(&mut num, &mut toks);
-    let ap = |q: Pt| (m[0] * q.0 + m[2] * q.1 + m[4], m[1] * q.0 + m[3] * q.1 + m[5]);
+    let ap = |q: Pt| {
+        (
+            m[0] * q.0 + m[2] * q.1 + m[4],
+            m[1] * q.0 + m[3] * q.1 + m[5],
+        )
+    };
     let det = m[0] * m[3] - m[1] * m[2];
     let k = det.abs().sqrt();
     let mut out = String::new();
@@ -1784,7 +2666,11 @@ fn xf(d: &str, m: [f32; 6]) -> String {
             'M' | 'L' => {
                 for (i, c) in v.chunks(2).enumerate() {
                     let q = abs((c[0], c[1]), cur);
-                    out.push(if i == 0 && cmd.eq_ignore_ascii_case(&'M') { 'M' } else { 'L' });
+                    out.push(if i == 0 && cmd.eq_ignore_ascii_case(&'M') {
+                        'M'
+                    } else {
+                        'L'
+                    });
                     out += &p(ap(q));
                     if i == 0 && cmd.eq_ignore_ascii_case(&'M') {
                         start = q;
@@ -1794,7 +2680,11 @@ fn xf(d: &str, m: [f32; 6]) -> String {
             }
             'H' | 'V' => {
                 for x in v {
-                    let q = if cmd.eq_ignore_ascii_case(&'H') { (if rel { cur.0 + x } else { x }, cur.1) } else { (cur.0, if rel { cur.1 + x } else { x }) };
+                    let q = if cmd.eq_ignore_ascii_case(&'H') {
+                        (if rel { cur.0 + x } else { x }, cur.1)
+                    } else {
+                        (cur.0, if rel { cur.1 + x } else { x })
+                    };
                     out.push('L');
                     out += &p(ap(q));
                     cur = q;
@@ -1802,7 +2692,11 @@ fn xf(d: &str, m: [f32; 6]) -> String {
             }
             'C' => {
                 for c in v.chunks(6) {
-                    let (q1, q2, q3) = (abs((c[0], c[1]), cur), abs((c[2], c[3]), cur), abs((c[4], c[5]), cur));
+                    let (q1, q2, q3) = (
+                        abs((c[0], c[1]), cur),
+                        abs((c[2], c[3]), cur),
+                        abs((c[4], c[5]), cur),
+                    );
                     let _ = write!(out, "C{} {} {}", p(ap(q1)), p(ap(q2)), p(ap(q3)));
                     cur = q3;
                 }
@@ -1818,7 +2712,15 @@ fn xf(d: &str, m: [f32; 6]) -> String {
                 for c in v.chunks(7) {
                     let q = abs((c[5], c[6]), cur);
                     let sweep = if det < 0.0 { 1.0 - c[4] } else { c[4] };
-                    let _ = write!(out, "A{} {} 0 {} {} {}", n(c[0] * k), n(c[1] * k), c[3] as i32, sweep as i32, p(ap(q)));
+                    let _ = write!(
+                        out,
+                        "A{} {} 0 {} {} {}",
+                        n(c[0] * k),
+                        n(c[1] * k),
+                        c[3] as i32,
+                        sweep as i32,
+                        p(ap(q))
+                    );
                     cur = q;
                 }
             }
@@ -1845,7 +2747,17 @@ fn turns(d: &str, c: Pt, k: usize) -> String {
     for i in 1..k {
         let a = (360.0 * i as f32 / k as f32).to_radians();
         let (cs, sn) = (a.cos(), a.sin());
-        s += &xf(d, [cs, sn, -sn, cs, c.0 - cs * c.0 + sn * c.1, c.1 - sn * c.0 - cs * c.1]);
+        s += &xf(
+            d,
+            [
+                cs,
+                sn,
+                -sn,
+                cs,
+                c.0 - cs * c.0 + sn * c.1,
+                c.1 - sn * c.0 - cs * c.1,
+            ],
+        );
     }
     s
 }
@@ -1879,7 +2791,11 @@ mod tests {
             let s = svg(id);
             check(NAMES[id as usize], &s, 120_000);
             let pm = render(&s, 64, 100);
-            assert!(pm.pixels().iter().all(|px| px.alpha() == 255), "{} is not opaque", NAMES[id as usize]);
+            assert!(
+                pm.pixels().iter().all(|px| px.alpha() == 255),
+                "{} is not opaque",
+                NAMES[id as usize]
+            );
         }
     }
 
@@ -1898,7 +2814,11 @@ mod tests {
                     + (a.blue() as i32 - b.blue() as i32).unsigned_abs() as u64;
             }
             let mean = diff as f32 / (len as f32 * 3.0);
-            assert!(mean < 6.0, "{} is not two-way (mean difference {mean})", NAMES[id as usize]);
+            assert!(
+                mean < 6.0,
+                "{} is not two-way (mean difference {mean})",
+                NAMES[id as usize]
+            );
         }
     }
 }

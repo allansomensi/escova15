@@ -71,7 +71,13 @@ pub(crate) fn fifteen(cx: f32, cy: f32, h: f32, attrs: &str) -> String {
     let (x0, y0, x1, y1) = BOX;
     let k = h / (y1 - y0);
     let (tx, ty) = (cx - (x0 + x1) / 2.0 * k, cy - (y0 + y1) / 2.0 * k);
-    format!(r#"<path d="{}" transform="translate({} {}) scale({})" {attrs}/>"#, fifteen_d(), f(tx), f(ty), k)
+    format!(
+        r#"<path d="{}" transform="translate({} {}) scale({})" {attrs}/>"#,
+        fifteen_d(),
+        f(tx),
+        f(ty),
+        k
+    )
 }
 
 /// How the brass medallion is drawn.
@@ -98,10 +104,22 @@ pub(crate) fn medallion(cx: f32, cy: f32, r: f32, m: &Medal) -> String {
     let mut s = format!(
         r##"<defs><linearGradient id="{p}rim" x1="0.18" y1="0.08" x2="0.82" y2="0.92"><stop offset="0" stop-color="{BRASS_HI}"/><stop offset="0.5" stop-color="{BRASS}"/><stop offset="1" stop-color="#83601f"/></linearGradient><radialGradient id="{p}field" cx="0.4" cy="0.34" r="0.72"><stop offset="0" stop-color="#ddb965"/><stop offset="0.6" stop-color="#ba903c"/><stop offset="1" stop-color="#916a27"/></radialGradient><linearGradient id="{p}wall" x1="0.2" y1="0.1" x2="0.8" y2="0.9"><stop offset="0" stop-color="{BRASS_LO}"/><stop offset="1" stop-color="#fbeec4"/></linearGradient><linearGradient id="{p}relief" x1="0.2" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#fff5d6"/><stop offset="0.55" stop-color="#ecd28e"/><stop offset="1" stop-color="#c89f4c"/></linearGradient><linearGradient id="{p}cut" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f2c0e"/><stop offset="1" stop-color="#6a4c1c"/></linearGradient></defs>"##
     );
-    let circle = |rr: f32, attrs: &str| format!(r#"<circle cx="{}" cy="{}" r="{}" {attrs}/>"#, f(cx), f(cy), f(rr * u));
+    let circle = |rr: f32, attrs: &str| {
+        format!(
+            r#"<circle cx="{}" cy="{}" r="{}" {attrs}/>"#,
+            f(cx),
+            f(cy),
+            f(rr * u)
+        )
+    };
     // soft shadow on the table
     for (dr, o) in [(3.0, 0.16), (1.2, 0.22), (-0.6, 0.3)] {
-        s += &format!(r##"<circle cx="{}" cy="{}" r="{}" fill="#03100a" opacity="{o}"/>"##, f(cx + 1.5 * u), f(cy + 4.5 * u), f((100.0 + dr) * u));
+        s += &format!(
+            r##"<circle cx="{}" cy="{}" r="{}" fill="#03100a" opacity="{o}"/>"##,
+            f(cx + 1.5 * u),
+            f(cy + 4.5 * u),
+            f((100.0 + dr) * u)
+        );
     }
     s += &circle(100.0, &format!(r##"fill="{BRASS_LINE}""##));
     s += &circle(97.4, &format!(r##"fill="url(#{p}rim)""##));
@@ -112,14 +130,34 @@ pub(crate) fn medallion(cx: f32, cy: f32, r: f32, m: &Medal) -> String {
         for k in 0..m.beads {
             let a = (k as f32 * 360.0 / m.beads as f32).to_radians();
             let (x, y) = (cx + 88.8 * u * a.cos(), cy + 88.8 * u * a.sin());
-            d += &format!("M{} {}a{b} {b} 0 1 0 {d2} 0a{b} {b} 0 1 0-{d2} 0Z", f(x - br), f(y), b = f(br), d2 = f(2.0 * br));
-            sh += &format!("M{} {}a{b} {b} 0 1 0 {d2} 0a{b} {b} 0 1 0-{d2} 0Z", f(x - br + 0.5 * u), f(y + 1.1 * u), b = f(br), d2 = f(2.0 * br));
+            d += &format!(
+                "M{} {}a{b} {b} 0 1 0 {d2} 0a{b} {b} 0 1 0-{d2} 0Z",
+                f(x - br),
+                f(y),
+                b = f(br),
+                d2 = f(2.0 * br)
+            );
+            sh += &format!(
+                "M{} {}a{b} {b} 0 1 0 {d2} 0a{b} {b} 0 1 0-{d2} 0Z",
+                f(x - br + 0.5 * u),
+                f(y + 1.1 * u),
+                b = f(br),
+                d2 = f(2.0 * br)
+            );
         }
-        s += &format!(r##"<path d="{sh}" fill="{BRASS_LO}" opacity="0.55"/><path d="{d}" fill="url(#{p}relief)"/>"##);
+        s += &format!(
+            r##"<path d="{sh}" fill="{BRASS_LO}" opacity="0.55"/><path d="{d}" fill="url(#{p}relief)"/>"##
+        );
     }
     s += &circle(80.0, &format!(r##"fill="url(#{p}wall)""##));
     s += &circle(77.6, &format!(r##"fill="url(#{p}field)""##));
-    s += &circle(70.0, &format!(r##"fill="none" stroke="{BRASS_LO}" stroke-width="{}" opacity="0.7""##, f(1.6 * u)));
+    s += &circle(
+        70.0,
+        &format!(
+            r##"fill="none" stroke="{BRASS_LO}" stroke-width="{}" opacity="0.7""##,
+            f(1.6 * u)
+        ),
+    );
     if m.marks {
         for dy in [-61.0f32, 61.0] {
             let (x, y) = (cx, cy + dy * u);
@@ -143,12 +181,40 @@ pub(crate) fn medallion(cx: f32, cy: f32, r: f32, m: &Medal) -> String {
     if m.engraved {
         // cut into the metal: a bright lip along the lower right edge, then the dark cut
         let w = f(m.bold + 1.0 * fu);
-        s += &fifteen(cx + 1.1 * u, cy + 1.7 * u, h, &format!(r##"fill="#fff1c4" stroke="#fff1c4" stroke-width="{w}" {join} opacity="0.85""##));
-        s += &fifteen(cx, cy, h, &format!(r##"fill="url(#{p}cut)" stroke="url(#{p}cut)" stroke-width="{w}" {join}"##));
+        s += &fifteen(
+            cx + 1.1 * u,
+            cy + 1.7 * u,
+            h,
+            &format!(
+                r##"fill="#fff1c4" stroke="#fff1c4" stroke-width="{w}" {join} opacity="0.85""##
+            ),
+        );
+        s += &fifteen(
+            cx,
+            cy,
+            h,
+            &format!(r##"fill="url(#{p}cut)" stroke="url(#{p}cut)" stroke-width="{w}" {join}"##),
+        );
     } else {
         // in relief: a soft shadow, then the face with a dark brass edge
-        s += &fifteen(cx + 1.4 * u, cy + 2.6 * u, h, &format!(r##"fill="{BRASS_LO}" stroke="{BRASS_LO}" stroke-width="{}" {join} opacity="0.65""##, f(m.bold + 0.1)));
-        s += &fifteen(cx, cy, h, &format!(r##"fill="url(#{p}relief)" stroke="{BRASS_LINE}" stroke-width="{}" {join}"##, f(m.bold + 2.4 * fu)));
+        s += &fifteen(
+            cx + 1.4 * u,
+            cy + 2.6 * u,
+            h,
+            &format!(
+                r##"fill="{BRASS_LO}" stroke="{BRASS_LO}" stroke-width="{}" {join} opacity="0.65""##,
+                f(m.bold + 0.1)
+            ),
+        );
+        s += &fifteen(
+            cx,
+            cy,
+            h,
+            &format!(
+                r##"fill="url(#{p}relief)" stroke="{BRASS_LINE}" stroke-width="{}" {join}"##,
+                f(m.bold + 2.4 * fu)
+            ),
+        );
     }
     // thin bright bevel on the rim
     let (a0, a1) = (200.0f32.to_radians(), 250.0f32.to_radians());
@@ -190,12 +256,33 @@ pub fn svg() -> String {
     let mut s = format!(
         r##"<defs><linearGradient id="ink" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdf8ec"/><stop offset="0.55" stop-color="{IVORY}"/><stop offset="1" stop-color="#e4cf98"/></linearGradient></defs>"##
     );
-    let word = r#"font-family="Playfair Display" font-style="italic" font-weight="700" font-size="200""#;
+    let word =
+        r#"font-family="Playfair Display" font-style="italic" font-weight="700" font-size="200""#;
     let (wx, wy) = (44.0, 226.0);
-    s += &format!(r##"<text x="{}" y="{}" {word} fill="#050f0a" opacity="0.5">Escova</text>"##, f(wx + 3.0), f(wy + 5.0));
-    s += &format!(r##"<text x="{}" y="{}" {word} fill="url(#ink)">Escova</text>"##, f(wx), f(wy));
+    s += &format!(
+        r##"<text x="{}" y="{}" {word} fill="#050f0a" opacity="0.5">Escova</text>"##,
+        f(wx + 3.0),
+        f(wy + 5.0)
+    );
+    s += &format!(
+        r##"<text x="{}" y="{}" {word} fill="url(#ink)">Escova</text>"##,
+        f(wx),
+        f(wy)
+    );
     s += &rule(70.0, 640.0, 282.0);
-    s += &medallion(836.0, 176.0, 116.0, &Medal { id: "m", beads: 44, marks: true, figures: 84.0, engraved: true, bold: 6.0 });
+    s += &medallion(
+        836.0,
+        176.0,
+        116.0,
+        &Medal {
+            id: "m",
+            beads: 44,
+            marks: true,
+            figures: 84.0,
+            engraved: true,
+            bold: 6.0,
+        },
+    );
     crate::doc(1000, 360, &s)
 }
 
@@ -212,7 +299,10 @@ mod tests {
                 db.load_font_data(std::fs::read(e.path()).unwrap());
             }
         }
-        usvg::Options { fontdb: Arc::new(db), ..Default::default() }
+        usvg::Options {
+            fontdb: Arc::new(db),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -228,7 +318,10 @@ mod tests {
         resvg::render(&tree, tiny_skia::Transform::identity(), &mut pm.as_mut());
         // the word renders (text found in the fonts), the corners stay transparent
         let ink = |x0: u32, x1: u32| {
-            (60..300).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|&(x, y)| pm.pixel(x, y).unwrap().alpha() > 200).count()
+            (60..300)
+                .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+                .filter(|&(x, y)| pm.pixel(x, y).unwrap().alpha() > 200)
+                .count()
         };
         assert!(ink(40, 680) > 20_000, "the word Escova did not render");
         assert!(ink(700, 960) > 30_000, "the medallion did not render");

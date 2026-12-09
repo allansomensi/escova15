@@ -11,14 +11,20 @@
 //! medallions: coin, cup, sword, club).
 use crate::kit::{f, poly};
 use crate::leagues::{
-    bead_grad, beads, bow, chalice, club, fold_grads, laurel, leaf_def, lin, metal_grad, mix, pt, rad, ring, rosette, sword, Metal, GOLD,
-    SILVER,
+    GOLD, Metal, SILVER, bead_grad, beads, bow, chalice, club, fold_grads, laurel, leaf_def, lin,
+    metal_grad, mix, pt, rad, ring, rosette, sword,
 };
 use crate::palette::*;
 
 const C: f32 = 100.0;
 
-const BRONZE: Metal = Metal { hi: "#e4c690", mid: "#9e7442", lo: "#4e3419", line: "#33220e", deep: "#21160a" };
+const BRONZE: Metal = Metal {
+    hi: "#e4c690",
+    mid: "#9e7442",
+    lo: "#4e3419",
+    line: "#33220e",
+    deep: "#21160a",
+};
 
 /// Annulus between radii `ri` and `ro` (use with fill-rule evenodd).
 fn annulus(ri: f32, ro: f32) -> String {
@@ -49,7 +55,10 @@ fn shadow(d: &mut String, b: &mut String, ro: f32) {
         f(outer),
         f((ro - 2.0) / outer)
     ));
-    b.push_str(&format!(r#"<path fill-rule="evenodd" d="{}" fill="url(#sh)"/>"#, annulus(ro - 3.0, outer)));
+    b.push_str(&format!(
+        r#"<path fill-rule="evenodd" d="{}" fill="url(#sh)"/>"#,
+        annulus(ro - 3.0, outer)
+    ));
 }
 
 /// A metal band between `ri` and `ro`: diagonal sheen, convex shading across the band, dark
@@ -74,7 +83,16 @@ fn band(d: &mut String, b: &mut String, id: &str, m: &Metal, ri: f32, ro: f32) {
 
 /// Wave guilloche: `k` interlaced sine lines around radius `r`.
 #[allow(clippy::too_many_arguments)]
-fn guilloche(b: &mut String, r: f32, amp: f32, periods: usize, k: usize, stroke: &str, w: f32, op: f32) {
+fn guilloche(
+    b: &mut String,
+    r: f32,
+    amp: f32,
+    periods: usize,
+    k: usize,
+    stroke: &str,
+    w: f32,
+    op: f32,
+) {
     let n = periods * 6;
     let mut p = String::new();
     for j in 0..k {
@@ -99,11 +117,34 @@ fn walnut(d: &mut String, b: &mut String) {
     let m = GOLD;
     // brass fillets
     d.push_str(&metal_grad("br", &m));
-    b.push_str(&format!(r#"<path fill-rule="evenodd" d="{}" fill="url(#br)" stroke="{}" stroke-width=".8"/>"#, annulus(77.8, 97.0), m.line));
+    b.push_str(&format!(
+        r#"<path fill-rule="evenodd" d="{}" fill="url(#br)" stroke="{}" stroke-width=".8"/>"#,
+        annulus(77.8, 97.0),
+        m.line
+    ));
     // wood
-    d.push_str(&lin("wd", 0.15, 0.0, 0.85, 1.0, &[(0.0, "#8a5a3a"), (0.4, WALNUT_HI), (0.75, WALNUT), (1.0, "#2a170e")]));
-    d.push_str(&format!(r#"<clipPath id="wc"><path fill-rule="evenodd" clip-rule="evenodd" d="{}"/></clipPath>"#, annulus(80.6, 95.0)));
-    b.push_str(&format!(r#"<path fill-rule="evenodd" d="{}" fill="url(#wd)" stroke="{}" stroke-width=".8"/>"#, annulus(80.6, 95.0), "#24140b"));
+    d.push_str(&lin(
+        "wd",
+        0.15,
+        0.0,
+        0.85,
+        1.0,
+        &[
+            (0.0, "#8a5a3a"),
+            (0.4, WALNUT_HI),
+            (0.75, WALNUT),
+            (1.0, "#2a170e"),
+        ],
+    ));
+    d.push_str(&format!(
+        r#"<clipPath id="wc"><path fill-rule="evenodd" clip-rule="evenodd" d="{}"/></clipPath>"#,
+        annulus(80.6, 95.0)
+    ));
+    b.push_str(&format!(
+        r#"<path fill-rule="evenodd" d="{}" fill="url(#wd)" stroke="{}" stroke-width=".8"/>"#,
+        annulus(80.6, 95.0),
+        "#24140b"
+    ));
     // grain: slightly eccentric ellipses so the lines drift closer and apart like real wood
     b.push_str(r#"<g clip-path="url(#wc)" fill="none">"#);
     let grain = [
@@ -158,8 +199,17 @@ fn bronze(d: &mut String, b: &mut String) {
     // four small lozenges at the cardinal points
     d.push_str(&bead_grad("bb", &m));
     for a in [0.0f32, 90.0, 180.0, 270.0] {
-        let p = [pt(C, C, 82.5, a), pt(C, C, 87.6, a - 3.6), pt(C, C, 92.5, a), pt(C, C, 87.6, a + 3.6)];
-        b.push_str(&format!(r#"<path d="{}" fill="url(#bb)" stroke="{}" stroke-width=".8"/>"#, poly(&p), m.line));
+        let p = [
+            pt(C, C, 82.5, a),
+            pt(C, C, 87.6, a - 3.6),
+            pt(C, C, 92.5, a),
+            pt(C, C, 87.6, a + 3.6),
+        ];
+        b.push_str(&format!(
+            r#"<path d="{}" fill="url(#bb)" stroke="{}" stroke-width=".8"/>"#,
+            poly(&p),
+            m.line
+        ));
     }
 }
 
@@ -174,7 +224,13 @@ fn silver(d: &mut String, b: &mut String) {
         let a = i as f32 * 360.0 / n as f32;
         let (x0, y0) = pt(C, C, 83.6, a - 2.6);
         let (x1, y1) = pt(C, C, 91.4, a + 2.6);
-        dark.push_str(&format!("M{} {}L{} {}", f(x0 + 0.5), f(y0 + 0.6), f(x1 + 0.5), f(y1 + 0.6)));
+        dark.push_str(&format!(
+            "M{} {}L{} {}",
+            f(x0 + 0.5),
+            f(y0 + 0.6),
+            f(x1 + 0.5),
+            f(y1 + 0.6)
+        ));
         lit.push_str(&format!("M{} {}L{} {}", f(x0), f(y0), f(x1), f(y1)));
     }
     ring(b, C, C, 87.5, m.lo, 8.6, 0.55);
@@ -230,7 +286,12 @@ fn emerald(d: &mut String, b: &mut String) {
     for i in 0..12 {
         let a0 = i as f32 * 30.0 + 4.0;
         let a1 = a0 + 22.0;
-        let (p0, p1, p2, p3) = (pt(C, C, ro, a0), pt(C, C, ro, a1), pt(C, C, ri, a1), pt(C, C, ri, a0));
+        let (p0, p1, p2, p3) = (
+            pt(C, C, ro, a0),
+            pt(C, C, ro, a1),
+            pt(C, C, ri, a1),
+            pt(C, C, ri, a0),
+        );
         p.push_str(&format!(
             "M{} {}A{ro} {ro} 0 0 1 {} {}Q{} {} {} {}A{ri} {ri} 0 0 0 {} {}Q{} {} {} {}Z",
             f(p0.0),
@@ -251,7 +312,15 @@ fn emerald(d: &mut String, b: &mut String) {
             ri = f(ri)
         ));
         let (g0, g1) = (pt(C, C, ro - 2.0, a0 + 3.0), pt(C, C, ro - 2.0, a1 - 3.0));
-        gloss.push_str(&format!("M{} {}A{} {} 0 0 1 {} {}", f(g0.0), f(g0.1), f(ro - 2.0), f(ro - 2.0), f(g1.0), f(g1.1)));
+        gloss.push_str(&format!(
+            "M{} {}A{} {} 0 0 1 {} {}",
+            f(g0.0),
+            f(g0.1),
+            f(ro - 2.0),
+            f(ro - 2.0),
+            f(g1.0),
+            f(g1.1)
+        ));
     }
     b.push_str(&format!(
         r#"<path d="{p}" fill="url(#em)" stroke="{}" stroke-width="1"/><path d="{p}" fill="none" stroke="{}" stroke-width=".6" transform="translate(.5 .6)" opacity=".5"/><path d="{gloss}" fill="none" stroke="{}" stroke-width=".9" stroke-linecap="round" opacity=".35"/>"#,
@@ -270,12 +339,28 @@ fn ruby(d: &mut String, b: &mut String) {
     shadow(d, b, 96.0);
     band(d, b, "gd", &m, 78.0, 96.0);
     d.push_str(&bead_grad("gb", &m));
-    d.push_str(&rad("rb", 0.4, 0.36, 0.72, &[(0.0, "#f0707a"), (0.3, "#c11d33"), (0.75, "#7a0a1a"), (1.0, "#3e040c")]));
+    d.push_str(&rad(
+        "rb",
+        0.4,
+        0.36,
+        0.72,
+        &[
+            (0.0, "#f0707a"),
+            (0.3, "#c11d33"),
+            (0.75, "#7a0a1a"),
+            (1.0, "#3e040c"),
+        ],
+    ));
     // small beads between the stones
     for i in 0..8 {
         for k in [-1.0f32, 0.0, 1.0] {
             let (x, y) = pt(C, C, 87.0, i as f32 * 45.0 + 22.5 + k * 7.0);
-            b.push_str(&format!(r#"<circle cx="{}" cy="{}" r="{}" fill="url(#gb)"/>"#, f(x), f(y), if k == 0.0 { "1.9" } else { "1.3" }));
+            b.push_str(&format!(
+                r#"<circle cx="{}" cy="{}" r="{}" fill="url(#gb)"/>"#,
+                f(x),
+                f(y),
+                if k == 0.0 { "1.9" } else { "1.3" }
+            ));
         }
     }
     for i in 0..8 {
@@ -301,7 +386,9 @@ fn sapphire(d: &mut String, b: &mut String) {
     // a row of fine beads under the stones
     ring(b, C, C, 87.0, m.line, 4.4, 0.25);
     beads(b, C, C, 87.0, 70, 1.5, "url(#sb)", 0.0);
-    let facets = ["#7ea4f0", "#2c5ab6", "#5580d8", "#22489e", "#3a68c6", "#1c3f8e", "#4874d0", "#24499c"];
+    let facets = [
+        "#7ea4f0", "#2c5ab6", "#5580d8", "#22489e", "#3a68c6", "#1c3f8e", "#4874d0", "#24499c",
+    ];
     for i in 0..6 {
         let (x, y) = pt(C, C, 87.0, i as f32 * 60.0 - 90.0);
         // prongs
@@ -309,14 +396,26 @@ fn sapphire(d: &mut String, b: &mut String) {
             let (px, py) = pt(x, y, 7.6, 45.0 + k as f32 * 90.0);
             b.push_str(&format!(r#"<circle cx="{}" cy="{}" r="1.5" fill="url(#sb)" stroke="{}" stroke-width=".4"/>"#, f(px), f(py), m.line));
         }
-        b.push_str(&format!(r##"<circle cx="{}" cy="{}" r="7.5" fill="#0e2050" stroke="{}" stroke-width=".8"/>"##, f(x), f(y), m.line));
+        b.push_str(&format!(
+            r##"<circle cx="{}" cy="{}" r="7.5" fill="#0e2050" stroke="{}" stroke-width=".8"/>"##,
+            f(x),
+            f(y),
+            m.line
+        ));
         // brilliant cut seen from above: eight kite facets around an octagonal table
         for (k, col) in facets.iter().enumerate() {
             let a0 = k as f32 * 45.0 - 112.5;
-            let p = [pt(x, y, 6.9, a0), pt(x, y, 6.9, a0 + 45.0), pt(x, y, 3.5, a0 + 45.0), pt(x, y, 3.5, a0)];
+            let p = [
+                pt(x, y, 6.9, a0),
+                pt(x, y, 6.9, a0 + 45.0),
+                pt(x, y, 3.5, a0 + 45.0),
+                pt(x, y, 3.5, a0),
+            ];
             b.push_str(&format!(r#"<path d="{}" fill="{col}"/>"#, poly(&p)));
         }
-        let table: Vec<(f32, f32)> = (0..8).map(|k| pt(x, y, 3.5, k as f32 * 45.0 - 112.5)).collect();
+        let table: Vec<(f32, f32)> = (0..8)
+            .map(|k| pt(x, y, 3.5, k as f32 * 45.0 - 112.5))
+            .collect();
         b.push_str(&format!(
             r##"<path d="{}" fill="#3563c4" stroke="#c9dcff" stroke-width=".35" stroke-opacity=".6"/>"##,
             poly(&table)
@@ -330,7 +429,18 @@ fn pearl(d: &mut String, b: &mut String) {
     band(d, b, "sv", &m, 78.0, 96.0);
     ring(b, C, C, 87.0, m.lo, 10.6, 0.9);
     ring(b, C, C, 87.0, m.line, 10.6, 0.4);
-    d.push_str(&rad("pl", 0.36, 0.3, 0.75, &[(0.0, "#ffffff"), (0.3, "#f6f1e8"), (0.7, "#ddd3c6"), (1.0, "#9e958c")]));
+    d.push_str(&rad(
+        "pl",
+        0.36,
+        0.3,
+        0.75,
+        &[
+            (0.0, "#ffffff"),
+            (0.3, "#f6f1e8"),
+            (0.7, "#ddd3c6"),
+            (1.0, "#9e958c"),
+        ],
+    ));
     let n = 54;
     b.push_str(r##"<g fill="url(#pl)" stroke="#6e675f" stroke-width=".4">"##);
     for i in 0..n {
@@ -360,7 +470,11 @@ fn laurel_ring(d: &mut String, b: &mut String) {
     d.push_str(&bead_grad("gb", &m));
     d.push_str(&leaf_def("lf", &m));
     // the band the branches are bound to
-    b.push_str(&format!(r#"<path fill-rule="evenodd" d="{}" fill="url(#gd)" stroke="{}" stroke-width=".8"/>"#, annulus(84.6, 91.0), m.line));
+    b.push_str(&format!(
+        r#"<path fill-rule="evenodd" d="{}" fill="url(#gd)" stroke="{}" stroke-width=".8"/>"#,
+        annulus(84.6, 91.0),
+        m.line
+    ));
     laurel(b, C, C, 88.4, 97.0, 266.0, 17, 0.7, "lf", "url(#gb)", &m);
     laurel(b, C, C, 88.4, 83.0, -86.0, 17, 0.7, "lf", "url(#gb)", &m);
     // a small gem where the tips meet, a bow where the stems cross
@@ -381,16 +495,42 @@ fn settebello(d: &mut String, b: &mut String) {
     beads(b, C, C, 80.8, 72, 1.0, "url(#gb)", 0.0);
     beads(b, C, C, 93.5, 84, 1.05, "url(#gb)", 0.0);
     d.push_str(&fold_grads("gp", &m));
-    d.push_str(&lin("sf", 0.15, 0.0, 0.85, 1.0, &[(0.0, m.hi), (0.6, m.mid), (1.0, m.lo)]));
-    d.push_str(&rad("me", 0.4, 0.35, 0.75, &[(0.0, &mix(EMERALD, "#ffffff", 0.25)), (0.65, EMERALD), (1.0, &mix(EMERALD, "#000000", 0.45))]));
+    d.push_str(&lin(
+        "sf",
+        0.15,
+        0.0,
+        0.85,
+        1.0,
+        &[(0.0, m.hi), (0.6, m.mid), (1.0, m.lo)],
+    ));
+    d.push_str(&rad(
+        "me",
+        0.4,
+        0.35,
+        0.75,
+        &[
+            (0.0, &mix(EMERALD, "#ffffff", 0.25)),
+            (0.65, EMERALD),
+            (1.0, &mix(EMERALD, "#000000", 0.45)),
+        ],
+    ));
     let (cup, _) = chalice(&m);
     let (swd, _) = sword(&m);
     let (clb, _) = club(&m);
     let suits = [
         (270.0f32, String::new()),
-        (0.0, format!(r#"<g transform="scale(.105) translate(0 -1)">{cup}</g>"#)),
-        (90.0, format!(r#"<g transform="rotate(35) scale(.088) translate(0 -4)">{swd}</g>"#)),
-        (180.0, format!(r#"<g transform="rotate(35) scale(.095)">{clb}</g>"#)),
+        (
+            0.0,
+            format!(r#"<g transform="scale(.105) translate(0 -1)">{cup}</g>"#),
+        ),
+        (
+            90.0,
+            format!(r#"<g transform="rotate(35) scale(.088) translate(0 -4)">{swd}</g>"#),
+        ),
+        (
+            180.0,
+            format!(r#"<g transform="rotate(35) scale(.095)">{clb}</g>"#),
+        ),
     ];
     for (a, sym) in suits {
         let (x, y) = pt(C, C, 87.6, a);
@@ -415,7 +555,11 @@ fn settebello(d: &mut String, b: &mut String) {
                 m.line
             )
         };
-        b.push_str(&format!(r#"<g transform="translate({} {})">{inner}</g>"#, f(x), f(y)));
+        b.push_str(&format!(
+            r#"<g transform="translate({} {})">{inner}</g>"#,
+            f(x),
+            f(y)
+        ));
     }
 }
 
@@ -451,7 +595,11 @@ mod tests {
                 for x in 0..200u32 {
                     let (dx, dy) = (x as f32 + 0.5 - 100.0, y as f32 + 0.5 - 100.0);
                     if dx * dx + dy * dy < 74.0 * 74.0 {
-                        assert_eq!(pm.pixel(x, y).unwrap().alpha(), 0, "frame {id} paints the avatar at ({x}, {y})");
+                        assert_eq!(
+                            pm.pixel(x, y).unwrap().alpha(),
+                            0,
+                            "frame {id} paints the avatar at ({x}, {y})"
+                        );
                     }
                 }
             }
@@ -459,7 +607,11 @@ mod tests {
             for a in 0..16 {
                 let t = (a as f32 * 22.5 + 11.0).to_radians();
                 let (x, y) = (100.0 + 88.0 * t.cos(), 100.0 + 88.0 * t.sin());
-                assert_eq!(pm.pixel(x as u32, y as u32).unwrap().alpha(), 255, "frame {id} ring at {a}");
+                assert_eq!(
+                    pm.pixel(x as u32, y as u32).unwrap().alpha(),
+                    255,
+                    "frame {id} ring at {a}"
+                );
             }
         }
     }

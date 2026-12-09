@@ -5,8 +5,8 @@
 //! symbol in raised, engraved brass, and a small swallow-tailed ribbon across the bottom.
 use crate::kit::{f, poly, star};
 use crate::leagues::{
-    bead_grad, beads, crown_detail, crown_paths, crown_velvet, cubic, emboss, laurel, leaf_def, lin, lin_u, metal_grad,
-    metal_grad_rev, mix, pt, rad, ring, soft_shadow, GOLD,
+    GOLD, bead_grad, beads, crown_detail, crown_paths, crown_velvet, cubic, emboss, laurel,
+    leaf_def, lin, lin_u, metal_grad, metal_grad_rev, mix, pt, rad, ring, soft_shadow,
 };
 use crate::palette::*;
 
@@ -52,7 +52,12 @@ fn tapered(segs: &[[(f32, f32); 4]], w: &[f32], n: usize) -> String {
 
 /// Tapered wisp of steam rising from (x, y), `h` tall, swaying with phase `s` (±1).
 fn wisp(x: f32, y: f32, h: f32, s: f32) -> String {
-    let seg = [(x, y), (x + 10.0 * s, y - h * 0.3), (x - 10.0 * s, y - h * 0.62), (x + 3.0 * s, y - h)];
+    let seg = [
+        (x, y),
+        (x + 10.0 * s, y - h * 0.3),
+        (x - 10.0 * s, y - h * 0.62),
+        (x + 3.0 * s, y - h),
+    ];
     tapered(&[seg], &[4.2, 0.6], 16)
 }
 
@@ -160,9 +165,23 @@ fn grapes(m: &crate::leagues::Metal) -> (String, String) {
 /// Venetian (Colombina) eye mask on a stick, with a plume.
 fn mask(m: &crate::leagues::Metal) -> (String, String) {
     let face = "M0 -10C8 -15 22 -18 34 -20C42 -21 48 -25 54 -32C56 -22 52 -6 44 4C36 14 20 20 10 14C6 11 3 6 0 6C-3 6 -6 11 -10 14C-20 20 -36 14 -44 4C-52 -6 -56 -22 -54 -32C-48 -25 -42 -21 -34 -20C-22 -18 -8 -15 0 -10Z";
-    let eyes = "M9 -5C14 -12 26 -13 33 -7C28 0 16 2 9 -5ZM-9 -5C-16 2 -28 0 -33 -7C-26 -13 -14 -12 -9 -5Z";
+    let eyes =
+        "M9 -5C14 -12 26 -13 33 -7C28 0 16 2 9 -5ZM-9 -5C-16 2 -28 0 -33 -7C-26 -13 -14 -12 -9 -5Z";
     let plume = tapered(
-        &[[(-46.0, -24.0), (-54.0, -34.0), (-52.0, -44.0), (-44.0, -50.0)], [(-44.0, -50.0), (-36.0, -56.0), (-26.0, -60.0), (-14.0, -58.0)]],
+        &[
+            [
+                (-46.0, -24.0),
+                (-54.0, -34.0),
+                (-52.0, -44.0),
+                (-44.0, -50.0),
+            ],
+            [
+                (-44.0, -50.0),
+                (-36.0, -56.0),
+                (-26.0, -60.0),
+                (-14.0, -58.0),
+            ],
+        ],
         &[2.5, 12.0, 0.5],
         12,
     );
@@ -195,12 +214,21 @@ fn sun(m: &crate::leagues::Metal) -> (String, String) {
     for i in 0..11 {
         let a = 195.0 + i as f32 * 15.0;
         let (len, half) = if i % 2 == 0 { (49.0, 4.2) } else { (41.0, 3.6) };
-        rays.push_str(&poly(&[pt(0.0, 6.0, 30.0, a - half), pt(0.0, 6.0, len, a), pt(0.0, 6.0, 30.0, a + half)]));
+        rays.push_str(&poly(&[
+            pt(0.0, 6.0, 30.0, a - half),
+            pt(0.0, 6.0, len, a),
+            pt(0.0, 6.0, 30.0, a + half),
+        ]));
     }
-    let mut out = format!(r#"<path d="M-25 7A25 25 0 0 1 25 7Z"/><path d="{rays}"/><path d="M-50 8.5H50V12H-50Z"/>"#);
+    let mut out = format!(
+        r#"<path d="M-25 7A25 25 0 0 1 25 7Z"/><path d="{rays}"/><path d="M-50 8.5H50V12H-50Z"/>"#
+    );
     // waves: three sinuous bands tapering at their ends
     let mut det = String::new();
-    for (row, (y0, w)) in [(21.0f32, 46.0f32), (32.0, 42.0), (43.0, 33.0)].iter().enumerate() {
+    for (row, (y0, w)) in [(21.0f32, 46.0f32), (32.0, 42.0), (43.0, 33.0)]
+        .iter()
+        .enumerate()
+    {
         let ph = row as f32 * 1.6;
         let wave = |x: f32| y0 + 2.3 * ((x / 19.0) * std::f32::consts::TAU + ph).sin();
         let th = |x: f32| 4.6 * (1.0 - (x / w).powi(6)).max(0.15);
@@ -282,7 +310,12 @@ fn rails(m: &crate::leagues::Metal) -> (String, String) {
     for s in [-1.0f32, 1.0] {
         out.push_str(&format!(
             r#"<path d="{}"/>"#,
-            poly(&[(s * (rx(54.0) + rw(54.0)), 54.0), (s * (rx(5.0) + rw(5.0)), 5.0), (s * rx(5.0), 5.0), (s * rx(54.0), 54.0)])
+            poly(&[
+                (s * (rx(54.0) + rw(54.0)), 54.0),
+                (s * (rx(5.0) + rw(5.0)), 5.0),
+                (s * rx(5.0), 5.0),
+                (s * rx(54.0), 54.0)
+            ])
         ));
     }
     let mut ties = String::new();
@@ -290,11 +323,26 @@ fn rails(m: &crate::leagues::Metal) -> (String, String) {
         let y = 4.0 + 50.0 / (1.0 + i as f32 * 0.55);
         let half = rx(y) * 1.32 + 1.0;
         let th = 0.8 + k(y) * 4.2;
-        ties.push_str(&poly(&[(-half, y - th), (half, y - th), (half * 1.02, y), (-half * 1.02, y)]));
+        ties.push_str(&poly(&[
+            (-half, y - th),
+            (half, y - th),
+            (half * 1.02, y),
+            (-half * 1.02, y),
+        ]));
     }
-    out.push_str(&format!(r#"<path d="{ties}"/><path d="M-50 3H50V5.5H-50Z"/>"#));
-    for (sx, sy, sr) in [(22.0, -44.0, 5.5), (32.0, -24.0, 4.0), (16.0, -16.0, 3.2), (-36.0, -46.0, 3.2)] {
-        out.push_str(&format!(r#"<path d="{}"/>"#, star(sx, sy, sr, sr * 0.32, 4, -90.0)));
+    out.push_str(&format!(
+        r#"<path d="{ties}"/><path d="M-50 3H50V5.5H-50Z"/>"#
+    ));
+    for (sx, sy, sr) in [
+        (22.0, -44.0, 5.5),
+        (32.0, -24.0, 4.0),
+        (16.0, -16.0, 3.2),
+        (-36.0, -46.0, 3.2),
+    ] {
+        out.push_str(&format!(
+            r#"<path d="{}"/>"#,
+            star(sx, sy, sr, sr * 0.32, 4, -90.0)
+        ));
     }
     let det = format!(
         r#"<path d="M-25 -21A18 18 0 0 1 -18 -44" fill="none" stroke="{h}" stroke-width="1.4" stroke-linecap="round" opacity=".8"/><path d="M-50 4.2H50" stroke="{h}" stroke-width=".8" opacity=".7"/><path d="M-31 54L-2 5M31 54L2 5" stroke="{h}" stroke-width=".9" opacity=".75"/>"#,
@@ -308,8 +356,18 @@ fn lyre(m: &crate::leagues::Metal) -> (String, String) {
     let arm = |s: f32| {
         tapered(
             &[
-                [(s * 10.0, 40.0), (s * 42.0, 26.0), (s * 42.0, -8.0), (s * 24.0, -24.0)],
-                [(s * 24.0, -24.0), (s * 14.0, -33.0), (s * 22.0, -48.0), (s * 34.0, -46.0)],
+                [
+                    (s * 10.0, 40.0),
+                    (s * 42.0, 26.0),
+                    (s * 42.0, -8.0),
+                    (s * 24.0, -24.0),
+                ],
+                [
+                    (s * 24.0, -24.0),
+                    (s * 14.0, -33.0),
+                    (s * 22.0, -48.0),
+                    (s * 34.0, -46.0),
+                ],
             ],
             &[10.0, 6.0, 4.0],
             14,
@@ -346,23 +404,58 @@ pub fn svg(n: u8) -> String {
     d.push_str(&metal_grad("rim", &m));
     d.push_str(&metal_grad_rev("stp", &m));
     d.push_str(&bead_grad("bd", &m));
-    d.push_str(&lin_u("fc", -45.0, -55.0, 40.0, 55.0, &[(0.0, m.hi), (0.5, m.mid), (1.0, &mix(m.mid, m.lo, 0.6))]));
+    d.push_str(&lin_u(
+        "fc",
+        -45.0,
+        -55.0,
+        40.0,
+        55.0,
+        &[(0.0, m.hi), (0.5, m.mid), (1.0, &mix(m.mid, m.lo, 0.6))],
+    ));
     let lift = if n == 9 { 0.3 } else { 0.18 };
-    d.push_str(&rad("en", 0.42, 0.34, 0.75, &[(0.0, &mix(e, "#ffffff", lift)), (0.6, e), (1.0, &mix(e, "#000000", 0.5))]));
+    d.push_str(&rad(
+        "en",
+        0.42,
+        0.34,
+        0.75,
+        &[
+            (0.0, &mix(e, "#ffffff", lift)),
+            (0.6, e),
+            (1.0, &mix(e, "#000000", 0.5)),
+        ],
+    ));
 
     soft_shadow(&mut d, &mut b, "sh", cx, cy + 3.0, r, 9.0, 0.55);
     // ribbon tails behind the medal
     ribbon_back(&mut b, e, &m);
 
     // rim, beads, step and enamel
-    b.push_str(&format!(r#"<circle cx="{}" cy="{}" r="{}" fill="url(#rim)" stroke="{}" stroke-width="1.6"/>"#, f(cx), f(cy), f(r), m.line));
+    b.push_str(&format!(
+        r#"<circle cx="{}" cy="{}" r="{}" fill="url(#rim)" stroke="{}" stroke-width="1.6"/>"#,
+        f(cx),
+        f(cy),
+        f(r),
+        m.line
+    ));
     ring(&mut b, cx, cy, r - 1.8, m.hi, 1.0, 0.7);
     ring(&mut b, cx, cy, r - 7.5, m.line, 7.6, 0.35);
     beads(&mut b, cx, cy, r - 7.5, 60, 2.75, "url(#bd)", 0.0);
     let rf = r - 14.5;
-    b.push_str(&format!(r#"<circle cx="{}" cy="{}" r="{}" fill="url(#stp)" stroke="{}" stroke-width="1"/>"#, f(cx), f(cy), f(rf), m.line));
+    b.push_str(&format!(
+        r#"<circle cx="{}" cy="{}" r="{}" fill="url(#stp)" stroke="{}" stroke-width="1"/>"#,
+        f(cx),
+        f(cy),
+        f(rf),
+        m.line
+    ));
     let re = rf - 3.0;
-    b.push_str(&format!(r#"<circle cx="{}" cy="{}" r="{}" fill="url(#en)" stroke="{}" stroke-width="1"/>"#, f(cx), f(cy), f(re), m.line));
+    b.push_str(&format!(
+        r#"<circle cx="{}" cy="{}" r="{}" fill="url(#en)" stroke="{}" stroke-width="1"/>"#,
+        f(cx),
+        f(cy),
+        f(re),
+        m.line
+    ));
     // sunray guilloche under the enamel
     let mut p = String::new();
     for i in 0..120 {
@@ -371,7 +464,10 @@ pub fn svg(n: u8) -> String {
         let (x1, y1) = pt(cx, cy, re - 1.0, a);
         p.push_str(&format!("M{} {}L{} {}", f(x0), f(y0), f(x1), f(y1)));
     }
-    b.push_str(&format!(r#"<path d="{p}" stroke="{}" stroke-width=".6" opacity=".16"/>"#, mix(e, "#ffffff", 0.6)));
+    b.push_str(&format!(
+        r#"<path d="{p}" stroke="{}" stroke-width=".6" opacity=".16"/>"#,
+        mix(e, "#ffffff", 0.6)
+    ));
     // inner shadow under the rim, thin engraved brass border line
     b.push_str(&format!(
         r##"<path d="M{} {}A{} {} 0 0 1 {} {}" fill="none" stroke="#000" stroke-width="2.4" opacity=".35"/>"##,
@@ -398,7 +494,10 @@ pub fn svg(n: u8) -> String {
         8 => lyre(&m),
         _ => {
             d.push_str(&leaf_def("lf", &m));
-            (crown_paths(), crown_detail(&m, &mix(EMERALD, "#3a9a74", 0.4), "url(#bd)"))
+            (
+                crown_paths(),
+                crown_detail(&m, &mix(EMERALD, "#3a9a74", 0.4), "url(#bd)"),
+            )
         }
     };
     let (sx, sy, ss, rot) = match n {
@@ -413,12 +512,45 @@ pub fn svg(n: u8) -> String {
         8 => (cx, cy + 3.0, 1.0, 0.0),
         _ => (cx, cy + 7.0, 0.7, 0.0),
     };
-    let tr = format!("translate({} {}) rotate({}) scale({})", f(sx), f(sy), f(rot), f(ss));
+    let tr = format!(
+        "translate({} {}) rotate({}) scale({})",
+        f(sx),
+        f(sy),
+        f(rot),
+        f(ss)
+    );
     if n == 9 {
         // laurel wreath around the crown
-        laurel(&mut b, cx, cy + 2.0, 53.0, 100.0, 240.0, 10, 0.95, "lf", "url(#bd)", &m);
-        laurel(&mut b, cx, cy + 2.0, 53.0, 80.0, -60.0, 10, 0.95, "lf", "url(#bd)", &m);
-        b.push_str(&format!(r#"<g transform="{tr}">{}</g>"#, crown_velvet("#4e0c19", m.line)));
+        laurel(
+            &mut b,
+            cx,
+            cy + 2.0,
+            53.0,
+            100.0,
+            240.0,
+            10,
+            0.95,
+            "lf",
+            "url(#bd)",
+            &m,
+        );
+        laurel(
+            &mut b,
+            cx,
+            cy + 2.0,
+            53.0,
+            80.0,
+            -60.0,
+            10,
+            0.95,
+            "lf",
+            "url(#bd)",
+            &m,
+        );
+        b.push_str(&format!(
+            r#"<g transform="{tr}">{}</g>"#,
+            crown_velvet("#4e0c19", m.line)
+        ));
     }
     d.push_str(&format!(r#"<g id="sy" transform="{tr}">{paths}</g>"#));
     emboss(&mut b, "sy", &m, "url(#fc)", 0.85);
@@ -441,7 +573,13 @@ fn ribbon_back(b: &mut String, e: &str, m: &crate::leagues::Metal) {
     let fold = mix(e, "#000000", 0.55);
     for s in [-1.0f32, 1.0] {
         let x = |v: f32| 120.0 + s * v;
-        let hem = format!("M{} 198.5L{} 200.2M{} 218.5L{} 216.8", f(x(56.0)), f(x(93.0)), f(x(56.0)), f(x(93.0)));
+        let hem = format!(
+            "M{} 198.5L{} 200.2M{} 218.5L{} 216.8",
+            f(x(56.0)),
+            f(x(93.0)),
+            f(x(56.0)),
+            f(x(93.0))
+        );
         b.push_str(&format!(
             r#"<path d="{}" fill="{tail}" stroke="{}" stroke-width="1.1" stroke-linejoin="round"/><path d="{}" fill="none" stroke="{}" stroke-width=".8" opacity=".8"/><path d="{}" fill="{fold}" stroke="{}" stroke-width="1" stroke-linejoin="round"/>"#,
             poly(&[(x(50.0), 195.0), (x(98.0), 197.0), (x(88.0), 208.5), (x(98.0), 220.0), (x(50.0), 222.0)]),
