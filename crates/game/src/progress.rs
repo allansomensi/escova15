@@ -571,7 +571,7 @@ impl Save {
             }
             Mode::Arena(_) => {
                 if let Some(a) = self.tour.arena.as_mut() {
-                    let step = a.record(o.won);
+                    let step = a.record(o.won, o.scores);
                     r.coins += step.coins;
                     if step.over {
                         let a = a.clone();
@@ -607,7 +607,7 @@ impl Save {
     }
 
     /// A tournament match given up (left, or replaced by another match): a lost match in
-    /// the Cup, a lost match and a broken streak in the Arena. Nothing else is recorded.
+    /// the Cup or in the Arena. Nothing else is recorded.
     pub fn tour_forfeit(&mut self, mode: Mode, scores: [u32; 2]) {
         match mode {
             Mode::Cup(_) => {
@@ -616,34 +616,29 @@ impl Save {
                     self.tour.cup_ended();
                 }
             }
-            Mode::Arena(_) => {
-                if let Some(a) = self.tour.arena.as_mut() {
-                    let step = a.record(false);
-                    if step.over {
-                        let a = a.clone();
-                        self.tour.arena_ended(&a);
-                        self.add_coins(step.coins);
-                    }
-                }
-            }
+            Mode::Arena(_) => self.arena_lost(scores),
             _ => {}
         }
     }
 
-    /// Ends an Arena whose time ran out with no match left to finish. Returns its pay.
-    pub fn arena_close(&mut self) -> Option<crate::tour::ArenaStep> {
-        let a = self.tour.arena.as_mut()?;
-        if a.over || !a.time_up() {
-            return None;
+    /// A lost Arena match with nothing else recorded; the last one ends the Arena and pays.
+    fn arena_lost(&mut self, scores: [u32; 2]) {
+        let Some(a) = self.tour.arena.as_mut() else { return };
+        let step = a.record(false, [scores[0].min(crate::tour::ARENA_TARGET - 1), scores[1].max(crate::tour::ARENA_TARGET)]);
+        if step.over {
+            let a = a.clone();
+            self.tour.arena_ended(&a);
+            self.add_coins(step.coins);
         }
-        a.over = true;
-        let medal = crate::tour::arena_medal(a.points);
-        let coins = a.points as i64 * crate::tour::ARENA_COINS_PER_POINT + medal.map(|m| crate::tour::ARENA_MEDAL_COINS[m as usize]).unwrap_or(0);
-        let step = crate::tour::ArenaStep { total: a.points, streak: a.streak, over: true, medal, coins, ..Default::default() };
-        let a = a.clone();
-        self.tour.arena_ended(&a);
-        self.add_coins(coins);
-        Some(step)
+    }
+
+    /// Gives up the Arena: every match left counts as lost. Returns the coins it paid.
+    pub fn arena_abandon(&mut self) -> i64 {
+        let before = self.coins;
+        while self.tour.arena.as_ref().is_some_and(|a| !a.over && a.valid()) {
+            self.arena_lost([0, 0]);
+        }
+        self.coins - before
     }
 
     /// Keeps the personal bests up to date. Returns the records this match broke (a record

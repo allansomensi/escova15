@@ -74,13 +74,13 @@ path and the night express runs on its line.
 
 - **Match**: play the computer at four levels (Easy, Medium, Hard, Master), 1 vs 1, three
   players or 2 vs 2, always to 15 points; 2 vs 2 may deal 3, 9 or 10 cards to each player.
-- **Cup**: an eight-player knockout bracket (quarterfinal, semifinal, final) against the
-  computer and faces from the Journey. Four cups, from Bronze to Masters, each opened by
-  winning the one below; every round won pays coins and the title pays more.
-- **Arena**: as many matches as fit in 45 minutes of play. Each win scores points
-  by difficulty, and from the third win in a row every win is worth one more. Bronze, silver
-  and gold medals at 8, 16 and 24 points. A paused Cup or Arena match waits for you; leaving
-  it counts as a loss.
+- **Cup**: a sixteen-player knockout bracket (round of 16, quarterfinal, semifinal, final)
+  against the computer and faces from the Journey. Four cups, from Bronze to Masters, each
+  opened by winning the one below; every round won pays coins and the title pays more.
+- **Arena**: eight players who all meet each other once, seven matches each, with a
+  standings table. A win is worth 3 points and the points difference breaks ties; the top
+  three take gold, silver and bronze. A paused Cup or Arena match waits for you; leaving it
+  counts as a loss.
 - Cups, medals and Arena podiums fill a trophy cabinet on the profile.
 
 <p align="center">

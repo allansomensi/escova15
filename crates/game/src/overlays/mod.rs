@@ -31,7 +31,7 @@ pub use online::{connection_status, OnlineMenu, RoomView, Search};
 pub use play::{hand_choice, PracticeSetup, StageInfo, VenueUnlock};
 pub use profile::{equipped, medal, ItemView, ProfileView};
 pub use settings::SettingsView;
-pub use tour::{clock_text, table_tag};
+pub use tour::table_tag;
 
 pub enum Overlay {
     Rewards(RewardsView),

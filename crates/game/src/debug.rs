@@ -206,15 +206,17 @@ impl Debug {
                     let me = crate::tour::Entrant { name: c.save.profile.name.clone(), level: c.save.level as u16, ..Default::default() };
                     let mut cup = crate::tour::Cup::new(1, c.save.journey.venue(), me, 77, c.now);
                     cup.record(true, [15, 8]);
+                    cup.record(true, [16, 11]);
+                    cup.record(true, [15, 12]);
                     c.save.tour.start_cup(cup);
                     Go::Cup
                 }
                 "arena" => {
-                    let mut a = crate::tour::Arena::new(1, c.now);
+                    let me = crate::tour::Entrant { name: c.save.profile.name.clone(), level: c.save.level as u16, ..Default::default() };
+                    let mut a = crate::tour::Arena::new(1, c.save.journey.venue(), me, 77, c.now);
                     for won in [true, true, true] {
-                        a.record(won);
+                        a.record(won, if won { [15, 8] } else { [9, 15] });
                     }
-                    a.tick(9.0 * 60.0);
                     c.save.tour.arena = Some(a);
                     Go::Arena
                 }
@@ -366,9 +368,10 @@ impl Debug {
                     let me = crate::tour::Entrant { name: c.save.profile.name.clone(), avatar: c.save.profile.avatar, frame: c.save.profile.frame, level: c.save.level as u16, power: 0 };
                     let mut cup = crate::tour::Cup::new(2, c.save.journey.venue(), me, 77, c.now);
                     cup.record(true, [15, 8]);
+                    cup.record(true, [16, 13]);
                     if o == "cup_won" {
-                        cup.record(true, [12, 9]);
-                        cup.record(true, [11, 4]);
+                        cup.record(true, [15, 9]);
+                        cup.record(true, [15, 4]);
                     }
                     c.save.tour.start_cup(cup);
                     if o == "cup_won" {
@@ -378,14 +381,16 @@ impl Debug {
                 }
                 "arena" => Overlay::Practice(Box::new(crate::overlays::PracticeSetup::at(2))),
                 "arena_live" | "arena_over" => {
-                    let mut a = crate::tour::Arena::new(2, c.now);
-                    for won in [true, true, false, true, true, true] {
-                        a.record(won);
+                    let me = crate::tour::Entrant { name: c.save.profile.name.clone(), level: c.save.level as u16, ..Default::default() };
+                    let mut a = crate::tour::Arena::new(2, c.save.journey.venue(), me, 77, c.now);
+                    for (k, won) in [true, true, false, true].into_iter().enumerate() {
+                        a.record(won, if won { [15, 6 + k as u32] } else { [11, 16] });
                     }
-                    a.tick(crate::tour::ARENA_SECONDS - 7.0 * 60.0 - 23.0);
                     if o == "arena_over" {
-                        a.tick(1e4);
-                        a.record(true);
+                        while !a.over {
+                            a.record(true, [15, 9]);
+                        }
+                        c.save.tour.arena_ended(&a);
                         a.shown = true;
                     }
                     c.save.tour.arena = Some(a);
@@ -394,10 +399,10 @@ impl Debug {
                 "trophies" => {
                     let t = &mut c.save.tour;
                     t.cups_won = [3, 2, 1, 0];
-                    t.cup_best = [4, 4, 4, 2];
+                    t.cup_best = [5, 5, 5, 3];
                     t.arena_medals = [2, 1, 1];
                     t.arenas = 6;
-                    t.arena_best = 27;
+                    t.arena_best_place = 1;
                     t.online_podiums = [1, 0, 2];
                     t.online_arena_best = 19;
                     Overlay::Profile(Box::new(ProfileView::trophies()))

@@ -292,7 +292,7 @@ impl ProfileView {
             c.g.text(name, cx, r.y + 138.0, TextOpts::body(fs, if won > 0 { TEXT } else { TEXT_DIM }).center());
             let best = match tour.cup_best[i] {
                 0 => tr("cup_never").to_string(),
-                b => trf("cup_best", &[&tr(["cup_best_0", "cup_best_1", "cup_best_2", "cup_best_3"][(b - 1).min(3) as usize])]),
+                b => trf("cup_best", &[&tr(["cup_best_r16", "cup_best_0", "cup_best_1", "cup_best_2", "cup_best_3"][(b - 1).min(4) as usize])]),
             };
             let fs = c.g.fit(&best, 15.0, Style::Bold, cw - 12.0);
             c.g.text(&best, cx, r.y + 164.0, TextOpts::body(fs, if won > 0 { BRASS } else { TEXT_FAINT }).center());
@@ -313,7 +313,8 @@ impl ProfileView {
         let sx = r.x + r.w * 0.62;
         let sw = r.w - (sx - r.x);
         fade(c, 7, self.t);
-        widgets::stat_row(c, Rect::new(sx, ay + 26.0, sw, 50.0), Icon::Star, tr("arena_best_score"), &tour.arena_best.to_string());
+        let best = if tour.arena_best_place > 0 { trf("arena_place", &[&tour.arena_best_place]) } else { "—".to_string() };
+        widgets::stat_row(c, Rect::new(sx, ay + 26.0, sw, 50.0), Icon::Star, tr("arena_best_place"), &best);
         widgets::stat_row(c, Rect::new(sx, ay + 84.0, sw, 50.0), Icon::Hourglass, tr("arenas_played"), &tour.arenas.to_string());
         c.g.pop();
         // online Arena

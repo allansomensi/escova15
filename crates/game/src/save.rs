@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::data::{Item, Kind, QuestKind};
 use crate::i18n::Lang;
 
-pub const SAVE_VERSION: u32 = 3;
+pub const SAVE_VERSION: u32 = 4;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -320,6 +320,7 @@ impl Save {
         if self.version < 3 {
             self.coins = self.coins * 3 / 2;
         }
+        self.tour.fix(self.version);
         self.version = SAVE_VERSION;
         self.journey.fix();
         for it in Item::all() {

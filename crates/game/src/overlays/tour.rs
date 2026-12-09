@@ -1,6 +1,6 @@
 //! The offline tournaments as tabs of the offline play dialog: the Cup (choose a cup, then
-//! follow the bracket round by round) and the Arena (choose a difficulty, then play against
-//! the clock).
+//! follow the bracket round by round) and the Arena (choose a difficulty, then meet every
+//! other player once and climb the standings).
 
 use escova_art::Icon;
 use escova_core::ai::Level;
@@ -30,6 +30,8 @@ pub struct TourTabs {
     choosing_cup: bool,
     /// Seconds since the end of the Cup or Arena was first shown (celebration).
     reveal: Option<f32>,
+    /// Seconds left to confirm giving up the Arena.
+    giving_up: f32,
 }
 
 /// The metal of a Cup's trophy: bronze, silver, gold, and gold again for the Masters.
@@ -169,12 +171,12 @@ impl TourTabs {
         super::profile::medal(c, body.x + 22.0, hy + 6.0, 40.0, cup_icon(cup.tier), Some(cup_metal(cup.tier)));
         c.g.text(cup_name(cup.tier), body.x + 52.0, hy + 6.0, TextOpts::title(24.0).left());
         let status = if cup.playing() {
-            round_name(cup.round()).to_string()
+            round_name(cup.stage()).to_string()
         } else {
-            tr(["cup_out_0", "cup_out_1", "cup_out_2", "cup_champion"][cup.finish() as usize]).to_string()
+            tr(["cup_out_r16", "cup_out_0", "cup_out_1", "cup_out_2", "cup_champion"][(cup.finish() as usize).min(4)]).to_string()
         };
         let nw = c.g.measure(cup_name(cup.tier), 24.0, Style::Display);
-        c.g.text(&format!("·  {status}"), body.x + 64.0 + nw, hy + 7.0, TextOpts::body(19.0, if cup.finish() == 3 { BRASS_HI } else { TEXT_DIM }).left());
+        c.g.text(&format!("·  {status}"), body.x + 64.0 + nw, hy + 7.0, TextOpts::body(19.0, if cup.won() { BRASS_HI } else { TEXT_DIM }).left());
         let won = widgets::fmt_num(cup.coins);
         let ww = c.g.measure(&won, 20.0, Style::Black);
         c.g.text(&won, body.x + body.w, hy + 6.0, TextOpts::label(20.0).right().color(BRASS_HI));
@@ -188,7 +190,7 @@ impl TourTabs {
         // what next
         let paused = paused_mode().is_some_and(|m| matches!(m, Mode::Cup(_)));
         if cup.playing() {
-            let label = if paused { tr("resume") } else { round_name(cup.round()) };
+            let label = if paused { tr("resume") } else { round_name(cup.stage()) };
             if main_button(c, "cup-play", body, label, Icon::Play, true) {
                 return Some(if paused { Go::Resume } else { Go::Cup });
             }
@@ -196,35 +198,41 @@ impl TourTabs {
             self.choosing_cup = true;
             self.cup_tier = cup.tier.min(3);
             // offer the next cup up once this one is won
-            if cup.finish() == 3 && c.save.tour.cup_open(cup.tier + 1) && cup.tier < 3 {
+            if cup.won() && c.save.tour.cup_open(cup.tier + 1) && cup.tier < 3 {
                 self.cup_tier = cup.tier + 1;
             }
         }
         None
     }
 
-    /// Quarterfinals, semifinals, final and the champion, left to right.
+    /// The rounds and the champion, left to right.
     fn draw_bracket(&mut self, c: &mut Ctx, cup: &Cup, r: Rect) {
-        let cols = CUP_ROUNDS + 1;
-        let gap = 26.0;
+        let rounds = cup.rounds();
+        let first_ties = (1usize << rounds) / 2;
+        let cols = rounds + 1;
+        let gap = if rounds > 3 { 20.0 } else { 26.0 };
         let cw = (r.w - gap * (cols as f32 - 1.0)) / cols as f32;
-        let row_h = 34.0;
+        // sixteen players need slimmer rows
+        let slim = first_ties > 4;
+        let row_h = if slim { 25.0 } else { 34.0 };
+        let (av, fs_name, fs_score) = if slim { (20.0, 14.5, 15.0) } else { (26.0, 16.0, 17.0) };
         let box_h = row_h * 2.0;
         // centres of the ties of each round
         let mut centres: Vec<Vec<f32>> = vec![];
-        let first: Vec<f32> = (0..CUP_SIZE / 2).map(|k| r.y + 22.0 + (k as f32 + 0.5) * (r.h - 22.0) / (CUP_SIZE / 2) as f32).collect();
+        let first: Vec<f32> = (0..first_ties).map(|k| r.y + 22.0 + (k as f32 + 0.5) * (r.h - 22.0) / first_ties as f32).collect();
         centres.push(first);
-        for round in 1..CUP_ROUNDS {
+        for round in 1..rounds {
             let prev = &centres[round - 1];
             let next: Vec<f32> = prev.chunks(2).map(|p| (p[0] + p[1]) * 0.5).collect();
             centres.push(next);
         }
         let current = cup.round();
-        for round in 0..CUP_ROUNDS {
+        for round in 0..rounds {
             let x = r.x + round as f32 * (cw + gap);
-            let title = up(round_name(round));
+            let title = up(round_name(cup.stage_of(round)));
             let col = if round == current && cup.playing() { BRASS_HI } else { TEXT_DIM };
-            c.g.text(&title, x + cw * 0.5, r.y + 4.0, TextOpts::caps(13.0, col).track(0.12));
+            let tfs = c.g.fit(&title, 13.0, Style::Bold, cw / 1.12);
+            c.g.text(&title, x + cw * 0.5, r.y + 4.0, TextOpts::caps(tfs, col).track(0.12));
             let names = cup.alive.get(round);
             for (k, &cy) in centres[round].iter().enumerate() {
                 let bx = Rect::new(x, cy - box_h * 0.5, cw, box_h);
@@ -243,30 +251,31 @@ impl TourTabs {
                 for (slot, who) in [a, b].into_iter().enumerate() {
                     let ry = bx.y + row_h * (slot as f32 + 0.5);
                     let Some(e) = who else {
-                        c.g.text("—", bx.x + 18.0, ry, TextOpts::body(16.0, TEXT_FAINT).left());
+                        c.g.text("—", bx.x + 18.0, ry, TextOpts::body(fs_name, TEXT_FAINT).left());
                         continue;
                     };
-                    let ent = &cup.entrants[e as usize];
+                    let Some(ent) = cup.entrants.get(e as usize) else { continue };
                     let score = tie.map(|t| t.score[slot]);
                     let lost = tie.is_some_and(|t| t.winner() != e);
                     let me = e == 0;
                     let look = if me { c.save.look() } else { look_of(ent) };
                     c.g.push_alpha(if lost { 0.5 } else { 1.0 });
-                    widgets::avatar(c, bx.x + 20.0, ry, 26.0, &look, false);
-                    let sw = if score.is_some() { 34.0 } else { 0.0 };
+                    widgets::avatar(c, bx.x + 8.0 + av * 0.5, ry, av, &look, false);
+                    let sw = if score.is_some() { 30.0 } else { 0.0 };
                     let name = if me { c.save.profile.name.clone() } else { ent.name.clone() };
-                    let fs = c.g.fit(&name, 16.0, Style::Bold, bx.w - 44.0 - sw - 10.0);
+                    let nx = bx.x + 14.0 + av;
+                    let fs = c.g.fit(&name, fs_name, Style::Bold, bx.x + bx.w - nx - sw - 8.0);
                     let tc = if me { BRASS_HI } else { TEXT };
-                    c.g.text(&name, bx.x + 40.0, ry, TextOpts::body(fs, tc).left());
+                    c.g.text(&name, nx, ry, TextOpts::body(fs, tc).left());
                     if let Some(s) = score {
-                        c.g.text(&s.to_string(), bx.x + bx.w - 12.0, ry, TextOpts::label(17.0).right().color(if lost { TEXT_DIM } else { BRASS_HI }));
+                        c.g.text(&s.to_string(), bx.x + bx.w - 10.0, ry, TextOpts::label(fs_score).right().color(if lost { TEXT_DIM } else { BRASS_HI }));
                     }
                     c.g.pop();
                 }
                 // the line to the next round
                 let nx = x + cw;
                 let line = if tie.is_some() { alpha(BRASS, 0.6) } else { alpha(BRASS, 0.2) };
-                if round + 1 < CUP_ROUNDS {
+                if round + 1 < rounds {
                     let ncy = centres[round + 1][k / 2];
                     c.g.rrect(nx, cy - 0.6, gap * 0.5, 1.2, 0.6, line);
                     let (y0, y1) = if cy < ncy { (cy, ncy) } else { (ncy, cy) };
@@ -278,8 +287,8 @@ impl TourTabs {
             }
         }
         // the champion
-        let x = r.x + CUP_ROUNDS as f32 * (cw + gap);
-        let cy = centres[CUP_ROUNDS - 1][0];
+        let x = r.x + rounds as f32 * (cw + gap);
+        let cy = centres[rounds - 1][0];
         let cx = x + cw * 0.5;
         c.g.text(&up(tr("champion")), cx, r.y + 4.0, TextOpts::caps(13.0, TEXT_DIM).track(0.12));
         let k = self.reveal.map(|t| out_back(t / 0.6)).unwrap_or(1.0);
@@ -290,8 +299,8 @@ impl TourTabs {
                     c.g.glow(cx, cy - 30.0, 120.0 * k, hexa(0xffe7a0, 0.14));
                 }
                 super::profile::medal(c, cx, cy - 30.0, 86.0 * k.max(0.01), cup_icon(cup.tier), Some(cup_metal(cup.tier)));
-                let ent = &cup.entrants[w as usize];
-                let look = if me { c.save.look() } else { look_of(ent) };
+                let ent = cup.entrants.get(w as usize).cloned().unwrap_or_default();
+                let look = if me { c.save.look() } else { look_of(&ent) };
                 widgets::avatar(c, cx, cy + 46.0, 52.0, &look, false);
                 let name = if me { c.save.profile.name.clone() } else { ent.name.clone() };
                 let fs = c.g.fit(&name, 19.0, Style::Bold, cw);
@@ -317,15 +326,7 @@ impl TourTabs {
     /// The Arena tab. Returns where to go when a match starts.
     pub fn arena(&mut self, c: &mut Ctx, body: Rect, t: f32) -> Option<Go> {
         let paused = paused_mode().is_some_and(|m| matches!(m, Mode::Arena(_)));
-        // time ran out between matches: the Arena ends here
-        if !paused && let Some(step) = c.save.arena_close() {
-            c.mark();
-            if step.coins > 0 {
-                let from = vec2(body.x + body.w * 0.5, body.y + 160.0);
-                c.fx.fly(from, c.coins_pos, 10, Art::Coin, 40.0);
-            }
-        }
-        match c.save.tour.arena.clone() {
+        match c.save.tour.arena.clone().filter(|a| a.valid()) {
             Some(a) if a.over => self.arena_summary(c, body, &a, t),
             Some(a) => self.arena_live(c, body, &a, paused),
             None => self.arena_choice(c, body),
@@ -346,8 +347,12 @@ impl TourTabs {
             widgets::avatar(c, cx, tile.y + 76.0, 100.0, &look, false);
             c.g.text(level_name(*l), cx, tile.y + 152.0, TextOpts::title(26.0).color(mix(TEXT, BRASS_HI, s)));
             widgets::separator(&mut c.g, tile.x + 16.0, tile.y + 180.0, tile.w - 32.0);
-            let per = trf("arena_per_win", &[&ARENA_WIN[i]]);
-            c.g.text(&per, cx, tile.y + 210.0, TextOpts::body(18.0, BRASS_HI).center());
+            // coins for each win
+            let per = trf("arena_per_win", &[&ARENA_WIN_COINS[i]]);
+            let fs = c.g.fit(&per, 18.0, Style::Bold, tile.w - 60.0);
+            let w = c.g.measure(&per, fs, Style::Bold) + 28.0;
+            c.art.draw_fit(&mut c.g, Art::Coin, cx - w * 0.5 + 10.0, tile.y + 210.0, 20.0, WHITE);
+            c.g.text(&per, cx - w * 0.5 + 28.0, tile.y + 210.0, TextOpts::body(fs, BRASS_HI).left());
             widgets::pressable_end(c);
             if resp.clicked {
                 self.arena_level = i as u8;
@@ -355,77 +360,177 @@ impl TourTabs {
         }
         // the rules, one line each
         let lines = [
-            (Icon::Hourglass, trf("arena_rules_time", &[&((ARENA_SECONDS / 60.0) as u32), &ARENA_TARGET])),
-            (Icon::Flame, tr("arena_rules_streak").to_string()),
-            (Icon::Medal, trf("arena_rules_medals", &[&ARENA_MEDALS[0], &ARENA_MEDALS[1], &ARENA_MEDALS[2]])),
+            (Icon::Swords, trf("arena_rules_all", &[&ARENA_ROUNDS, &ARENA_TARGET])),
+            (Icon::Star, trf("arena_rules_points", &[&ARENA_WIN])),
+            (Icon::Medal, tr("arena_rules_podium").to_string()),
         ];
         let mut y = body.y + 306.0;
         for (icon, l) in &lines {
-            let w = c.g.measure(l, 18.0, Style::Regular) + 32.0;
+            let fs = c.g.fit(l, 18.0, Style::Regular, body.w - 60.0);
+            let w = c.g.measure(l, fs, Style::Regular) + 32.0;
             let x = body.x + body.w * 0.5 - w * 0.5;
             c.art.draw_fit(&mut c.g, Art::Icon(*icon), x + 10.0, y, 20.0, BRASS);
-            c.g.text(l, x + 32.0, y, TextOpts::body(18.0, TEXT_DIM).style(Style::Regular).left());
+            c.g.text(l, x + 32.0, y, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).left());
             y += 30.0;
         }
-        if c.save.tour.arena_best > 0 {
-            let best = trf("arena_best", &[&c.save.tour.arena_best]);
+        let best = c.save.tour.arena_best_place;
+        if best > 0 {
+            let best = trf("arena_best_finish", &[&trf("arena_place", &[&best])]);
             c.g.text(&best, body.x + body.w * 0.5, y + 4.0, TextOpts::body(16.0, TEXT_FAINT).style(Style::Italic).center());
         }
         if main_button(c, "arena-start", body, tr("arena_start"), Icon::Play, true) {
-            c.save.tour.arena = Some(Arena::new(self.arena_level, c.now));
+            let me = Entrant { name: c.save.profile.name.clone(), avatar: c.save.profile.avatar, frame: c.save.profile.frame, level: c.save.level as u16, power: 0 };
+            let seed = crate::debug::seed().unwrap_or_else(|| c.fx.rng.next_u64() ^ c.now);
+            c.save.tour.arena = Some(Arena::new(self.arena_level, c.save.journey.venue(), me, seed, c.now));
+            self.reveal = None;
+            self.giving_up = 0.0;
             c.mark();
-            return Some(Go::Arena);
+            c.sfx(Sfx::CardDeal);
         }
         None
     }
 
-    fn arena_live(&mut self, c: &mut Ctx, body: Rect, a: &Arena, paused: bool) -> Option<Go> {
-        let cx = body.x + body.w * 0.5;
-        // the clock
-        let top = body.y + 40.0;
-        c.g.text(&up(tr("arena_time_left")), cx, top, TextOpts::caps(14.0, TEXT_DIM).track(0.14));
-        let low = a.left < 60.0;
-        let col = if low { mix(BAD, BRASS_HI, 0.5 + 0.5 * (c.g.t * 4.0).sin()) } else { BRASS_HI };
-        let tw = c.g.measure(&clock_text(a.left), 64.0, Style::Display);
-        c.art.draw_fit(&mut c.g, Art::Icon(Icon::Hourglass), cx - tw * 0.5 - 30.0, top + 50.0, 34.0, BRASS);
-        c.g.text(&clock_text(a.left), cx, top + 50.0, TextOpts::title(64.0).color(col));
-        c.g.text(&trf("arena_level", &[&level_name(a.level())]), cx, top + 98.0, TextOpts::body(17.0, TEXT_DIM).center());
-        // three counters
-        let cw = 220.0;
-        let y = body.y + 186.0;
-        let stats = [
-            (Icon::Star, tr("arena_points"), a.points.to_string()),
-            (Icon::Flame, tr("arena_streak"), a.streak.to_string()),
-            (Icon::Swords, tr("arena_record"), format!("{}–{}", a.wins, a.played - a.wins)),
+    /// The standings, first to last, with the medal places marked.
+    fn standings(&mut self, c: &mut Ctx, r: Rect, a: &Arena) {
+        let order = a.standings();
+        let head = 26.0;
+        let row_h = ((r.h - head) / order.len().max(1) as f32).min(56.0);
+        // columns from the right: points, difference, wins, played
+        let cols = [
+            (tr("arena_col_points"), 58.0),
+            (tr("arena_col_diff"), 70.0),
+            (tr("arena_col_wins"), 44.0),
+            (tr("arena_col_played"), 44.0),
         ];
-        for (i, (icon, label, value)) in stats.iter().enumerate() {
-            let r = Rect::new(cx + (i as f32 - 1.5) * (cw + 16.0) + 8.0, y, cw, 62.0);
-            widgets::stat_row(c, r, *icon, label, value);
+        let mut x = r.x + r.w - 10.0;
+        let mut xs = [0.0f32; 4];
+        for (k, (label, w)) in cols.iter().enumerate() {
+            xs[k] = x - w * 0.5;
+            let fs = c.g.fit(&up(label), 12.0, Style::Bold, w / 1.1);
+            c.g.text(&up(label), xs[k], r.y + head * 0.5, TextOpts::caps(fs, TEXT_DIM).track(0.08));
+            x -= w;
         }
-        // medals: a bar with the three marks
-        let br = Rect::new(body.x + 80.0, body.y + 300.0, body.w - 160.0, 10.0);
-        let max = ARENA_MEDALS[2] as f32 * 1.15;
-        let p = c.ui.smooth(hid("arena-bar"), (a.points as f32 / max).min(1.0), 4.0);
-        widgets::bar_brass(&mut c.g, br, p);
-        for (m, &need) in ARENA_MEDALS.iter().enumerate() {
-            let x = br.x + br.w * need as f32 / max;
-            let got = a.points >= need;
-            super::profile::medal(c, x, br.y + 5.0, 34.0, Icon::Medal, got.then_some(m));
-            c.g.text(&need.to_string(), x, br.y + 38.0, TextOpts::body(14.0, if got { BRASS_HI } else { TEXT_DIM }).center());
+        let names_end = x - 6.0;
+        let next = a.opponent();
+        let started = a.round() > 0;
+        for (pos, &e) in order.iter().enumerate() {
+            let Some(ent) = a.entrants.get(e as usize) else { continue };
+            let row = a.rows[e as usize];
+            let me = e == 0;
+            let rr = Rect::new(r.x, r.y + head + pos as f32 * row_h, r.w, row_h - 4.0);
+            let cy = rr.y + rr.h * 0.5;
+            c.g.rrect(rr.x, rr.y, rr.w, rr.h, 8.0, Fill::v(alpha(SURFACE_TOP, if me { 1.0 } else { 0.6 }), alpha(SURFACE_BOTTOM, if me { 1.0 } else { 0.6 })));
+            if me {
+                c.g.stroke(rr.x, rr.y, rr.w, rr.h, 8.0, 1.2, alpha(BRASS_HI, 0.8));
+            } else if next == Some(e) {
+                c.g.stroke(rr.x, rr.y, rr.w, rr.h, 8.0, 1.0, alpha(BRASS, 0.45 + 0.25 * (c.g.t * 3.0).sin()));
+            }
+            // the place: a medal on the podium once there is something to rank
+            let px = rr.x + 24.0;
+            match arena_medal(pos + 1).filter(|_| started) {
+                Some(m) => super::profile::medal(c, px, cy, rr.h * 0.72, Icon::Medal, Some(m as usize)),
+                None => {
+                    c.g.text(&(pos + 1).to_string(), px, cy, TextOpts::label(17.0).color(TEXT_DIM));
+                }
+            }
+            let look = if me { c.save.look() } else { look_of(ent) };
+            let av = (rr.h - 8.0).min(34.0);
+            widgets::avatar(c, rr.x + 50.0 + av * 0.5, cy, av, &look, false);
+            let name = if me { c.save.profile.name.clone() } else { ent.name.clone() };
+            let nx = rr.x + 60.0 + av;
+            let fs = c.g.fit(&name, 17.0, Style::Bold, names_end - nx);
+            c.g.text(&name, nx, cy, TextOpts::body(fs, if me { BRASS_HI } else { TEXT }).left());
+            let diff = row.diff();
+            let diff_s = if diff > 0 { format!("+{diff}") } else { diff.to_string().replace('-', "−") };
+            c.g.text(&row.points().to_string(), xs[0], cy, TextOpts::label(19.0).color(if me { BRASS_HI } else { TEXT }));
+            c.g.text(&diff_s, xs[1], cy, TextOpts::body(16.0, TEXT_DIM).center());
+            c.g.text(&row.wins.to_string(), xs[2], cy, TextOpts::body(16.0, TEXT_DIM).center());
+            c.g.text(&row.played.to_string(), xs[3], cy, TextOpts::body(16.0, TEXT_DIM).center());
         }
-        let next = trf("arena_next_win", &[&a.next_win()]);
-        c.g.text(&next, cx, body.y + 384.0, TextOpts::body(18.0, if a.next_win() > ARENA_WIN[a.level as usize] { BRASS_HI } else { TEXT_DIM }).center());
-        // end early (the time only runs while playing, so an Arena can wait as long as needed)
+    }
+
+    /// The player's matches so far as a row of marks: won, lost, the next one, to come.
+    fn run_marks(&mut self, c: &mut Ctx, cx: f32, y: f32, a: &Arena) {
+        let n = ARENA_ROUNDS;
+        let (d, gap) = (26.0, 10.0);
+        let x0 = cx - (n as f32 * d + (n as f32 - 1.0) * gap) * 0.5 + d * 0.5;
+        for k in 0..n {
+            let x = x0 + k as f32 * (d + gap);
+            let res = a.results.get(k).and_then(|v| v.first()).map(|t| t.score[0] > t.score[1]);
+            match res {
+                Some(true) => {
+                    c.g.circle(x, y, d * 0.5, Fill::v(BRASS_HI, BRASS));
+                    c.art.draw_fit(&mut c.g, Art::Icon(Icon::Check), x, y, d * 0.6, hex(0x2a1c10));
+                }
+                Some(false) => {
+                    c.g.circle(x, y, d * 0.5, alpha(BAD, 0.55));
+                    c.art.draw_fit(&mut c.g, Art::Icon(Icon::Close), x, y, d * 0.5, alpha(TEXT, 0.9));
+                }
+                None => {
+                    let now = k == a.round() && !a.over;
+                    let p = if now { 0.5 + 0.5 * (c.g.t * 3.0).sin() } else { 0.0 };
+                    c.g.circle(x, y, d * 0.5, alpha(SURFACE_BOTTOM, 0.9));
+                    c.g.ring(x, y, d * 0.5, if now { 1.6 } else { 1.0 }, if now { mix(BRASS, BRASS_HI, p) } else { alpha(BRASS, 0.3) });
+                    c.g.text(&(k + 1).to_string(), x, y, TextOpts::body(13.0, if now { BRASS_HI } else { TEXT_FAINT }).center().no_shadow());
+                }
+            }
+        }
+    }
+
+    fn arena_live(&mut self, c: &mut Ctx, body: Rect, a: &Arena, paused: bool) -> Option<Go> {
+        self.giving_up = (self.giving_up - c.g.dt).max(0.0);
+        let split = (body.w * 0.6).floor();
+        // the standings on the left
+        let left = Rect::new(body.x, body.y + 6.0, split - 20.0, body.h - 96.0);
+        self.standings(c, left, a);
+        // the next match on the right
+        let right = Rect::new(body.x + split, body.y + 6.0, body.w - split, body.h - 96.0);
+        let cx = right.x + right.w * 0.5;
+        widgets::well(&mut c.g, right, 12.0);
+        let round = trf("arena_round", &[&(a.round() + 1).min(ARENA_ROUNDS), &ARENA_ROUNDS]);
+        c.g.text(&up(&round), cx, right.y + 30.0, TextOpts::caps(15.0, BRASS_HI).track(0.14));
+        c.g.text(&trf("arena_level", &[&level_name(a.level())]), cx, right.y + 56.0, TextOpts::body(15.0, TEXT_DIM).style(Style::Regular).center());
+        self.run_marks(c, cx, right.y + 96.0, a);
+        widgets::separator(&mut c.g, right.x + 24.0, right.y + 130.0, right.w - 48.0);
+        if let Some(foe) = a.opponent().and_then(|o| a.entrants.get(o as usize).map(|e| (o, e.clone()))) {
+            let (o, ent) = foe;
+            c.g.text(&up(tr("arena_next_foe")), cx, right.y + 158.0, TextOpts::caps(13.0, TEXT_DIM).track(0.14));
+            let bob = (c.g.t * 1.6).sin() * 2.0;
+            c.g.glow(cx, right.y + 236.0, 100.0, hexa(0xffe7a0, 0.07));
+            widgets::avatar(c, cx, right.y + 236.0 + bob, 112.0, &look_of(&ent), false);
+            let fs = c.g.fit(&ent.name, 26.0, Style::Display, right.w - 40.0);
+            c.g.text(&ent.name, cx, right.y + 318.0, TextOpts::title(fs));
+            let place = a.standings().iter().position(|&i| i == o).map_or(0, |p| p + 1);
+            let row = a.rows[o as usize];
+            let line = if a.round() > 0 { format!("{} · {}", trf("arena_place", &[&place]), trf("arena_pts", &[&row.points()])) } else { trf("level_n", &[&ent.level]) };
+            c.g.text(&line, cx, right.y + 350.0, TextOpts::body(17.0, TEXT_DIM).center());
+        }
+        // give up: asks once more before every match left is counted as lost
         let er = Rect::new(body.x, body.y + body.h - 60.0, 200.0, 52.0);
-        if widgets::button(c, "arena-end", er, Btn::new(tr("arena_end_now")).wine().size(17.0)) {
-            if paused {
-                c.save.tour_forfeit(Mode::Arena(a.level()), [0, 0]);
-                c.drop_suspended();
+        let armed = self.giving_up > 0.0;
+        let label = if armed { tr("confirm") } else { tr("arena_give_up") };
+        if widgets::button(c, "arena-end", er, Btn::new(label).wine().size(17.0)) {
+            if armed {
+                if paused {
+                    c.drop_suspended();
+                }
+                let coins = c.save.arena_abandon();
+                if coins > 0 {
+                    c.fx.fly(vec2(cx, body.y + 160.0), c.coins_pos, 8, Art::Coin, 40.0);
+                }
+                self.giving_up = 0.0;
+                c.mark();
+            } else {
+                self.giving_up = 4.0;
             }
-            if let Some(ar) = c.save.tour.arena.as_mut() {
-                ar.left = 0.0;
+        }
+        if armed {
+            let q = tr("arena_give_up_q");
+            let lines = c.g.wrap(q, 14.0, Style::Regular, body.w * 0.5 - 170.0 - 220.0);
+            for (k, l) in lines.iter().take(3).enumerate() {
+                let y = er.y + er.h * 0.5 + (k as f32 - (lines.len().min(3) as f32 - 1.0) * 0.5) * 17.0;
+                c.g.text(l, er.x + er.w + 12.0, y, TextOpts::body(14.0, TEXT_DIM).style(Style::Regular).left());
             }
-            c.mark();
         }
         let label = if paused { tr("resume") } else { tr("arena_next") };
         if main_button(c, "arena-next", body, label, Icon::Play, true) {
@@ -435,38 +540,47 @@ impl TourTabs {
     }
 
     fn arena_summary(&mut self, c: &mut Ctx, body: Rect, a: &Arena, t: f32) -> Option<Go> {
-        let medal = arena_medal(a.points);
+        let place = a.place();
+        let medal = arena_medal(place);
+        let split = (body.w * 0.6).floor();
+        let right = Rect::new(body.x + split, body.y + 6.0, body.w - split, body.h - 96.0);
+        let cx = right.x + right.w * 0.5;
         if self.reveal.is_none() && t > 0.3 {
             self.reveal = Some(0.0);
             if medal.is_some() {
-                celebrate(c, body.x + body.w * 0.5, body.y + 110.0, medal == Some(2));
+                celebrate(c, cx, right.y + 130.0, medal == Some(2));
             }
         }
         if let Some(r) = &mut self.reveal {
             *r += c.g.dt;
         }
         let k = self.reveal.map(|t| out_back(t / 0.6)).unwrap_or(0.0);
-        let cx = body.x + body.w * 0.5;
-        c.g.text(tr("arena_over"), cx, body.y + 20.0, TextOpts::title(30.0));
-        super::profile::medal(c, cx, body.y + 120.0, 120.0 * k.max(0.01), Icon::Medal, medal.map(|m| m as usize));
+        let left = Rect::new(body.x, body.y + 6.0, split - 20.0, body.h - 96.0);
+        self.standings(c, left, a);
+        widgets::well(&mut c.g, right, 12.0);
+        c.g.text(&up(tr("arena_over")), cx, right.y + 30.0, TextOpts::caps(15.0, TEXT_DIM).track(0.14));
+        if medal == Some(2) {
+            c.g.glow(cx, right.y + 130.0, 130.0 * k, hexa(0xffe7a0, 0.14));
+        }
+        super::profile::medal(c, cx, right.y + 130.0, 128.0 * k.max(0.01), Icon::Medal, medal.map(|m| m as usize));
+        let place_s = trf("arena_place", &[&place]);
+        c.g.text(&place_s, cx, right.y + 226.0, TextOpts::title(32.0).color(if medal.is_some() { BRASS_HI } else { TEXT }));
         let line = match medal {
             Some(m) => medal_name(m).to_string(),
             None => tr("no_medal").to_string(),
         };
-        c.g.text(&line, cx, body.y + 210.0, TextOpts::title(26.0).color(if medal.is_some() { BRASS_HI } else { TEXT_DIM }));
-        let pts = trf("arena_points_n", &[&a.points]);
-        c.g.text(&pts, cx, body.y + 252.0, TextOpts::label(30.0).color(TEXT));
-        let rec = trf("arena_summary", &[&a.wins, &a.played, &a.best_streak]);
-        c.g.text(&rec, cx, body.y + 290.0, TextOpts::body(18.0, TEXT_DIM).center());
-        let coins = a.points as i64 * ARENA_COINS_PER_POINT + medal.map(|m| ARENA_MEDAL_COINS[m as usize]).unwrap_or(0);
+        c.g.text(&line, cx, right.y + 262.0, TextOpts::body(18.0, if medal.is_some() { BRASS } else { TEXT_DIM }).center());
+        self.run_marks(c, cx, right.y + 306.0, a);
+        let me = a.me();
+        let rec = trf("arena_summary", &[&me.wins, &me.played, &a.best_streak]);
+        let fs = c.g.fit(&rec, 16.0, Style::Regular, right.w - 28.0);
+        c.g.text(&rec, cx, right.y + 342.0, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).center());
+        let coins = a.coins();
         if coins > 0 {
             let txt = format!("+{}", widgets::fmt_num(coins));
             let w = c.g.measure(&txt, 24.0, Style::Black) + 34.0;
-            c.art.draw_fit(&mut c.g, Art::Coin, cx - w * 0.5 + 13.0, body.y + 336.0, 26.0, WHITE);
-            c.g.text(&txt, cx - w * 0.5 + 34.0, body.y + 336.0, TextOpts::label(24.0).left().color(BRASS_HI));
-        }
-        if a.points > 0 && a.points >= c.save.tour.arena_best {
-            c.g.text(tr("arena_new_best"), cx, body.y + 374.0, TextOpts::body(17.0, BRASS).style(Style::Italic).center());
+            c.art.draw_fit(&mut c.g, Art::Coin, cx - w * 0.5 + 13.0, right.y + 384.0, 26.0, WHITE);
+            c.g.text(&txt, cx - w * 0.5 + 34.0, right.y + 384.0, TextOpts::label(24.0).left().color(BRASS_HI));
         }
         if main_button(c, "arena-new", body, tr("arena_new"), Icon::Refresh, true) {
             self.arena_level = a.level;
@@ -483,7 +597,7 @@ pub fn table_tag(c: &mut Ctx, mode: Mode, r: Rect) {
     match mode {
         Mode::Cup(_) => {
             let Some(cup) = c.save.tour.cup.as_ref() else { return };
-            let text = format!("{} · {}", cup_name(cup.tier), round_name(cup.round().min(CUP_ROUNDS - 1)));
+            let text = format!("{} · {}", cup_name(cup.tier), round_name(cup.stage()));
             let icon = cup_icon(cup.tier);
             tag(c, r, icon, &text, None);
         }
@@ -497,11 +611,9 @@ pub fn table_tag(c: &mut Ctx, mode: Mode, r: Rect) {
         }
         Mode::Arena(_) => {
             let Some(a) = c.save.tour.arena.as_ref() else { return };
-            let text = clock_text(a.left);
-            let right = trf("arena_pts", &[&a.points]);
-            let streak = a.streak;
-            let low = a.left < 60.0;
-            tag(c, r, Icon::Hourglass, &text, Some((right, streak, low)));
+            let text = trf("arena_round", &[&(a.round() + 1).min(ARENA_ROUNDS), &ARENA_ROUNDS]);
+            let right = trf("arena_pts", &[&a.me().points()]);
+            tag(c, r, Icon::Swords, &text, Some((right, a.streak, false)));
         }
         _ => {}
     }
@@ -520,8 +632,9 @@ fn tag(c: &mut Ctx, r: Rect, icon: Icon, text: &str, arena: Option<(String, u32,
         }
         Some((pts, streak, low)) => {
             let col = if low { mix(BAD, TEXT, 0.5 + 0.5 * (c.g.t * 4.0).sin()) } else { TEXT };
-            c.g.text(text, r.x + 38.0, cy, TextOpts::label(17.0).left().color(col));
             let mut x = r.x + r.w - 16.0;
+            let fs = c.g.fit(text, 17.0, Style::Black, r.w - 54.0 - c.g.measure(&pts, 15.0, Style::Bold) - if streak >= 2 { 46.0 } else { 10.0 });
+            c.g.text(text, r.x + 38.0, cy, TextOpts::label(fs).left().color(col));
             c.g.text(&pts, x, cy, TextOpts::body(15.0, BRASS_HI).right().no_shadow());
             x -= c.g.measure(&pts, 15.0, Style::Bold) + 10.0;
             if streak >= 2 {

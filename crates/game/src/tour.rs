@@ -1,7 +1,7 @@
-//! Offline tournaments: the Cup, an eight-player knockout bracket against bots, and the
-//! Arena, as many short matches as fit in twenty minutes of play, scored by wins and
-//! streaks. Everything here is plain data kept in the save, so a tournament survives a
-//! restart and travels with the cloud save.
+//! Offline tournaments: the Cup, a sixteen-player knockout bracket against bots, and the
+//! Arena, eight players who all meet each other once, ranked by wins. Everything here is
+//! plain data kept in the save, so a tournament survives a restart and travels with the
+//! cloud save.
 
 use escova_core::ai::Level;
 use escova_core::card::Rng;
@@ -11,43 +11,46 @@ use crate::data::{self, JOURNEY, STAGES_PER_VENUE};
 use crate::i18n::tr;
 
 /// Entrants in a Cup.
-pub const CUP_SIZE: usize = 8;
-/// Rounds of a Cup: quarterfinal, semifinal, final.
-pub const CUP_ROUNDS: usize = 3;
+pub const CUP_SIZE: usize = 16;
+/// Rounds of a Cup: round of 16, quarterfinal, semifinal, final.
+pub const CUP_ROUNDS: usize = 4;
 /// Points a Cup match is played to.
 pub const CUP_TARGET: u32 = escova_core::engine::TARGET;
 /// Coins for winning each round of a Cup, per tier (the last one is the title).
-pub const CUP_COINS: [[i64; CUP_ROUNDS]; 4] = [[8, 12, 30], [12, 20, 50], [20, 32, 80], [30, 50, 130]];
+pub const CUP_COINS: [[i64; CUP_ROUNDS]; 4] = [[5, 8, 12, 30], [8, 12, 20, 50], [12, 20, 32, 80], [20, 30, 50, 130]];
 /// Extra experience for lifting each Cup.
 pub const CUP_XP: [u32; 4] = [40, 60, 90, 140];
 
-/// Seconds of play an Arena lasts. The clock only runs during Arena matches, and the match
-/// in progress when it runs out is played to the end.
-pub const ARENA_SECONDS: f32 = 45.0 * 60.0;
+/// Players in an Arena, and the rounds it takes for all of them to meet.
+pub const ARENA_SIZE: usize = 8;
+pub const ARENA_ROUNDS: usize = ARENA_SIZE - 1;
 /// Points an Arena match is played to.
 pub const ARENA_TARGET: u32 = escova_core::engine::TARGET;
-/// Arena points for a win, by difficulty.
-pub const ARENA_WIN: [u32; 4] = [2, 3, 4, 6];
-/// Wins in a row from which every win earns one more point.
-pub const ARENA_STREAK_FROM: u32 = 3;
-/// Points for the bronze, silver and gold medals.
-pub const ARENA_MEDALS: [u32; 3] = [8, 16, 24];
-/// Coins per Arena point when the Arena ends, and the medal bonus.
-pub const ARENA_COINS_PER_POINT: i64 = 2;
+/// Standings points for a win.
+pub const ARENA_WIN: u32 = 3;
+/// Coins for each win when the Arena ends, by difficulty, and the medal bonus (bronze,
+/// silver, gold).
+pub const ARENA_WIN_COINS: [i64; 4] = [3, 4, 6, 8];
 pub const ARENA_MEDAL_COINS: [i64; 3] = [20, 45, 90];
 
 pub fn cup_name(tier: u8) -> &'static str {
     tr(["cup_bronze", "cup_silver", "cup_gold", "cup_masters"][tier.min(3) as usize])
 }
 
-/// "Quarterfinal", "Semifinal", "Final" for the round being played.
-pub fn round_name(round: usize) -> &'static str {
-    tr(["cup_quarterfinal", "cup_semifinal", "cup_final"][round.min(CUP_ROUNDS - 1)])
+/// "Round of 16", "Quarterfinal", "Semifinal", "Final": the name of a stage counted from
+/// the first round of a full Cup (see [`Cup::stage`]).
+pub fn round_name(stage: usize) -> &'static str {
+    tr(["cup_round16", "cup_quarterfinal", "cup_semifinal", "cup_final"][stage.min(CUP_ROUNDS - 1)])
 }
 
-/// Medal won with `points` (0 bronze, 1 silver, 2 gold).
-pub fn arena_medal(points: u32) -> Option<u8> {
-    ARENA_MEDALS.iter().rposition(|&m| points >= m).map(|i| i as u8)
+/// Medal for a final place in the Arena (0 bronze, 1 silver, 2 gold).
+pub fn arena_medal(place: usize) -> Option<u8> {
+    match place {
+        1 => Some(2),
+        2 => Some(1),
+        3 => Some(0),
+        _ => None,
+    }
 }
 
 pub fn medal_name(m: u8) -> &'static str {
@@ -81,6 +84,62 @@ impl Tie {
     }
 }
 
+/// The bots of a tournament: some faces from the Journey venues already open, the rest
+/// drawn from the usual names, with looks and strength that grow with `tier`.
+fn field(rng: &mut Rng, tier: u8, venue: u8, n: usize) -> Vec<Entrant> {
+    let mut field: Vec<Entrant> = vec![];
+    // Journey characters met so far (single opponents only)
+    let open = (venue as usize + 1) * STAGES_PER_VENUE;
+    let mut faces: Vec<usize> = (0..JOURNEY.len().min(open)).filter(|&i| JOURNEY[i].players == 2).collect();
+    rng.shuffle(&mut faces);
+    for &i in faces.iter().take(n / 3) {
+        let st = &JOURNEY[i];
+        if field.iter().any(|e| e.name == st.name) {
+            continue;
+        }
+        field.push(Entrant { name: st.name.to_string(), avatar: data::stage_portrait(i), frame: st.frame, level: 0, power: 0 });
+    }
+    let mut names: Vec<&str> = crate::scenes::BOT_NAMES.to_vec();
+    rng.shuffle(&mut names);
+    for name in names.iter().cycle().take(names.len() * 2) {
+        if field.len() >= n {
+            break;
+        }
+        if field.iter().any(|e| e.name == *name) {
+            continue;
+        }
+        let avatar = rng.below(data::AVATAR_COUNT as usize) as u16;
+        let frame = (tier as u16 * 2 + rng.below(3) as u16).min(escova_art::FRAME_COUNT - 1);
+        field.push(Entrant { name: name.to_string(), avatar, frame, level: 0, power: 0 });
+    }
+    for e in &mut field {
+        e.power = (25 + tier as usize * 15 + rng.below(30)) as u8;
+        e.level = (4 + tier as u16 * 12 + rng.below(10) as u16).min(data::MAX_LEVEL as u16);
+    }
+    rng.shuffle(&mut field);
+    field
+}
+
+/// Plays out a match between two bots of strength `pa` and `pb`.
+fn simulate(rng: &mut Rng, pa: u8, pb: u8) -> [u32; 2] {
+    let p = (0.5 + (pa as f32 - pb as f32) / 160.0).clamp(0.2, 0.8);
+    let win = CUP_TARGET + rng.below(3) as u32;
+    let lose = 2 + rng.below(CUP_TARGET as usize - 2) as u32;
+    if rng.chance(p) { [win, lose] } else { [lose, win] }
+}
+
+/// A finished match cannot be level on points: the winner stays the one who won.
+fn decided(won: bool, scores: [u32; 2]) -> [u32; 2] {
+    if won { [scores[0].max(scores[1] + 1), scores[1]] } else { [scores[0], scores[1].max(scores[0] + 1)] }
+}
+
+/// The next seed of a tournament's own generator.
+fn step_seed(seed: &mut u64) -> Rng {
+    let r = Rng::new(*seed);
+    *seed = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(0x2545_F491);
+    r
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Cup {
@@ -103,8 +162,8 @@ pub struct Cup {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CupStep {
     pub tier: u8,
-    /// The round just played (0 quarterfinal, 1 semifinal, 2 final).
-    pub round: usize,
+    /// The stage just played (0 round of 16, 1 quarterfinal, 2 semifinal, 3 final).
+    pub stage: usize,
     pub won: bool,
     pub coins: i64,
     pub xp: u32,
@@ -112,39 +171,13 @@ pub struct CupStep {
 }
 
 impl Cup {
-    /// A new Cup of `tier`: the player and seven opponents, some of them faces from the
+    /// A new Cup of `tier`: the player and fifteen opponents, some of them faces from the
     /// Journey venues already open.
     pub fn new(tier: u8, venue: u8, player: Entrant, seed: u64, t: u64) -> Cup {
         let tier = tier.min(3);
         let mut rng = Rng::new(seed);
-        let mut field: Vec<Entrant> = vec![];
-        // Journey characters met so far (single opponents only)
-        let open = (venue as usize + 1) * STAGES_PER_VENUE;
-        let mut faces: Vec<usize> = (0..JOURNEY.len().min(open)).filter(|&i| JOURNEY[i].players == 2).collect();
-        rng.shuffle(&mut faces);
-        for &i in faces.iter().take(3) {
-            let st = &JOURNEY[i];
-            field.push(Entrant { name: st.name.to_string(), avatar: data::stage_portrait(i), frame: st.frame, level: 0, power: 0 });
-        }
-        let mut names: Vec<&str> = crate::scenes::BOT_NAMES.to_vec();
-        rng.shuffle(&mut names);
-        for n in names {
-            if field.len() >= CUP_SIZE - 1 {
-                break;
-            }
-            if field.iter().any(|e| e.name == n) {
-                continue;
-            }
-            let avatar = rng.below(data::AVATAR_COUNT as usize) as u16;
-            let frame = (tier as u16 * 2 + rng.below(3) as u16).min(escova_art::FRAME_COUNT - 1);
-            field.push(Entrant { name: n.to_string(), avatar, frame, level: 0, power: 0 });
-        }
-        for e in &mut field {
-            e.power = (25 + tier as usize * 15 + rng.below(30)) as u8;
-            e.level = (4 + tier as u16 * 12 + rng.below(10) as u16).min(data::MAX_LEVEL as u16);
-        }
         let mut entrants = vec![player];
-        entrants.extend(field);
+        entrants.extend(field(&mut rng, tier, venue, CUP_SIZE - 1));
         // the player opens the draw; the others are placed at random
         let mut draw: Vec<u8> = (1..CUP_SIZE as u8).collect();
         rng.shuffle(&mut draw);
@@ -156,9 +189,25 @@ impl Cup {
         Level::ALL[self.tier.min(3) as usize]
     }
 
-    /// The round being played (CUP_ROUNDS once the Cup is decided).
+    /// Rounds this Cup takes (a Cup kept from an older save had eight entrants and three).
+    pub fn rounds(&self) -> usize {
+        let n = self.alive.first().map_or(CUP_SIZE, |a| a.len()).max(2);
+        (n.next_power_of_two().trailing_zeros() as usize).clamp(1, CUP_ROUNDS)
+    }
+
+    /// The round being played (`rounds()` once the Cup is decided).
     pub fn round(&self) -> usize {
         self.alive.len() - 1
+    }
+
+    /// A round of this Cup as a stage of a full one: 0 round of 16 .. 3 final.
+    pub fn stage_of(&self, round: usize) -> usize {
+        (CUP_ROUNDS - self.rounds() + round).min(CUP_ROUNDS - 1)
+    }
+
+    /// The stage being played.
+    pub fn stage(&self) -> usize {
+        self.stage_of(self.round())
     }
 
     pub fn finished(&self) -> bool {
@@ -167,6 +216,11 @@ impl Cup {
 
     pub fn champion(&self) -> Option<u8> {
         self.finished().then(|| self.alive.last().and_then(|a| a.first().copied())).flatten()
+    }
+
+    /// The player lifted this Cup.
+    pub fn won(&self) -> bool {
+        self.champion() == Some(0)
     }
 
     /// The player is still in and the Cup goes on.
@@ -184,34 +238,19 @@ impl Cup {
         a.get(i ^ 1).copied()
     }
 
-    /// How far the player went: 0 out in the quarterfinal, 1 semifinal, 2 runner-up,
-    /// 3 champion.
+    /// How far the player went: 0 out in the round of 16, 1 in the quarterfinal, 2 in the
+    /// semifinal, 3 runner-up, 4 champion.
     pub fn finish(&self) -> u8 {
-        if self.champion() == Some(0) {
-            return 3;
+        if self.won() {
+            return CUP_ROUNDS as u8;
         }
-        (self.alive.iter().skip(1).filter(|a| a.contains(&0)).count() as u8).min(2)
-    }
-
-    fn rng(&mut self) -> Rng {
-        let r = Rng::new(self.seed);
-        self.seed = self.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(0x2545_F491);
-        r
-    }
-
-    /// Plays out a match between two bots.
-    fn simulate(&self, rng: &mut Rng, a: u8, b: u8) -> [u32; 2] {
-        let pa = self.entrants[a as usize].power as f32;
-        let pb = self.entrants[b as usize].power as f32;
-        let p = (0.5 + (pa - pb) / 160.0).clamp(0.2, 0.8);
-        let win = CUP_TARGET + rng.below(3) as u32;
-        let lose = 2 + rng.below(CUP_TARGET as usize - 2) as u32;
-        if rng.chance(p) { [win, lose] } else { [lose, win] }
+        let wins = self.alive.iter().skip(1).filter(|a| a.contains(&0)).count();
+        self.stage_of(wins) as u8
     }
 
     /// Plays the rest of the round being played, with the player's result if they are in it.
     fn play_round(&mut self, mine: Option<[u32; 2]>) {
-        let mut rng = self.rng();
+        let mut rng = step_seed(&mut self.seed);
         let a = self.alive.last().cloned().unwrap_or_default();
         let mut ties = vec![];
         for pair in a.chunks(2) {
@@ -219,7 +258,7 @@ impl Cup {
             let score = match mine {
                 Some(s) if x == 0 => s,
                 Some(s) if y == 0 => [s[1], s[0]],
-                _ => self.simulate(&mut rng, x, y),
+                _ => simulate(&mut rng, self.entrants[x as usize].power, self.entrants[y as usize].power),
             };
             ties.push(Tie { a: x, b: y, score });
         }
@@ -233,14 +272,12 @@ impl Cup {
         if !self.playing() {
             return None;
         }
-        let round = self.round();
-        // a tie on points cannot happen in a finished match; keep the winner the one who won
-        let s = if won { [scores[0].max(scores[1] + 1), scores[1]] } else { [scores[0], scores[1].max(scores[0] + 1)] };
-        self.play_round(Some(s));
-        let tier = self.tier as usize;
-        let mut step = CupStep { tier: self.tier, round, won, ..Default::default() };
+        let stage = self.stage();
+        self.play_round(Some(decided(won, scores)));
+        let tier = self.tier.min(3) as usize;
+        let mut step = CupStep { tier: self.tier, stage, won, ..Default::default() };
         if won {
-            step.coins = CUP_COINS[tier][round];
+            step.coins = CUP_COINS[tier][stage];
             self.coins += step.coins;
         }
         if !won {
@@ -251,7 +288,7 @@ impl Cup {
         if self.finished() {
             self.unseen = true;
         }
-        if self.champion() == Some(0) {
+        if self.won() {
             step.champion = true;
             step.xp = CUP_XP[tier];
         }
@@ -259,16 +296,38 @@ impl Cup {
     }
 }
 
-/// An Arena under way.
+/// A line of the Arena standings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArenaRow {
+    pub played: u32,
+    pub wins: u32,
+    /// Match points scored and conceded (the tiebreak).
+    pub pf: u32,
+    pub pa: u32,
+}
+
+impl ArenaRow {
+    pub fn points(&self) -> u32 {
+        self.wins * ARENA_WIN
+    }
+
+    pub fn diff(&self) -> i64 {
+        self.pf as i64 - self.pa as i64
+    }
+}
+
+/// An Arena under way: everyone plays everyone once.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Arena {
     pub level: u8,
-    /// Seconds of play left.
-    pub left: f32,
-    pub points: u32,
-    pub wins: u32,
-    pub played: u32,
+    /// Entrant 0 is the player.
+    pub entrants: Vec<Entrant>,
+    /// The standings line of each entrant.
+    pub rows: Vec<ArenaRow>,
+    /// The matches played, round by round.
+    pub results: Vec<Vec<Tie>>,
     pub streak: u32,
     pub best_streak: u32,
     pub started: u64,
@@ -276,16 +335,19 @@ pub struct Arena {
     pub over: bool,
     /// Its summary was shown.
     pub shown: bool,
+    seed: u64,
 }
 
 /// What an Arena match changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ArenaStep {
+    /// Standings points won with this match.
     pub gained: u32,
-    /// A streak bonus point was part of `gained`.
-    pub bonus: bool,
     pub total: u32,
-    pub streak: u32,
+    /// The round just played, from 1.
+    pub round: usize,
+    /// The player's place after it, from 1.
+    pub place: usize,
     pub over: bool,
     pub medal: Option<u8>,
     /// Coins paid when the Arena ended.
@@ -293,52 +355,103 @@ pub struct ArenaStep {
 }
 
 impl Arena {
-    pub fn new(level: u8, t: u64) -> Arena {
-        Arena { level: level.min(3), left: ARENA_SECONDS, started: t, ..Default::default() }
+    /// A new Arena: the player and seven opponents of `level`.
+    pub fn new(level: u8, venue: u8, player: Entrant, seed: u64, t: u64) -> Arena {
+        let level = level.min(3);
+        let mut rng = Rng::new(seed);
+        let mut entrants = vec![player];
+        entrants.extend(field(&mut rng, level, venue, ARENA_SIZE - 1));
+        let rows = vec![ArenaRow::default(); entrants.len()];
+        Arena { level, entrants, rows, started: t, seed: rng.next_u64(), ..Default::default() }
     }
 
     pub fn level(&self) -> Level {
         Level::ALL[self.level.min(3) as usize]
     }
 
-    /// Points the next win is worth.
-    pub fn next_win(&self) -> u32 {
-        ARENA_WIN[self.level.min(3) as usize] + u32::from(self.streak + 1 >= ARENA_STREAK_FROM)
+    /// Made by this version (an Arena kept from an older save was played against a clock).
+    pub fn valid(&self) -> bool {
+        self.entrants.len() == ARENA_SIZE && self.rows.len() == ARENA_SIZE && self.results.len() <= ARENA_ROUNDS
     }
 
-    /// Counts down the clock during an Arena match.
-    pub fn tick(&mut self, dt: f32) {
-        self.left = (self.left - dt).max(0.0);
+    /// Rounds played.
+    pub fn round(&self) -> usize {
+        self.results.len()
     }
 
-    pub fn time_up(&self) -> bool {
-        self.left <= 0.0
+    /// Who meets whom in `round`: the player stays put and the others turn around them.
+    pub fn fixtures(round: usize) -> [(u8, u8); ARENA_SIZE / 2] {
+        let n = ARENA_SIZE - 1;
+        let at = |k: usize| if k == 0 { 0u8 } else { (1 + (k - 1 + round) % n) as u8 };
+        std::array::from_fn(|i| (at(i), at(ARENA_SIZE - 1 - i)))
     }
 
-    /// Records a finished match. When the clock has run out the Arena ends and pays.
-    pub fn record(&mut self, won: bool) -> ArenaStep {
+    /// The player's opponent in the round to be played.
+    pub fn opponent(&self) -> Option<u8> {
+        (!self.over && self.round() < ARENA_ROUNDS).then(|| Arena::fixtures(self.round())[0].1)
+    }
+
+    /// Entrants from first to last: by wins, then points difference, then points scored.
+    pub fn standings(&self) -> Vec<u8> {
+        let mut order: Vec<u8> = (0..self.rows.len() as u8).collect();
+        order.sort_by_key(|&i| {
+            let r = &self.rows[i as usize];
+            (std::cmp::Reverse(r.wins), std::cmp::Reverse(r.diff()), std::cmp::Reverse(r.pf), i)
+        });
+        order
+    }
+
+    /// The player's place, from 1.
+    pub fn place(&self) -> usize {
+        self.standings().iter().position(|&i| i == 0).map_or(self.rows.len(), |p| p + 1)
+    }
+
+    pub fn me(&self) -> ArenaRow {
+        self.rows.first().copied().unwrap_or_default()
+    }
+
+    /// Coins this Arena pays (or paid) for the wins and the medal.
+    pub fn coins(&self) -> i64 {
+        let medal = if self.over { arena_medal(self.place()) } else { None };
+        self.me().wins as i64 * ARENA_WIN_COINS[self.level.min(3) as usize] + medal.map_or(0, |m| ARENA_MEDAL_COINS[m as usize])
+    }
+
+    /// Records the player's match ([mine, theirs]) and plays the rest of the round. The
+    /// last round ends the Arena and pays.
+    pub fn record(&mut self, won: bool, scores: [u32; 2]) -> ArenaStep {
         let mut step = ArenaStep::default();
-        if self.over {
+        if self.over || !self.valid() || self.round() >= ARENA_ROUNDS {
             return step;
         }
-        self.played += 1;
+        let mut rng = step_seed(&mut self.seed);
+        let mut ties = vec![];
+        for (k, (a, b)) in Arena::fixtures(self.round()).into_iter().enumerate() {
+            let score = if k == 0 { decided(won, scores) } else { simulate(&mut rng, self.entrants[a as usize].power, self.entrants[b as usize].power) };
+            for (who, mine, theirs) in [(a, score[0], score[1]), (b, score[1], score[0])] {
+                let r = &mut self.rows[who as usize];
+                r.played += 1;
+                r.wins += u32::from(mine > theirs);
+                r.pf += mine;
+                r.pa += theirs;
+            }
+            ties.push(Tie { a, b, score });
+        }
+        self.results.push(ties);
         if won {
-            step.gained = self.next_win();
-            step.bonus = self.streak + 1 >= ARENA_STREAK_FROM;
-            self.points += step.gained;
-            self.wins += 1;
+            step.gained = ARENA_WIN;
             self.streak += 1;
             self.best_streak = self.best_streak.max(self.streak);
         } else {
             self.streak = 0;
         }
-        step.total = self.points;
-        step.streak = self.streak;
-        if self.time_up() {
+        step.total = self.me().points();
+        step.round = self.round();
+        step.place = self.place();
+        if self.round() >= ARENA_ROUNDS {
             self.over = true;
             step.over = true;
-            step.medal = arena_medal(self.points);
-            step.coins = self.points as i64 * ARENA_COINS_PER_POINT + step.medal.map(|m| ARENA_MEDAL_COINS[m as usize]).unwrap_or(0);
+            step.medal = arena_medal(step.place);
+            step.coins = self.coins();
         }
         step
     }
@@ -359,7 +472,8 @@ pub struct Tournaments {
     /// Offline Arena medals: bronze, silver, gold.
     pub arena_medals: [u32; 3],
     pub arenas: u32,
-    pub arena_best: u32,
+    /// Best final place in an offline Arena (0 none yet).
+    pub arena_best_place: u8,
     /// Online Arena podiums: first, second, third (as the server last reported).
     pub online_podiums: [u32; 3],
     pub online_arena_best: u32,
@@ -371,7 +485,6 @@ impl Tournaments {
         tier == 0 || self.cups_won.get(tier as usize - 1).is_some_and(|&n| n > 0)
     }
 
-
     /// Starts a Cup, replacing a finished one.
     pub fn start_cup(&mut self, cup: Cup) {
         self.cups_played[cup.tier as usize] += 1;
@@ -381,19 +494,39 @@ impl Tournaments {
     /// Keeps the totals when a Cup ends.
     pub fn cup_ended(&mut self) {
         let Some(c) = &self.cup else { return };
-        let t = c.tier as usize;
-        let f = c.finish();
-        self.cup_best[t] = self.cup_best[t].max(f + 1);
-        if f == 3 {
+        let t = c.tier.min(3) as usize;
+        self.cup_best[t] = self.cup_best[t].max(c.finish() + 1);
+        if c.won() {
             self.cups_won[t] += 1;
         }
     }
 
     pub fn arena_ended(&mut self, a: &Arena) {
         self.arenas += 1;
-        self.arena_best = self.arena_best.max(a.points);
-        if let Some(m) = arena_medal(a.points) {
+        let place = a.place() as u8;
+        if self.arena_best_place == 0 || place < self.arena_best_place {
+            self.arena_best_place = place;
+        }
+        if let Some(m) = arena_medal(a.place()) {
             self.arena_medals[m as usize] += 1;
+        }
+    }
+
+    /// Brings what an older version saved up to date.
+    pub fn fix(&mut self, from: u32) {
+        // version 4 added the round of 16 below the quarterfinal
+        if from < 4 {
+            for b in &mut self.cup_best {
+                if *b > 0 {
+                    *b += 1;
+                }
+            }
+        }
+        if self.arena.as_ref().is_some_and(|a| !a.valid()) {
+            self.arena = None;
+        }
+        if self.cup.as_ref().is_some_and(|c| c.alive.is_empty() || c.entrants.is_empty()) {
+            self.cup = None;
         }
     }
 }
@@ -414,26 +547,27 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), CUP_SIZE, "entrants are all different");
-        assert_eq!(c.round(), 0);
+        assert_eq!((c.round(), c.rounds(), c.stage()), (0, CUP_ROUNDS, 0));
         assert!(c.playing() && c.opponent().is_some_and(|o| o != 0));
-        let s = c.record(true, [11, 5]).unwrap();
-        assert_eq!((s.round, s.won, s.coins, s.champion), (0, true, CUP_COINS[1][0], false));
+        let s = c.record(true, [15, 5]).unwrap();
+        assert_eq!((s.stage, s.won, s.coins, s.champion), (0, true, CUP_COINS[1][0], false));
         assert_eq!(c.round(), 1);
-        assert_eq!(c.alive[1].len(), 4);
+        assert_eq!(c.alive[1].len(), 8);
         assert!(!c.unseen);
-        c.record(true, [12, 9]).unwrap();
-        let s = c.record(true, [11, 0]).unwrap();
-        assert!(s.champion && c.finished() && c.champion() == Some(0));
-        assert_eq!(c.finish(), 3);
+        c.record(true, [16, 9]).unwrap();
+        c.record(true, [15, 9]).unwrap();
+        let s = c.record(true, [15, 0]).unwrap();
+        assert!(s.champion && c.finished() && c.won());
+        assert_eq!(c.finish(), 4);
         assert_eq!(c.coins, CUP_COINS[1].iter().sum::<i64>());
         assert!(c.unseen);
-        assert!(c.record(true, [11, 0]).is_none(), "nothing left to play");
+        assert!(c.record(true, [15, 0]).is_none(), "nothing left to play");
     }
 
     #[test]
     fn losing_plays_out_the_rest() {
         let mut c = Cup::new(0, 0, me(), 7, 0);
-        let s = c.record(false, [4, 11]).unwrap();
+        let s = c.record(false, [4, 15]).unwrap();
         assert!(!s.won && s.coins == 0);
         assert!(c.finished() && c.champion().is_some_and(|w| w != 0));
         assert_eq!(c.ties.len(), CUP_ROUNDS);
@@ -450,8 +584,20 @@ mod tests {
     #[test]
     fn a_tied_report_keeps_the_winner() {
         let mut c = Cup::new(0, 0, me(), 9, 0);
-        c.record(true, [11, 11]).unwrap();
+        c.record(true, [15, 15]).unwrap();
         assert!(c.alive[1].contains(&0));
+    }
+
+    #[test]
+    fn an_eight_player_cup_from_an_old_save_still_ends() {
+        let mut c = Cup::new(2, 0, me(), 5, 0);
+        c.entrants.truncate(8);
+        c.alive = vec![(0..8).collect()];
+        assert_eq!((c.rounds(), c.stage()), (3, 1));
+        let s = c.record(true, [15, 3]).unwrap();
+        assert_eq!((s.stage, s.coins), (1, CUP_COINS[2][1]));
+        assert_eq!(c.record(false, [3, 15]).unwrap().stage, 2);
+        assert_eq!(c.finish(), 2, "out in the semifinal");
     }
 
     #[test]
@@ -460,41 +606,73 @@ mod tests {
         assert!(t.cup_open(0) && !t.cup_open(1));
         let mut c = Cup::new(0, 0, me(), 1, 0);
         t.start_cup(c.clone());
-        for _ in 0..3 {
-            c.record(true, [11, 3]);
+        for _ in 0..CUP_ROUNDS {
+            c.record(true, [15, 3]);
         }
         t.cup = Some(c);
         t.cup_ended();
         assert!(t.cup_open(1) && !t.cup_open(2));
-        assert_eq!((t.cups_won[0], t.cups_played[0], t.cup_best[0]), (1, 1, 4));
+        assert_eq!((t.cups_won[0], t.cups_played[0], t.cup_best[0]), (1, 1, 5));
     }
 
     #[test]
-    fn arena_scores_wins_and_streaks() {
-        let mut a = Arena::new(1, 0);
-        let w = ARENA_WIN[1];
-        assert_eq!(a.record(true).gained, w);
-        assert_eq!(a.record(true).gained, w);
-        let s = a.record(true);
-        assert!(s.bonus && s.gained == w + 1 && s.streak == 3);
-        assert_eq!(a.record(false).gained, 0);
-        assert_eq!(a.streak, 0);
-        assert!(!a.over);
-        a.tick(ARENA_SECONDS + 5.0);
-        assert!(a.time_up());
-        let s = a.record(true);
-        assert!(s.over && a.over);
-        let total = w * 4 + 1;
-        assert_eq!(s.total, total);
-        assert_eq!(s.medal, arena_medal(total));
-        assert_eq!(s.coins, total as i64 * ARENA_COINS_PER_POINT + s.medal.map(|m| ARENA_MEDAL_COINS[m as usize]).unwrap_or(0));
-        assert_eq!(a.record(true), ArenaStep::default(), "an Arena that is over takes no more matches");
+    fn everyone_meets_everyone_once() {
+        let mut met = std::collections::BTreeSet::new();
+        for r in 0..ARENA_ROUNDS {
+            let f = Arena::fixtures(r);
+            assert_eq!(f[0].0, 0, "the player's match comes first");
+            let mut seen: Vec<u8> = f.iter().flat_map(|&(a, b)| [a, b]).collect();
+            seen.sort();
+            assert_eq!(seen, (0..ARENA_SIZE as u8).collect::<Vec<_>>());
+            for (a, b) in f {
+                assert!(met.insert((a.min(b), a.max(b))), "{a} and {b} met twice");
+            }
+        }
+        assert_eq!(met.len(), ARENA_SIZE * (ARENA_SIZE - 1) / 2);
     }
 
     #[test]
-    fn medals_by_points() {
-        assert_eq!(arena_medal(0), None);
-        assert_eq!(arena_medal(ARENA_MEDALS[0]), Some(0));
-        assert_eq!(arena_medal(ARENA_MEDALS[2] + 10), Some(2));
+    fn a_perfect_arena_takes_the_gold() {
+        let mut a = Arena::new(1, 3, me(), 11, 0);
+        assert!(a.valid() && a.opponent().is_some());
+        let mut names: Vec<&str> = a.entrants.iter().map(|e| e.name.as_str()).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), ARENA_SIZE);
+        for r in 1..=ARENA_ROUNDS {
+            let s = a.record(true, [15, 6]);
+            assert_eq!((s.gained, s.total, s.round), (ARENA_WIN, ARENA_WIN * r as u32, r));
+            assert_eq!(s.over, r == ARENA_ROUNDS);
+        }
+        assert!(a.over && a.place() == 1 && a.best_streak == ARENA_ROUNDS as u32);
+        assert!(a.rows.iter().all(|r| r.played == ARENA_ROUNDS as u32));
+        assert_eq!(a.rows.iter().map(|r| r.wins).sum::<u32>(), (ARENA_ROUNDS * ARENA_SIZE / 2) as u32);
+        assert_eq!(a.coins(), ARENA_ROUNDS as i64 * ARENA_WIN_COINS[1] + ARENA_MEDAL_COINS[2]);
+        assert_eq!(a.record(true, [15, 0]), ArenaStep::default(), "an Arena that is over takes no more matches");
+        let mut t = Tournaments::default();
+        t.arena_ended(&a);
+        assert_eq!((t.arenas, t.arena_best_place, t.arena_medals), (1, 1, [0, 0, 1]));
+    }
+
+    #[test]
+    fn a_winless_arena_ends_last_with_nothing() {
+        let mut a = Arena::new(0, 0, me(), 3, 0);
+        let mut last = ArenaStep::default();
+        for _ in 0..ARENA_ROUNDS {
+            last = a.record(false, [0, 15]);
+        }
+        assert!(last.over && last.medal.is_none() && last.coins == 0);
+        assert_eq!(a.place(), ARENA_SIZE);
+        assert!(a.opponent().is_none());
+    }
+
+    #[test]
+    fn old_saves_are_brought_up_to_date() {
+        let mut t = Tournaments { cup_best: [4, 2, 0, 0], arena: Some(Arena::default()), ..Default::default() };
+        t.fix(3);
+        assert_eq!(t.cup_best, [5, 3, 0, 0]);
+        assert!(t.arena.is_none(), "a timed Arena cannot go on");
+        t.fix(4);
+        assert_eq!(t.cup_best, [5, 3, 0, 0]);
     }
 }

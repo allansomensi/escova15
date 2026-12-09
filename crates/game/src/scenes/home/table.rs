@@ -319,9 +319,9 @@ impl TablePage {
             Card::Quick => {
                 // a tournament under way comes first
                 if let Some(cup) = c.save.tour.cup.as_ref().filter(|x| x.playing()) {
-                    format!("{} · {}", crate::tour::cup_name(cup.tier), crate::tour::round_name(cup.round()))
+                    format!("{} · {}", crate::tour::cup_name(cup.tier), crate::tour::round_name(cup.stage()))
                 } else if let Some(a) = c.save.tour.arena.as_ref().filter(|a| !a.over) {
-                    format!("{} · {}", tr("arena"), crate::overlays::clock_text(a.left))
+                    format!("{} · {}", tr("arena"), trf("arena_round", &[&(a.round() + 1).min(crate::tour::ARENA_ROUNDS), &crate::tour::ARENA_ROUNDS]))
                 } else {
                     tr("quick_match_sub").to_string()
                 }

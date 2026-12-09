@@ -668,8 +668,8 @@ impl Table {
             }
             // the tournament goes on
             let tour_next = match self.mode {
-                Mode::Cup(_) if let Some(cup) = c.save.tour.cup.as_ref().filter(|x| x.playing()) => Some((crate::tour::round_name(cup.round()), Go::Cup)),
-                Mode::Arena(_) if c.save.tour.arena.as_ref().is_some_and(|a| !a.over && !a.time_up()) => Some((tr("arena_next"), Go::Arena)),
+                Mode::Cup(_) if let Some(cup) = c.save.tour.cup.as_ref().filter(|x| x.playing()) => Some((crate::tour::round_name(cup.stage()), Go::Cup)),
+                Mode::Arena(_) if c.save.tour.arena.as_ref().is_some_and(|a| a.opponent().is_some()) => Some((tr("arena_next"), Go::Arena)),
                 Mode::ArenaOnline if {
                     let now = c.online.arena_now();
                     now < escova_core::protocol::arena_event(now).1
@@ -909,7 +909,7 @@ impl Table {
                 }
                 let icon = if step.tier >= 3 { Icon::Crown } else { Icon::Trophy };
                 crate::overlays::medal(c, r.x + 14.0, cy, 30.0, icon, Some((step.tier as usize).min(2)));
-                let what = format!("{} · {}", crate::tour::cup_name(step.tier), crate::tour::round_name(step.round));
+                let what = format!("{} · {}", crate::tour::cup_name(step.tier), crate::tour::round_name(step.stage));
                 label(c, &what, cy);
                 let lw = c.g.measure_o(&crate::i18n::up(&what), &TextOpts::caps(13.0, TEXT_DIM).track(0.14));
                 let s = if step.champion {
@@ -928,22 +928,15 @@ impl Table {
                 if first && step.gained > 0 {
                     c.sfx(Sfx::Star);
                 }
-                c.art.draw_fit(&mut c.g, Art::Icon(Icon::Hourglass), r.x + 14.0, cy, 24.0, BRASS_HI);
-                label(c, tr("arena"), cy);
+                c.art.draw_fit(&mut c.g, Art::Icon(Icon::Swords), r.x + 14.0, cy, 24.0, BRASS_HI);
+                let what = format!("{} · {}", tr("arena"), trf("arena_round", &[&step.round, &crate::tour::ARENA_ROUNDS]));
+                label(c, &what, cy);
+                let lw = c.g.measure_o(&crate::i18n::up(&what), &TextOpts::caps(13.0, TEXT_DIM).track(0.14));
+                let place = trf("arena_place", &[&step.place]);
                 let total = trf("arena_pts", &[&step.total]);
-                let s = if step.over {
-                    format!("{} · {}", tr("arena_over"), total)
-                } else if step.gained > 0 {
-                    format!("+{} · {}", step.gained, total)
-                } else {
-                    total
-                };
-                let mut x = right;
-                c.g.text(&s, x, cy, TextOpts::body(18.0, if step.gained > 0 { BRASS_HI } else { TEXT_DIM }).right());
-                x -= c.g.measure(&s, 18.0, Style::Bold) + 14.0;
-                if step.bonus {
-                    c.art.draw_fit(&mut c.g, Art::Icon(Icon::Flame), x, cy, 18.0, hex(0xe39a3b));
-                }
+                let s = if step.gained > 0 { format!("+{} · {} · {}", step.gained, total, place) } else { format!("{total} · {place}") };
+                let fs = c.g.fit(&s, 18.0, Style::Bold, right - lx - lw - 24.0);
+                c.g.text(&s, right, cy, TextOpts::body(fs, if step.gained > 0 { BRASS_HI } else { TEXT_DIM }).right());
                 widgets::separator(&mut c.g, r.x, r.y + r.h - 1.0, r.w);
             }
             Line::OnlineArena => {

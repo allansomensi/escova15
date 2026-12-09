@@ -268,17 +268,13 @@ fn cup_match(c: &mut Ctx) -> Scene {
     Scene::Table(Box::new(Table::new(c, Setup { mode: Mode::Cup(level), cfg, me: 0, seats, driver, theme })))
 }
 
-/// The next match of the Arena: a new opponent each time.
+/// The next match of the Arena, against the opponent the fixtures give.
 fn arena_match(c: &mut Ctx) -> Scene {
-    let Some(level) = c.save.tour.arena.as_ref().filter(|a| !a.over && !a.time_up()).map(|a| a.level()) else {
+    let Some((level, foe)) = c.save.tour.arena.as_ref().filter(|a| a.valid()).and_then(|a| Some((a.level(), a.entrants[a.opponent()? as usize].clone()))) else {
         return build(c, Go::Home);
     };
     let cfg = MatchConfig { players: 2, target: crate::tour::ARENA_TARGET, sevens: false, hand_size: 3 };
-    let name = *c.fx.rng.pick(&BOT_NAMES);
-    let av = c.fx.rng.below(crate::data::AVATAR_COUNT as usize) as u16;
-    let fr = (level.index() as u16 * 2 + c.fx.rng.below(2) as u16).min(escova_art::FRAME_COUNT - 1);
-    let lv = (c.save.level as u16 + c.fx.rng.below(7) as u16).saturating_sub(3).max(1);
-    let seats = vec![me_seat(c), bot_seat(c, name, av, fr, lv)];
+    let seats = vec![me_seat(c), bot_seat(c, &foe.name, foe.avatar, foe.frame, foe.level)];
     let sd = seed(c);
     let dealer = c.fx.rng.below(2);
     let driver = Driver::local(cfg, 0, vec![level; 2], sd, dealer, c.save.settings.offline_timer);
