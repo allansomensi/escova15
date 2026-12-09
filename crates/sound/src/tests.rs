@@ -144,3 +144,37 @@ fn plucked_strings_are_in_tune() {
         }
     }
 }
+
+#[test]
+fn ambiences_are_clean_level_and_seamless() {
+    for &a in Ambience::ALL {
+        let t = Instant::now();
+        let x = render_ambience(a);
+        let dt = t.elapsed().as_secs_f32();
+        let st = stats(&x, 2, SR);
+        assert!(!st.nan, "{a:?}: NaN/inf");
+        assert_eq!(x.len(), 2 * 20 * SAMPLE_RATE as usize, "{a:?}: not a 20 s loop");
+        assert!(st.dc.abs() < 0.002, "{a:?}: DC {:.5}", st.dc);
+        assert!(st.peak_db < -1.0, "{a:?}: peak {:.2} dBFS", st.peak_db);
+        let rms = window_rms_db(&x, SR, 0.0, 20.0);
+        assert!((rms + 24.0).abs() < 1.5, "{a:?}: loudness {rms:.1} dBFS");
+        let seam = seam_ratio(&x);
+        assert!(seam < 1.0, "{a:?}: loop seam stands out ({seam:.2})");
+        assert!(dt < 8.0, "{a:?}: render took {dt:.2}s");
+    }
+    assert_eq!(Ambience::of_venue(7), Some(Ambience::Train));
+    assert_eq!(Ambience::of_venue(10), None);
+}
+
+#[test]
+#[ignore]
+fn ambience_report() {
+    for &a in Ambience::ALL {
+        let x = render_ambience(a);
+        let m = mono(&x, 2);
+        let b = bands(&m, SR);
+        let c = centroid(&m, SR);
+        let w: Vec<String> = (0..10).map(|k| format!("{:.0}", window_rms_db(&x, SR, k as f32 * 2.0, k as f32 * 2.0 + 2.0))).collect();
+        println!("{a:?}: centroid {c:.0} Hz, bands {:?}, rms/2s {}", b.map(|v| (v * 100.0).round() / 100.0), w.join(" "));
+    }
+}

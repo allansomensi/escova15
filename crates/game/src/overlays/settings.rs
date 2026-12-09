@@ -45,6 +45,8 @@ impl SettingsView {
         let cur = crate::i18n::lang();
         let n = Lang::ALL.len() as f32;
         let bw = (iw - 8.0 * (n - 1.0)) / n;
+        // one size for every name, so the row reads evenly
+        let fs = Lang::ALL.iter().map(|l| c.g.fit(l.native_name(), 17.0, Style::Bold, bw - 10.0)).fold(17.0, f32::min);
         for (i, l) in Lang::ALL.iter().enumerate() {
             let br = Rect::new(ix + i as f32 * (bw + 8.0), left.y + 52.0, bw, 88.0);
             let sel = *l == cur;
@@ -54,7 +56,6 @@ impl SettingsView {
             c.g.stroke(br.x, br.y, br.w, br.h, 8.0, if sel { 1.5 } else { 1.0 }, mix(alpha(BRASS, 0.2 + resp.hover_t * 0.3), BRASS, s));
             widgets::flag(c, l.flag(), br.x + br.w * 0.5, br.y + 32.0, 24.0);
             let name = l.native_name();
-            let fs = c.g.fit(name, 17.0, Style::Bold, br.w - 10.0);
             c.g.text(name, br.x + br.w * 0.5, br.y + 66.0, TextOpts::body(fs, mix(TEXT_DIM, BRASS_HI, s)).style(Style::Bold).center());
             widgets::pressable_end(c);
             if resp.clicked && !sel {

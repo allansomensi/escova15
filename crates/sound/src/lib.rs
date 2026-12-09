@@ -7,12 +7,14 @@
 //!
 //! * [`render_sfx`] — mono, peak-normalised to -1 dBFS, click-free.
 //! * [`render_music`] — interleaved stereo, seamlessly looping.
+//! * [`render_ambience`] — a venue's background, interleaved stereo, seamlessly looping.
 //! * [`wav_mono`] / [`wav_stereo`] — 16-bit PCM WAV encoders.
 
 // DSP code: index loops over parallel buffers and synth-parameter-heavy
 // voice functions read better as written.
 #![allow(clippy::needless_range_loop, clippy::too_many_arguments)]
 
+mod ambience;
 mod dsp;
 mod inst;
 mod music;
@@ -196,6 +198,15 @@ pub fn render_music(m: Music) -> Vec<f32> {
         Music::Menu => music::menu::render(),
         Music::Battle => music::battle::render(),
     }
+}
+
+pub use ambience::Ambience;
+
+/// Interleaved stereo samples of a venue's ambience, a seamless 20-second loop levelled
+/// to the same loudness for every venue.
+pub fn render_ambience(a: Ambience) -> Vec<f32> {
+    let _ftz = dsp::FtzGuard::new();
+    ambience::render(a)
 }
 
 /// 16-bit PCM WAV file bytes (mono).

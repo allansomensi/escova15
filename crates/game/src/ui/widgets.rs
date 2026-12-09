@@ -547,8 +547,10 @@ pub fn segmented(c: &mut Ctx, id: &str, r: Rect, labels: &[&str], sel: usize) ->
         }
         let near = 1.0 - (pos - i as f32).abs().min(1.0);
         let col = mix(mix(TEXT_DIM, TEXT, resp.hover_t), hex(0x2a1d0e), near);
-        let fs = c.g.fit(l, (r.h * 0.36).min(19.0), Style::Black, w - 16.0);
-        c.g.text(l, cell.x + w * 0.5, cell.y + r.h * 0.5, TextOpts::caps(fs, col).track(0.06));
+        // measured with its letter spacing, which `fit` alone leaves out
+        let o = TextOpts::caps((r.h * 0.36).min(19.0), col).track(0.06);
+        let fs = c.g.fit_o(l, &o, w - 16.0);
+        c.g.text(l, cell.x + w * 0.5, cell.y + r.h * 0.5, TextOpts { size: fs, ..o });
     }
     out
 }

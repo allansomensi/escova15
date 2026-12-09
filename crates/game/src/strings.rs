@@ -684,7 +684,7 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     ("arena_podiums", "Arena podiums", "Pódios na Arena", "Podios en la Arena"),
     ("arena_podium_toast", "Arena over: you finished #{0} with {1} points!", "Arena encerrada: você ficou em {0}º com {1} pontos!", "Arena terminada: ¡quedaste {0}.º con {1} puntos!"),
     ("play_online", "Play online", "Jogar online", "Jugar en línea"),
-    ("online_sub", "Ranked, 2 vs 2, 3 players, friends", "Ranqueada, 2 x 2, 3 jogadores, amigos", "Clasificatoria, 2 vs 2, 3 jugadores, amigos"),
+    ("online_sub", "Ranked, teams and friends", "Ranqueada, duplas e amigos", "Clasificatoria, parejas y amigos"),
     ("ranking", "Ranking", "Ranking", "Clasificación"),
     ("ranking_sub", "Leagues and leaderboards", "Ligas e classificação", "Ligas y clasificación"),
     ("daily_challenges", "Daily challenges", "Desafios diários", "Desafíos diarios"),

@@ -352,9 +352,17 @@ impl TablePage {
         }
         // status line
         let sub = self.subtitle(c, card);
-        let ss = c.g.fit(&sub, 17.0, Style::Italic, w - 76.0);
-        let sp = f.p(0.0, 112.0);
-        c.g.text(&sub, sp.x, sp.y, TextOpts::body(ss, TEXT_MUTED).style(Style::Italic).center().rot(rot));
+        // a long status takes two lines (the second clear of the corner index)
+        let one = if c.g.measure(&sub, 17.0 * 0.85, Style::Italic) <= w - 76.0 { Some(c.g.fit(&sub, 17.0, Style::Italic, w - 76.0)) } else { None };
+        let (ss, lines) = match one {
+            Some(fs) => (fs, vec![sub]),
+            None => c.g.fit_lines(&sub, 17.0, Style::Italic, w - 84.0, 2),
+        };
+        let lh = crate::gfx::text::scaled(&c.g, ss) + 2.0;
+        for (k, l) in lines.iter().enumerate() {
+            let sp = f.p(0.0, 112.0 - (lines.len() - 1) as f32 * lh * 0.35 + k as f32 * lh);
+            c.g.text(l, sp.x, sp.y, TextOpts::body(ss, TEXT_MUTED).style(Style::Italic).center().rot(rot));
+        }
         if main {
             let cp = f.p(0.0, -h * 0.5 + 30.0);
             c.g.text(&up(tr("continue")), cp.x, cp.y, TextOpts::body(13.0, hex(0x7a2430)).style(Style::Black).center().rot(rot));
@@ -393,14 +401,14 @@ impl TablePage {
             let right_w = 120.0;
             let avail = s.w - 64.0 - right_w - 24.0;
             let ink = if q.claimed { TEXT_MUTED } else { TEXT_DARK };
-            let fs = c.g.fit(&text, 17.0, Style::Bold, avail);
-            if fs >= 15.0 {
-                c.g.text(&text, tx, icy - 14.0, TextOpts::body(fs, ink).style(Style::Bold).left());
+            // long challenges take two lines rather than shrinking
+            let (fs, lines) = c.g.fit_lines(&text, 17.0, Style::Bold, avail, 2);
+            if let [one] = lines.as_slice() {
+                c.g.text(one, tx, icy - 14.0, TextOpts::body(fs, ink).style(Style::Bold).left());
             } else {
-                // long challenges take two lines rather than shrinking
-                let lines = c.g.wrap(&text, 15.0, Style::Bold, avail);
-                for (k, l) in lines.iter().take(2).enumerate() {
-                    c.g.text(l, tx, icy - 25.0 + k as f32 * 17.0, TextOpts::body(15.0, ink).style(Style::Bold).left());
+                let fs = fs.min(15.0);
+                for (k, l) in lines.iter().enumerate() {
+                    c.g.text(l, tx, icy - 25.0 + k as f32 * (fs + 2.0), TextOpts::body(fs, ink).style(Style::Bold).left());
                 }
             }
             let bw = s.w - 64.0 - right_w - 14.0;

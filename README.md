@@ -61,7 +61,9 @@ path and the night express runs on its line.
 - Four opponents per venue, the last one a boss. Each match has three objectives (win, a
   number of escovas, a winning margin) and each one is worth a star.
 - Stars pay coin milestones in every venue; finishing a venue opens the next one, with its
-  own table.
+  own table and its own sound: chatter and cups in the café, waves and gulls at the
+  harbour, crickets in the vineyard, the fire and the wind in the lodge, the rails under
+  the night express.
 - When you win, your portrait walks up the path to the next opponent. Every venue has a short
   story of the game in its place and time.
 
@@ -205,6 +207,8 @@ Store images and the package build script.
   Render's free plan with a free Postgres.
 - [docs/MS_STORE.md](docs/MS_STORE.md): building the MSIX package and publishing on the
   Microsoft Store.
+- [docs/AUDIT.md](docs/AUDIT.md): the security, performance, bug and polish audits: what
+  was checked, fixed and measured, and how to run the checks again.
 - [`.github/workflows/release.yml`](.github/workflows/release.yml): releasing a version (raise
   `version` in `Cargo.toml` and merge to `main`); it starts
   [`builds.yml`](.github/workflows/builds.yml), which builds and attaches the downloads above.

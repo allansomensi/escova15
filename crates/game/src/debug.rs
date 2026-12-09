@@ -22,6 +22,7 @@
 //! * `ESCOVA_SEED=n` — the deal, the opponents and the dealer of local matches (the same
 //!   match every run).
 //! * `ESCOVA_PERF=1` — print frame times (average, worst, frames over 20 ms) every 120 frames.
+//! * `ESCOVA_FIT_LOG=1` — print texts that had to shrink a lot to fit their box.
 
 use escova_core::ai::Level;
 use escova_core::engine::MatchConfig;
@@ -146,6 +147,27 @@ fn parse_keys(v: &str) -> Vec<(u32, macroquad::prelude::KeyCode)> {
             Some((f.trim().parse().ok()?, key))
         })
         .collect()
+}
+
+/// `ESCOVA_FIT_LOG=1`: prints every text that had to shrink below 80% of its size to fit
+/// (once per text), to find labels that are too long in some language.
+#[cfg(debug_assertions)]
+pub fn squeezed(s: &str, ratio: f32) {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static ON: OnceLock<bool> = OnceLock::new();
+    static SEEN: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+    if ratio >= 0.8 || !*ON.get_or_init(|| var("ESCOVA_FIT_LOG").is_some()) {
+        return;
+    }
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.get_or_insert_with(HashSet::new).insert(s.to_string()) {
+        if ratio <= 0.0 {
+            eprintln!("FIT cut {s:?}");
+        } else {
+            eprintln!("FIT {:>3.0}% {s:?}", ratio.max(0.45) * 100.0);
+        }
+    }
 }
 
 fn var(k: &str) -> Option<String> {
@@ -438,6 +460,9 @@ fn demo(c: &mut Ctx) {
         q.progress = q.target / 2;
     }
     let _ = s.check_leagues();
+    // the pieces this profile has earned are already owned: no "unlocked" toasts on top of
+    // the screenshots
+    let _ = s.check_unlocks();
     s.journey.seen_venue = s.journey.venue();
     s.fresh.insert(Item::new(Kind::Back, 9));
 }

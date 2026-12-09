@@ -62,8 +62,9 @@ impl Album {
                 let px = grid.x + half as f32 * grid.w * 0.5;
                 widgets::well(&mut c.g, Rect::new(px + 4.0, y + 4.0, grid.w * 0.5 - 8.0, ch - 8.0), 12.0);
                 let label = data::venue_name(v);
-                let fs = c.g.fit(&label, 11.0, Style::Bold, grid.w * 0.5 - 24.0);
-                c.g.text(&up(&label), px + grid.w * 0.25, y + 17.0, TextOpts::caps(fs, alpha(TEXT_DIM, 0.8)).track(0.1));
+                let (label, o) = (up(&label), TextOpts::caps(11.0, alpha(TEXT_DIM, 0.8)).track(0.1));
+                let fs = c.g.fit_o(&label, &o, grid.w * 0.5 - 24.0);
+                c.g.text(&label, px + grid.w * 0.25, y + 17.0, TextOpts { size: fs, ..o });
             }
         }
         let mut pick = None;

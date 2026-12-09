@@ -227,7 +227,8 @@ impl StageInfo {
             let pop = out_cubic((self.t - 0.12 - k as f32 * 0.08) / 0.3);
             c.g.push_alpha(pop.clamp(0.0, 1.0));
             widgets::star(c, ox + 36.0, y + 32.0, 34.0, (k as u8) < stars);
-            c.g.text(g, ox + 66.0, y + 32.0, TextOpts::body(21.0, TEXT).style(Style::Bold));
+            let fs = c.g.fit(g, 21.0, Style::Bold, ow - 80.0);
+            c.g.text(g, ox + 66.0, y + 32.0, TextOpts::body(fs, TEXT).style(Style::Bold));
             c.g.pop();
         }
         // rewards
@@ -247,11 +248,15 @@ impl StageInfo {
             if !owned {
                 c.g.glow(bx, ry + 58.0, 80.0, hexa(0xffe0a0, 0.05 + 0.05 * pulse));
             }
-            c.g.text(tr("legend_prize"), bx + 46.0, ry + 44.0, TextOpts::body(19.0, BRASS_HI).style(Style::Bold).left());
+            let tw = ox + ow - (bx + 46.0);
+            let fs = c.g.fit(tr("legend_prize"), 19.0, Style::Bold, tw);
+            c.g.text(tr("legend_prize"), bx + 46.0, ry + 44.0, TextOpts::body(fs, BRASS_HI).style(Style::Bold).left());
             let hint = if owned { tr("owned") } else { tr("legend_prize_hint") };
-            c.g.text(hint, bx + 46.0, ry + 70.0, TextOpts::body(16.0, TEXT_DIM).style(Style::Italic).left());
+            let fs = c.g.fit(hint, 16.0, Style::Italic, tw);
+            c.g.text(hint, bx + 46.0, ry + 70.0, TextOpts::body(fs, TEXT_DIM).style(Style::Italic).left());
         } else {
-            c.g.text(tr("stars_bonus_hint"), ox, ry + 100.0, TextOpts::body(18.0, TEXT_DIM).left());
+            let fs = c.g.fit(tr("stars_bonus_hint"), 18.0, Style::Bold, ow);
+            c.g.text(tr("stars_bonus_hint"), ox, ry + 100.0, TextOpts::body(fs, TEXT_DIM).left());
         }
         let label = if unlocked { tr("play") } else { tr("locked") };
         let go = widgets::button(

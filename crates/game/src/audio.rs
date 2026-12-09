@@ -4,13 +4,19 @@
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver};
 
-use escova_sound::{Music, Sfx};
+use escova_sound::{Ambience, Music, Sfx};
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 
 enum Ready {
     Sfx(Sfx, Vec<u8>),
     Music(Music, Vec<u8>),
+    Ambience(Ambience, Vec<u8>),
 }
+
+/// Volume of a venue's ambience at full effects volume: a bed under the music.
+const AMBIENCE_LEVEL: f32 = 0.55;
+/// Ambiences kept rendered (each is 3.5 MB): the one playing and the one before.
+const AMBIENCES_KEPT: usize = 2;
 
 pub struct Audio {
     sfx: HashMap<Sfx, Sound>,
@@ -27,6 +33,13 @@ pub struct Audio {
     duck: f32,
     last: HashMap<Sfx, f64>,
     time: f64,
+    /// The venue's background, rendered when first wanted.
+    amb: HashMap<Ambience, Sound>,
+    amb_want: Option<Ambience>,
+    amb_level: HashMap<Ambience, f32>,
+    amb_playing: HashMap<Ambience, bool>,
+    amb_rendering: Option<Ambience>,
+    amb_tx: std::sync::mpsc::Sender<Ready>,
     /// The menu music and every effect are ready (the loading screen waits for this; the
     /// match music may still be rendering: music waits for its track).
     pub loaded: bool,
@@ -83,6 +96,7 @@ fn music_level(m: Music) -> f32 {
 impl Audio {
     pub fn new() -> Audio {
         let (tx, rx) = channel();
+        let amb_tx = tx.clone();
         // the match music is only needed once a match starts: it renders on its own thread
         // while the menu music and the effects (all the loading screen waits for) render
         let battle_tx = tx.clone();
@@ -113,6 +127,12 @@ impl Audio {
             duck: 0.0,
             last: HashMap::new(),
             time: 0.0,
+            amb: HashMap::new(),
+            amb_want: None,
+            amb_level: HashMap::new(),
+            amb_playing: HashMap::new(),
+            amb_rendering: None,
+            amb_tx,
             loaded: false,
         }
     }
@@ -142,6 +162,19 @@ impl Audio {
                 Ready::Music(m, bytes) => {
                     if let Ok(snd) = load_sound_from_bytes(&bytes).await {
                         self.music.insert(m, snd);
+                    }
+                }
+                Ready::Ambience(a, bytes) => {
+                    self.amb_rendering = None;
+                    // keep the one playing (or fading) and the newest
+                    while self.amb.len() >= AMBIENCES_KEPT {
+                        let Some(&old) = self.amb.keys().find(|k| Some(**k) != self.amb_want && self.amb_level.get(*k).is_none_or(|l| *l <= 0.0)) else { break };
+                        self.amb.remove(&old);
+                        self.amb_level.remove(&old);
+                        self.amb_playing.remove(&old);
+                    }
+                    if let Ok(snd) = load_sound_from_bytes(&bytes).await {
+                        self.amb.insert(a, snd);
                     }
                 }
             }
@@ -180,6 +213,23 @@ impl Audio {
         self.want = m;
     }
 
+    /// Selects the venue's ambience (None = quiet). It is rendered the first time it is
+    /// wanted (a fifth of a second, on a background thread), then fades in.
+    pub fn ambience(&mut self, a: Option<Ambience>) {
+        self.amb_want = a;
+        if let Some(a) = a
+            && !self.amb.contains_key(&a)
+            && self.amb_rendering.is_none()
+        {
+            self.amb_rendering = Some(a);
+            let tx = self.amb_tx.clone();
+            std::thread::spawn(move || {
+                let pcm = escova_sound::render_ambience(a);
+                let _ = tx.send(Ready::Ambience(a, escova_sound::wav_stereo(&pcm)));
+            });
+        }
+    }
+
     pub fn update(&mut self, dt: f32, sfx_vol: f32, music_vol: f32) {
         self.time += dt as f64;
         self.sfx_vol = sfx_vol;
@@ -193,6 +243,23 @@ impl Audio {
             *cur = if target > *cur { (*cur + dt * speed).min(target) } else { (*cur - dt * speed).max(target) };
             let playing = self.playing.entry(m).or_insert(false);
             let vol = *cur * music_level(m) * self.music_vol * (1.0 - self.duck * 0.45);
+            if *cur > 0.0 && !*playing {
+                play_sound(snd, PlaySoundParams { looped: true, volume: vol });
+                *playing = true;
+            } else if *cur <= 0.0 && *playing {
+                stop_sound(snd);
+                *playing = false;
+            } else if *playing {
+                set_sound_volume(snd, vol);
+            }
+        }
+        for (&a, snd) in &self.amb {
+            let target = if self.amb_want == Some(a) { 1.0 } else { 0.0 };
+            let cur = self.amb_level.entry(a).or_insert(0.0);
+            // in slowly, out with the scene's fade
+            *cur = if target > *cur { (*cur + dt * 0.5).min(target) } else { (*cur - dt * 1.5).max(target) };
+            let playing = self.amb_playing.entry(a).or_insert(false);
+            let vol = *cur * AMBIENCE_LEVEL * self.sfx_vol * (1.0 - self.duck * 0.3);
             if *cur > 0.0 && !*playing {
                 play_sound(snd, PlaySoundParams { looped: true, volume: vol });
                 *playing = true;

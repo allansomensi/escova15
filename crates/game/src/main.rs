@@ -120,6 +120,7 @@ async fn main() {
             c.mark();
         }
         c.audio.music(scene.music());
+        c.audio.ambience(scene.ambience());
         let (sfx, music) = (c.save.settings.sfx, c.save.settings.music);
         c.audio.update(dt, sfx, music);
 

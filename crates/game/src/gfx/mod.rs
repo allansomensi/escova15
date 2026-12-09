@@ -109,6 +109,21 @@ pub struct Gfx {
     pub text_scale: f32,
     /// High contrast setting: dim text is drawn brighter, on paper darker.
     pub contrast: bool,
+    /// Word-wrapped lines by text and layout (see [`Gfx::wrap`]).
+    wraps: std::cell::RefCell<std::collections::HashMap<WrapKey, Box<[String]>>>,
+}
+
+/// What a word wrap depends on: the text, the size, style and width, and the scales that
+/// change how wide the glyphs are.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct WrapKey {
+    text: u64,
+    len: usize,
+    size: u32,
+    style: Style,
+    max_w: u32,
+    scale: u32,
+    text_scale: u32,
 }
 
 fn alpha_blend() -> PipelineParams {
@@ -139,6 +154,7 @@ impl Gfx {
             ..Default::default()
         };
         let mut g = Gfx {
+            wraps: Default::default(),
             text_scale: 1.0,
             contrast: false,
             s: 1.0,
@@ -680,14 +696,99 @@ impl Gfx {
         text::measure_opts(self, s, o)
     }
 
-    /// Word-wraps `s` into lines no wider than `max_w`.
+    /// Word-wraps `s` into lines no wider than `max_w`. Wraps are remembered: dialogs wrap
+    /// the same paragraphs every frame (the rules text alone cost ~0.45 ms a frame).
     pub fn wrap(&self, s: &str, size: f32, style: Style, max_w: f32) -> Vec<String> {
-        text::wrap(self, s, size, style, max_w)
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        s.hash(&mut h);
+        let key = WrapKey {
+            text: h.finish(),
+            len: s.len(),
+            size: size.to_bits(),
+            style,
+            max_w: max_w.to_bits(),
+            scale: self.s.to_bits(),
+            text_scale: self.text_scale.to_bits(),
+        };
+        if let Some(lines) = self.wraps.borrow().get(&key) {
+            return lines.to_vec();
+        }
+        let lines = text::wrap(self, s, size, style, max_w);
+        let mut wraps = self.wraps.borrow_mut();
+        if wraps.len() >= 512 {
+            // a resize or a new text size makes every key new: start over
+            wraps.clear();
+        }
+        wraps.insert(key, lines.as_slice().into());
+        lines
+    }
+
+    /// Lays `s` out in at most `max_lines` lines no wider than `max_w`: one line at `size`
+    /// when it fits, else word-wrapped lines, shrinking down to 75% of `size` until they
+    /// fit. Text that still does not fit ends its last line with "…", so it never spills
+    /// out of its box or turns unreadably small. Returns the size and the lines.
+    pub fn fit_lines(&self, s: &str, size: f32, style: Style, max_w: f32, max_lines: usize) -> (f32, Vec<String>) {
+        let max_lines = max_lines.max(1);
+        let floor = size * 0.75;
+        let mut fs = size;
+        loop {
+            let lines = if self.measure(s, fs, style) <= max_w { vec![s.to_string()] } else { self.wrap(s, fs, style, max_w) };
+            let fits = lines.len() <= max_lines && lines.iter().all(|l| self.measure(l, fs, style) <= max_w);
+            if fits {
+                return (fs, lines);
+            }
+            if fs <= floor {
+                #[cfg(debug_assertions)]
+                crate::debug::squeezed(s, 0.0);
+                let mut lines = lines;
+                let rest = lines.split_off(max_lines.min(lines.len())).join(" ");
+                if let Some(last) = lines.last_mut() {
+                    let full = if rest.is_empty() { last.clone() } else { format!("{last} {rest}") };
+                    *last = self.ellipsize(&full, fs, style, max_w);
+                }
+                return (fs, lines);
+            }
+            fs = (fs * 0.93).max(floor);
+        }
+    }
+
+    /// `s`, or as much of it as fits in `max_w` followed by "…".
+    pub fn ellipsize(&self, s: &str, size: f32, style: Style, max_w: f32) -> String {
+        if self.measure(s, size, style) <= max_w {
+            return s.to_string();
+        }
+        let mut cut: Vec<char> = s.chars().collect();
+        while !cut.is_empty() {
+            cut.pop();
+            let t: String = cut.iter().collect::<String>().trim_end().to_string() + "…";
+            if self.measure(&t, size, style) <= max_w {
+                return t;
+            }
+        }
+        "…".to_string()
+    }
+
+    /// Largest size ≤ `o.size` at which `s`, drawn with `o` (style and letter spacing
+    /// included, as caps labels are), fits in `max_w`.
+    pub fn fit_o(&self, s: &str, o: &TextOpts, max_w: f32) -> f32 {
+        let w = self.measure_o(s, o);
+        if w <= max_w || w <= 0.0 {
+            return o.size;
+        }
+        #[cfg(debug_assertions)]
+        crate::debug::squeezed(s, max_w / w);
+        (o.size * max_w / w).max(o.size * 0.45)
     }
 
     /// Largest size ≤ `size` at which `s` fits in `max_w`.
     pub fn fit(&self, s: &str, size: f32, style: Style, max_w: f32) -> f32 {
         let w = self.measure(s, size, style);
-        if w <= max_w || w <= 0.0 { size } else { (size * max_w / w).max(size * 0.45) }
+        if w <= max_w || w <= 0.0 {
+            return size;
+        }
+        #[cfg(debug_assertions)]
+        crate::debug::squeezed(s, max_w / w);
+        (size * max_w / w).max(size * 0.45)
     }
 }

@@ -69,6 +69,18 @@ impl Scene {
         }
     }
 
+    /// The background of the venue the match is played in: each Journey venue (and its
+    /// table, wherever it is used) has its own; the other tables are quiet.
+    pub fn ambience(&self) -> Option<escova_sound::Ambience> {
+        match self {
+            Scene::Table(t) => {
+                let venue = crate::data::TABLES.get(t.theme as usize)?.venue?;
+                escova_sound::Ambience::of_venue(venue)
+            }
+            _ => None,
+        }
+    }
+
     /// Whether online features are on screen (keeps the connection alive).
     pub fn online_busy(&self) -> bool {
         match self {
