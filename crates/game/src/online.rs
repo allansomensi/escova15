@@ -353,8 +353,9 @@ impl Online {
 
     fn handle(&mut self, m: ServerMsg, save: &mut Save) {
         match m {
-            ServerMsg::Welcome { token, me, online } => {
+            ServerMsg::Welcome { token, me, online, login } => {
                 self.status = Status::Online;
+                self.cloud.login = login;
                 self.fails = 0;
                 self.players_online = online;
                 save.online.token = Some(token);
@@ -392,6 +393,9 @@ impl Online {
                         self.cloud.redeem = crate::cloud::Redeem::Bad;
                         return;
                     }
+                    ErrorCode::BadLogin if self.cloud.on_auth_error(crate::cloud::Auth::Bad) => return,
+                    ErrorCode::LoginTaken if self.cloud.on_auth_error(crate::cloud::Auth::Taken) => return,
+                    ErrorCode::RateLimited if self.cloud.on_auth_error(crate::cloud::Auth::Limited) => return,
                     ErrorCode::RateLimited if self.cloud.redeem == crate::cloud::Redeem::Waiting => {
                         self.cloud.redeem = crate::cloud::Redeem::Limited;
                         return;
@@ -473,6 +477,10 @@ impl Online {
             }
             ServerMsg::CloudSaved { rev, at } => self.cloud.on_saved(rev, at, save),
             ServerMsg::LinkCode { code, secs } => self.cloud.link = Some((code, self.time + f64::from(secs))),
+            ServerMsg::LoginSet { user } => {
+                self.cloud.login = Some(user);
+                self.cloud.set_login = crate::cloud::Auth::Done;
+            }
             ServerMsg::Linked { token } => {
                 self.cloud.on_linked(token, save);
                 // sign in again as the linked account
@@ -560,6 +568,24 @@ impl Online {
         }
     }
 
+    /// Gives the account a user name and a password, or changes them.
+    pub fn set_login(&mut self, save: &Save, user: String, pass: String) {
+        self.ensure(save);
+        if self.is_online() {
+            self.cloud.set_login = crate::cloud::Auth::Waiting;
+            self.send(ClientMsg::SetLogin { user, pass });
+        }
+    }
+
+    /// Signs in to an account with its user name and password.
+    pub fn sign_in(&mut self, save: &Save, user: String, pass: String) {
+        self.ensure(save);
+        if self.is_online() {
+            self.cloud.sign_in = crate::cloud::Auth::Waiting;
+            self.send(ClientMsg::Login { user, pass });
+        }
+    }
+
     pub fn take_error(&mut self) -> Option<ErrorCode> {
         self.errors.pop_front()
     }
@@ -585,6 +611,8 @@ pub fn error_text(code: ErrorCode) -> &'static str {
         ErrorCode::ServerFull => tr("err_server_full"),
         ErrorCode::Internal => tr("err_generic"),
         ErrorCode::BadLinkCode => tr("cloud_bad_code"),
+        ErrorCode::BadLogin => tr("login_wrong"),
+        ErrorCode::LoginTaken => tr("login_taken"),
         ErrorCode::CloudUnavailable => tr("cloud_failed"),
         ErrorCode::ArenaClosed => tr("err_arena_closed"),
     }

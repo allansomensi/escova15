@@ -117,6 +117,8 @@ pub struct State {
     pub accounts: HashMap<String, Account>,
     /// name key → token
     pub names: HashMap<String, String>,
+    /// user name → token, for the accounts that have one
+    logins: HashMap<String, String>,
     /// Accounts changed since the last flush.
     pub dirty: HashSet<String>,
     pub conns: HashMap<ConnId, Conn>,
@@ -150,6 +152,9 @@ pub struct State {
     link_codes: HashMap<String, (String, Instant)>,
     /// Failed link code redemptions per IP: (window start, count).
     link_fails: HashMap<IpAddr, (Instant, u32)>,
+    /// Wrong passwords per IP and per user name: (window start, count).
+    login_fails: HashMap<IpAddr, (Instant, u32)>,
+    login_name_fails: HashMap<String, (Instant, u32)>,
     /// Joins with a room code that names no room, per IP: (window start, count).
     pub(crate) room_fails: HashMap<IpAddr, (Instant, u32)>,
     /// The standings of an Arena event, best first (see `State::with_standings`).
@@ -161,12 +166,17 @@ pub struct State {
 
 /// Wrong link codes an IP may try per hour.
 const LINK_FAILS_PER_HOUR: u32 = 10;
+/// Wrong passwords an IP may try per hour, and wrong passwords one user name takes per hour
+/// from everywhere (which slows a guesser who changes address; the account's own devices
+/// stay signed in meanwhile, since they hold its token).
+const LOGIN_FAILS_PER_HOUR: u32 = 10;
+const LOGIN_NAME_FAILS_PER_HOUR: u32 = 30;
 /// Wrong room codes an IP may try per hour: plenty for typos, far too few to find rooms
 /// by guessing (32⁵ codes).
 pub(crate) const ROOM_FAILS_PER_HOUR: u32 = 30;
 
 /// Failures counted in `map` for `ip` within the last hour.
-pub(crate) fn fails_in_hour(map: &HashMap<IpAddr, (Instant, u32)>, ip: IpAddr, now: Instant) -> u32 {
+pub(crate) fn fails_in_hour<K: std::hash::Hash + Eq>(map: &HashMap<K, (Instant, u32)>, ip: K, now: Instant) -> u32 {
     match map.get(&ip) {
         Some(&(start, n)) if now.duration_since(start) < Duration::from_secs(3600) => n,
         _ => 0,
@@ -174,7 +184,7 @@ pub(crate) fn fails_in_hour(map: &HashMap<IpAddr, (Instant, u32)>, ip: IpAddr, n
 }
 
 /// Counts one more failure for `ip` in `map` (hourly windows).
-pub(crate) fn count_fail(map: &mut HashMap<IpAddr, (Instant, u32)>, ip: IpAddr, now: Instant) {
+pub(crate) fn count_fail<K: std::hash::Hash + Eq>(map: &mut HashMap<K, (Instant, u32)>, ip: K, now: Instant) {
     let e = map.entry(ip).or_insert((now, 0));
     if now.duration_since(e.0) >= Duration::from_secs(3600) {
         *e = (now, 0);
@@ -190,6 +200,7 @@ impl State {
             rng: Rng::new(secure_seed()),
             accounts: HashMap::with_capacity(rows.len()),
             names: HashMap::with_capacity(rows.len()),
+            logins: HashMap::new(),
             dirty: HashSet::new(),
             conns: HashMap::new(),
             next_conn: 1,
@@ -214,6 +225,8 @@ impl State {
             housekeeping_at: now,
             link_codes: HashMap::new(),
             link_fails: HashMap::new(),
+            login_fails: HashMap::new(),
+            login_name_fails: HashMap::new(),
             room_fails: HashMap::new(),
             arena_cache: std::cell::RefCell::new(None),
             arena_closed: 0,
@@ -234,6 +247,18 @@ impl State {
                 st.dirty.insert(token.clone());
             }
             st.names.insert(name_key(&acc.profile.name), token.clone());
+            // a user name opens one account: a repeat in a hand-edited store loses its login
+            match acc.login.clone() {
+                Some(user) if acc.pass.is_some() && !st.logins.contains_key(&user) => {
+                    st.logins.insert(user, token.clone());
+                }
+                None if acc.pass.is_none() => {}
+                _ => {
+                    acc.login = None;
+                    acc.pass = None;
+                    st.dirty.insert(token.clone());
+                }
+            }
             st.accounts.insert(token, acc);
         }
         st.board.dirty = true;
@@ -459,8 +484,9 @@ impl State {
             }
             ClientMsg::LinkCode => self.link_code(cid, token),
             ClientMsg::Redeem { code } => self.redeem(cid, token, &code),
-            // need the store; answered by the connection task (see `crate::ws`)
-            ClientMsg::CloudGet | ClientMsg::CloudPut { .. } => {}
+            // need the store or a password hash; answered by the connection task (see
+            // `crate::ws`)
+            ClientMsg::CloudGet | ClientMsg::CloudPut { .. } | ClientMsg::SetLogin { .. } | ClientMsg::Login { .. } => {}
             ClientMsg::Hello { .. } | ClientMsg::Ping { .. } => {}
         }
     }
@@ -508,6 +534,62 @@ impl State {
                 count_fail(&mut self.link_fails, ip, now);
                 self.send(cid, &error(ErrorCode::BadLinkCode));
             }
+        }
+    }
+
+    /// Whether `user` is free for the account `token` to take (or already its own).
+    pub fn login_free(&self, user: &str, token: &str) -> bool {
+        self.logins.get(user).is_none_or(|t| t == token)
+    }
+
+    /// Gives the account `token` the user name `user` and the password hashed as `phc`.
+    /// False when another account took the name meanwhile, or the account is gone.
+    pub fn set_login(&mut self, token: &str, user: &str, phc: String) -> bool {
+        if !self.login_free(user, token) {
+            return false;
+        }
+        let Some(acc) = self.accounts.get_mut(token) else {
+            return false;
+        };
+        if let Some(old) = acc.login.replace(user.to_string())
+            && old != user
+        {
+            self.logins.remove(&old);
+        }
+        acc.pass = Some(phc);
+        self.logins.insert(user.to_string(), token.to_string());
+        self.mark_dirty(token);
+        tracing::info!("an account set its user name and password");
+        true
+    }
+
+    /// The user name of the account `token`, when it has one.
+    pub fn login_of(&self, token: &str) -> Option<String> {
+        self.accounts.get(token).and_then(|a| a.login.clone())
+    }
+
+    /// The account that signs in as `user` and its password hash (`Some(None)`: no such
+    /// user name). None when `ip` or the name had too many wrong passwords this hour.
+    pub fn login_lookup(&self, user: &str, ip: IpAddr) -> Option<Option<(String, String)>> {
+        let now = Instant::now();
+        if fails_in_hour(&self.login_fails, ip, now) >= LOGIN_FAILS_PER_HOUR
+            || fails_in_hour(&self.login_name_fails, user.to_string(), now) >= LOGIN_NAME_FAILS_PER_HOUR
+        {
+            return None;
+        }
+        Some(self.logins.get(user).and_then(|token| {
+            let phc = self.accounts.get(token)?.pass.clone()?;
+            Some((token.clone(), phc))
+        }))
+    }
+
+    /// Counts a wrong password for `ip` and for the user name tried.
+    pub fn login_failed(&mut self, user: &str, ip: IpAddr) {
+        let now = Instant::now();
+        count_fail(&mut self.login_fails, ip, now);
+        // only names that exist are worth a counter: made-up ones would fill the map
+        if self.logins.contains_key(user) {
+            count_fail(&mut self.login_name_fails, user.to_string(), now);
         }
     }
 
@@ -583,12 +665,14 @@ impl State {
             .unwrap_or_default();
         tracing::info!(name = %me.name, replaced, "login");
         let online = self.online();
+        let login = self.login_of(&token);
         self.send(
             cid,
             &ServerMsg::Welcome {
                 token: token.clone(),
                 me,
                 online,
+                login,
             },
         );
 
@@ -744,6 +828,10 @@ impl State {
             self.link_fails
                 .retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(3600));
             self.room_fails
+                .retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(3600));
+            self.login_fails
+                .retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(3600));
+            self.login_name_fails
                 .retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(3600));
             self.arena_award();
         }

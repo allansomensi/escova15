@@ -1463,6 +1463,96 @@ async fn rematch_against_a_bot_starts_at_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn user_name_and_password() {
+    let file = temp_file("login");
+    let cfg = test_config(file.clone());
+    let server = start(cfg.clone()).await.unwrap();
+    let addr = server.addr();
+    let set = |user: &str, pass: &str| ClientMsg::SetLogin { user: user.into(), pass: pass.into() };
+    let sign_in = |user: &str, pass: &str| ClientMsg::Login { user: user.into(), pass: pass.into() };
+    let answer = |m: &ServerMsg| matches!(m, ServerMsg::LoginSet { .. } | ServerMsg::Linked { .. } | ServerMsg::Error { .. });
+
+    // an account starts without a user name and takes one, in lower case
+    let mut a = Client::login(addr, None, "Vera", "BR").await;
+    assert_eq!(a.login, None);
+    a.send(&set("Vera.Lima", "correct horse")).await;
+    assert_eq!(a.recv_until(answer).await, ServerMsg::LoginSet { user: "vera.lima".into() });
+    // password messages are spaced out per connection
+    a.send(&set("vera.lima", "correct horse")).await;
+    a.expect_error(ErrorCode::RateLimited).await;
+    let mut a = Client::login(addr, Some(&a.token.clone()), "Vera", "BR").await;
+    assert_eq!(a.login.as_deref(), Some("vera.lima"));
+
+    // the name is taken for everyone else, and names or passwords out of the rules are refused
+    let mut b = Client::login(addr, None, "Rui", "PT").await;
+    b.send(&set("VERA.lima", "another password")).await;
+    b.expect_error(ErrorCode::LoginTaken).await;
+    let mut b = Client::login(addr, Some(&b.token.clone()), "Rui", "PT").await;
+    b.send(&set("ab", "another password")).await;
+    b.expect_error(ErrorCode::BadLogin).await;
+    let mut b = Client::login(addr, Some(&b.token.clone()), "Rui", "PT").await;
+    b.send(&set("rui", "short")).await;
+    b.expect_error(ErrorCode::BadLogin).await;
+
+    // another device signs in with the name and the password, and only with both right
+    let mut d = Client::login(addr, None, "Phone", "BR").await;
+    assert_ne!(d.token, a.token);
+    d.send(&sign_in("vera.lima", "wrong password")).await;
+    d.expect_error(ErrorCode::BadLogin).await;
+    let mut d = Client::login(addr, None, "Phone", "BR").await;
+    d.send(&sign_in("nobody.here", "correct horse")).await;
+    d.expect_error(ErrorCode::BadLogin).await;
+    let mut d = Client::login(addr, None, "Phone", "BR").await;
+    d.send(&sign_in(" Vera.Lima ", "correct horse")).await;
+    assert_eq!(d.recv_until(answer).await, ServerMsg::Linked { token: a.token.clone() });
+
+    // a device of the account changes both; the old name and password stop working
+    a.send(&set("vera", "new password 9")).await;
+    assert_eq!(a.recv_until(answer).await, ServerMsg::LoginSet { user: "vera".into() });
+    let mut d = Client::login(addr, None, "Phone", "BR").await;
+    d.send(&sign_in("vera.lima", "correct horse")).await;
+    d.expect_error(ErrorCode::BadLogin).await;
+    let mut d = Client::login(addr, None, "Phone", "BR").await;
+    d.send(&sign_in("vera", "correct horse")).await;
+    d.expect_error(ErrorCode::BadLogin).await;
+    // the name it left is free again
+    let mut b = Client::login(addr, Some(&b.token.clone()), "Rui", "PT").await;
+    b.send(&set("vera.lima", "another password")).await;
+    assert_eq!(b.recv_until(answer).await, ServerMsg::LoginSet { user: "vera.lima".into() });
+
+    // the store keeps the name and a hash, never the password
+    server.shutdown().await.unwrap();
+    let rows = stored(&cfg).await;
+    let (_, acc) = rows.iter().find(|(t, _)| *t == a.token).expect("the account is stored");
+    assert_eq!(acc.login.as_deref(), Some("vera"));
+    let phc = acc.pass.clone().expect("a hash is stored");
+    assert!(phc.starts_with("$argon2id$"), "{phc}");
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("new password 9"));
+
+    // and after a restart the password still opens the account
+    let server = start(cfg.clone()).await.unwrap();
+    let addr = server.addr();
+    let mut d = Client::login(addr, None, "Phone", "BR").await;
+    d.send(&sign_in("vera", "new password 9")).await;
+    assert_eq!(d.recv_until(answer).await, ServerMsg::Linked { token: a.token.clone() });
+    let d = Client::login(addr, Some(&a.token), "Phone", "BR").await;
+    assert_eq!((d.me.name.as_str(), d.login.as_deref()), ("Vera", Some("vera")));
+
+    // wrong passwords run out per IP, and then even the right one has to wait
+    for _ in 0..10 {
+        let mut g = Client::login(addr, None, "Guess", "PT").await;
+        g.send(&sign_in("vera", "password guess")).await;
+        g.expect_error(ErrorCode::BadLogin).await;
+    }
+    let mut g = Client::login(addr, None, "Guess", "PT").await;
+    g.send(&sign_in("vera", "new password 9")).await;
+    g.expect_error(ErrorCode::RateLimited).await;
+
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cloud_save_and_device_link() {
     use escova_core::protocol::{CLOUD_MAX, CloudSave};
     let file = temp_file("cloud");

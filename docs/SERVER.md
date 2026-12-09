@@ -134,6 +134,13 @@ cron pings, uptime monitors): they break the free-tier rules and are not needed.
   match and of every round come from the operating system's CSPRNG (`getrandom`); the
   engine's fast xorshift generator only ever deals from a secret seed, so the cards seen in
   one round say nothing about the next, and one code says nothing about another.
+* **Passwords** are stored as Argon2id hashes with a salt each (`auth.rs`), in the account's
+  JSON next to its user name; the password itself is never stored or logged. Hashes are
+  computed off the state lock, two at a time (about 19 MB each). Wrong passwords are limited
+  to 10 an hour per IP and 30 an hour per user name, and password messages to one every two
+  seconds per connection. A player who lost every device has no way back in;
+  `UPDATE accounts SET data = data - 'login' - 'pass' WHERE name_key = lower('Nickname');`
+  and a restart free the user name.
 * **Logs**: Render's log tab. Logins, matches and errors are logged at `info`; account
   tokens and IP addresses are never logged.
 * **Deleting an account** (privacy requests):
@@ -173,6 +180,14 @@ for interpretation, the server behaves as follows.
   most 60, avatar 0–63 or a portrait 1000–1063, frame and card back 0–63). Names change only through `SetProfile`
   (`Me`, or `Error{BadName}`/`Error{NameTaken}`; changing the case of your own name is
   allowed).
+* An account may take a user name and a password (`SetLogin` → `LoginSet`, or
+  `Error{LoginTaken}` / `Error{BadLogin}`): 3 to 20 letters, digits, dots, dashes or
+  underscores, unique and kept in lower case, and a password of 8 to 64 characters. Another
+  device then signs in with `Login` → `Linked{token}` and says `Hello` again with that token
+  (the same answer as a device link code, `LinkCode` / `Redeem`). `Welcome.login` tells an
+  account its user name. Any device signed in to the account can set a new name or
+  password: there is no e-mail, so that is how a forgotten password is replaced. A wrong
+  name and a wrong password get the same `Error{BadLogin}`, after the same work.
 * One live socket per account: a new `Hello` with the same token sends `Error{Replaced}`
   to the old socket and closes it. After `Welcome`, the new socket also receives the
   current situation: `Resume` when in a match, `Room` when in a room lobby, `Queued` when

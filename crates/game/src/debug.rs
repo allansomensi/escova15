@@ -11,6 +11,7 @@
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
 //! * `ESCOVA_KEYS=40:Down,60:Enter` — keys pressed at those frames (Left, Right, Up, Down,
 //!   Enter, Space, Tab, Escape).
+//! * `ESCOVA_TYPE=40:vera;70:a password` — text typed at those frames into the focused field.
 //! * `ESCOVA_TEXT=0|1|2`, `ESCOVA_CONTRAST=1` — text size and high contrast.
 //! * `ESCOVA_UPDATE=0.2.0` — pretend a newer version was released.
 //! * `ESCOVA_DEMO=1` — a progressed profile (levels, coins, items, stars) for screenshots.
@@ -46,6 +47,8 @@ pub struct Debug {
     perf: Option<Perf>,
     /// Keys to press at given frames of the target screen (`ESCOVA_KEYS`).
     keys: Vec<(u32, macroquad::prelude::KeyCode)>,
+    /// Text to type at given frames (`ESCOVA_TYPE`).
+    typed: Vec<(u32, String)>,
     pub done: bool,
 }
 
@@ -242,6 +245,9 @@ impl Debug {
             overlay: var("ESCOVA_OVERLAY"),
             count: 0,
             keys: var("ESCOVA_KEYS").map(|v| parse_keys(&v)).unwrap_or_default(),
+            typed: var("ESCOVA_TYPE")
+                .map(|v| v.split(';').filter_map(|p| p.split_once(':')).filter_map(|(f, t)| Some((f.trim().parse().ok()?, t.to_string()))).collect())
+                .unwrap_or_default(),
             perf: var("ESCOVA_PERF").map(|_| Perf { last: std::time::Instant::now(), frames: 0, sum: 0.0, worst: 0.0, slow: 0 }),
             done: false,
         }
@@ -260,6 +266,9 @@ impl Debug {
             self.count += 1;
             for (_, k) in self.keys.iter().filter(|(f, _)| *f == self.count) {
                 c.ui.inject.push(*k);
+            }
+            for (_, t) in self.typed.iter().filter(|(f, _)| *f == self.count) {
+                c.ui.inject_text.extend(t.chars());
             }
             if let (Some(n), Some(p)) = (self.every, &self.shot)
                 && self.count.is_multiple_of(n)

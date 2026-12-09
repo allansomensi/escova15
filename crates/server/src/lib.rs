@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod arena;
+pub mod auth;
 pub mod bots;
 pub mod config;
 pub mod game;

@@ -35,6 +35,11 @@ pub struct Account {
     pub last_seen: u64,
     /// The line of the last Arena event played.
     pub arena: crate::arena::ArenaEntry,
+    /// User name the account signs in with from a new device, when it has one (lower case,
+    /// unique).
+    pub login: Option<String>,
+    /// The password that goes with it, as an Argon2id PHC string (see `crate::auth`).
+    pub pass: Option<String>,
 }
 
 /// Case-insensitive key that makes names unique.

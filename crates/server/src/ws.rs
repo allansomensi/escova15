@@ -11,7 +11,8 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use escova_core::protocol::{
-    CLOUD_FRAME, ClientMsg, ErrorCode, MAX_FRAME, ServerMsg, now_secs, valid_cloud_data,
+    CLOUD_FRAME, ClientMsg, ErrorCode, MAX_FRAME, ServerMsg, clean_login, now_secs, valid_cloud_data,
+    valid_password,
 };
 use futures_util::stream::SplitSink;
 use futures_util::{SinkExt, StreamExt};
@@ -30,6 +31,8 @@ const ABUSE_PER_MIN: u32 = 50;
 /// Shortest time between two cloud save uploads, and between two downloads, of a connection.
 const CLOUD_PUT_EVERY: Duration = Duration::from_secs(20);
 const CLOUD_GET_EVERY: Duration = Duration::from_secs(5);
+/// Least time between two password messages (`SetLogin`, `Login`) on a connection.
+const LOGIN_EVERY: Duration = Duration::from_secs(2);
 
 pub async fn ws_route(
     State(app): State<Arc<Shared>>,
@@ -187,6 +190,10 @@ async fn run(app: Arc<Shared>, socket: WebSocket, ip: IpAddr) {
                                 Some(msg @ (ClientMsg::CloudGet | ClientMsg::CloudPut { .. })) => {
                                     !cloud(&app, cid, msg, &mut cloud_times)
                                 }
+                                Some(msg @ (ClientMsg::SetLogin { .. } | ClientMsg::Login { .. })) => {
+                                    login(&app, cid, msg, &mut cloud_times);
+                                    false
+                                }
                                 Some(msg) => {
                                     match app.lock().handle(cid, msg) {
                                         Flow::Close => break,
@@ -222,6 +229,8 @@ async fn run(app: Arc<Shared>, socket: WebSocket, ip: IpAddr) {
 struct CloudTimes {
     get: Option<Instant>,
     put: Option<Instant>,
+    /// The last password message.
+    login: Option<Instant>,
 }
 
 /// Answers `CloudGet` and `CloudPut`, which wait on the store and so are kept out of the
@@ -280,6 +289,82 @@ fn cloud(app: &Arc<Shared>, cid: u64, msg: ClientMsg, times: &mut CloudTimes) ->
         }
     });
     true
+}
+
+/// Answers `SetLogin` and `Login`. Hashing a password takes a while, so it runs as its own
+/// task, off the state lock and off this connection's read loop (see `crate::auth`).
+fn login(app: &Arc<Shared>, cid: u64, msg: ClientMsg, times: &mut CloudTimes) {
+    let (token, tx, ip) = {
+        let st = app.lock();
+        let Some(conn) = st.conns.get(&cid) else {
+            return;
+        };
+        (conn.token.clone(), conn.tx.clone(), conn.ip)
+    };
+    let reply = move |m: &ServerMsg| {
+        let _ = tx.try_send(encode(m));
+    };
+    let Some(token) = token else {
+        reply(&error(ErrorCode::NotLogged));
+        return;
+    };
+    if times.login.is_some_and(|t| t.elapsed() < LOGIN_EVERY) {
+        reply(&error(ErrorCode::RateLimited));
+        return;
+    }
+    times.login = Some(Instant::now());
+    let app = app.clone();
+    match msg {
+        ClientMsg::SetLogin { user, pass } => {
+            let Some(user) = clean_login(&user).filter(|_| valid_password(&pass)) else {
+                reply(&error(ErrorCode::BadLogin));
+                return;
+            };
+            if !app.lock().login_free(&user, &token) {
+                reply(&error(ErrorCode::LoginTaken));
+                return;
+            }
+            tokio::spawn(async move {
+                let Some(phc) = crate::auth::hash(pass).await else {
+                    reply(&error(ErrorCode::Internal));
+                    return;
+                };
+                // someone may have taken the name while the hash was computed
+                if app.lock().set_login(&token, &user, phc) {
+                    reply(&ServerMsg::LoginSet { user });
+                } else {
+                    reply(&error(ErrorCode::LoginTaken));
+                }
+            });
+        }
+        ClientMsg::Login { user, pass } => {
+            // a name or a password that could never be set is wrong like any other
+            let user = clean_login(&user).filter(|_| valid_password(&pass)).unwrap_or_default();
+            let found = app.lock().login_lookup(&user, ip);
+            let Some(found) = found else {
+                reply(&error(ErrorCode::RateLimited));
+                return;
+            };
+            tokio::spawn(async move {
+                let (account, phc) = found.unzip();
+                // with no such user name the work is done all the same (see `auth::verify`)
+                let right = crate::auth::verify(pass, phc).await;
+                match account.filter(|_| right) {
+                    Some(account) => {
+                        if account != token {
+                            tracing::info!("device signed in to an account with its password");
+                        }
+                        reply(&ServerMsg::Linked { token: account });
+                    }
+                    None => {
+                        app.lock().login_failed(&user, ip);
+                        reply(&error(ErrorCode::BadLogin));
+                    }
+                }
+            });
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]

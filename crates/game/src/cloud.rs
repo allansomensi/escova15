@@ -159,6 +159,25 @@ pub enum Redeem {
     Done,
 }
 
+/// Setting the account's user name and password, or signing in with them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Auth {
+    Idle,
+    Waiting,
+    /// Wrong user name or password (or ones the server does not take).
+    Bad,
+    /// Another account has that user name.
+    Taken,
+    /// Too many tries for now.
+    Limited,
+    /// No answer (the connection dropped, or a server that knows no user names yet).
+    Failed,
+    Done,
+}
+
+/// How long a password message waits for its answer.
+const AUTH_WAIT: f32 = 15.0;
+
 /// Seconds between two uploads (the server allows one per 20 s per connection).
 const PUT_SPACING: f32 = 21.0;
 /// How often the progress is looked at for changes while connected.
@@ -196,6 +215,14 @@ pub struct Sync {
     /// The code to show for linking another device, and when it expires (online clock).
     pub link: Option<(String, f64)>,
     pub redeem: Redeem,
+    /// The account's user name, when it has one (told by the server at sign-in).
+    pub login: Option<String>,
+    /// Setting the user name and password of this account.
+    pub set_login: Auth,
+    /// Signing in to an account with its user name and password.
+    pub sign_in: Auth,
+    /// How long a password message has been waiting for its answer.
+    auth_wait: f32,
     /// A match is on the table (online or not): changes from the cloud wait.
     pub hold: bool,
 }
@@ -218,6 +245,10 @@ impl Sync {
             changed: false,
             link: None,
             redeem: Redeem::Idle,
+            login: None,
+            set_login: Auth::Idle,
+            sign_in: Auth::Idle,
+            auth_wait: 0.0,
             hold: false,
         }
     }
@@ -248,6 +279,25 @@ impl Sync {
         if self.redeem == Redeem::Waiting {
             self.redeem = Redeem::Idle;
         }
+        for a in [&mut self.set_login, &mut self.sign_in] {
+            if *a == Auth::Waiting {
+                *a = Auth::Failed;
+            }
+        }
+    }
+
+    /// The server refused a password message, or answered it with "too many tries". False
+    /// when no such message was waiting for an answer.
+    pub fn on_auth_error(&mut self, to: Auth) -> bool {
+        let waiting = if self.sign_in == Auth::Waiting {
+            &mut self.sign_in
+        } else if self.set_login == Auth::Waiting {
+            &mut self.set_login
+        } else {
+            return false;
+        };
+        *waiting = to;
+        true
     }
 
     /// The cloud's save (an answer to `CloudGet`, or to an upload that came too late).
@@ -364,6 +414,14 @@ impl Sync {
     /// Per frame. `online`: signed in; `busy`: a match or search is on.
     pub fn tick(&mut self, dt: f32, save: &mut Save, online: bool, busy: bool, out: &mut Vec<ClientMsg>) {
         self.since_put += dt;
+        if self.set_login == Auth::Waiting || self.sign_in == Auth::Waiting {
+            self.auth_wait += dt;
+            if self.auth_wait >= AUTH_WAIT {
+                self.on_auth_error(Auth::Failed);
+            }
+        } else {
+            self.auth_wait = 0.0;
+        }
         if !online {
             return;
         }
@@ -413,12 +471,17 @@ impl Sync {
         }
     }
 
-    /// Redeemed a link code: the next sign-in uses `token` and takes that account's progress.
+    /// Redeemed a link code, or signed in with a user name and password: the next sign-in
+    /// uses `token` and takes that account's progress.
     pub fn on_linked(&mut self, token: String, save: &mut Save) {
         save.online.token = Some(token);
         save.cloud = CloudMeta { on: true, ..CloudMeta::default() };
         self.prefer_cloud = true;
-        self.redeem = Redeem::Done;
+        if self.sign_in == Auth::Waiting {
+            self.sign_in = Auth::Done;
+        } else {
+            self.redeem = Redeem::Done;
+        }
         self.changed = true;
         self.phase = Phase::Idle;
     }
@@ -435,6 +498,33 @@ mod tests {
         s.online.token = Some("a".repeat(32));
         s.settings.music = 0.25;
         s
+    }
+
+    #[test]
+    fn password_answers_go_to_the_message_that_waits() {
+        let mut save = Save::default();
+        let mut sync = Sync::new();
+        // nothing was asked: an error is not about a password
+        assert!(!sync.on_auth_error(Auth::Bad));
+        sync.set_login = Auth::Waiting;
+        assert!(sync.on_auth_error(Auth::Taken));
+        assert_eq!((sync.set_login, sync.sign_in), (Auth::Taken, Auth::Idle));
+        // signing in takes the account's token and its progress, like a link code
+        sync.sign_in = Auth::Waiting;
+        sync.on_linked("0123456789abcdef0123456789abcdef".into(), &mut save);
+        assert_eq!((sync.sign_in, sync.redeem), (Auth::Done, Redeem::Idle));
+        assert_eq!(save.online.token.as_deref(), Some("0123456789abcdef0123456789abcdef"));
+        assert!(sync.prefer_cloud);
+        // no answer in time, or a dropped connection, ends the wait
+        sync.sign_in = Auth::Waiting;
+        let mut out = vec![];
+        sync.tick(AUTH_WAIT - 1.0, &mut save, true, true, &mut out);
+        assert_eq!(sync.sign_in, Auth::Waiting);
+        sync.tick(1.5, &mut save, true, true, &mut out);
+        assert_eq!(sync.sign_in, Auth::Failed);
+        sync.set_login = Auth::Waiting;
+        sync.on_closed();
+        assert_eq!(sync.set_login, Auth::Failed);
     }
 
     #[test]

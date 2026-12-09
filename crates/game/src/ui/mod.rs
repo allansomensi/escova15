@@ -120,6 +120,8 @@ pub struct Ui {
     pub nav: nav::Nav,
     /// Keys to press next frame (screenshots).
     pub inject: Vec<KeyCode>,
+    /// Text to type next frame (screenshots).
+    pub inject_text: Vec<char>,
 }
 
 #[derive(Clone, Debug)]
@@ -180,6 +182,7 @@ impl Ui {
             shown_cursor: macroquad::miniquad::CursorIcon::Default,
             nav: nav::Nav::default(),
             inject: vec![],
+            inject_text: vec![],
         }
     }
 
@@ -232,6 +235,7 @@ impl Ui {
         let mut text = TextEvents::default();
         macroquad::input::utils::repeat_all_miniquad_input(&mut text, sub);
         i.text = text.0;
+        i.text.extend(self.inject_text.drain(..).map(TextKey::Char));
         // the char queue is not used, but would grow forever if not drained
         while get_char_pressed().is_some() {}
         i.shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);

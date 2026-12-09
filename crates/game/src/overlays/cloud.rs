@@ -2,12 +2,12 @@
 //! this device's progress and the cloud's when both changed.
 
 use escova_art::Icon;
-use escova_core::protocol::{clean_link_code, CloudSave};
+use escova_core::protocol::{clean_link_code, clean_login, valid_password, CloudSave, LOGIN_MAX, PASSWORD_MAX};
 use macroquad::prelude::*;
 
 use crate::app::{spinner, Ctx};
 use crate::assets::Art;
-use crate::cloud::{Phase, Redeem, Summary};
+use crate::cloud::{Auth, Phase, Redeem, Summary};
 use crate::gfx::*;
 use crate::i18n::{tr, trf, up};
 use crate::online::Status;
@@ -18,11 +18,24 @@ use crate::ui::ToastKind;
 pub struct CloudView {
     t: f32,
     code: String,
+    /// 0: user name and password, 1: device code.
+    tab: usize,
+    /// The user name and password this account is given.
+    own: (String, String),
+    /// The account's user name was put in its field (once, when the server tells it).
+    own_known: bool,
+    /// The user name and password of the account to sign in to.
+    other: (String, String),
 }
+
+/// The two ways of carrying the account to another device, side by side under the state.
+const TAB_H: f32 = 46.0;
+const LOGIN_H: f32 = 440.0;
+const CODE_H: f32 = 324.0;
 
 impl CloudView {
     pub fn new() -> CloudView {
-        CloudView { t: 0.0, code: String::new() }
+        CloudView { t: 0.0, code: String::new(), tab: 0, own: Default::default(), own_known: false, other: Default::default() }
     }
 
     pub fn update(&mut self, c: &mut Ctx) -> bool {
@@ -31,7 +44,8 @@ impl CloudView {
             c.online.cloud_refresh(&c.save);
         }
         self.t += c.g.dt;
-        let (r, close) = widgets::modal(c, "cloud", 1000.0, 660.0, tr("cloud_save"), self.t);
+        let wells = if self.tab == 0 { LOGIN_H } else { CODE_H };
+        let (r, close) = widgets::modal(c, "cloud", 1000.0, 124.0 + 190.0 + 16.0 + TAB_H + 16.0 + wells, tr("cloud_save"), self.t);
         widgets::modal_begin(c, self.t);
 
         // ── state
@@ -71,20 +85,105 @@ impl CloudView {
             c.online.cloud_refresh(&c.save);
         }
 
-        // ── link another device / use another device's account
+        // ── the account on another device: with its user name and password, or with a code
+        let tabs = Rect::new(r.x + (r.w - 560.0) * 0.5, top.y + top.h + 16.0, 560.0, TAB_H);
+        if let Some(i) = widgets::segmented(c, "cloud-tab", tabs, &[tr("cloud_tab_login"), tr("cloud_tab_code")], self.tab) {
+            self.tab = i;
+        }
         let gap = 28.0;
         let bw = (r.w - gap) * 0.5;
-        let by = top.y + top.h + 22.0;
-        let bh = r.h - top.h - 22.0;
+        let by = tabs.y + tabs.h + 16.0;
+        let bh = r.y + r.h - by;
         let left = Rect::new(r.x, by, bw, bh);
         let right = Rect::new(r.x + bw + gap, by, bw, bh);
         widgets::well(&mut c.g, left, 12.0);
         widgets::well(&mut c.g, right, 12.0);
-        self.show_code(c, left);
-        self.enter_code(c, right);
+        if self.tab == 0 {
+            self.own_login(c, left);
+            self.sign_in(c, right);
+        } else {
+            self.show_code(c, left);
+            self.enter_code(c, right);
+        }
 
         widgets::modal_end(c);
         !close
+    }
+
+    /// Left: the user name and password of this account.
+    fn own_login(&mut self, c: &mut Ctx, b: Rect) {
+        let login = c.online.cloud.login.clone();
+        if !self.own_known
+            && let Some(user) = &login
+        {
+            self.own_known = true;
+            if self.own.0.is_empty() {
+                self.own.0 = user.clone();
+            }
+        }
+        if c.online.cloud.set_login == Auth::Done {
+            // saved: the password leaves the screen
+            self.own.1.clear();
+        }
+        let (title, hint, pass_hint, label) = match &login {
+            Some(user) => (tr("login_yours"), trf("login_yours_hint", &[user]), tr("login_new_pass"), tr("save")),
+            None => (tr("login_create"), tr("login_create_hint").to_string(), tr("login_pass"), tr("login_create")),
+        };
+        let state = c.online.cloud.set_login;
+        let (msg, col) = match state {
+            Auth::Bad => (Some(tr("login_wrong")), BAD),
+            Auth::Taken => (Some(tr("login_taken")), BAD),
+            Auth::Limited => (Some(tr("cloud_limited")), BAD),
+            Auth::Failed => (Some(tr("cloud_failed")), BAD),
+            Auth::Done => (Some(tr("login_saved")), GOOD),
+            _ => (None, TEXT_DIM),
+        };
+        let form = Form { ids: ["login-own-user", "login-own-pass", "login-own-go"], title, hint: &hint, pass_hint, label, icon: Icon::User, brass: true, rules: true };
+        let (edited, go) = form.show(c, b, &mut self.own, msg.map(|m| (m, col)), state == Auth::Waiting);
+        if edited && matches!(state, Auth::Bad | Auth::Taken | Auth::Limited | Auth::Failed | Auth::Done) {
+            c.online.cloud.set_login = Auth::Idle;
+        }
+        if let Some((user, pass)) = go {
+            c.online.set_login(&c.save, user, pass);
+            if !c.online.is_online() {
+                c.toast(tr("connecting"), ToastKind::Info);
+            }
+        }
+    }
+
+    /// Right: the user name and password of the account to play with on this device.
+    fn sign_in(&mut self, c: &mut Ctx, b: Rect) {
+        let state = c.online.cloud.sign_in;
+        if state == Auth::Done {
+            self.other.1.clear();
+        }
+        let (msg, col) = match state {
+            Auth::Bad | Auth::Taken => (Some(tr("login_wrong")), BAD),
+            Auth::Limited => (Some(tr("cloud_limited")), BAD),
+            Auth::Failed => (Some(tr("cloud_failed")), BAD),
+            Auth::Done => (Some(tr("login_done")), GOOD),
+            _ => (None, TEXT_DIM),
+        };
+        let form = Form {
+            ids: ["login-in-user", "login-in-pass", "login-in-go"],
+            title: tr("login_in"),
+            hint: tr("login_in_hint"),
+            pass_hint: tr("login_pass"),
+            label: tr("login_in_btn"),
+            icon: Icon::Key,
+            brass: false,
+            rules: false,
+        };
+        let (edited, go) = form.show(c, b, &mut self.other, msg.map(|m| (m, col)), state == Auth::Waiting);
+        if edited && matches!(state, Auth::Bad | Auth::Taken | Auth::Limited | Auth::Failed | Auth::Done) {
+            c.online.cloud.sign_in = Auth::Idle;
+        }
+        if let Some((user, pass)) = go {
+            c.online.sign_in(&c.save, user, pass);
+            if !c.online.is_online() {
+                c.toast(tr("connecting"), ToastKind::Info);
+            }
+        }
     }
 
     /// Left: a code for the other device.
@@ -172,6 +271,65 @@ impl CloudView {
                 c.toast(tr("connecting"), ToastKind::Info);
             }
         }
+    }
+}
+
+/// A user name, a password and a button, in one of the two wells.
+struct Form<'a> {
+    ids: [&'a str; 3],
+    title: &'a str,
+    hint: &'a str,
+    pass_hint: &'a str,
+    label: &'a str,
+    icon: Icon,
+    brass: bool,
+    /// Say what a user name and a password must look like while they do not (where they
+    /// are chosen; where they are only typed again, a wrong one is just wrong).
+    rules: bool,
+}
+
+impl Form<'_> {
+    /// Draws the form over `value` (user name, password) with `msg` under the fields.
+    /// Returns whether a field changed, and the user name and password to send when the
+    /// button or Enter asked for it.
+    fn show(&self, c: &mut Ctx, b: Rect, value: &mut (String, String), msg: Option<(&str, Color)>, waiting: bool) -> (bool, Option<(String, String)>) {
+        let ix = b.x + 26.0;
+        let iw = b.w - 52.0;
+        widgets::section(c, ix, b.y + 30.0, &up(self.title), iw);
+        let lines = c.g.wrap(self.hint, 17.0, Style::Regular, iw);
+        for (i, l) in lines.iter().take(4).enumerate() {
+            c.g.text(l, ix, b.y + 66.0 + i as f32 * 24.0, TextOpts::body(17.0, TEXT_DIM).style(Style::Regular).left());
+        }
+        let before = value.clone();
+        let user_r = Rect::new(ix, b.y + 172.0, iw, 58.0);
+        let pass_r = Rect::new(ix, user_r.y + user_r.h + 12.0, iw, 58.0);
+        let mut submit = widgets::text_field(c, self.ids[0], user_r, &mut value.0, LOGIN_MAX, tr("login_user"));
+        value.0 = value.0.to_lowercase();
+        submit |= widgets::password_field(c, self.ids[1], pass_r, &mut value.1, PASSWORD_MAX, self.pass_hint);
+        let user = clean_login(&value.0);
+        let pass_ok = valid_password(&value.1);
+        let rule = if !self.rules {
+            None
+        } else if user.is_none() && !value.0.is_empty() {
+            Some((tr("login_user_rule"), TEXT_DIM))
+        } else if !pass_ok && !value.1.is_empty() {
+            Some((tr("login_pass_rule"), TEXT_DIM))
+        } else {
+            None
+        };
+        let cx = b.x + b.w * 0.5;
+        if let Some((m, col)) = msg.or(rule) {
+            let lines = c.g.wrap(m, 16.0, Style::Bold, iw);
+            for (i, l) in lines.iter().take(2).enumerate() {
+                c.g.text(l, cx, pass_r.y + pass_r.h + 22.0 + i as f32 * 21.0, TextOpts::body(16.0, col).style(Style::Bold).center());
+            }
+        }
+        let br = Rect::new(cx - 140.0, b.y + b.h - 80.0, 280.0, 60.0);
+        let ready = user.is_some() && pass_ok && !waiting;
+        let btn = Btn::new(self.label).icon(self.icon).enabled(ready).size(19.0);
+        let go = widgets::button(c, self.ids[2], br, if self.brass { btn.brass() } else { btn.felt() });
+        let send = ((go || submit) && ready).then(|| user.map(|u| (u, value.1.clone()))).flatten();
+        (*value != before, send)
     }
 }
 

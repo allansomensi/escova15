@@ -594,6 +594,15 @@ pub fn refocus_field(c: &mut Ctx, id: &str) {
 /// word, triple click for all), word moves and deletes with Ctrl, clipboard, undo and redo.
 /// Returns true when Enter is pressed.
 pub fn text_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, placeholder: &str) -> bool {
+    field(c, id, r, value, max_chars, placeholder, false)
+}
+
+/// A text field for a password: shows a dot per character and never copies its text.
+pub fn password_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, placeholder: &str) -> bool {
+    field(c, id, r, value, max_chars, placeholder, true)
+}
+
+fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, placeholder: &str, secret: bool) -> bool {
     use super::text_edit::Edit;
     use crate::clipboard;
     use macroquad::miniquad::{CursorIcon, KeyMods};
@@ -624,8 +633,11 @@ pub fn text_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars:
         xs
     };
 
+    // what is drawn and measured: the text, or a dot for each of its characters
+    let shown = |v: &str| if secret { "•".repeat(v.chars().count()) } else { v.to_string() };
+
     // mouse: place the caret, drag to select, double click a word, triple click everything
-    let xs = stops(&c.g, value);
+    let xs = stops(&c.g, &shown(value));
     let mx = c.ui.inp.mouse.x - x0 + e.scroll;
     let nearest = xs.iter().enumerate().min_by(|a, b| (a.1 - mx).abs().total_cmp(&(b.1 - mx).abs())).map(|(i, _)| i).unwrap_or(0);
     if resp.clicked && !c.ui.focused(hid_) {
@@ -645,7 +657,8 @@ pub fn text_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars:
             }
             2 => {
                 let under = xs.iter().rposition(|&x| x <= mx).unwrap_or(0);
-                let (a, b) = Edit::word_at(value, under);
+                // a word of a password would give away where its spaces are
+                let (a, b) = if secret { (0, value.chars().count()) } else { Edit::word_at(value, under) };
                 e.move_to(a, false);
                 e.move_to(b, true);
             }
@@ -673,7 +686,7 @@ pub fn text_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars:
         let cmd = |m: KeyMods| (m.ctrl && !m.alt) || m.logo;
         let word = |m: KeyMods| if cfg!(target_os = "macos") { m.alt } else { m.ctrl };
         let copy = |e: &Edit, v: &str| {
-            if e.has_selection() {
+            if e.has_selection() && !secret {
                 clipboard::set(e.selected(v));
             }
         };
@@ -755,7 +768,8 @@ pub fn text_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars:
     }
 
     // keep the caret in view when the text is wider than the field
-    let xs = stops(&c.g, value);
+    let shown = shown(value);
+    let xs = stops(&c.g, &shown);
     let total = xs.last().copied().unwrap_or(0.0);
     let cx = xs.get(e.caret).copied().unwrap_or(total);
     let margin = 4.0;
@@ -781,7 +795,7 @@ pub fn text_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars:
             let (sa, sb) = (xs[a.min(xs.len() - 1)], xs[b.min(xs.len() - 1)]);
             c.g.rrect(tx + sa, ty - fs * 0.66, sb - sa, fs * 1.32, 3.0, alpha(BRASS, 0.42));
         }
-        c.g.text(value, tx, ty, o);
+        c.g.text(&shown, tx, ty, o);
     }
     if focused && (c.ui.caret * 2.0) as i32 % 2 == 0 {
         c.g.rrect(tx + cx - 1.0, ty - fs * 0.6, 2.0, fs * 1.2, 1.0, BRASS_HI);

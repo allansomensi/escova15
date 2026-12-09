@@ -168,6 +168,8 @@ pub struct Client {
     pub token: String,
     pub me: PublicProfile,
     pub online: u32,
+    /// The account's user name, when it has one.
+    pub login: Option<String>,
 }
 
 impl Client {
@@ -179,12 +181,13 @@ impl Client {
                 .await
                 .expect("socket closed before Welcome")
             {
-                ServerMsg::Welcome { token, me, online } => {
+                ServerMsg::Welcome { token, me, online, login } => {
                     return Client {
                         ws,
                         token,
                         me,
                         online,
+                        login,
                     };
                 }
                 ServerMsg::Error { code } => panic!("login failed: {code:?}"),

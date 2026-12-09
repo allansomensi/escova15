@@ -9,7 +9,9 @@ use crate::card::Card;
 use crate::engine::{Event, MatchConfig, Snapshot};
 
 /// 3: three-player matches; per-side arrays have three entries.
-/// 4: free-text chat (`Say` / `Said`) and instant rematches (`Rematch`).
+/// 4: free-text chat (`Say` / `Said`) and instant rematches (`Rematch`). User names and
+///    passwords (`SetLogin`, `Login`) came later without a new number: they only add
+///    messages, which a client sends when the player asks for them.
 pub const PROTOCOL_VERSION: u32 = 4;
 /// Seconds per move in online matches.
 pub const TURN_SECONDS: u32 = 20;
@@ -28,6 +30,11 @@ pub const CLOUD_FRAME: usize = CLOUD_MAX + 256;
 /// Letters of a device link code and how long it lasts.
 pub const LINK_CODE_LEN: usize = 8;
 pub const LINK_SECONDS: u32 = 600;
+/// Characters of an account's user name and of its password.
+pub const LOGIN_MIN: usize = 3;
+pub const LOGIN_MAX: usize = 20;
+pub const PASSWORD_MIN: usize = 8;
+pub const PASSWORD_MAX: usize = 64;
 pub const NAME_MIN: usize = 3;
 pub const NAME_MAX: usize = 16;
 /// Alphabet of private room codes (no 0/O/1/I to avoid confusion).
@@ -257,6 +264,10 @@ pub enum ErrorCode {
     CloudUnavailable,
     /// The Arena is between events.
     ArenaClosed,
+    /// Another account already has that user name.
+    LoginTaken,
+    /// Wrong user name or password, or ones that cannot be used.
+    BadLogin,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -299,6 +310,12 @@ pub enum ClientMsg {
     Redeem { code: String },
     /// The Arena event and its standings (answered with `Arena`).
     Arena,
+    /// Gives this account a user name and a password, or changes them (answered with
+    /// `LoginSet`). Any device signed in to the account may do it: there is no e-mail to
+    /// recover a password, so a device that still holds the account can set a new one.
+    SetLogin { user: String, pass: String },
+    /// Signs in to the account with that user name and password (answered with `Linked`).
+    Login { user: String, pass: String },
 }
 
 /// Progress kept on the server for an account: compressed by the client, opaque here.
@@ -316,6 +333,20 @@ pub fn valid_cloud_data(data: &str) -> bool {
     !data.is_empty() && data.len() <= CLOUD_MAX && data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
 }
 
+/// A user name as typed: lower case, None unless it has [`LOGIN_MIN`] to [`LOGIN_MAX`]
+/// letters, digits, dots, dashes or underscores.
+pub fn clean_login(raw: &str) -> Option<String> {
+    let user = raw.trim().to_ascii_lowercase();
+    ((LOGIN_MIN..=LOGIN_MAX).contains(&user.len()) && user.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-' | b'_')))
+        .then_some(user)
+}
+
+/// Whether `pass` can be an account's password: [`PASSWORD_MIN`] to [`PASSWORD_MAX`]
+/// characters, none of them a control character.
+pub fn valid_password(pass: &str) -> bool {
+    (PASSWORD_MIN..=PASSWORD_MAX).contains(&pass.chars().count()) && !pass.chars().any(char::is_control)
+}
+
 /// A link code as typed: upper case, without spaces or dashes; None unless it has the right
 /// length and letters.
 pub fn clean_link_code(raw: &str) -> Option<String> {
@@ -326,7 +357,14 @@ pub fn clean_link_code(raw: &str) -> Option<String> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t")]
 pub enum ServerMsg {
-    Welcome { token: String, me: PublicProfile, online: u32 },
+    Welcome {
+        token: String,
+        me: PublicProfile,
+        online: u32,
+        /// The account's user name, when it has one (see `ClientMsg::SetLogin`).
+        #[serde(default)]
+        login: Option<String>,
+    },
     Error { code: ErrorCode },
     /// Players connected right now (sent periodically).
     Online { count: u32 },
@@ -362,8 +400,10 @@ pub enum ServerMsg {
     CloudSaved { rev: u64, at: u64 },
     /// The code to enter on the other device, and how many seconds it lasts.
     LinkCode { code: String, secs: u32 },
-    /// The account the code belonged to: log in again with this token.
+    /// The account the code or the password belonged to: log in again with this token.
     Linked { token: String },
+    /// The account now signs in with this user name and the password just sent.
+    LoginSet { user: String },
     Arena { info: ArenaInfo },
     /// An Arena event ended with the player on its podium (place 1 to 3).
     ArenaPodium { place: u8, points: u32, start: u64 },
@@ -467,6 +507,26 @@ mod tests {
         assert_eq!(ok.clone().clean(), ok);
         let bad = Look { avatar: 500, frame: 9000, card_back: 70, level: 65535 }.clean();
         assert_eq!(bad, Look { avatar: 0, frame: 0, card_back: 0, level: LEVEL_MAX });
+    }
+
+    #[test]
+    fn logins_and_passwords() {
+        assert_eq!(clean_login("  Vera.Lima_7 ").as_deref(), Some("vera.lima_7"));
+        assert_eq!(clean_login("ab"), None);
+        assert_eq!(clean_login(&"a".repeat(LOGIN_MAX + 1)), None);
+        assert_eq!(clean_login("vera lima"), None);
+        assert_eq!(clean_login("verá"), None);
+        assert!(valid_password("correct horse"));
+        assert!(valid_password("señal-ção8"));
+        assert!(!valid_password("short7!"));
+        assert!(!valid_password(&"x".repeat(PASSWORD_MAX + 1)));
+        assert!(!valid_password("tab\tinside"));
+        // a server that knows no user names still greets
+        let old = r#"{"t":"Welcome","token":"t","me":{"name":"A"},"online":1}"#;
+        let Ok(ServerMsg::Welcome { login, .. }) = serde_json::from_str(old) else {
+            panic!("the old greeting no longer parses")
+        };
+        assert_eq!(login, None);
     }
 
     #[test]
