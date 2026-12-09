@@ -6,7 +6,8 @@
 #   Escova15-<version>-macos-universal.dmg / .zip  Escova 15.app (Apple silicon and Intel)
 #   Escova15-<version>-linux-x86_64.tar.gz        binary, .desktop file and icon
 #
-# plus a .sha256 file for each. The art and sounds are built into the executable, so every
+# plus a .sha256 file for each, and a signed build provenance attestation for each
+# download (`gh attestation verify <file> --repo <owner>/<repo>` proves it was built here). The art and sounds are built into the executable, so every
 # download is the whole game. The save file lives in the user's data folder, so installing,
 # updating or removing never touches it. Outside a tag, open the run in the Actions tab,
 # "Artifacts", to download the builds.
@@ -42,7 +43,10 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # nothing here pushes: keep the token out of .git/config, away from build scripts
+          persist-credentials: false
       - id: v
         run: |
           version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
@@ -60,15 +64,16 @@ jobs:
     needs: version
     runs-on: windows-latest
     timeout-minutes: 60
-    permissions:
-      contents: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
       ESCOVA_COMPANY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # nothing here pushes: keep the token out of .git/config, away from build scripts
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Build
         run: cargo build --release --locked -p escova15
@@ -97,33 +102,28 @@ jobs:
             "$hash  $($_.Name)" | Out-File -Encoding ascii "$($_.FullName).sha256"
           }
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Escova15-windows
           path: out/*
           if-no-files-found: error
 
-      - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" out/* --clobber
 
   macos:
     needs: version
     runs-on: macos-latest
     timeout-minutes: 60
-    permissions:
-      contents: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # nothing here pushes: keep the token out of .git/config, away from build scripts
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Build (Apple silicon and Intel)
         env:
@@ -161,36 +161,32 @@ jobs:
           rm -rf out/stage "$iconset"
           (cd out && for f in *; do shasum -a 256 "$f" > "$f.sha256"; done)
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Escova15-macos
           path: out/*
           if-no-files-found: error
 
-      - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" out/* --clobber
 
   linux:
     needs: version
     # the oldest supported runner: the binary then runs on older glibc versions too
     runs-on: ubuntu-22.04
     timeout-minutes: 60
-    permissions:
-      contents: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # nothing here pushes: keep the token out of .git/config, away from build scripts
+          persist-credentials: false
       - name: System libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev libudev-dev
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Build
         run: cargo build --release --locked -p escova15
@@ -219,14 +215,42 @@ jobs:
           rm -rf "$dir"
           (cd out && sha256sum "$base.tar.gz" > "$base.tar.gz.sha256")
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Escova15-linux
           path: out/*
           if-no-files-found: error
 
+  # The builds above run with a read-only token. This short job builds nothing: it takes
+  # their files, records where they were built (a signed provenance attestation, checked
+  # with `gh attestation verify <file> --repo <owner>/<repo>`) and attaches them to the
+  # release.
+  publish:
+    needs: [windows, macos, linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: Escova15-*
+          path: out
+          merge-multiple: true
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: |
+            out/*.msi
+            out/*.exe
+            out/*.dmg
+            out/*.zip
+            out/*.tar.gz
+
       - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" out/* --clobber
+        run: gh release upload "$GITHUB_REF_NAME" out/* --clobber --repo "$GITHUB_REPOSITORY"

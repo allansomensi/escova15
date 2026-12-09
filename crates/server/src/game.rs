@@ -238,7 +238,7 @@ impl State {
             }
             return id;
         }
-        let mut rng = Rng::new(self.rng.next_u64());
+        let mut rng = Rng::new(crate::state::secure_seed());
         let dealer = rng.below(cfg.players);
         let mut g = Game {
             id,
@@ -353,6 +353,8 @@ impl State {
     }
 
     fn next_round(&mut self, g: &mut Game) {
+        // a fresh secret seed per round: the cards seen in one round reveal nothing of the next
+        g.rng = Rng::new(crate::state::secure_seed());
         let evs = g.m.start_round(&mut g.rng);
         for s in &mut g.seats {
             s.ready = s.level.is_some();
@@ -672,6 +674,10 @@ impl State {
             v.iter().sum::<i32>() / v.len().max(1) as i32
         };
         let team_has_bot = |team: usize| (0..n).any(|i| side_of(i, n) == team && g.start_bots[i]);
+        // A forfeit before the first round is over pays the winner nothing (trophies, Arena
+        // points): two accounts cannot farm each other by queueing together and quitting at
+        // once. The forfeiter still loses as usual.
+        let early = forfeiter.is_some() && g.m.round_history.is_empty();
         let mut seated = HashSet::new();
         let mut log = Vec::new();
         for (seat, s) in g.seats.iter().enumerate() {
@@ -686,7 +692,7 @@ impl State {
             };
             record(acc, won, g.m.stats[seat].escovas);
             let mut delta = 0;
-            if ranked {
+            if ranked && !(won && early) {
                 acc.ranked_games += 1;
                 let p = &mut acc.profile;
                 let d = trophy_delta(p.trophies, team_avg(1 - team), won, team_has_bot(1 - team));
@@ -696,7 +702,11 @@ impl State {
                 p.best_trophies = p.best_trophies.max(t);
             }
             let trophies = acc.profile.trophies;
-            let arena = if g.kind == MatchKind::Arena { self.arena_record(&token, g.arena_event, won) } else { None };
+            let arena = if g.kind == MatchKind::Arena && !(won && early) {
+                self.arena_record(&token, g.arena_event, won, team_has_bot(1 - team))
+            } else {
+                None
+            };
             let result = MatchResult {
                 winner_team: winner,
                 scores: g.m.scores,

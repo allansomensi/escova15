@@ -669,10 +669,9 @@ async fn ranked_rage_quit_is_a_forfeit_for_the_quitter() {
     let rb = match_over(&mut b).await;
     assert!(rb.forfeit);
     assert_eq!(rb.winner_team, team_of(sb));
-    assert_eq!(
-        (rb.trophy_delta, rb.trophies),
-        expect_trophies(500, 500, 500, true, false)
-    );
+    // quitting before the first round is over pays the winner no trophies (no farming
+    // with a second account), but it is still her win
+    assert_eq!((rb.trophy_delta, rb.trophies), (0, 500));
     let me_b = b.me_update().await;
     assert_eq!((me_b.wins, me_b.losses, me_b.streak), (1, 0, 1));
 
@@ -790,11 +789,8 @@ async fn ranked_forfeit_and_quick_chat() {
         (ra.trophy_delta, ra.trophies),
         expect_trophies(0, 0, 0, false, false)
     );
-    assert_eq!(
-        (rb.trophy_delta, rb.trophies),
-        expect_trophies(0, 0, 0, true, false)
-    );
-    assert_eq!(rb.trophies, 30);
+    // an early forfeit: the winner gets the win but no trophies
+    assert_eq!((rb.trophy_delta, rb.trophies), (0, 0));
     assert_eq!(a.me_update().await.losses, 1);
     assert_eq!(b.me_update().await.wins, 1);
     // both are free again
@@ -1569,7 +1565,8 @@ async fn arena_event_scores_and_standings() {
     let won = r.winner_team == team_of(seat);
     assert_eq!(r.trophy_delta, 0);
     let gain = r.arena.expect("an Arena result carries its points");
-    assert_eq!((gain.gained, gain.points, gain.streak, gain.rank), if won { (2, 2, 1, 1) } else { (0, 0, 0, 1) });
+    // a win against a bot is worth half the points
+    assert_eq!((gain.gained, gain.points, gain.streak, gain.rank), if won { (1, 1, 1, 1) } else { (0, 0, 0, 1) });
     // no rematch in the Arena: the standings instead
     c.send(&ClientMsg::Arena).await;
     let info = match c.recv_until(|m| matches!(m, ServerMsg::Arena { .. } | ServerMsg::Rematch { .. })).await {

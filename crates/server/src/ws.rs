@@ -18,7 +18,7 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{Notify, mpsc};
 
 use crate::Shared;
-use crate::proxy::client_ip;
+use crate::proxy::{client_ip, ip_key};
 use crate::state::{Flow, encode, error};
 
 /// Messages above this size make the WebSocket layer drop the connection; frames between
@@ -37,7 +37,8 @@ pub async fn ws_route(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let ip = client_ip(&headers, peer, &app.cfg.trusted_proxies);
+    // per-IP limits count an IPv6 client by its /64
+    let ip = ip_key(client_ip(&headers, peer, &app.cfg.trusted_proxies));
     ws.read_buffer_size(4 * 1024)
         .write_buffer_size(0)
         .max_write_buffer_size(256 * 1024)

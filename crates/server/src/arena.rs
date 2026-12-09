@@ -50,11 +50,17 @@ impl State {
         now < arena_event(now).1
     }
 
-    /// Tokens and lines of the players of `event`, best first.
-    fn arena_standings(&self, event: u64) -> Vec<(&String, &ArenaEntry)> {
-        let mut v: Vec<(&String, &ArenaEntry)> = self.accounts.iter().filter(|(_, a)| a.arena.event == event && a.arena.played > 0).map(|(t, a)| (t, &a.arena)).collect();
-        v.sort_by(|a, b| better(a.1, b.1).then_with(|| a.0.cmp(b.0)));
-        v
+    /// Calls `f` with the tokens of the players of `event`, best first. The order is built
+    /// once and kept until a line changes ([`State::arena_record`], [`State::arena_close`]):
+    /// players ask for the standings far more often than an Arena match ends.
+    fn with_standings<R>(&self, event: u64, f: impl FnOnce(&[String]) -> R) -> R {
+        let mut cache = self.arena_cache.borrow_mut();
+        if cache.as_ref().is_none_or(|(e, _)| *e != event) {
+            let mut v: Vec<(&String, &ArenaEntry)> = self.accounts.iter().filter(|(_, a)| a.arena.event == event && a.arena.played > 0).map(|(t, a)| (t, &a.arena)).collect();
+            v.sort_by(|a, b| better(a.1, b.1).then_with(|| a.0.cmp(b.0)));
+            *cache = Some((event, v.into_iter().map(|(t, _)| t.clone()).collect()));
+        }
+        f(cache.as_ref().map(|(_, v)| v.as_slice()).unwrap_or_default())
     }
 
     fn arena_row(&self, token: &str, rank: usize) -> Option<ArenaRow> {
@@ -68,14 +74,16 @@ impl State {
     pub fn arena_info(&self, token: &str) -> ArenaInfo {
         let now = self.arena_now();
         let (start, end) = arena_event(now);
-        let list = self.arena_standings(start);
-        let top = list.iter().take(ARENA_TOP).enumerate().filter_map(|(i, (t, _))| self.arena_row(t, i)).collect();
-        let me = list.iter().position(|(t, _)| t.as_str() == token).and_then(|i| self.arena_row(token, i));
-        ArenaInfo { now, start, end, top, me, players: list.len() as u32 }
+        self.with_standings(start, |list| {
+            let top = list.iter().take(ARENA_TOP).enumerate().filter_map(|(i, t)| self.arena_row(t, i)).collect();
+            let me = list.iter().position(|t| t == token).and_then(|i| self.arena_row(token, i));
+            ArenaInfo { now, start, end, top, me, players: list.len() as u32 }
+        })
     }
 
     /// Counts an Arena match for `token` in `event`. Returns what it scored.
-    pub(crate) fn arena_record(&mut self, token: &str, event: u64, won: bool) -> Option<ArenaGain> {
+    /// `vs_bot`: a win against a bot is worth half the points (rounded up), as in Ranked.
+    pub(crate) fn arena_record(&mut self, token: &str, event: u64, won: bool, vs_bot: bool) -> Option<ArenaGain> {
         let now = self.arena_now();
         let acc = self.accounts.get_mut(token)?;
         let e = &mut acc.arena;
@@ -93,6 +101,9 @@ impl State {
         e.played += 1;
         if won {
             gained = arena_win_points(e.streak);
+            if vs_bot {
+                gained = gained.div_ceil(2);
+            }
             e.points += gained;
             e.wins += 1;
             e.streak += 1;
@@ -103,7 +114,8 @@ impl State {
         let (points, streak) = (e.points, e.streak);
         acc.profile.arena_best = acc.profile.arena_best.max(points);
         self.mark_dirty(token);
-        let rank = self.arena_standings(event).iter().position(|(t, _)| t.as_str() == token).map(|i| i as u32 + 1).unwrap_or(0);
+        self.arena_cache.get_mut().take();
+        let rank = self.with_standings(event, |list| list.iter().position(|t| t == token).map(|i| i as u32 + 1).unwrap_or(0));
         Some(ArenaGain { gained, points, streak, rank })
     }
 
@@ -129,7 +141,10 @@ impl State {
     }
 
     fn arena_close(&mut self, event: u64) {
-        let podium: Vec<(String, u32)> = self.arena_standings(event).into_iter().filter(|(_, e)| e.points > 0).take(3).map(|(t, e)| (t.clone(), e.points)).collect();
+        let podium: Vec<(String, u32)> = self.with_standings(event, |list| {
+            list.iter().filter_map(|t| Some((t.clone(), self.accounts.get(t)?.arena.points))).filter(|(_, p)| *p > 0).take(3).collect()
+        });
+        self.arena_cache.get_mut().take();
         let tokens: Vec<String> = self.accounts.iter().filter(|(_, a)| a.arena.event == event && !a.arena.done).map(|(t, _)| t.clone()).collect();
         for t in &tokens {
             if let Some(a) = self.accounts.get_mut(t) {
@@ -186,16 +201,30 @@ mod tests {
     }
 
     #[test]
+    fn bot_wins_count_half_and_standings_follow() {
+        let (mut st, t) = state(offset_for(true), &["Ana", "Bia"]);
+        let ev = arena_event(st.arena_now()).0;
+        st.arena_record(&t[0], ev, true, false);
+        assert_eq!(st.arena_info(&t[1]).players, 1);
+        let g = st.arena_record(&t[1], ev, true, true).unwrap();
+        assert_eq!((g.gained, g.points, g.rank), (1, 1, 2), "a win against a bot is worth half");
+        st.arena_record(&t[1], ev, true, false);
+        let g = st.arena_record(&t[1], ev, true, true).unwrap();
+        assert_eq!((g.gained, g.points, g.rank), (2, 5, 1), "half of a streak win, rounded up");
+        assert_eq!(st.arena_info(&t[0]).me.map(|r| r.rank), Some(2), "the cached standings follow every change");
+    }
+
+    #[test]
     fn points_streaks_and_standings() {
         let (mut st, t) = state(offset_for(true), &["Ana", "Bia", "Caio"]);
         assert!(st.arena_open());
         let ev = arena_event(st.arena_now()).0;
-        let g = st.arena_record(&t[0], ev, true).unwrap();
+        let g = st.arena_record(&t[0], ev, true, false).unwrap();
         assert_eq!((g.gained, g.points, g.streak, g.rank), (2, 2, 1, 1));
-        st.arena_record(&t[0], ev, true);
-        let g = st.arena_record(&t[0], ev, true).unwrap();
+        st.arena_record(&t[0], ev, true, false);
+        let g = st.arena_record(&t[0], ev, true, false).unwrap();
         assert_eq!((g.gained, g.points, g.streak), (3, 7, 3), "the third win in a row is worth one more");
-        let g = st.arena_record(&t[1], ev, false).unwrap();
+        let g = st.arena_record(&t[1], ev, false, false).unwrap();
         assert_eq!((g.gained, g.points, g.rank), (0, 0, 2));
         let info = st.arena_info(&t[1]);
         assert_eq!(info.players, 2);
@@ -204,7 +233,7 @@ mod tests {
         assert!(st.arena_info(&t[2]).me.is_none(), "no line before the first match");
         assert_eq!(st.accounts[&t[0]].profile.arena_best, 7);
         // a match of an older event finishing late changes nothing
-        assert!(st.arena_record(&t[0], ev - escova_core::protocol::ARENA_EVERY, true).is_none());
+        assert!(st.arena_record(&t[0], ev - escova_core::protocol::ARENA_EVERY, true, false).is_none());
         // nothing is decided while the event is open
         st.arena_award();
         assert_eq!(st.accounts[&t[0]].profile.arena_podiums, [0, 0, 0]);
@@ -218,9 +247,9 @@ mod tests {
         let ev = arena_event(st.arena_now()).0;
         for (i, wins) in [1, 4, 0, 2, 3].iter().enumerate() {
             for _ in 0..*wins {
-                st.arena_record(&t[i], ev, true);
+                st.arena_record(&t[i], ev, true, false);
             }
-            st.arena_record(&t[i], ev, false);
+            st.arena_record(&t[i], ev, false, false);
         }
         st.arena_award();
         let podiums: Vec<[u32; 3]> = t.iter().map(|k| st.accounts[k].profile.arena_podiums).collect();
@@ -229,14 +258,14 @@ mod tests {
         // once only
         st.arena_award();
         assert_eq!(st.accounts[&t[1]].profile.arena_podiums, [1, 0, 0]);
-        assert!(st.arena_record(&t[1], ev, true).is_none(), "a decided event takes no more points");
+        assert!(st.arena_record(&t[1], ev, true, false).is_none(), "a decided event takes no more points");
     }
 
     #[test]
     fn no_podium_without_points() {
         let (mut st, t) = state(offset_for(false), &["Ana"]);
         let ev = arena_event(st.arena_now()).0;
-        st.arena_record(&t[0], ev, false);
+        st.arena_record(&t[0], ev, false, false);
         st.arena_award();
         assert_eq!(st.accounts[&t[0]].profile.arena_podiums, [0, 0, 0]);
         assert!(st.accounts[&t[0]].arena.done);

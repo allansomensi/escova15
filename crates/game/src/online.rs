@@ -410,6 +410,13 @@ impl Online {
             ServerMsg::QueueLeft => self.queued = None,
             ServerMsg::Room { room } => self.room = Some(room),
             ServerMsg::RoomLeft => self.room = None,
+            ServerMsg::MatchStart { seat, ref seats, cfg, .. } | ServerMsg::Resume { seat, ref seats, cfg, .. }
+                if seat >= seats.len() || seats.len() != cfg.sanitized().players =>
+            {
+                // a broken (or hostile) server: refuse the match rather than index out of range
+                eprintln!("ignoring a match with seat {seat} of {} for {} players", seats.len(), cfg.players);
+                self.errors.push_back(ErrorCode::Internal);
+            }
             ServerMsg::MatchStart { kind, cfg, seat, seats } => {
                 self.queued = None;
                 if kind == MatchKind::Arena {

@@ -76,23 +76,38 @@ pub fn is_token(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// A fresh account token from the operating system's CSPRNG.
-pub fn new_token() -> String {
-    let mut bytes = [0u8; 16];
-    if let Err(e) = getrandom::fill(&mut bytes) {
-        // Should never happen on a supported OS; fail closed rather than issue weak tokens.
+/// Fills `bytes` from the operating system's CSPRNG. Should never fail on a supported OS;
+/// fails closed rather than hand out guessable tokens, codes or deals.
+fn os_random(bytes: &mut [u8]) {
+    if let Err(e) = getrandom::fill(bytes) {
         tracing::error!("OS random generator failed: {e}");
         std::process::abort();
     }
+}
+
+/// A fresh account token from the operating system's CSPRNG.
+pub fn new_token() -> String {
+    let mut bytes = [0u8; 16];
+    os_random(&mut bytes);
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn random_seed() -> u64 {
+/// A seed from the operating system's CSPRNG. Every match, and every round of a match,
+/// is dealt from its own secret seed: the game's xorshift generator is fast but its
+/// outputs give its state away, so one generator must never serve two secrets.
+pub fn secure_seed() -> u64 {
     let mut b = [0u8; 8];
-    match getrandom::fill(&mut b) {
-        Ok(()) => u64::from_le_bytes(b),
-        Err(_) => Rng::from_time().next_u64(),
-    }
+    os_random(&mut b);
+    u64::from_le_bytes(b)
+}
+
+/// A code of `len` letters of [`ROOM_ALPHABET`] from the operating system's CSPRNG (room
+/// codes and device link codes, which must not be predictable from earlier ones).
+pub fn secure_code(len: usize) -> String {
+    const _: () = assert!(256 % ROOM_ALPHABET.len() == 0, "unbiased only for an alphabet dividing 256");
+    let mut b = vec![0u8; len];
+    os_random(&mut b);
+    b.iter().map(|&x| ROOM_ALPHABET[x as usize % ROOM_ALPHABET.len()] as char).collect()
 }
 
 pub struct State {
@@ -135,18 +150,42 @@ pub struct State {
     link_codes: HashMap<String, (String, Instant)>,
     /// Failed link code redemptions per IP: (window start, count).
     link_fails: HashMap<IpAddr, (Instant, u32)>,
+    /// Joins with a room code that names no room, per IP: (window start, count).
+    pub(crate) room_fails: HashMap<IpAddr, (Instant, u32)>,
+    /// The standings of an Arena event, best first (see `State::with_standings`).
+    pub(crate) arena_cache: std::cell::RefCell<Option<(u64, Vec<String>)>>,
     pub shutting_down: bool,
 }
 
 /// Wrong link codes an IP may try per hour.
 const LINK_FAILS_PER_HOUR: u32 = 10;
+/// Wrong room codes an IP may try per hour: plenty for typos, far too few to find rooms
+/// by guessing (32⁵ codes).
+pub(crate) const ROOM_FAILS_PER_HOUR: u32 = 30;
+
+/// Failures counted in `map` for `ip` within the last hour.
+pub(crate) fn fails_in_hour(map: &HashMap<IpAddr, (Instant, u32)>, ip: IpAddr, now: Instant) -> u32 {
+    match map.get(&ip) {
+        Some(&(start, n)) if now.duration_since(start) < Duration::from_secs(3600) => n,
+        _ => 0,
+    }
+}
+
+/// Counts one more failure for `ip` in `map` (hourly windows).
+pub(crate) fn count_fail(map: &mut HashMap<IpAddr, (Instant, u32)>, ip: IpAddr, now: Instant) {
+    let e = map.entry(ip).or_insert((now, 0));
+    if now.duration_since(e.0) >= Duration::from_secs(3600) {
+        *e = (now, 0);
+    }
+    e.1 += 1;
+}
 
 impl State {
     pub fn new(cfg: Arc<Config>, rows: Vec<Row>) -> State {
         let now = Instant::now();
         let mut st = State {
             cfg,
-            rng: Rng::new(random_seed()),
+            rng: Rng::new(secure_seed()),
             accounts: HashMap::with_capacity(rows.len()),
             names: HashMap::with_capacity(rows.len()),
             dirty: HashSet::new(),
@@ -173,6 +212,8 @@ impl State {
             housekeeping_at: now,
             link_codes: HashMap::new(),
             link_fails: HashMap::new(),
+            room_fails: HashMap::new(),
+            arena_cache: std::cell::RefCell::new(None),
             shutting_down: false,
         };
         let mut rows = rows;
@@ -427,9 +468,7 @@ impl State {
         let now = Instant::now();
         self.link_codes.retain(|_, (t, exp)| t != token && *exp > now);
         let code = loop {
-            let code: String = (0..LINK_CODE_LEN)
-                .map(|_| ROOM_ALPHABET[self.rng.below(ROOM_ALPHABET.len())] as char)
-                .collect();
+            let code = secure_code(LINK_CODE_LEN);
             if !self.link_codes.contains_key(&code) {
                 break code;
             }
@@ -446,12 +485,7 @@ impl State {
         let Some(ip) = self.conns.get(&cid).map(|c| c.ip) else {
             return;
         };
-        let fails = self.link_fails.get(&ip).copied();
-        let fails = match fails {
-            Some((start, n)) if now.duration_since(start) < Duration::from_secs(3600) => n,
-            _ => 0,
-        };
-        if fails >= LINK_FAILS_PER_HOUR {
+        if fails_in_hour(&self.link_fails, ip, now) >= LINK_FAILS_PER_HOUR {
             self.send(cid, &error(ErrorCode::RateLimited));
             return;
         }
@@ -468,11 +502,7 @@ impl State {
                 self.send(cid, &ServerMsg::Linked { token: t });
             }
             None => {
-                let e = self.link_fails.entry(ip).or_insert((now, 0));
-                if now.duration_since(e.0) >= Duration::from_secs(3600) {
-                    *e = (now, 0);
-                }
-                e.1 += 1;
+                count_fail(&mut self.link_fails, ip, now);
                 self.send(cid, &error(ErrorCode::BadLinkCode));
             }
         }
@@ -512,7 +542,7 @@ impl State {
             Some(t) => {
                 if let Some(acc) = self.accounts.get_mut(&t) {
                     acc.profile.country = clean_country(country);
-                    acc.profile.look = look;
+                    acc.profile.look = look.clean();
                     acc.last_seen = now;
                 }
                 t
@@ -603,7 +633,7 @@ impl State {
         let profile = PublicProfile {
             name,
             country: clean_country(country),
-            look,
+            look: look.clean(),
             trophies: START_TROPHIES,
             best_trophies: START_TROPHIES,
             since: now,
@@ -660,7 +690,7 @@ impl State {
         let old_key = name_key(&acc.profile.name);
         acc.profile.name = name;
         acc.profile.country = clean_country(country);
-        acc.profile.look = look;
+        acc.profile.look = look.clean();
         let me = acc.profile.clone();
         if old_key != key {
             self.names.remove(&old_key);
@@ -709,6 +739,8 @@ impl State {
                 .retain(|_, (at, _)| now.duration_since(*at) < UNSEEN_RESULT_TTL);
             self.link_codes.retain(|_, (_, exp)| *exp > now);
             self.link_fails
+                .retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(3600));
+            self.room_fails
                 .retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(3600));
             self.arena_award();
         }

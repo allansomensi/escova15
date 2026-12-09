@@ -67,6 +67,29 @@ pub struct Look {
     pub level: u16,
 }
 
+/// Highest account level (the client's progression caps there).
+pub const LEVEL_MAX: u16 = 60;
+
+impl Look {
+    /// The look with every field in a range the client can show: the level no higher than
+    /// [`LEVEL_MAX`] and the ids within generous bounds (avatars 0–63 or portraits from
+    /// 1000), so a hand-made client cannot show an impossible badge to others or make
+    /// them build endless art. Which pieces were earned is the client's business.
+    pub fn clean(mut self) -> Look {
+        self.level = self.level.min(LEVEL_MAX);
+        if !(self.avatar < 64 || (1000..1064).contains(&self.avatar)) {
+            self.avatar = 0;
+        }
+        if self.frame >= 64 {
+            self.frame = 0;
+        }
+        if self.card_back >= 64 {
+            self.card_back = 0;
+        }
+        self
+    }
+}
+
 /// A player's public profile.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -437,6 +460,14 @@ pub fn clean_country(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looks_are_kept_in_range() {
+        let ok = Look { avatar: 1012, frame: 9, card_back: 15, level: 60 };
+        assert_eq!(ok.clone().clean(), ok);
+        let bad = Look { avatar: 500, frame: 9000, card_back: 70, level: 65535 }.clean();
+        assert_eq!(bad, Look { avatar: 0, frame: 0, card_back: 0, level: LEVEL_MAX });
+    }
 
     #[test]
     fn names() {

@@ -6,7 +6,7 @@ use std::time::Instant;
 use escova_core::ai::Level;
 use escova_core::engine::MatchConfig;
 use escova_core::protocol::{
-    ErrorCode, MatchKind, QueueMode, ROOM_ALPHABET, ROOM_CODE_LEN, RoomInfo, SeatInfo, ServerMsg,
+    ErrorCode, MatchKind, QueueMode, ROOM_CODE_LEN, RoomInfo, SeatInfo, ServerMsg,
     clean_room_code,
 };
 
@@ -292,9 +292,7 @@ impl State {
 
     fn new_room_code(&mut self) -> String {
         loop {
-            let code: String = (0..ROOM_CODE_LEN)
-                .map(|_| ROOM_ALPHABET[self.rng.below(ROOM_ALPHABET.len())] as char)
-                .collect();
+            let code = crate::state::secure_code(ROOM_CODE_LEN);
             if !self.rooms.contains_key(&code) {
                 return code;
             }
@@ -427,7 +425,18 @@ impl State {
             Some(_) => return self.fail(token, ErrorCode::Busy),
             None => {}
         }
-        let Some(code) = code else {
+        // wrong codes are limited per IP, so open rooms cannot be found by guessing
+        let now = std::time::Instant::now();
+        let ip = self.sessions.get(token).and_then(|cid| self.conns.get(cid)).map(|c| c.ip);
+        if let Some(ip) = ip
+            && crate::state::fails_in_hour(&self.room_fails, ip, now) >= crate::state::ROOM_FAILS_PER_HOUR
+        {
+            return self.fail(token, ErrorCode::RateLimited);
+        }
+        let Some(code) = code.filter(|c| self.rooms.contains_key(c)) else {
+            if let Some(ip) = ip {
+                crate::state::count_fail(&mut self.room_fails, ip, now);
+            }
             return self.fail(token, ErrorCode::RoomNotFound);
         };
         let seat = self.room_human_seat(token);

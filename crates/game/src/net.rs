@@ -25,9 +25,48 @@ pub fn server_url(setting: &str) -> String {
             return u;
         }
     if !setting.trim().is_empty() {
-        return setting.trim().to_string();
+        return secure_url(setting.trim());
     }
     DEFAULT_URL.to_string()
+}
+
+/// `url` with `ws://` turned into `wss://` unless the host is on this machine or the local
+/// network: the account token travels in the first message, and must not cross the
+/// internet in clear text.
+fn secure_url(url: &str) -> String {
+    let Some(rest) = url.strip_prefix("ws://") else {
+        return url.to_string();
+    };
+    let authority = rest.split(['/', '?']).next().unwrap_or("");
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None => authority.rsplit_once(':').map_or(authority, |(h, _)| h),
+    };
+    let local = host.eq_ignore_ascii_case("localhost")
+        || host.to_ascii_lowercase().ends_with(".local")
+        || match host.parse::<std::net::IpAddr>() {
+            Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+            Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+            Err(_) => false,
+        };
+    if local { url.to_string() } else { format!("wss://{rest}") }
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::secure_url;
+
+    #[test]
+    fn clear_text_only_on_the_local_network() {
+        assert_eq!(secure_url("ws://127.0.0.1:8080/ws"), "ws://127.0.0.1:8080/ws");
+        assert_eq!(secure_url("ws://localhost:8080/ws"), "ws://localhost:8080/ws");
+        assert_eq!(secure_url("ws://192.168.1.20:8080/ws"), "ws://192.168.1.20:8080/ws");
+        assert_eq!(secure_url("ws://[::1]:8080/ws"), "ws://[::1]:8080/ws");
+        assert_eq!(secure_url("ws://mesa.local/ws"), "ws://mesa.local/ws");
+        assert_eq!(secure_url("ws://example.com/ws"), "wss://example.com/ws");
+        assert_eq!(secure_url("ws://203.0.113.5:80/ws"), "wss://203.0.113.5:80/ws");
+        assert_eq!(secure_url("wss://example.com/ws"), "wss://example.com/ws");
+    }
 }
 
 #[derive(Debug)]

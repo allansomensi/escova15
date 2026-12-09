@@ -130,6 +130,10 @@ cron pings, uptime monitors): they break the free-tier rules and are not needed.
 
 ## Operations
 
+* **Randomness**: account tokens, device link codes, room codes and the seed of every
+  match and of every round come from the operating system's CSPRNG (`getrandom`); the
+  engine's fast xorshift generator only ever deals from a secret seed, so the cards seen in
+  one round say nothing about the next, and one code says nothing about another.
 * **Logs**: Render's log tab. Logins, matches and errors are logged at `info`; account
   tokens and IP addresses are never logged.
 * **Deleting an account** (privacy requests):
@@ -137,7 +141,8 @@ cron pings, uptime monitors): they break the free-tier rules and are not needed.
   (*Manual Deploy → Restart*): the running server keeps its in-memory copy until restart.
 * **Backup**: `pg_dump "$DATABASE_URL" -t accounts > backup.sql`.
 * **Capacity**: 2000 connections in total, 8 per client IP, 30 new accounts per IP per
-  hour. Memory use is small (tens of MB for thousands of accounts), well inside the 512 MB
+  hour. An IPv6 client counts by its /64 network (one subscriber usually holds a whole
+  /64), so rotating addresses does not get around any per-IP limit. Memory use is small (tens of MB for thousands of accounts), well inside the 512 MB
   of the free plan.
 * **Client IP** (for the per-IP limits): proxies *append* to `X-Forwarded-For`, so its
   left entries are whatever the client sent and cannot be trusted. The server starts from
@@ -164,7 +169,8 @@ for interpretation, the server behaves as follows.
 * A missing, malformed or unknown `token` creates a new account; store the token from
   `Welcome`. The `name` in `Hello` is only used for new accounts (sanitized; if taken,
   digits are appended; if invalid, `Player1234`). `country` and `look` are updated on every
-  `Hello` (an empty country clears it). Names change only through `SetProfile`
+  `Hello` (an empty country clears it); the look is kept in range (`Look::clean`: level at
+  most 60, avatar 0–63 or a portrait 1000–1063, frame and card back 0–63). Names change only through `SetProfile`
   (`Me`, or `Error{BadName}`/`Error{NameTaken}`; changing the case of your own name is
   allowed).
 * One live socket per account: a new `Hello` with the same token sends `Error{Replaced}`
@@ -198,8 +204,8 @@ for interpretation, the server behaves as follows.
   already started is played to the end and still counts.
 * A win is worth 2 points, 3 from the third win in a row; a loss is worth nothing and
   resets the streak. `MatchResult.arena` carries the gain, the new total and the streak
-  (omitted outside the Arena). Forfeits and abandonment work as in Ranked; there is no
-  rematch.
+  (omitted outside the Arena). A win against a bot is worth half (rounded up: 1, or 2 on a
+  streak). Forfeits and abandonment work as in Ranked; there is no rematch.
 * Standings are ordered by points, then wins, then fewest matches played, then who got
   there first. The podium is awarded once the event is closed and no Arena match of it is
   still running (at most 20 minutes after the close). Each of the top 3 gets
@@ -224,6 +230,10 @@ for interpretation, the server behaves as follows.
   loss at the floor reports 0.
 * Statistics (wins, losses, streaks, escovas) count in every kind of match; trophies only
   in Ranked. Matches against a bot are worth half the trophies.
+* **Early forfeits pay nothing**: when a 1v1 match (Ranked, Arena) ends by forfeit or
+  abandonment before its first round is over, the winner gets the win but no trophies and
+  no Arena points (`trophy_delta` 0, `arena` omitted); the forfeiter loses as usual. Two
+  accounts cannot farm each other by queueing together and quitting at once.
 * `Chat{id}`: a quick-chat phrase (index into the client's phrase list), ids 0–15, at most
   one per 1.5 s (extra ones are dropped silently), relayed as `Chat{seat, id}` to the other
   humans only (no echo).
@@ -251,7 +261,9 @@ for interpretation, the server behaves as follows.
   `Room{room}` with `you` set per recipient.
 * `JoinRoom{code}`: the code is upper-cased and trimmed. Takes the first empty seat, else
   replaces a bot; `RoomFull` only when every seat is human. Errors: `RoomNotFound`
-  (also for malformed codes), `RoomPlaying`, `Busy`.
+  (also for malformed codes), `RoomPlaying`, `Busy`. An IP may try 30 codes that name no
+  room per hour; past that `JoinRoom` answers `RateLimited`, so open rooms cannot be found
+  by guessing.
 * `RoomAddBot` / `RoomStart` are host-only (`NotHost`); outside a room they answer
   `RoomNotFound`, during the room's match `RoomPlaying`, and `RoomAddBot` on a full room
   `RoomFull`. `RoomStart` fills empty seats with Hard bots.

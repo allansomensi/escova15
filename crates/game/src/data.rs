@@ -402,7 +402,7 @@ pub fn league_reward(tier: u8) -> i64 {
 
 // ───────────────────────── levels ─────────────────────────
 
-pub const MAX_LEVEL: u32 = 60;
+pub const MAX_LEVEL: u32 = escova_core::protocol::LEVEL_MAX as u32;
 
 /// XP needed to go from `level` to `level + 1`.
 pub fn xp_need(level: u32) -> u32 {
