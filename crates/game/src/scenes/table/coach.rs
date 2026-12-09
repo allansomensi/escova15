@@ -161,9 +161,10 @@ impl Table {
         }
         if blocking {
             let ok = tr("ok");
-            let r = Rect::new(w * 0.5 - 110.0, note.y + note.h + 28.0, 220.0, 60.0);
+            // between the note and the table cards, covering neither
+            let r = Rect::new(w * 0.5 - 100.0, note.y + note.h + 12.0, 200.0, 46.0);
             c.g.push_alpha(k);
-            let clicked = widgets::button(c, "coach-ok", r, Btn::new(ok).brass().size(22.0).pulse(t > 1.2)) || (t > 0.4 && c.ui.key(KeyCode::Enter));
+            let clicked = widgets::button(c, "coach-ok", r, Btn::new(ok).brass().size(19.0).pulse(t > 1.2)) || (t > 0.4 && c.ui.key(KeyCode::Enter));
             c.g.pop();
             c.ui.pop_layer();
             if clicked && let Some(co) = &mut self.coach {
