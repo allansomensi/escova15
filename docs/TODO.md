@@ -3,7 +3,6 @@
 Planned work, in no particular order.
 
 ## Rules
-- **Show each player's primiera at the end of every round**: every participant's four primiera cards with their values and total, the winner highlighted, and a clear note when someone is missing a suit and cannot compete.
 - **Sopro in the tutorial**: the rule is in the game and in the rules text; the guided first hand does not show it yet.
 
 ## Bugs

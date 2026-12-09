@@ -100,6 +100,12 @@ pub fn primiera(cards: &[Card]) -> Option<u32> {
     Some(total)
 }
 
+/// The cards a primiera is made of: the best card of each suit there is, in suit order
+/// (fewer than four when a suit is missing).
+pub fn primiera_cards(cards: &[Card]) -> Vec<Card> {
+    Suit::ALL.into_iter().filter_map(|suit| cards.iter().copied().filter(|c| c.suit == suit).max_by_key(|c| c.primiera_value())).collect()
+}
+
 /// One item of the round score.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ScoreKind {

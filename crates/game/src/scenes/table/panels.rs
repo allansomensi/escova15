@@ -316,6 +316,9 @@ impl Table {
         let Some(sum) = &self.summary else { return };
         let t = sum.t;
         let lines = sum.lines.clone();
+        let prim = sum.primiera.clone();
+        // the primiera's cards, under its line (matches paused by older versions have none)
+        let prim_h = if prim.iter().any(|p| !p.is_empty()) { 92.0 } else { 0.0 };
         let before = sum.before;
         let after = sum.after;
         let last = sum.last_round;
@@ -325,7 +328,7 @@ impl Table {
         widgets::dim(&mut c.g, out_cubic(t / 0.25));
         let row_h = 50.0;
         let pw = 680.0;
-        let ph = 122.0 + lines.len() as f32 * row_h + 190.0;
+        let ph = 122.0 + lines.len() as f32 * row_h + prim_h + 190.0;
         let r = Rect::new(w * 0.5 - pw * 0.5, (h - ph) * 0.5 + 16.0, pw, ph);
         let cx = r.x + r.w * 0.5;
         widgets::modal_begin(c, t);
@@ -393,8 +396,47 @@ impl Table {
             c.g.pop();
             c.g.pop();
         }
+        // each side's primiera: its best card of every suit and what it is worth
+        let prim_t = t - 0.35 - lines.len() as f32 * row_dt;
+        if prim_h > 0.0 && prim_t > 0.0 {
+            let k = out_cubic(prim_t / 0.3);
+            let y0 = top + lines.len() as f32 * row_h;
+            let label_w = col_me - 70.0 - (r.x + 54.0);
+            c.g.push_alpha(k);
+            let note = tr("primiera_note");
+            let fs = 13.5;
+            for (j, l) in c.g.wrap(note, fs, Style::Regular, label_w.max(60.0)).iter().take(3).enumerate() {
+                c.g.text(l, r.x + 54.0, y0 + 20.0 + j as f32 * 18.0, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).left());
+            }
+            let cw = if cols.len() > 2 { 24.0 } else { 28.0 };
+            let (chh, gap) = (cw / RATIO, 3.0);
+            for &(col, team) in &cols {
+                let x0 = col - (4.0 * cw + 3.0 * gap) * 0.5 + cw * 0.5;
+                let complete = prim[team].len() == 4;
+                for (j, suit) in escova_core::card::Suit::ALL.into_iter().enumerate() {
+                    let x = x0 + j as f32 * (cw + gap);
+                    let y = y0 + 8.0 + chh * 0.5 + (1.0 - k) * 6.0;
+                    match prim[team].iter().find(|cd| cd.suit == suit) {
+                        Some(cd) => {
+                            let tint = if complete { WHITE } else { alpha(WHITE, 0.55) };
+                            match c.cards.faces[cd.id() as usize].clone() {
+                                Some(tex) => c.g.card_quad(&tex, x, y, cw, chh, 0.0, 1.0, tint),
+                                None => c.g.rrect(x - cw * 0.5, y - chh * 0.5, cw, chh, 3.0, alpha(TEXT, 0.8)),
+                            }
+                            c.g.text(&cd.primiera_value().to_string(), x, y + chh * 0.5 + 12.0, TextOpts::body(12.0, if complete { TEXT_DIM } else { TEXT_FAINT }).style(Style::Bold).center());
+                        }
+                        None => {
+                            // a missing suit: no primiera for this side
+                            c.g.stroke(x - cw * 0.5, y - chh * 0.5, cw, chh, 3.0, 1.0, alpha(BAD, 0.7));
+                            c.g.text("–", x, y, TextOpts::body(14.0, alpha(BAD, 0.9)).center());
+                        }
+                    }
+                }
+            }
+            c.g.pop();
+        }
         // totals
-        let all_t = 0.35 + lines.len() as f32 * row_dt;
+        let all_t = 0.35 + lines.len() as f32 * row_dt + if prim_h > 0.0 { 0.3 } else { 0.0 };
         let ty = r.y + r.h - 150.0;
         if t > all_t {
             let k = out_cubic((t - all_t) / 0.35);

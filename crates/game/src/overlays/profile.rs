@@ -147,15 +147,12 @@ impl ProfileView {
                 self.editing = false;
             }
             // the server's answer to a change of name
-            match c.online.renamed.take() {
-                Some(true) => {
-                    self.editing = false;
-                    c.mark();
-                    c.sfx(Sfx::Purchase);
-                    c.toast(trf("name_changed", &[&c.save.profile.name]), ToastKind::Reward);
-                    return;
-                }
-                Some(false) | None => {}
+            if c.online.renamed.take() == Some(true) {
+                self.editing = false;
+                c.mark();
+                c.sfx(Sfx::Purchase);
+                c.toast(trf("name_changed", &[&c.save.profile.name]), ToastKind::Reward);
+                return;
             }
             let waiting = c.online.renaming.is_some();
             let save = Btn::new(tr("save")).brass().cost(price).enabled(changed && afford && !waiting).size(17.0);

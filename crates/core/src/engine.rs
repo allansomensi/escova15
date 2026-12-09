@@ -65,7 +65,13 @@ pub enum Event {
     Collect { player: usize, card: Card, taken: Vec<Card>, escova: bool },
     /// Table leftovers go to whoever captured last.
     Leftovers { player: usize, cards: Vec<Card> },
-    RoundEnd { lines: Vec<ScoreLine>, scores: PerSide<u32> },
+    /// `primiera`: each side's primiera cards (the best of every suit it captured).
+    RoundEnd {
+        lines: Vec<ScoreLine>,
+        scores: PerSide<u32>,
+        #[serde(default)]
+        primiera: PerSide<Vec<Card>>,
+    },
     GameEnd { winner: usize, scores: PerSide<u32> },
 }
 
@@ -450,7 +456,8 @@ impl Match {
             *s += p;
         }
         self.round_history.push(pts);
-        ev.push(Event::RoundEnd { lines, scores: self.scores });
+        let primiera = std::array::from_fn(|s| if s < self.sides() { crate::rules::primiera_cards(&self.captured[s]) } else { vec![] });
+        ev.push(Event::RoundEnd { lines, scores: self.scores, primiera });
         // over once someone reached the target, unless the lead is shared
         if let Some(winner) = self.leader().filter(|&w| self.scores[w] >= self.cfg.target) {
             self.phase = Phase::GameOver;

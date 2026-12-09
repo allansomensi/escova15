@@ -131,6 +131,7 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     ("capture", "Capture", "Capturar", "Capturar"),
     ("lay_card", "Lay card", "Descartar", "Descartar"),
     ("pick_a_card", "Pick a card from your hand", "Escolha uma carta da sua mão", "Elige una carta de tu mano"),
+    ("primiera_note", "Best card of each suit: 7 = 21, 6 = 18, ace = 16. All four suits are needed", "Melhor carta de cada naipe: 7 = 21, 6 = 18, ás = 16. É preciso ter os quatro naipes", "Mejor carta de cada palo: 7 = 21, 6 = 18, as = 16. Hacen falta los cuatro palos"),
     ("cards_each", "Cards per player", "Cartas por jogador", "Cartas por jugador"),
     ("cards_each_n", "{0} cards each", "{0} cartas cada um", "{0} cartas cada uno"),
     ("sopro_take", "Collect", "Soprar", "Soplar"),

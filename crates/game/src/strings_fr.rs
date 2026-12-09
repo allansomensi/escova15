@@ -131,6 +131,7 @@ pub const S: &[(&str, &str)] = &[
     ("capture", "Prendre"),
     ("lay_card", "Poser la carte"),
     ("pick_a_card", "Choisissez une carte de votre main"),
+    ("primiera_note", "Meilleure carte de chaque couleur : 7 = 21, 6 = 18, as = 16. Il faut les quatre couleurs"),
     ("cards_each", "Cartes par joueur"),
     ("cards_each_n", "{0} cartes chacun"),
     ("sopro_take", "Souffler"),

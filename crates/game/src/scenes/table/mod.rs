@@ -100,7 +100,7 @@ pub(super) enum Act {
     Shake(f32),
     Collect,
     Shuffle,
-    Summary(Vec<ScoreLine>, PerSide<u32>),
+    Summary(Vec<ScoreLine>, PerSide<u32>, PerSide<Vec<Card>>),
     Turn(usize),
     GameOver(usize, PerSide<u32>),
 }
@@ -126,6 +126,8 @@ pub(super) struct Banner {
 
 pub(super) struct Summary {
     pub lines: Vec<ScoreLine>,
+    /// Each side's primiera cards (the best of every suit).
+    pub primiera: PerSide<Vec<Card>>,
     pub before: PerSide<u32>,
     pub after: PerSide<u32>,
     pub t: f32,
@@ -840,9 +842,9 @@ impl Table {
                 }
                 dur = 1.4;
             }
-            Event::RoundEnd { lines, scores } => {
+            Event::RoundEnd { lines, scores, primiera } => {
                 self.push(0.2, Act::Sfx(Sfx::RoundEnd));
-                self.push(0.5, Act::Summary(lines.clone(), scores));
+                self.push(0.5, Act::Summary(lines.clone(), scores, primiera.clone()));
                 let mt = self.my_team();
                 if lines.iter().any(|l| l.kind == ScoreKind::Primiera && l.points[mt] > 0) {
                     self.out.primiera += 1;
@@ -1017,13 +1019,13 @@ impl Table {
                     s.shake = 0.5 + (k % 5) as f32 * 0.1;
                 }
             }
-            Act::Summary(lines, scores) => {
+            Act::Summary(lines, scores, primiera) => {
                 let before = self.scores;
                 self.scores = scores;
                 let t = self.cfg.target;
                 let top = *scores.iter().max().unwrap_or(&0);
                 let last = top >= t && scores.iter().filter(|&&s| s == top).count() == 1;
-                self.summary = Some(Summary { lines, before, after: scores, t: 0.0, ready_sent: false, last_round: last });
+                self.summary = Some(Summary { lines, primiera, before, after: scores, t: 0.0, ready_sent: false, last_round: last });
                 self.clock = None;
             }
             Act::Turn(p) => {

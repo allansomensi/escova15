@@ -53,7 +53,7 @@ fn norm(e: &Event, out: &mut String) {
         Event::Play { player, card, taken, escova, auto } => write!(out, "P{} {} [{}] {} {};", player, c(card), list(taken), escova, auto),
         Event::Collect { player, card, taken, escova } => write!(out, "C{} {} [{}] {};", player, c(card), list(taken), escova),
         Event::Leftovers { player, cards } => write!(out, "L{} [{}];", player, list(cards)),
-        Event::RoundEnd { lines, scores } => {
+        Event::RoundEnd { lines, scores, .. } => {
             let l: Vec<String> = lines.iter().map(|l| format!("{}{:?}{:?}", kind(l.kind), &l.values[..2], &l.points[..2])).collect();
             write!(out, "RE {} {:?};", l.join(","), &scores[..2])
         }
