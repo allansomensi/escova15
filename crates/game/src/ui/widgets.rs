@@ -506,6 +506,15 @@ pub fn slider(c: &mut Ctx, id: impl std::hash::Hash, r: Rect, v: &mut f32) -> bo
             changed = true;
         }
     }
+    // keys and gamepad: Left / Right move it by 5 %
+    if c.ui.nav_claim_sideways(id) {
+        let step = if c.ui.key(KeyCode::Right) { 0.05 } else if c.ui.key(KeyCode::Left) { -0.05 } else { 0.0 };
+        if step != 0.0 {
+            let nv = ((*v + step) * 20.0).round() / 20.0;
+            *v = nv.clamp(0.0, 1.0);
+            changed = true;
+        }
+    }
     bar_brass(&mut c.g, r, *v);
     let kx = r.x + r.w * *v;
     let cy = r.y + r.h * 0.5;
@@ -542,6 +551,30 @@ pub fn segmented(c: &mut Ctx, id: &str, r: Rect, labels: &[&str], sel: usize) ->
         c.g.text(l, cell.x + w * 0.5, cell.y + r.h * 0.5, TextOpts::caps(fs, col).track(0.06));
     }
     out
+}
+
+/// The keyboard / gamepad focus: a glowing brass outline that glides from widget to widget.
+pub fn draw_focus(c: &mut Ctx) {
+    const PARTS: [&str; 4] = ["x", "y", "w", "h"];
+    let Some(r) = c.ui.nav.ring() else {
+        // the next ring starts where it appears, without gliding in
+        for n in PARTS {
+            c.ui.reset(hid(&("focus", n)));
+        }
+        return;
+    };
+    let pad = 5.0;
+    let target = [r.x - pad, r.y - pad, r.w + pad * 2.0, r.h + pad * 2.0];
+    let mut v = [0.0; 4];
+    for (k, n) in PARTS.iter().enumerate() {
+        v[k] = c.ui.smooth(hid(&("focus", n)), target[k], 22.0);
+    }
+    let [x, y, w, h] = v;
+    // round widgets get a round ring
+    let rad = if (r.w - r.h).abs() < 2.0 { w * 0.5 } else { 12.0f32.min(h * 0.5) };
+    let pulse = 0.75 + 0.25 * (c.g.t * 4.0).sin();
+    c.g.glow_rect(x + w * 0.5, y + h * 0.5, w, h, rad, 0.0, 10.0, alpha(BRASS_HI, 0.25 * pulse));
+    c.g.stroke(x, y, w, h, rad, 2.5, alpha(BRASS_HI, 0.95 * pulse));
 }
 
 /// Gives the text field `id` focus to keep typing where it was (no select-all), e.g. after a
@@ -593,6 +626,10 @@ pub fn text_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars:
     let xs = stops(&c.g, value);
     let mx = c.ui.inp.mouse.x - x0 + e.scroll;
     let nearest = xs.iter().enumerate().min_by(|a, b| (a.1 - mx).abs().total_cmp(&(b.1 - mx).abs())).map(|(i, _)| i).unwrap_or(0);
+    if resp.clicked && !c.ui.focused(hid_) {
+        // pressed with Enter or the gamepad: start typing
+        c.ui.focus(hid_);
+    }
     if resp.pressed {
         c.ui.focus(hid_);
         let t = c.ui.time;

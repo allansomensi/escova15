@@ -63,6 +63,8 @@ async fn main() {
     }
     let mut c = Ctx::new(Gfx::new(Fonts::load()), save);
     c.fx.reduce_motion = c.save.settings.reduce_motion;
+    c.g.contrast = c.save.settings.high_contrast;
+    c.g.text_scale = crate::save::text_scale(c.save.settings.text_size);
     let mut dbg = debug::Debug::from_env(&mut c);
     let mut scene = Scene::Boot(Box::new(scenes::boot::Boot::new(&mut c)));
     let mut fade = Fade::new();
@@ -120,6 +122,7 @@ async fn main() {
         keep.append(&mut c.overlays);
         c.overlays = keep;
 
+        ui::widgets::draw_focus(&mut c);
         c.g.shake = Vec2::ZERO;
         c.fx.update(dt);
         c.fx.draw(&mut c.g, &mut c.art);

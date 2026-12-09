@@ -24,12 +24,21 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// Turn timer in offline matches.
     pub offline_timer: bool,
+    /// High contrast: bold card numbers, brighter secondary text.
+    pub high_contrast: bool,
+    /// Text size: 0 normal, 1 large, 2 larger.
+    pub text_size: u8,
     pub server: String,
+}
+
+/// The text size factor of a [`Settings::text_size`] choice.
+pub fn text_scale(size: u8) -> f32 {
+    [1.0, 1.15, 1.3][size.min(2) as usize]
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { lang: None, music: 0.55, sfx: 0.85, fullscreen: false, value_badges: true, reduce_motion: false, offline_timer: false, server: String::new() }
+        Settings { lang: None, music: 0.55, sfx: 0.85, fullscreen: false, value_badges: true, reduce_motion: false, offline_timer: false, high_contrast: false, text_size: 0, server: String::new() }
     }
 }
 

@@ -409,6 +409,10 @@ impl Table {
                 }
             }
             let mut glow = s.glow;
+            if self.kcur == Some(i) && can {
+                // the keyboard / gamepad cursor
+                glow = glow.max(0.55 + 0.2 * (self.time * 4.0).sin());
+            }
             if s.zone == Zone::Table && self.sel_table.contains(&i) {
                 glow = glow.max(0.9);
             }
@@ -433,9 +437,77 @@ impl Table {
         }
     }
 
-    /// Card under the pointer (my hand or table), top-most first.
+    /// Card under the pointer or the keyboard cursor (my hand or table), top-most first.
     pub(super) fn hover_id(&self) -> Option<usize> {
-        self.pick(self.mouse_cache)
+        self.kcur.or_else(|| self.pick(self.mouse_cache))
+    }
+
+    /// Keys and gamepad: the arrows move a cursor over my hand and the table, Enter / Space /
+    /// A picks the card under it (a second time on a hand card plays it). Returns true when
+    /// the keys were used.
+    fn key_cursor(&mut self, c: &mut Ctx) -> bool {
+        // the table takes the arrows and Enter from the widget focus while cards can be played
+        c.ui.nav_hold();
+        if !c.ui.nav.on {
+            self.kcur = None;
+        }
+        let hand = self.hands[self.me].clone();
+        let valid = |t: &Self, i: usize| hand.contains(&i) || t.table.contains(&i);
+        if self.kcur.is_some_and(|i| !valid(self, i)) {
+            self.kcur = None;
+        }
+        let dir = [(KeyCode::Left, vec2(-1.0, 0.0)), (KeyCode::Right, vec2(1.0, 0.0)), (KeyCode::Up, vec2(0.0, -1.0)), (KeyCode::Down, vec2(0.0, 1.0))]
+            .into_iter()
+            .find(|(k, _)| c.ui.key(*k))
+            .map(|(_, d)| d);
+        if let Some(d) = dir {
+            c.ui.nav.on = true;
+            let rect = |i: usize| {
+                let (p, w, h, _) = rect_of(self.spr[i].cur);
+                Rect::new(p.x - w * 0.5, p.y - h * 0.5, w, h)
+            };
+            match self.kcur {
+                None => {
+                    // the first key shows the cursor on the selected card, or mid-hand
+                    self.kcur = self.sel_hand.or_else(|| hand.get(hand.len() / 2).copied());
+                }
+                Some(from) => {
+                    let cands: Vec<(u64, Rect)> = hand.iter().chain(self.table.iter()).map(|&i| (i as u64, rect(i))).collect();
+                    if let Some(to) = crate::ui::nav::toward(&cands, rect(from), d) {
+                        self.kcur = Some(to as usize);
+                        c.ui.sound(UiSound::Tab);
+                    }
+                }
+            }
+            return true;
+        }
+        let press = c.ui.key(KeyCode::Enter) || c.ui.key(KeyCode::KpEnter) || c.ui.key(KeyCode::Space);
+        let Some(i) = self.kcur.filter(|_| press && c.ui.nav.on) else { return false };
+        if self.table.contains(&i) {
+            self.toggle_table(c, i);
+        } else if self.sel_hand == Some(i) {
+            self.commit(c);
+        } else {
+            self.sel_hand = Some(i);
+            c.sfx(Sfx::CardSelect);
+            if let Some(co) = &mut self.coach {
+                co.selected_hand();
+            }
+        }
+        true
+    }
+
+    fn toggle_table(&mut self, c: &mut Ctx, i: usize) {
+        if let Some(k) = self.sel_table.iter().position(|&x| x == i) {
+            self.sel_table.remove(k);
+            c.sfx(Sfx::CardDeselect);
+        } else {
+            self.sel_table.push(i);
+            c.sfx(Sfx::CardSelect);
+        }
+        if let Some(co) = &mut self.coach {
+            co.selected_table();
+        }
     }
 
     pub(super) fn pick(&self, m: Vec2) -> Option<usize> {
@@ -467,6 +539,9 @@ impl Table {
             return;
         }
         let m = c.ui.inp.mouse;
+        if self.key_cursor(c) {
+            return;
+        }
         let hand = self.hands[self.me].clone();
         // keyboard shortcuts
         let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9, KeyCode::Key0];
@@ -521,16 +596,7 @@ impl Table {
                 && self.table.contains(&i)
                 && !c.ui.drag_cancel
             {
-                if let Some(k) = self.sel_table.iter().position(|&x| x == i) {
-                    self.sel_table.remove(k);
-                    c.sfx(Sfx::CardDeselect);
-                } else {
-                    self.sel_table.push(i);
-                    c.sfx(Sfx::CardSelect);
-                }
-                if let Some(co) = &mut self.coach {
-                    co.selected_table();
-                }
+                self.toggle_table(c, i);
             }
         }
     }

@@ -9,6 +9,9 @@
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
 //! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
+//! * `ESCOVA_KEYS=40:Down,60:Enter` — keys pressed at those frames (Left, Right, Up, Down,
+//!   Enter, Space, Tab, Escape).
+//! * `ESCOVA_TEXT=0|1|2`, `ESCOVA_CONTRAST=1` — text size and high contrast.
 //! * `ESCOVA_UPDATE=0.2.0` — pretend a newer version was released.
 //! * `ESCOVA_DEMO=1` — a progressed profile (levels, coins, items, stars) for screenshots.
 //!   `ESCOVA_CLEARED=n` sets how many Journey stages it has won, `ESCOVA_SEEN=n` the stage
@@ -40,6 +43,8 @@ pub struct Debug {
     counting: bool,
     count: u32,
     perf: Option<Perf>,
+    /// Keys to press at given frames of the target screen (`ESCOVA_KEYS`).
+    keys: Vec<(u32, macroquad::prelude::KeyCode)>,
     pub done: bool,
 }
 
@@ -120,6 +125,29 @@ fn fake_online(c: &mut Ctx) -> Go {
     Go::Online
 }
 
+/// `ESCOVA_KEYS=40:Down,45:Right,60:Enter` — keys pressed at those frames of the target
+/// screen (keyboard and gamepad navigation in screenshots).
+fn parse_keys(v: &str) -> Vec<(u32, macroquad::prelude::KeyCode)> {
+    use macroquad::prelude::KeyCode::*;
+    v.split(',')
+        .filter_map(|p| {
+            let (f, k) = p.trim().split_once(':')?;
+            let key = match k.trim() {
+                "Left" => Left,
+                "Right" => Right,
+                "Up" => Up,
+                "Down" => Down,
+                "Enter" => Enter,
+                "Space" => Space,
+                "Tab" => Tab,
+                "Escape" => Escape,
+                _ => return None,
+            };
+            Some((f.trim().parse().ok()?, key))
+        })
+        .collect()
+}
+
 fn var(k: &str) -> Option<String> {
     std::env::var(k).ok().filter(|v| !v.is_empty())
 }
@@ -142,6 +170,14 @@ impl Debug {
         });
         if var("ESCOVA_DEMO").is_some() {
             demo(c);
+        }
+        // ESCOVA_TEXT=0|1|2 and ESCOVA_CONTRAST=1: the accessibility settings (not saved)
+        if let Some(n) = var("ESCOVA_TEXT").and_then(|v| v.parse::<u8>().ok()) {
+            c.g.text_scale = crate::save::text_scale(n);
+        }
+        if var("ESCOVA_CONTRAST").is_some() {
+            c.g.contrast = true;
+            c.cards.set_print(crate::assets::Print::Bold);
         }
         // ESCOVA_UPDATE=0.2.0 pretends that version was released (the notice and the link)
         if let Some(v) = var("ESCOVA_UPDATE") {
@@ -166,6 +202,7 @@ impl Debug {
             }),
             overlay: var("ESCOVA_OVERLAY"),
             count: 0,
+            keys: var("ESCOVA_KEYS").map(|v| parse_keys(&v)).unwrap_or_default(),
             perf: var("ESCOVA_PERF").map(|_| Perf { last: std::time::Instant::now(), frames: 0, sum: 0.0, worst: 0.0, slow: 0 }),
             done: false,
         }
@@ -182,6 +219,9 @@ impl Debug {
             }
         if self.counting {
             self.count += 1;
+            for (_, k) in self.keys.iter().filter(|(f, _)| *f == self.count) {
+                c.ui.inject.push(*k);
+            }
             if let (Some(n), Some(p)) = (self.every, &self.shot)
                 && self.count.is_multiple_of(n)
                 && self.count < self.frames

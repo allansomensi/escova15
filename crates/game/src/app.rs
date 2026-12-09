@@ -53,7 +53,7 @@ impl Ctx {
             g,
             ui: Ui::new(),
             art: ArtCache::new(),
-            cards: CardTextures::start(save.settings.value_badges),
+            cards: CardTextures::start(crate::assets::Print::from_settings(save.settings.value_badges, save.settings.high_contrast)),
             audio: Audio::new(),
             save,
             online: Online::new(),

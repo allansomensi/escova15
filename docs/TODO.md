@@ -10,7 +10,6 @@ Planned work, in no particular order.
 
 ## App
 - **Cloud save**: progress tied to the online account, so it carries over to another PC without losing anything.
-- **Keyboard and gamepad controls, and accessibility**: high-contrast cards and adjustable text size.
 - **Mobile versions (Android and iOS)**: card games do very well there; the UI already has a base that adapts to the screen.
 
 ## Releases

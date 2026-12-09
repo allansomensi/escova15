@@ -378,10 +378,37 @@ fn cap_ratio(style: Style) -> f32 {
     }
 }
 
+/// A font size with the player's text size setting: small text grows by the whole factor,
+/// sizes from 32 up (titles, big numbers) keep theirs, so layouts built around them hold.
+pub fn scaled(g: &Gfx, size: f32) -> f32 {
+    if g.text_scale == 1.0 {
+        return size;
+    }
+    let k = ((32.0 - size) / 12.0).clamp(0.0, 1.0);
+    size * (1.0 + (g.text_scale - 1.0) * k)
+}
+
+/// High contrast: the dim text tones drawn closer to full ivory (or ink, on paper).
+fn contrast(c: Color) -> Color {
+    let same = |a: Color, b: Color| (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs() < 0.004;
+    let base = Color::new(c.r, c.g, c.b, 1.0);
+    let to = if same(base, super::TEXT_DIM) {
+        super::mix(super::TEXT_DIM, super::TEXT, 0.65)
+    } else if same(base, super::TEXT_FAINT) {
+        super::mix(super::TEXT_FAINT, super::TEXT, 0.55)
+    } else if same(base, super::TEXT_MUTED) {
+        super::mix(super::TEXT_MUTED, super::TEXT_DARK, 0.6)
+    } else {
+        return c;
+    };
+    Color::new(to.r, to.g, to.b, c.a.max(0.9))
+}
+
 pub fn measure(g: &Gfx, s: &str, size: f32, style: Style) -> f32 {
     if s.is_empty() {
         return 0.0;
     }
+    let size = scaled(g, size);
     let (fs, sc) = quantize(size * g.s);
     let px = pixels(fs);
     g.fonts.advance(style, s, px) * sc / dpi() / g.s
@@ -394,7 +421,7 @@ pub fn measure_opts(g: &Gfx, s: &str, o: &TextOpts) -> f32 {
         return w;
     }
     let n = s.chars().count().saturating_sub(1) as f32;
-    w + n * o.track * o.size
+    w + n * o.track * scaled(g, o.size)
 }
 
 pub fn wrap(g: &Gfx, s: &str, size: f32, style: Style, max_w: f32) -> Vec<String> {
@@ -419,6 +446,12 @@ pub fn draw(g: &mut Gfx, s: &str, x: f32, y: f32, o: &TextOpts) -> f32 {
     if s.is_empty() || g.opacity() <= 0.002 {
         return 0.0;
     }
+    let mut o = *o;
+    o.size = scaled(g, o.size);
+    if g.contrast {
+        o.color = contrast(o.color);
+    }
+    let o = &o;
     let zoom = g.zoom();
     let pts = o.size * zoom * g.s;
     let (fs, sc) = quantize(pts);

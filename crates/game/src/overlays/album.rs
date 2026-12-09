@@ -108,7 +108,8 @@ impl Album {
             self.picked = 0.0;
             c.ui.sound(crate::ui::UiSound::Tap);
         }
-        // arrows step through the album
+        // arrows step through the album (Escape or B closes it)
+        c.ui.nav_hold();
         if c.ui.key(KeyCode::Right) || c.ui.key(KeyCode::Down) {
             self.sel = (self.sel + 1) % JOURNEY.len();
             self.picked = 0.0;

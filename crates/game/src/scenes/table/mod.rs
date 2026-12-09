@@ -220,6 +220,8 @@ pub struct Table {
     pub(super) chat: chat::ChatState,
     /// The rematch offer after an online match.
     pub(super) rematch: Option<chat::RematchView>,
+    /// The card under the keyboard / gamepad cursor (hand or table).
+    pub(super) kcur: Option<usize>,
 }
 
 pub const HAND_W: f32 = 146.0;
@@ -290,6 +292,7 @@ impl Table {
             parting: None,
             chat: Default::default(),
             rematch: None,
+            kcur: None,
         };
         let opp: Vec<String> = (0..n).filter(|&p| t.side(p) != t.my_team()).map(|p| t.seats.get(p).map(|s| s.name.clone()).unwrap_or_default()).collect();
         t.out.opponent = opp.join(" & ");

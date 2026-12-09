@@ -65,7 +65,8 @@ Play the computer at four levels (Easy, Medium, Hard, Master), 1 vs 1 or 2 vs 2,
   the King).
 - **2 vs 2** with a partner, and **private rooms** with a five-letter code, where the
   computer can fill the empty seats.
-- Players talk with quick-chat phrases only.
+- A chat with quick phrases, typed messages and emoji (filtered, rate-limited, and every
+  player can be muted), and an instant rematch with the same players when a match ends.
 
 <p align="center">
   <img src="docs/images/leagues.jpg" alt="The league staircase, from Clubs to Settebello" width="100%">
@@ -105,6 +106,16 @@ There is one currency, coins. Nothing is random and nothing is sold for money.
 
 The first launch starts with a short guided hand that teaches all of this.
 
+## Controls and accessibility
+
+- **Mouse or touch**: tap a card, then the table cards to take, and press *Capture*; or drag
+  the card up. Keys 1–0 pick a hand card and Enter plays it.
+- **Keyboard or gamepad** (Xbox, PlayStation and most others): the arrows or d-pad move a
+  cursor over the hand and the table, Enter / A picks and plays, Esc / B goes back, Start
+  opens the menu. In menus the arrows and Tab move a focus ring between buttons.
+- **Settings**: three text sizes, a high-contrast mode (large bold card numbers and brighter
+  secondary text), card corner indices, reduced motion and five languages.
+
 ## Building from source
 
 You need a recent stable Rust (1.88 or newer).
@@ -113,11 +124,11 @@ You need a recent stable Rust (1.88 or newer).
 cargo run -p escova15 --release
 ```
 
-On Linux the client also needs the ALSA, X11 and OpenGL development packages. On Debian or
+On Linux the client also needs the ALSA, X11, OpenGL and udev (gamepads) development packages. On Debian or
 Ubuntu:
 
 ```bash
-sudo apt install libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev
+sudo apt install libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev libudev-dev
 ```
 
 The game connects to `wss://escova15.onrender.com/ws`. To play online against a server of your

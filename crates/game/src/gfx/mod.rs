@@ -103,6 +103,10 @@ pub struct Gfx {
     clips: Vec<(f32, f32, f32, f32)>,
     /// Screen shake offset applied on top of everything (design units).
     pub shake: Vec2,
+    /// Text size setting (1.0 = normal): small text grows by it, titles keep their size.
+    pub text_scale: f32,
+    /// High contrast setting: dim text is drawn brighter, on paper darker.
+    pub contrast: bool,
 }
 
 fn alpha_blend() -> PipelineParams {
@@ -133,6 +137,8 @@ impl Gfx {
             ..Default::default()
         };
         let mut g = Gfx {
+            text_scale: 1.0,
+            contrast: false,
             s: 1.0,
             w: 1600.0,
             h: 900.0,

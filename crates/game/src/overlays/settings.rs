@@ -29,7 +29,7 @@ impl SettingsView {
 
     pub fn update(&mut self, c: &mut Ctx) -> bool {
         self.t += c.g.dt;
-        let (r, close) = widgets::modal(c, "settings", 1000.0, 680.0, tr("settings"), self.t);
+        let (r, close) = widgets::modal(c, "settings", 1000.0, 744.0, tr("settings"), self.t);
         widgets::modal_begin(c, self.t);
         let gap = 28.0;
         let col_w = (r.w - gap) * 0.5;
@@ -86,17 +86,36 @@ impl SettingsView {
             y += 86.0;
         }
 
+        // ── text size
+        let y = left.y + 430.0;
+        widgets::section(c, ix, y, tr("text_size"), iw);
+        let labels = [tr("text_normal"), tr("text_large"), tr("text_larger")];
+        let cur = c.save.settings.text_size.min(2) as usize;
+        if let Some(i) = widgets::segmented(c, "text-size", Rect::new(ix, y + 30.0, iw, 50.0), &labels, cur) {
+            c.save.settings.text_size = i as u8;
+            c.g.text_scale = crate::save::text_scale(i as u8);
+            c.mark();
+        }
+
         // ── toggles
         let jx = right.x + 26.0;
         let jw = right.w - 52.0;
         widgets::section(c, jx, right.y + 30.0, tr("options"), jw);
         let mut y = right.y + 92.0;
-        let toggles: [(&str, &str); 4] = [("fullscreen", "fullscreen_hint"), ("value_badges", "value_badges_hint"), ("reduce_motion", "reduce_motion_hint"), ("offline_timer", "offline_timer_hint")];
+        let toggles: [(&str, &str); 5] = [
+            ("fullscreen", "fullscreen_hint"),
+            ("value_badges", "value_badges_hint"),
+            ("high_contrast", "high_contrast_hint"),
+            ("reduce_motion", "reduce_motion_hint"),
+            ("offline_timer", "offline_timer_hint"),
+        ];
+        let print = |s: &crate::save::Settings| crate::assets::Print::from_settings(s.value_badges, s.high_contrast);
         for (i, (key, hint)) in toggles.iter().enumerate() {
             let mut v = match i {
                 0 => c.save.settings.fullscreen,
-                1 => c.save.settings.value_badges,
-                2 => c.save.settings.reduce_motion,
+                1 => c.save.settings.value_badges || c.save.settings.high_contrast,
+                2 => c.save.settings.high_contrast,
+                3 => c.save.settings.reduce_motion,
                 _ => c.save.settings.offline_timer,
             };
             c.g.text(tr(key), jx, y - 12.0, TextOpts::body(19.0, TEXT).style(Style::Bold).left());
@@ -110,9 +129,17 @@ impl SettingsView {
                     }
                     1 => {
                         c.save.settings.value_badges = v;
-                        c.cards.set_indices(v);
+                        // high contrast keeps the numbers
+                        c.save.settings.high_contrast &= v;
+                        c.g.contrast = c.save.settings.high_contrast;
+                        c.cards.set_print(print(&c.save.settings));
                     }
                     2 => {
+                        c.save.settings.high_contrast = v;
+                        c.g.contrast = v;
+                        c.cards.set_print(print(&c.save.settings));
+                    }
+                    3 => {
                         c.save.settings.reduce_motion = v;
                         c.fx.reduce_motion = v;
                     }
@@ -120,10 +147,10 @@ impl SettingsView {
                 }
                 c.mark();
             }
-            if i < 3 {
-                widgets::separator(&mut c.g, jx, y + 42.0, jw);
+            if i < toggles.len() - 1 {
+                widgets::separator(&mut c.g, jx, y + 40.0, jw);
             }
-            y += 88.0;
+            y += 82.0;
         }
 
         // ── bottom row

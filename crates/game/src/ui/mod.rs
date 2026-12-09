@@ -2,6 +2,7 @@
 //! scrolling and toasts. Widgets live in [`widgets`].
 
 pub mod anim;
+pub mod nav;
 pub mod text_edit;
 pub mod widgets;
 
@@ -115,6 +116,10 @@ pub struct Ui {
     /// Mouse cursor widgets ask for this frame, and the one shown.
     pub cursor: macroquad::miniquad::CursorIcon,
     shown_cursor: macroquad::miniquad::CursorIcon,
+    /// Keyboard and gamepad focus.
+    pub nav: nav::Nav,
+    /// Keys to press next frame (screenshots).
+    pub inject: Vec<KeyCode>,
 }
 
 #[derive(Clone, Debug)]
@@ -173,6 +178,8 @@ impl Ui {
             edits: HashMap::new(),
             cursor: macroquad::miniquad::CursorIcon::Default,
             shown_cursor: macroquad::miniquad::CursorIcon::Default,
+            nav: nav::Nav::default(),
+            inject: vec![],
         }
     }
 
@@ -218,6 +225,9 @@ impl Ui {
         // can't be drained in a loop)
         i.keys.clear();
         i.keys.extend(get_keys_pressed());
+        i.keys.append(&mut self.inject);
+        // gamepad buttons as keys, and held arrows repeating
+        self.nav.input(&mut i.keys, dt);
         let sub = *self.text_sub.get_or_insert_with(macroquad::input::utils::register_input_subscriber);
         let mut text = TextEvents::default();
         macroquad::input::utils::repeat_all_miniquad_input(&mut text, sub);
@@ -244,6 +254,29 @@ impl Ui {
             // clicking anywhere drops text focus unless a text field claims it again
             self.focus = 0;
         }
+        if self.focus != 0 && self.inp.keys.contains(&KeyCode::Tab) {
+            // Tab leaves a text field for the next widget
+            self.focus = 0;
+        }
+        let i = &self.inp;
+        let pointer = i.pressed || i.right_pressed || i.wheel != 0.0 || (i.mouse - i.prev_mouse).length_squared() > 9.0;
+        let used = self.nav.step(&i.keys, i.shift, i.mouse, pointer, self.focus != 0);
+        self.inp.keys.retain(|k| !used.contains(k));
+    }
+
+    /// The focused widget `id` takes Left / Right itself next frame (sliders); true while it
+    /// has the keyboard focus.
+    pub fn nav_claim_sideways(&mut self, id: u64) -> bool {
+        let mine = self.nav.on && self.nav.focus == id;
+        if mine {
+            self.nav.claim_h_next = id;
+        }
+        mine
+    }
+
+    /// The scene handles the arrows and Enter itself this frame (call every frame it does).
+    pub fn nav_hold(&mut self) {
+        self.nav.hold_next = true;
     }
 
     /// End of frame bookkeeping.
@@ -361,7 +394,18 @@ impl Ui {
             self.next_hot = id;
         }
         // the last widget drawn under the pointer in the previous frame wins (top-most)
-        let mut resp = Resp { hovered: over && (self.hot == id || self.hot == 0), ..Resp::default() };
+        let mut resp = Resp { hovered: over && !self.nav.on && (self.hot == id || self.hot == 0), ..Resp::default() };
+        if can {
+            // keys and gamepad: a widget the focus can reach; the focused one looks hovered
+            self.nav.cands.push((id, r));
+            if self.nav.on && self.nav.focus == id {
+                resp.hovered = true;
+                self.nav.rect_next = Some(r);
+            }
+            if self.nav.activate == id {
+                resp.clicked = true;
+            }
+        }
         if resp.hovered && self.inp.pressed && self.active == 0 {
             self.active = id;
             resp.pressed = true;
@@ -449,6 +493,34 @@ impl Scroll {
         Scroll::default()
     }
 
+    /// Keys and gamepad: brings a focused widget cut by the view's edge fully into view, and
+    /// scrolls on when the focus finds nothing further that way inside the view.
+    fn follow_focus(&mut self, ui: &mut Ui, view: Rect, len: f32, vertical: bool) {
+        let Some(r) = ui.nav.rect.filter(|_| ui.nav.on && ui.input_here()) else { return };
+        let (a, b, lo, hi) = if vertical { (r.y, r.y + r.h, view.y, view.y + view.h) } else { (r.x, r.x + r.w, view.x, view.x + view.w) };
+        let across = if vertical { r.x < view.x + view.w && view.x < r.x + r.w } else { r.y < view.y + view.h && view.y < r.y + r.h };
+        // only widgets that are (at least partly) inside the view belong to it
+        if !across || b <= lo || a >= hi {
+            return;
+        }
+        let m = 12.0;
+        let to = if a < lo {
+            Some(self.off - (lo - a) - m)
+        } else if b > hi {
+            Some(self.off + (b - hi) + m)
+        } else if let Some(d) = ui.nav.blocked {
+            let s = if vertical { d.y } else { d.x };
+            (s != 0.0).then(|| self.off + s * len * 0.6)
+        } else {
+            None
+        };
+        if let Some(to) = to {
+            self.wheel_to = Some(to.clamp(0.0, self.max));
+            self.vel = 0.0;
+            ui.nav.blocked = None;
+        }
+    }
+
     /// Updates the scroll offset for a viewport `view` (design rect) with content of
     /// `content` length along `vertical` (true) or horizontal axis.
     pub fn update(&mut self, ui: &mut Ui, view: Rect, content: f32, vertical: bool) {
@@ -456,6 +528,7 @@ impl Scroll {
         self.max = (content - len).max(0.0);
         let pos = if vertical { ui.inp.mouse.y } else { ui.inp.mouse.x };
         let inside = ui.over(view);
+        self.follow_focus(ui, view, len, vertical);
         if inside && ui.inp.wheel != 0.0 {
             // each notch moves the target; the content glides there (notches add up)
             self.vel = 0.0;

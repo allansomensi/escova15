@@ -269,7 +269,9 @@ impl Table {
             if self.sel_hand.is_none() && self.coach.is_none() {
                 let hint = tr("pick_a_card");
                 c.g.push_alpha(0.7 + 0.3 * (c.g.t * 1.6).sin().abs());
-                c.g.text(hint, r.x + r.w * 0.5, r.y - 20.0, TextOpts::body(18.0, TEXT_DIM).style(Style::Italic).center().shadow(hexa(0x000000, 0.5), 1.0));
+                // as wide as the button and a little more, inside the felt at any text size
+                let fs = c.g.fit(hint, 18.0, Style::Italic, r.w + 24.0);
+                c.g.text(hint, r.x + r.w * 0.5, r.y - 20.0, TextOpts::body(fs, TEXT_DIM).style(Style::Italic).center().shadow(hexa(0x000000, 0.5), 1.0));
                 c.g.pop();
             }
             c.g.pop();
