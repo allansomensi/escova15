@@ -12,7 +12,8 @@ use crate::engine::{Event, MatchConfig, Snapshot};
 /// 4: free-text chat (`Say` / `Said`) and instant rematches (`Rematch`). User names and
 ///    passwords (`SetLogin`, `Login`) came later without a new number: they only add
 ///    messages, which a client sends when the player asks for them.
-pub const PROTOCOL_VERSION: u32 = 4;
+/// 5: the sopro (`Collect`, `Event::Collect`, `Snapshot::forgotten`).
+pub const PROTOCOL_VERSION: u32 = 5;
 /// Seconds per move in online matches.
 pub const TURN_SECONDS: u32 = 20;
 /// Seconds in the ranked queue before the server offers a bot opponent.
@@ -286,6 +287,9 @@ pub enum ClientMsg {
     RoomStart,
     LeaveRoom,
     Play { card: Card, take: Vec<Card> },
+    /// The sopro: collects the 15 the previous player left on the table (`take`: the card
+    /// they laid and table cards adding up to 15 with it), before playing a card.
+    Collect { take: Vec<Card> },
     /// Quick-chat phrase (index into the client's phrase list).
     Chat { id: u16 },
     /// A chat message typed by the player (see [`clean_chat`]).

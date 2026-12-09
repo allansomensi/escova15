@@ -20,6 +20,7 @@
 //!   Use it with `ESCOVA_DATA_DIR` pointing to a scratch folder.
 //! * `ESCOVA_WINDOW=1920x1080` — window size at start (Store screenshots).
 //! * `ESCOVA_AUTOPLAY=1` — the computer plays the player's cards in local matches.
+//! * `ESCOVA_SOPRO=1` — the computer rivals lay their capturing cards without capturing.
 //! * `ESCOVA_SEED=n` — the deal, the opponents and the dealer of local matches (the same
 //!   match every run).
 //! * `ESCOVA_PERF=1` — print frame times (average, worst, frames over 20 ms) every 120 frames.
@@ -82,6 +83,13 @@ impl Perf {
 pub fn autoplay() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| var("ESCOVA_AUTOPLAY").is_some())
+}
+
+/// Whether `ESCOVA_SOPRO` makes the computer rivals of local matches lay their capturing
+/// cards without capturing (to see the sopro).
+pub fn forgetful() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| var("ESCOVA_SOPRO").is_some())
 }
 
 /// Seconds since the last frame: macroquad's, or a fixed step while taking screenshots.

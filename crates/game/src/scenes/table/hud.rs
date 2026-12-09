@@ -257,21 +257,27 @@ impl Table {
         let h = c.g.h;
         let show = c.ui.smooth(hid("act-show"), if can { 1.0 } else { 0.0 }, 10.0);
         if show > 0.02 {
-            let capture = !self.sel_table.is_empty();
-            let label = if capture { tr("capture") } else { tr("lay_card") };
+            // a forgotten 15 on the table and no card picked from the hand: the button collects it
+            let sopro = self.sopro_offer().is_some() && (!self.sel_table.is_empty() || self.sel_hand.is_none());
+            let capture = !self.sel_table.is_empty() || sopro;
+            let label = if sopro { tr("sopro_take") } else if capture { tr("capture") } else { tr("lay_card") };
             let r = Rect::new(w - 316.0, h - 132.0 + (1.0 - out_cubic(show)) * 40.0, 264.0, 72.0);
             c.g.push_alpha(show);
             let btn = Btn::new(label)
                 .style(if capture { BtnStyle::Brass } else { BtnStyle::Dark })
                 .icon(if capture { Icon::Hand } else { Icon::Cards })
                 .size(24.0)
-                .enabled(self.sel_hand.is_some())
-                .pulse(self.sel_hand.is_some());
+                .enabled(if sopro { self.sopro_take().is_some() } else { self.sel_hand.is_some() })
+                .pulse(if sopro { self.sopro_take().is_some() } else { self.sel_hand.is_some() });
             if widgets::button(c, "table-action", r, btn) && can {
-                self.commit(c);
+                if sopro {
+                    self.commit_sopro(c);
+                } else {
+                    self.commit(c);
+                }
             }
             if self.sel_hand.is_none() && self.coach.is_none() {
-                let hint = tr("pick_a_card");
+                let hint = if sopro { tr("sopro_hint") } else { tr("pick_a_card") };
                 c.g.push_alpha(0.7 + 0.3 * (c.g.t * 1.6).sin().abs());
                 // as wide as the button and a little more, inside the felt at any text size
                 let fs = c.g.fit(hint, 18.0, Style::Italic, r.w + 24.0);

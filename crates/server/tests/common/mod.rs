@@ -280,6 +280,8 @@ pub struct Mirror {
     pub target: u32,
     pub hand: Vec<Card>,
     pub table: Vec<Card>,
+    /// The card the last player laid although it made 15 (the sopro).
+    pub forgotten: Option<Card>,
 }
 
 impl Mirror {
@@ -289,6 +291,7 @@ impl Mirror {
             target,
             hand: vec![],
             table: vec![],
+            forgotten: None,
         }
     }
 
@@ -298,6 +301,7 @@ impl Mirror {
             target: s.cfg.target,
             hand: s.hand.clone(),
             table: s.table.clone(),
+            forgotten: s.forgotten,
         }
     }
 
@@ -340,14 +344,31 @@ impl Mirror {
                 if *player == self.seat {
                     self.hand.retain(|c| c != card);
                 }
+                self.forgotten = (taken.is_empty() && !find_captures(*card, &self.table).is_empty())
+                    .then_some(*card);
                 if taken.is_empty() {
                     self.table.push(*card);
                 } else {
                     self.table.retain(|c| !taken.contains(c));
                 }
             }
+            Event::Collect { card, taken, .. } => {
+                self.table.retain(|c| c != card && !taken.contains(c));
+                self.forgotten = None;
+            }
             _ => {}
         }
+    }
+
+    /// The sopro: the 15 the previous player left on the table, forgotten card included.
+    pub fn sopro(&mut self) -> Option<Vec<Card>> {
+        let card = self.forgotten.take()?;
+        let rest: Vec<Card> = self.table.iter().copied().filter(|c| *c != card).collect();
+        let cap = find_captures(card, &rest).into_iter().next()?;
+        let mut take = vec![card];
+        take.extend(cap.iter().map(|&i| rest[i]));
+        self.table.retain(|c| !take.contains(c));
+        Some(take)
     }
 
     /// Captures when possible (exercises the server's validation), else lays a card.
@@ -379,6 +400,9 @@ pub async fn play_from(c: &mut Client, mut mirror: Mirror) -> Played {
                 mirror.apply(&ev);
                 match ev {
                     Event::Turn { player } if player == mirror.seat => {
+                        if let Some(take) = mirror.sopro() {
+                            c.send(&ClientMsg::Collect { take }).await;
+                        }
                         let (card, take) = mirror.choose();
                         c.send(&ClientMsg::Play { card, take }).await;
                     }

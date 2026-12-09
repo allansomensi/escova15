@@ -182,6 +182,21 @@ impl Driver {
         }
     }
 
+    /// The sopro: the local player collects the 15 the previous player left on the table.
+    pub fn collect(&mut self, c: &mut Ctx, take: Vec<Card>) -> Result<(), escova_core::engine::PlayError> {
+        match self {
+            Driver::Local(l) => {
+                let ev = l.m.collect(l.me, &take)?;
+                l.push(ev);
+                Ok(())
+            }
+            Driver::Online(_) => {
+                c.online.send(ClientMsg::Collect { take });
+                Ok(())
+            }
+        }
+    }
+
     /// Validates a move locally (online: with the scene's own view of the table).
     pub fn validate(&self, card: Card, take: &[Card]) -> Result<(), escova_core::engine::PlayError> {
         match self {
@@ -287,9 +302,20 @@ impl Local {
                 let wait = 0.55 + level.index() as f32 * 0.12 + (self.m.round as f32 * 0.37 + p as f32).sin().abs() * 0.35;
                 if self.think >= wait {
                     self.think = 0.0;
+                    // the sopro first; the card is played on the next thought (the tutorial's
+                    // scripted rival plays its lines only)
+                    if self.script.is_empty()
+                        && let Some(take) = self.m.ai_collect(level, &mut self.rng)
+                        && let Ok(ev) = self.m.collect(p, &take)
+                    {
+                        self.push(ev);
+                        return std::mem::take(&mut self.out);
+                    }
                     let mv = if let Some(i) = self.script.iter().position(|s| s.0 == p) {
                         let (_, card, take) = self.script.remove(i);
                         (card, take)
+                    } else if let Some(card) = crate::debug::forgetful().then(|| self.m.hands[p].iter().copied().find(|&k| !escova_core::rules::find_captures(k, &self.m.table).is_empty())).flatten() {
+                        (card, vec![])
                     } else {
                         self.m.ai_move(level, &mut self.rng)
                     };

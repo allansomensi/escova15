@@ -131,6 +131,9 @@ There is one currency, coins. Nothing is random and nothing is sold for money.
   their number; Jack 8, Knight 9, King 10.
 - **Your turn.** Play one card from your hand. If it adds up to 15 with one or more table
   cards, you capture them all. Otherwise it stays on the table.
+- **Sopro.** Capturing is never forced. If a player lays a card that made 15 with table
+  cards, the next player may collect that 15 for free before playing: pick the laid card and
+  the table cards that add up to 15 with it, and press *Collect*. Only on that turn.
 - **Escova.** Capturing every card on the table is an *escova*, worth 1 point. If the four
   opening table cards add up to 15 (or 30), the dealer scores them as escovas.
 - **Dealing.** Everyone gets 3 cards, and 3 more whenever hands run out, until the deck is

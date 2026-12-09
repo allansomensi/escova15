@@ -236,6 +236,12 @@ for interpretation, the server behaves as follows.
   move after the grace plus 0.9–1.8 s and have no clock.
 * A wrong or illegal `Play` gets `Error{BadMove}` and changes nothing. `Play`, `Chat`
   and `Forfeit` outside a match get `Error{NotInMatch}`.
+* The sopro: when the previous player laid a card that made 15 with table cards
+  (`Snapshot.forgotten` after a reconnection; otherwise the last `Play` had an empty `taken`
+  although a capture existed), the player in turn may send `Collect{take}` before `Play`:
+  the laid card plus table cards adding up to 15 with it. It answers `Game{Collect}`, the
+  turn and its clock go on, and a wrong `Collect` gets `Error{BadMove}`. The chance ends
+  when a card is played. Bots collect too.
 * After `RoundEnd`, send `Ready`; the next round starts when every connected human is
   ready or after 12 s. **Do not send `Ready` after the final round** (the `RoundEnd` that
   is followed by `GameEnd` in the same batch): in a room lobby `Ready` is a rematch vote.

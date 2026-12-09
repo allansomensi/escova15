@@ -419,6 +419,10 @@ impl Table {
             if s.zone == Zone::Hand(self.me) && self.sel_hand == Some(i) {
                 glow = glow.max(0.75);
             }
+            if can && s.zone == Zone::Table && s.card.is_some() && s.card == self.sopro_offer() && !self.sel_table.contains(&i) {
+                // the forgotten 15 calls for attention
+                glow = glow.max(0.5 + 0.4 * (self.time * 3.4).sin().abs());
+            }
             if let Some(co) = &self.coach
                 && s.card.is_some_and(|cd| co.highlight().contains(&cd))
                 && !(self.sel_hand == Some(i) || self.sel_table.contains(&i))
@@ -483,7 +487,10 @@ impl Table {
         }
         let press = c.ui.key(KeyCode::Enter) || c.ui.key(KeyCode::KpEnter) || c.ui.key(KeyCode::Space);
         let Some(i) = self.kcur.filter(|_| press && c.ui.nav.on) else { return false };
-        if self.table.contains(&i) {
+        if self.table.contains(&i) && self.sel_table.contains(&i) && self.sopro_take().is_some() {
+            // a second press on the picked cards of a forgotten 15 collects it
+            self.commit_sopro(c);
+        } else if self.table.contains(&i) {
             self.toggle_table(c, i);
         } else if self.sel_hand == Some(i) {
             self.commit(c);
@@ -554,6 +561,10 @@ impl Table {
         }
         if (c.ui.key(KeyCode::Enter) || c.ui.key(KeyCode::KpEnter) || c.ui.key(KeyCode::Space)) && self.sel_hand.is_some() {
             self.commit(c);
+            return;
+        }
+        if (c.ui.key(KeyCode::Enter) || c.ui.key(KeyCode::KpEnter) || c.ui.key(KeyCode::Space)) && self.sopro_take().is_some() {
+            self.commit_sopro(c);
             return;
         }
         if c.ui.key(KeyCode::Escape) && (self.sel_hand.is_some() || !self.sel_table.is_empty()) {

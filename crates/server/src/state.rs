@@ -452,6 +452,7 @@ impl State {
             ClientMsg::RoomStart => self.room_start(token),
             ClientMsg::LeaveRoom => self.room_leave_request(token),
             ClientMsg::Play { card, take } => self.game_play(token, card, take),
+            ClientMsg::Collect { take } => self.game_collect(token, take),
             ClientMsg::Chat { id } => self.game_chat(token, id),
             ClientMsg::Say { text } => self.game_say(token, &text),
             ClientMsg::Rematch { accept } => self.rematch_answer(token, accept),

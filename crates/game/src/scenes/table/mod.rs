@@ -113,6 +113,8 @@ pub(super) enum BannerKind {
     SetteBello,
     Leftovers(usize),
     YourTurn,
+    /// The sopro: that seat collected a forgotten 15.
+    Sopro(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -222,6 +224,9 @@ pub struct Table {
     pub(super) rematch: Option<chat::RematchView>,
     /// The card under the keyboard / gamepad cursor (hand or table).
     pub(super) kcur: Option<usize>,
+    /// The sopro: the card the previous player laid although it made 15 with the table.
+    /// Whoever plays next may collect that 15 before playing.
+    pub(super) forgotten: Option<Card>,
 }
 
 pub const HAND_W: f32 = 146.0;
@@ -293,6 +298,7 @@ impl Table {
             chat: Default::default(),
             rematch: None,
             kcur: None,
+            forgotten: None,
         };
         let opp: Vec<String> = (0..n).filter(|&p| t.side(p) != t.my_team()).map(|p| t.seats.get(p).map(|s| s.name.clone()).unwrap_or_default()).collect();
         t.out.opponent = opp.join(" & ");
@@ -671,6 +677,7 @@ impl Table {
                 self.scores = scores;
                 self.escovas = [0; 3];
                 self.round_escovas = 0;
+                self.forgotten = None;
                 let any_out = self.deck.len() < 40;
                 let mut t = 0.0;
                 if any_out {
@@ -785,6 +792,43 @@ impl Table {
                     dur = d;
                 }
             }
+            Event::Collect { player, card, taken, escova } => {
+                let team = self.side(player);
+                let mut all = taken.clone();
+                all.push(card);
+                let sb = all.iter().any(|c| c.is_settebello());
+                self.forgotten = None;
+                if player == self.me {
+                    self.waiting_server = 0.0;
+                    self.sel_table.clear();
+                }
+                self.push(0.0, Act::Highlight(all.clone()));
+                self.push(0.0, Act::Sfx(Sfx::CardSelect));
+                self.push(0.05, Act::Banner(Banner { kind: BannerKind::Sopro(player), t: 0.0, dur: 1.3 }));
+                self.push(0.05, Act::Sfx(Sfx::Whoosh));
+                let cap = 0.55;
+                self.push(cap, Act::Capture { team, cards: all.clone(), mark: if escova { Some(card) } else { None } });
+                self.push(cap, Act::Sfx(Sfx::Capture));
+                let mut d = cap + 0.55;
+                if sb {
+                    self.push(cap + 0.1, Act::SetteBelloFx);
+                    self.push(cap + 0.1, Act::Sfx(Sfx::SetteBello));
+                    d += 0.3;
+                }
+                if escova {
+                    let at = cap + 0.3;
+                    self.push(at, Act::Banner(Banner { kind: BannerKind::Escova(team), t: 0.0, dur: 1.9 }));
+                    self.push(at, Act::Sfx(Sfx::Escova));
+                    self.push(at, Act::EscovaFx(team));
+                    self.push(at, Act::Shake(0.3));
+                    self.escovas[team] += 1;
+                    d = at + 1.6;
+                }
+                if player == self.me {
+                    self.note_capture(&all, escova as u32);
+                }
+                dur = d;
+            }
             Event::Leftovers { player, cards } => {
                 let team = self.side(player);
                 self.push(0.0, Act::Highlight(cards.clone()));
@@ -869,6 +913,11 @@ impl Table {
                 let id = self.hands[seat].remove(k);
                 self.spr[id].card = Some(card);
                 self.play_from = seat;
+                // laid although it made 15 with the table: the next player may collect it
+                self.forgotten = lay
+                    .then(|| self.table.iter().filter_map(|&i| self.spr[i].card).collect::<Vec<Card>>())
+                    .filter(|table| !escova_core::rules::find_captures(card, table).is_empty())
+                    .map(|_| card);
                 if lay {
                     self.spr[id].zone = Zone::Table;
                     self.table.push(id);
@@ -1060,6 +1109,7 @@ impl Table {
         self.turn = snap.turn;
         self.escovas = snap.escovas;
         self.deck_left = snap.deck_left;
+        self.forgotten = snap.forgotten;
         self.summary = None;
         // rebuild all zones
         for h in &mut self.hands {
@@ -1222,6 +1272,42 @@ impl Table {
     }
 
     // ───────────── playing ─────────────
+
+    /// Whether the local player may collect a forgotten 15 right now (no hand card picked:
+    /// with one, the table cards picked are a capture as usual).
+    pub(super) fn sopro_offer(&self) -> Option<Card> {
+        self.forgotten.filter(|_| self.turn == self.me && self.sel_hand.is_none() && self.coach.is_none())
+    }
+
+    /// The table cards picked for a sopro, when they are one: the forgotten card and cards
+    /// adding up to 15 with it.
+    pub(super) fn sopro_take(&self) -> Option<Vec<Card>> {
+        let card = self.sopro_offer()?;
+        let take: Vec<Card> = self.sel_table.iter().filter_map(|&i| self.spr[i].card).collect();
+        (take.contains(&card) && take.iter().map(|c| c.value() as u32).sum::<u32>() == 15).then_some(take)
+    }
+
+    /// Collects the forgotten 15 with the table cards picked.
+    pub(super) fn commit_sopro(&mut self, c: &mut Ctx) {
+        match self.sopro_take() {
+            Some(take) => {
+                if self.driver.collect(c, take).is_ok() {
+                    if self.is_online() {
+                        self.waiting_server = 0.001;
+                    }
+                    c.sfx(Sfx::CardPlace);
+                    self.sel_table.clear();
+                }
+            }
+            None => {
+                c.sfx(Sfx::UiError);
+                for &i in &self.sel_table {
+                    self.spr[i].shake = 1.0;
+                }
+                c.ui.toast(tr("sopro_bad"), ToastKind::Bad);
+            }
+        }
+    }
 
     pub(super) fn commit(&mut self, c: &mut Ctx) {
         let Some(h) = self.sel_hand else { return };

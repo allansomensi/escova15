@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ai::{self, Knowledge, Level};
 use crate::card::{new_deck, Card, Rng};
-use crate::rules::{initial_table_escovas, score_round, side_of, sides, total_points, PerSide, ScoreLine, MAX_SIDES};
+use crate::rules::{find_captures, initial_table_escovas, score_round, side_of, sides, total_points, PerSide, ScoreLine, MAX_SIDES};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MatchConfig {
@@ -54,6 +54,9 @@ pub enum Event {
     InitialEscova { dealer: usize, count: u32, cards: Vec<Card> },
     Turn { player: usize },
     Play { player: usize, card: Card, taken: Vec<Card>, escova: bool, auto: bool },
+    /// The sopro: `player` collected the 15 the previous player left on the table, `card`
+    /// (the one that was laid) with `taken`, before playing a card of their own.
+    Collect { player: usize, card: Card, taken: Vec<Card>, escova: bool },
     /// Table leftovers go to whoever captured last.
     Leftovers { player: usize, cards: Vec<Card> },
     RoundEnd { lines: Vec<ScoreLine>, scores: PerSide<u32> },
@@ -86,6 +89,8 @@ pub enum PlayError {
     NotOnTable,
     Duplicate,
     BadSum,
+    /// No 15 was left on the table by the previous player.
+    NothingForgotten,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,6 +131,9 @@ pub struct Snapshot {
     pub captured_counts: PerSide<usize>,
     pub escovas: PerSide<u32>,
     pub escova_cards: PerSide<Vec<Card>>,
+    /// The card the previous player laid although it made 15 (see [`Match::forgotten`]).
+    #[serde(default)]
+    pub forgotten: Option<Card>,
 }
 
 /// A match in progress. Serializable so an offline match can be paused across launches.
@@ -148,6 +156,11 @@ pub struct Match {
     pub stats: Vec<PlayerStats>,
     /// Points each team made in each round (for achievements).
     pub round_history: Vec<PerSide<u32>>,
+    /// The sopro: the card the previous player laid on the table although it made 15 with
+    /// cards that were there. The player whose turn it is may collect that 15 for free
+    /// ([`Match::collect`]) before playing; once they play, the chance is gone.
+    #[serde(default)]
+    pub forgotten: Option<Card>,
 }
 
 impl Match {
@@ -170,6 +183,7 @@ impl Match {
             last_capturer: None,
             stats: vec![PlayerStats::default(); n],
             round_history: vec![],
+            forgotten: None,
         }
     }
 
@@ -215,6 +229,7 @@ impl Match {
         self.escovas = [0; MAX_SIDES];
         self.escova_cards = Default::default();
         self.last_capturer = None;
+        self.forgotten = None;
         for s in &mut self.stats {
             s.round_escovas = 0;
         }
@@ -301,6 +316,8 @@ impl Match {
         let hi = self.hands[player].iter().position(|c| *c == card).unwrap();
         self.hands[player].remove(hi);
         let mut escova = false;
+        // laid although it made 15: the next player may collect it
+        self.forgotten = (take.is_empty() && !find_captures(card, &self.table).is_empty()).then_some(card);
         if take.is_empty() {
             self.table.push(card);
         } else {
@@ -339,7 +356,81 @@ impl Match {
         Ok(ev)
     }
 
+    /// Validates a sopro without applying it: `take` are table cards that add up to 15 and
+    /// include the forgotten card.
+    pub fn validate_collect(&self, player: usize, take: &[Card]) -> Result<(), PlayError> {
+        if self.phase != Phase::Playing {
+            return Err(PlayError::NotPlaying);
+        }
+        if player != self.turn {
+            return Err(PlayError::NotYourTurn);
+        }
+        let Some(card) = self.forgotten else {
+            return Err(PlayError::NothingForgotten);
+        };
+        for (i, c) in take.iter().enumerate() {
+            if !self.table.contains(c) {
+                return Err(PlayError::NotOnTable);
+            }
+            if take[..i].contains(c) {
+                return Err(PlayError::Duplicate);
+            }
+        }
+        if !take.contains(&card) || take.iter().map(|c| c.value() as u32).sum::<u32>() != 15 {
+            return Err(PlayError::BadSum);
+        }
+        Ok(())
+    }
+
+    /// The sopro: `player`, whose turn it is, collects for free the 15 the previous player
+    /// left on the table (`take`: the forgotten card and table cards adding up to 15 with
+    /// it). It counts as a capture, and as an escova when it clears the table. The turn
+    /// does not pass: the player still plays a card.
+    pub fn collect(&mut self, player: usize, take: &[Card]) -> Result<Vec<Event>, PlayError> {
+        self.validate_collect(player, take)?;
+        let card = self.forgotten.take().expect("validated");
+        self.table.retain(|c| !take.contains(c));
+        let team = self.side(player);
+        let escova = self.table.is_empty();
+        self.note_cards(player, take);
+        let st = &mut self.stats[player];
+        st.captures += 1;
+        if escova {
+            self.escovas[team] += 1;
+            self.escova_cards[team].push(card);
+            st.escovas += 1;
+            st.round_escovas += 1;
+            st.max_escovas_round = st.max_escovas_round.max(st.round_escovas);
+        }
+        self.captured[team].extend(take.iter().copied());
+        self.last_capturer = Some(player);
+        let taken = take.iter().copied().filter(|c| *c != card).collect();
+        Ok(vec![Event::Collect { player, card, taken, escova }])
+    }
+
+    /// The ways to collect the forgotten 15: each a list of table cards that includes the
+    /// forgotten one. Empty when there is nothing to collect.
+    pub fn collect_options(&self) -> Vec<Vec<Card>> {
+        let Some(card) = self.forgotten.filter(|_| self.phase == Phase::Playing) else {
+            return vec![];
+        };
+        let rest: Vec<Card> = self.table.iter().copied().filter(|c| *c != card).collect();
+        find_captures(card, &rest).into_iter().map(|idx| std::iter::once(card).chain(idx.into_iter().map(|i| rest[i])).collect()).collect()
+    }
+
+    /// The sopro the computer makes for the player whose turn it is, if any: the richest
+    /// of the forgotten 15s. The easy level overlooks it now and then.
+    pub fn ai_collect(&self, level: Level, rng: &mut Rng) -> Option<Vec<Card>> {
+        let options = self.collect_options();
+        if options.is_empty() || (level == Level::Easy && rng.below(100) < 40) {
+            return None;
+        }
+        let worth = |take: &Vec<Card>| ai::haul_worth(take) + if take.len() == self.table.len() { 100.0 } else { 0.0 };
+        options.into_iter().max_by(|a, b| worth(a).total_cmp(&worth(b)))
+    }
+
     fn end_round(&mut self, ev: &mut Vec<Event>) {
+        self.forgotten = None;
         if !self.table.is_empty() {
             let who = self.last_capturer.unwrap_or(self.dealer);
             let cards = std::mem::take(&mut self.table);
@@ -407,6 +498,7 @@ impl Match {
             captured_counts: std::array::from_fn(|i| self.captured[i].len()),
             escovas: self.escovas,
             escova_cards: self.escova_cards.clone(),
+            forgotten: self.forgotten,
         }
     }
 
@@ -443,8 +535,11 @@ mod tests {
             assert!(!ev.is_empty());
             while m.phase == Phase::Playing {
                 let lvl = levels[m.turn % levels.len()];
-                let (c, t) = m.ai_move(lvl, &mut rng);
                 let p = m.turn;
+                if let Some(take) = m.ai_collect(lvl, &mut rng) {
+                    m.collect(p, &take).expect("valid sopro");
+                }
+                let (c, t) = m.ai_move(lvl, &mut rng);
                 m.play(p, c, &t, false).expect("valid move");
                 guard += 1;
                 assert!(guard < 100_000);
@@ -455,6 +550,65 @@ mod tests {
                 return m;
             }
         }
+    }
+
+    #[test]
+    fn sopro_collects_the_forgotten_fifteen() {
+        use crate::card::Suit::*;
+        let c = Card::new;
+        let mut m = Match::new(MatchConfig::default(), 1);
+        m.phase = Phase::Playing;
+        m.turn = 0;
+        m.table = vec![c(7, Coins), c(3, Cups), c(4, Clubs), c(1, Swords)];
+        m.hands = vec![vec![c(5, Cups), c(2, Cups)], vec![c(10, Clubs), c(6, Cups)]];
+        m.deck = vec![c(1, Cups); 4];
+        // nothing was forgotten yet
+        assert_eq!(m.collect(1, &[c(7, Coins)]), Err(PlayError::NotYourTurn));
+        assert_eq!(m.collect(0, &[c(7, Coins), c(3, Cups)]), Err(PlayError::NothingForgotten));
+        // 5 + 7 + 3 was there for the taking, and the five is laid instead
+        m.play(0, c(5, Cups), &[], false).unwrap();
+        assert_eq!(m.forgotten, Some(c(5, Cups)));
+        assert_eq!(m.snapshot(Some(1)).forgotten, Some(c(5, Cups)));
+        let options = m.collect_options();
+        assert_eq!(options.len(), 1, "{options:?}");
+        // only fifteens that include the laid card, and only for the next player
+        assert_eq!(m.collect(1, &[c(7, Coins), c(4, Clubs), c(3, Cups), c(1, Swords)]), Err(PlayError::BadSum));
+        assert_eq!(m.collect(1, &[c(5, Cups), c(7, Coins)]), Err(PlayError::BadSum));
+        assert_eq!(m.collect(0, &[c(5, Cups), c(7, Coins), c(3, Cups)]), Err(PlayError::NotYourTurn));
+        let ev = m.collect(1, &[c(7, Coins), c(5, Cups), c(3, Cups)]).unwrap();
+        assert_eq!(ev, vec![Event::Collect { player: 1, card: c(5, Cups), taken: vec![c(7, Coins), c(3, Cups)], escova: false }]);
+        assert_eq!((m.turn, m.forgotten, m.last_capturer), (1, None, Some(1)));
+        assert_eq!(m.table, vec![c(4, Clubs), c(1, Swords)]);
+        assert_eq!((m.captured[1].len(), m.stats[1].captures, m.stats[1].settebello), (3, 1, 1));
+        // once is all: then the player plays as usual, here taking the rest for an escova
+        assert_eq!(m.collect(1, &[c(4, Clubs), c(1, Swords)]), Err(PlayError::NothingForgotten));
+        m.play(1, c(10, Clubs), &[c(4, Clubs), c(1, Swords)], false).unwrap();
+        assert_eq!((m.escovas[1], m.forgotten), (1, None));
+
+        // a sopro that clears the table is an escova, and playing instead loses the chance
+        m.table = vec![c(9, Cups)];
+        m.turn = 0;
+        m.hands = vec![vec![c(6, Coins), c(2, Cups)], vec![c(6, Cups), c(1, Clubs)]];
+        m.play(0, c(6, Coins), &[], false).unwrap();
+        let mut lost = m.clone();
+        lost.play(1, c(1, Clubs), &[], false).unwrap();
+        assert_eq!(lost.forgotten, None);
+        assert_eq!(lost.collect(0, &[c(6, Coins), c(9, Cups)]), Err(PlayError::NothingForgotten));
+        let ev = m.collect(1, &[c(6, Coins), c(9, Cups)]).unwrap();
+        assert!(matches!(ev[0], Event::Collect { escova: true, .. }));
+        assert_eq!((m.escovas[1], m.escova_cards[1].last()), (2, Some(&c(6, Coins))));
+        // the computer takes it too, the richest way
+        let mut rng = Rng::new(5);
+        assert_eq!(lost.ai_collect(Level::Hard, &mut rng), None);
+        let mut again = Match::new(MatchConfig::default(), 1);
+        again.phase = Phase::Playing;
+        again.table = vec![c(7, Coins), c(7, Clubs), c(3, Cups), c(5, Cups)];
+        again.forgotten = Some(c(5, Cups));
+        let mut take = again.ai_collect(Level::Hard, &mut rng).unwrap();
+        take.sort();
+        let mut want = vec![c(5, Cups), c(7, Coins), c(3, Cups)];
+        want.sort();
+        assert_eq!(take, want);
     }
 
     #[test]

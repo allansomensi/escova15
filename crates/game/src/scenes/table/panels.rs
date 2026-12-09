@@ -180,6 +180,15 @@ impl Table {
                     c.g.text(&s, w * 0.5, cy, TextOpts::body(20.0, TEXT).style(Style::Italic).center());
                     c.g.pop();
                 }
+                BannerKind::Sopro(player) => {
+                    let s = trf("sopro_by", &[&self.name_of(player)]);
+                    let cy = self.table_center(w).y - 150.0;
+                    let tw = c.g.measure(&s, 20.0, Style::Italic) + 160.0;
+                    band(&mut c.g, w * 0.5, cy, tw.max(440.0), 50.0, a);
+                    c.g.push_alpha(a);
+                    c.g.text(&s, w * 0.5, cy, TextOpts::body(20.0, BRASS_HI).style(Style::Italic).center());
+                    c.g.pop();
+                }
                 BannerKind::YourTurn => {
                     let cy = 600.0 - fin * 6.0;
                     c.g.push_alpha(a);

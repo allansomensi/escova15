@@ -47,6 +47,11 @@ fn card_worth(c: Card) -> f64 {
     v
 }
 
+/// What a set of captured cards is worth to whoever takes it.
+pub fn haul_worth(cards: &[Card]) -> f64 {
+    cards.iter().map(|&c| card_worth(c)).sum()
+}
+
 /// Table sum the next player can sweep with a single card.
 fn sweepable(sum: u32) -> bool {
     (5..=14).contains(&sum)
@@ -121,6 +126,14 @@ pub fn choose(hand: &[Card], table: &[Card], level: Level, know: Option<&Knowled
         score -= risk(total + card.value() as u32, &rest, level, know) * if level == Level::Easy { 0.0 } else { 1.0 };
         if level == Level::Medium && sweepable(total + card.value() as u32) {
             score -= 18.0;
+        }
+        // the sopro: a card laid although it makes 15 is the next player's for the taking
+        if level != Level::Easy {
+            let gift = find_captures(card, table)
+                .into_iter()
+                .map(|cap| 10.0 + card_worth(card) + cap.iter().map(|&i| card_worth(table[i])).sum::<f64>() + if cap.len() == table.len() { 100.0 } else { 0.0 })
+                .fold(0.0, f64::max);
+            score -= gift;
         }
         options.push((score, Move { hand_idx: hi, capture: None }));
     }

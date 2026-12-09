@@ -110,6 +110,13 @@ pub fn anim_ms(evs: &[Event], players: usize) -> u64 {
                     1700
                 }
             }
+            Event::Collect { escova, .. } => {
+                if *escova {
+                    2400
+                } else {
+                    1700
+                }
+            }
             Event::Leftovers { .. } => 1200,
             _ => 0,
         };
@@ -335,6 +342,18 @@ impl State {
     /// Moves for the AI or for a human whose time ran out.
     fn auto_play(&mut self, g: &mut Game, level: Level, timeout: bool) {
         let p = g.m.turn;
+        // the sopro first: a bot collects the 15 the previous player left behind (a human
+        // whose time ran out does not get it collected for them)
+        if !timeout
+            && let Some(take) = g.m.ai_collect(level, &mut g.rng)
+            && let Ok(evs) = g.m.collect(p, &take)
+        {
+            self.game_events(g, &evs);
+            // its own turn, after the animation, plays the card
+            let grace = self.grace(&evs, g.m.n());
+            self.schedule(g, grace);
+            return;
+        }
         let (card, take) = if timeout {
             g.m.timeout_move(&mut g.rng)
         } else {
@@ -481,6 +500,19 @@ impl State {
         } else {
             self.games.insert(g.id, g);
         }
+    }
+
+    /// The sopro: collects the 15 the previous player left on the table. The turn and its
+    /// clock go on: the player still has a card to play.
+    pub fn game_collect(&mut self, token: &str, take: Vec<Card>) {
+        let Some((mut g, seat)) = self.take_game(token) else {
+            return;
+        };
+        match (take.len() <= MAX_TAKE).then(|| g.m.collect(seat, &take)) {
+            Some(Ok(evs)) => self.game_events(&g, &evs),
+            _ => self.fail(token, ErrorCode::BadMove),
+        }
+        self.games.insert(g.id, g);
     }
 
     pub fn game_ready(&mut self, token: &str, id: u64) {

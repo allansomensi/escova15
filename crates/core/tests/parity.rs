@@ -1,6 +1,9 @@
 //! Rules parity: replays 240 AI-vs-AI games (2 and 4 players, every hand size) and compares
-//! a hash of every event with the trace recorded from the original implementation
-//! (`parity.txt`). Any change to the rules, the engine, the AI or the RNG breaks this test.
+//! a hash of every event with the recorded trace (`parity.txt`). Any change to the rules,
+//! the engine, the AI or the RNG breaks this test. The trace started as the one of the
+//! original implementation and was recorded again when the sopro (the forgotten 15) became
+//! a rule: after a change that is meant, `ESCOVA_PARITY_WRITE=1 cargo test -p escova-core
+//! --test parity` records it anew.
 
 use std::fmt::Write;
 
@@ -48,6 +51,7 @@ fn norm(e: &Event, out: &mut String) {
         Event::InitialEscova { dealer, count, cards } => write!(out, "IE{} {} [{}];", dealer, count, list(cards)),
         Event::Turn { player } => write!(out, "T{};", player),
         Event::Play { player, card, taken, escova, auto } => write!(out, "P{} {} [{}] {} {};", player, c(card), list(taken), escova, auto),
+        Event::Collect { player, card, taken, escova } => write!(out, "C{} {} [{}] {};", player, c(card), list(taken), escova),
         Event::Leftovers { player, cards } => write!(out, "L{} [{}];", player, list(cards)),
         Event::RoundEnd { lines, scores } => {
             let l: Vec<String> = lines.iter().map(|l| format!("{}{:?}{:?}", kind(l.kind), &l.values[..2], &l.points[..2])).collect();
@@ -83,8 +87,13 @@ fn rules_match_original_implementation() {
                 }
                 while m.phase == Phase::Playing {
                     let lvl = Level::ALL[(m.turn + seed as usize) % 4];
-                    let (card, take) = m.ai_move(lvl, &mut rng);
                     let p = m.turn;
+                    if let Some(take) = m.ai_collect(lvl, &mut rng) {
+                        for e in m.collect(p, &take).unwrap() {
+                            norm(&e, &mut trace);
+                        }
+                    }
+                    let (card, take) = m.ai_move(lvl, &mut rng);
                     for e in m.play(p, card, &take, false).unwrap() {
                         norm(&e, &mut trace);
                     }
@@ -97,6 +106,10 @@ fn rules_match_original_implementation() {
         }
     }
     let got = lines.join("\n");
+    if std::env::var_os("ESCOVA_PARITY_WRITE").is_some() {
+        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/parity.txt"), format!("{got}\n")).unwrap();
+        return;
+    }
     for (a, b) in expected.trim().lines().zip(got.lines()) {
         assert_eq!(a, b, "game diverged from the original rules");
     }
