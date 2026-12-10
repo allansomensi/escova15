@@ -413,61 +413,61 @@ jeu de cartes en ligne
 
 ## What's new in this version
 
-For version 0.2.0. The full notes are in `docs/releases/0.2.0.md`.
+For version 0.2.1. The full notes are in `docs/releases/0.2.1.md`.
 
 ### Português (Brasil)
 
 ```
-• Escova 15 também no Android, feito para jogar com o dedo.
-• Veja quem está online: o número de jogadores no menu Jogar online abre a lista.
-• Conta mais simples: crie com usuário e senha e entre em outro aparelho; se ele também tiver progresso, você escolhe qual manter.
-• O jogo não avisa mais quando dá para fazer sopro: ficar atento é com você.
-• Sair de uma partida online conta como derrota em todos os modos.
-• Fim das piscadas na tela, sons de ambiente da Jornada mais baixos e várias correções.
+• Economia bem mais difícil: a loja custa o dobro e as moedas vêm em menor quantidade.
+• Contra o computador, a próxima rodada espera você.
+• Cartas da primeira grandes no resumo da rodada e mão de 9 ou 10 cartas em ordem.
+• Volume próprio para os sons de ambiente (vento, ondas…).
+• Abas do Jogar offline mais claras e Como jogar no menu da partida.
+• O jogo abre uma vez só.
 ```
 
 ### English (United States)
 
 ```
-• Escova 15 is on Android too, made for fingers.
-• See who is online: the count of players in the Play online menu opens the list.
-• Simpler accounts: create one with a user name and a password and sign in on another device; if it has progress too, you choose which to keep.
-• The game no longer points out a sopro: spotting it is up to you.
-• Leaving an online match counts as a loss in every mode.
-• No more screen flicker, quieter Journey ambience and many fixes.
+• A much harder economy: the shop costs twice as much and coins come slower.
+• Against the computer, the next round waits for you.
+• Large primiera cards in the round summary, and 9 or 10 card hands kept in order.
+• A volume of its own for the venues' sounds (wind, waves…).
+• Clearer Play offline tabs, and How to play in the match menu.
+• The game opens only once.
 ```
 
 ### Español (España)
 
 ```
-• Escova 15 también en Android, hecho para jugar con el dedo.
-• Mira quién está en línea: el número de jugadores en el menú Jugar en línea abre la lista.
-• Cuentas más sencillas: crea una con usuario y contraseña y entra en otro dispositivo; si también tiene progreso, eliges cuál conservar.
-• El juego ya no avisa cuando hay soplo: estar atento es cosa tuya.
-• Salir de una partida en línea cuenta como derrota en todos los modos.
-• Sin parpadeos en la pantalla, ambiente de la Travesía más bajo y muchas correcciones.
+• Una economía mucho más difícil: la tienda cuesta el doble y las monedas llegan más despacio.
+• Contra el ordenador, la siguiente ronda te espera.
+• Cartas de la primera grandes en el resumen de la ronda y manos de 9 o 10 cartas en orden.
+• Volumen propio para los sonidos de ambiente (viento, olas…).
+• Pestañas de Jugar sin conexión más claras y Cómo jugar en el menú de la partida.
+• El juego se abre una sola vez.
 ```
 
 ### Italiano (Italia)
 
 ```
-• Escova 15 anche su Android, fatto per giocare con le dita.
-• Guarda chi è online: il numero di giocatori nel menu Gioca online apre l'elenco.
-• Account più semplici: creane uno con nome utente e password ed entra da un altro dispositivo; se ha anche lui dei progressi, scegli quali tenere.
-• Il gioco non segnala più il soffio: accorgersene tocca a te.
-• Lasciare una partita online conta come sconfitta in tutte le modalità.
-• Niente più sfarfallii, suoni d'ambiente del Viaggio più bassi e molte correzioni.
+• Un'economia molto più difficile: il negozio costa il doppio e le monete arrivano più piano.
+• Contro il computer, il giro successivo ti aspetta.
+• Carte della primiera grandi nel riepilogo del giro e mani da 9 o 10 carte in ordine.
+• Un volume a parte per i suoni d'ambiente (vento, onde…).
+• Schede di Gioca offline più chiare e Come si gioca nel menu della partita.
+• Il gioco si apre una volta sola.
 ```
 
 ### Français (France)
 
 ```
-• Escova 15 arrive aussi sur Android, fait pour jouer du bout des doigts.
-• Vois qui est en ligne : le nombre de joueurs dans le menu Jouer en ligne ouvre la liste.
-• Des comptes plus simples : crée-en un avec un identifiant et un mot de passe et connecte-toi sur un autre appareil ; s'il a aussi une progression, tu choisis laquelle garder.
-• Le jeu ne signale plus le souffle : à toi de le repérer.
-• Quitter une partie en ligne compte comme une défaite dans tous les modes.
-• Plus de clignotement à l'écran, ambiance du Voyage plus discrète et de nombreuses corrections.
+• Une économie bien plus difficile : la boutique coûte le double et les pièces arrivent moins vite.
+• Contre l'ordinateur, la manche suivante t'attend.
+• De grandes cartes de primiera dans le résumé de la manche, et les mains de 9 ou 10 cartes rangées.
+• Un volume à part pour les sons d'ambiance (vent, vagues…).
+• Des onglets Jouer hors ligne plus clairs, et Comment jouer dans le menu de la partie.
+• Le jeu ne s'ouvre qu'une fois.
 ```
 
 ---
