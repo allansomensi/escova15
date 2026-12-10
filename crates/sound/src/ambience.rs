@@ -122,12 +122,12 @@ pub fn render(a: Ambience) -> Vec<f32> {
         }
         Riviera => {
             waves(&mut cont, &mut rng, 0.7, (7.0, 10.0));
-            wind(&mut cont, &mut rng, 0.35, false);
+            wind(&mut cont, &mut rng, 0.22, false);
             gulls(&mut ev, &mut rng, 2, 0.25);
         }
         Lodge => {
             fire(&mut cont, &mut ev, &mut rng, 1.0);
-            wind(&mut cont, &mut rng, 0.6, true);
+            wind(&mut cont, &mut rng, 0.3, true);
         }
         Train => train(&mut cont, &mut ev, &mut rng, 1.0),
         Opera => {
@@ -298,7 +298,8 @@ fn waves(b: &mut Bed, rng: &mut Rng, level: f32, period: (f32, f32)) {
 /// Wind: noise through a band that wanders, in gusts. `howl` narrows the band.
 fn wind(b: &mut Bed, rng: &mut Rng, level: f32, howl: bool) {
     let len = b.l.len();
-    let q = if howl { 3.5 } else { 0.9 };
+    // a soft howl: a narrower band whistles, and the whistle tires the ear
+    let q = if howl { 2.0 } else { 0.9 };
     let (mut fl, mut fr) = (Svf::new(400.0, q), Svf::new(420.0, q));
     let (mut gust, mut target, mut fc, mut fc_t) = (0.5f32, 0.5f32, 400.0f32, 400.0f32);
     let slew = onepole_coef(0.35);

@@ -13,8 +13,9 @@ enum Ready {
     Ambience(Ambience, Vec<u8>),
 }
 
-/// Volume of a venue's ambience at full effects volume: a bed under the music.
-const AMBIENCE_LEVEL: f32 = 0.55;
+/// Volume of a venue's ambience at full effects volume: a faint bed under the music, felt
+/// more than heard (louder, the wind and the crowds wore on players who stay on the map).
+const AMBIENCE_LEVEL: f32 = 0.2;
 /// Ambiences kept rendered (each is 3.5 MB): the one playing and the one before.
 const AMBIENCES_KEPT: usize = 2;
 
