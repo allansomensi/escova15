@@ -19,6 +19,8 @@ mod emoji;
 mod fx;
 mod gfx;
 mod i18n;
+#[cfg(not(target_os = "android"))]
+mod instance;
 mod net;
 mod online;
 mod overlays;
@@ -97,6 +99,12 @@ fn cloud_events(c: &mut Ctx, settled: bool) {
 /// Starts the game: opens the window (or takes the phone's screen) and runs until the player
 /// quits.
 pub fn run() {
+    // one copy of the game at a time (Android keeps one by itself)
+    #[cfg(not(target_os = "android"))]
+    if !instance::claim() {
+        instance::show_other();
+        return;
+    }
     macroquad::Window::from_config(conf(), game());
 }
 
