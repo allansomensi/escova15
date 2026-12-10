@@ -42,14 +42,58 @@ pub struct Edit {
     /// allowed): Android's keyboard, correcting a word it composes, erases those too, and
     /// erasing one of them must not take a character that is really there.
     pub refused: usize,
+    /// A password shown as it is (its eye was pressed).
+    pub reveal: bool,
+    /// When a typed character was last turned away (the border flashes).
+    pub bump: f32,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     last_change: Change,
 }
 
-/// Chars a field accepts: letters, digits and a few separators.
-pub fn allowed(ch: char) -> bool {
-    ch.is_alphanumeric() || " _-.".contains(ch)
+/// What a field takes: each kind accepts the characters its value can hold, so a character
+/// that would only be refused later is not typed at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Accept {
+    /// A player's name: letters of any language, digits, spaces and `_ - .`.
+    Name,
+    /// An account's user name: ASCII letters and digits and `. - _` (the server keeps it in
+    /// lower case).
+    Login,
+    /// A password: any character that can be typed, symbols and spaces included.
+    Password,
+    /// A room code: ASCII letters and digits.
+    Code,
+    /// A chat message: any text, and the emoji the chat can draw.
+    Chat,
+}
+
+impl Accept {
+    pub fn allows(self, ch: char) -> bool {
+        if !typable(ch) {
+            return false;
+        }
+        match self {
+            Accept::Name => ch.is_alphanumeric() || " _-.".contains(ch),
+            Accept::Login => ch.is_ascii_alphanumeric() || "._-".contains(ch),
+            Accept::Password => true,
+            Accept::Code => ch.is_ascii_alphanumeric(),
+            Accept::Chat => !is_emoji(ch) || crate::emoji::EMOJI.iter().any(|(e, _)| *e == ch),
+        }
+    }
+}
+
+/// A character that stands for itself: not a control character, not one of the invisible
+/// marks that turn text around or hide in it, not a key of the private use area (macOS
+/// sends its arrows and function keys as those).
+fn typable(ch: char) -> bool {
+    !ch.is_control()
+        && !matches!(ch, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}' | '\u{e000}'..='\u{f8ff}' | '\u{fe00}'..='\u{fe0f}')
+}
+
+/// Pictographs and emoji: the game's fonts draw none of them (the chat draws its own few).
+fn is_emoji(ch: char) -> bool {
+    matches!(ch, '\u{1f000}'..='\u{1faff}' | '\u{2600}'..='\u{27bf}' | '\u{e0020}'..='\u{e007f}' | '\u{200d}')
 }
 
 fn len(s: &str) -> usize {
@@ -178,10 +222,14 @@ impl Edit {
 
     /// Types or pastes `s` over the selection. Characters the field doesn't accept are dropped
     /// and the text is cut to `max_chars`. Returns whether the value changed.
-    pub fn insert(&mut self, value: &mut String, s: &str, max_chars: usize, typing: bool) -> bool {
+    pub fn insert(&mut self, value: &mut String, s: &str, max_chars: usize, accept: Accept, typing: bool) -> bool {
         let (a, b) = self.selection();
         let room = max_chars.saturating_sub(len(value) - (b - a));
-        let text: String = s.chars().filter(|&c| allowed(c)).take(room).collect();
+        // pasted text: the line break copied with it at either end goes; one inside (or a tab)
+        // is a space in a field of words
+        let s = s.trim_matches(['\r', '\n']);
+        let words = matches!(accept, Accept::Name | Accept::Chat);
+        let text: String = s.chars().map(|c| if words && c.is_whitespace() { ' ' } else { c }).filter(|&c| accept.allows(c)).take(room).collect();
         if text.is_empty() {
             return false;
         }
@@ -199,6 +247,21 @@ impl Edit {
             } else {
                 a = if word { Self::word_left(value, a) } else { a.saturating_sub(1) };
             }
+        }
+        if a == b {
+            return false;
+        }
+        self.remember(value, Change::Other);
+        self.replace(value, a, b, "");
+        true
+    }
+
+    /// Erases from the caret to `to` (Cmd+Backspace to the start, Cmd+Delete to the end on
+    /// macOS), or the selection if there is one.
+    pub fn delete_to(&mut self, value: &mut String, to: usize) -> bool {
+        let (mut a, mut b) = self.selection();
+        if a == b {
+            (a, b) = (a.min(to), a.max(to).min(len(value)));
         }
         if a == b {
             return false;
@@ -249,12 +312,12 @@ mod tests {
         let (mut e, mut v) = field("Bello15");
         assert_eq!(e.caret, 7);
         e.move_to(5, false);
-        e.insert(&mut v, "x", 16, true);
+        e.insert(&mut v, "x", 16, Accept::Name, true);
         assert_eq!((v.as_str(), e.caret), ("Bellox15", 6));
         // shift+home selects back to the start; typing replaces the selection
         e.move_to(0, true);
         assert_eq!(e.selected(&v), "Bellox");
-        e.insert(&mut v, "Primo", 16, true);
+        e.insert(&mut v, "Primo", 16, Accept::Name, true);
         assert_eq!((v.as_str(), e.caret, e.has_selection()), ("Primo15", 5, false));
     }
 
@@ -277,9 +340,9 @@ mod tests {
     #[test]
     fn limits_filter_and_accents() {
         let (mut e, mut v) = field("José");
-        e.insert(&mut v, "!@ñ", 6, false);
+        e.insert(&mut v, "!@ñ", 6, Accept::Name, false);
         assert_eq!(v, "Joséñ");
-        e.insert(&mut v, "abc", 6, false);
+        e.insert(&mut v, "abc", 6, Accept::Name, false);
         assert_eq!(v, "Joséña");
         e.move_to(3, false);
         e.delete(&mut v, true, false);
@@ -287,6 +350,49 @@ mod tests {
         e.move_to(2, false);
         e.move_to(4, true);
         assert_eq!(e.selected(&v), "sñ");
+    }
+
+    #[test]
+    fn each_field_takes_its_own_characters() {
+        // a password takes any symbol (the @ of an e-mail, spaces too)
+        let (mut e, mut v) = field("");
+        e.insert(&mut v, "Senha@123 #!", 64, Accept::Password, true);
+        assert_eq!(v, "Senha@123 #!");
+        // a user name: ASCII letters, digits and . - _ only
+        let (mut e, mut v) = field("");
+        e.insert(&mut v, "joão.silva @x_1-2", 64, Accept::Login, false);
+        assert_eq!(v, "joo.silvax_1-2");
+        // a room code: letters and digits
+        let (mut e, mut v) = field("");
+        e.insert(&mut v, "ab-c 12", 8, Accept::Code, false);
+        assert_eq!(v, "abc12");
+        // chat: punctuation, and the chat's own emoji but not others
+        let (mut e, mut v) = field("");
+        e.insert(&mut v, "Boa! \u{1f600}\u{1f97a}?", 64, Accept::Chat, false);
+        assert_eq!(v, "Boa! \u{1f600}?");
+        // nothing invisible or out of a keyboard's private keys (macOS arrows) gets in
+        let (mut e, mut v) = field("");
+        assert!(!e.insert(&mut v, "\u{f702}\u{200b}\u{7}", 64, Accept::Password, true));
+    }
+
+    #[test]
+    fn pasted_text_loses_its_line_breaks() {
+        let (mut e, mut v) = field("");
+        e.insert(&mut v, "minha senha\r\n", 64, Accept::Password, false);
+        assert_eq!(v, "minha senha");
+        let (mut e, mut v) = field("");
+        e.insert(&mut v, "Rey\nde\tCopas\n", 64, Accept::Name, false);
+        assert_eq!(v, "Rey de Copas");
+    }
+
+    #[test]
+    fn erasing_to_either_end() {
+        let (mut e, mut v) = field("Sette bello");
+        e.move_to(5, false);
+        e.delete_to(&mut v, 0);
+        assert_eq!((v.as_str(), e.caret), (" bello", 0));
+        e.delete_to(&mut v, 6);
+        assert_eq!(v, "");
     }
 
     #[test]
@@ -299,7 +405,7 @@ mod tests {
         assert_eq!(Edit::word_at(v, 8), (6, 13));
         let (mut e, mut v) = field("Ace");
         for ch in ["1", "2", "3"] {
-            e.insert(&mut v, ch, 16, true);
+            e.insert(&mut v, ch, 16, Accept::Name, true);
         }
         e.delete(&mut v, false, false);
         assert_eq!(v, "Ace12");
@@ -322,7 +428,7 @@ mod tests {
         let mut code = String::from("abc");
         e.sync(&code);
         e.move_to(1, false);
-        e.insert(&mut code, "x", 5, true);
+        e.insert(&mut code, "x", 5, Accept::Code, true);
         code = code.to_uppercase();
         e.sync(&code);
         assert_eq!((code.as_str(), e.caret), ("AXBC", 2));

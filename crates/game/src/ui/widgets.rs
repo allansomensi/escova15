@@ -7,6 +7,7 @@ use escova_core::protocol::Look;
 use macroquad::prelude::*;
 
 use super::anim::*;
+pub use super::text_edit::Accept;
 use super::{hid, Resp, TextKey, ToastKind, UiSound};
 use crate::app::Ctx;
 use crate::assets::Art;
@@ -594,6 +595,11 @@ pub fn draw_focus(c: &mut Ctx) {
     c.g.stroke(x, y, w, h, rad, 2.5, alpha(BRASS_HI, 0.95 * pulse));
 }
 
+/// Moves the typing to the text field `id` (Enter in one field of a form goes on to the next).
+pub fn focus_field(c: &mut Ctx, id: &str) {
+    c.ui.focus(hid(&("field", id)));
+}
+
 /// Gives the text field `id` focus to keep typing where it was (no select-all), e.g. after a
 /// button inserted something into it.
 pub fn refocus_field(c: &mut Ctx, id: &str) {
@@ -608,16 +614,18 @@ pub fn refocus_field(c: &mut Ctx, id: &str) {
 /// Single-line text input: caret and selection by keyboard and mouse (drag, double click for a
 /// word, triple click for all), word moves and deletes with Ctrl, clipboard, undo and redo.
 /// Returns true when Enter is pressed.
-pub fn text_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, placeholder: &str) -> bool {
-    field(c, id, r, value, max_chars, placeholder, false)
+/// `accept` says which characters it takes.
+pub fn text_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, placeholder: &str, accept: Accept) -> bool {
+    field(c, id, r, value, max_chars, placeholder, accept)
 }
 
-/// A text field for a password: shows a dot per character and never copies its text.
+/// A text field for a password: shows a dot per character (the eye at its end shows the
+/// text, and hides it again) and never copies its text.
 pub fn password_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, placeholder: &str) -> bool {
-    field(c, id, r, value, max_chars, placeholder, true)
+    field(c, id, r, value, max_chars, placeholder, Accept::Password)
 }
 
-fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, placeholder: &str, secret: bool) -> bool {
+fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, placeholder: &str, accept: Accept) -> bool {
     use super::text_edit::Edit;
     use crate::clipboard;
     use macroquad::miniquad::{CursorIcon, KeyMods};
@@ -633,11 +641,38 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
     e.seen = frame;
     e.sync(value);
 
+    let secret = accept == Accept::Password;
     let fs = (r.h * 0.42).min(26.0);
     let o = TextOpts::body(fs, TEXT).style(Style::Black);
     let pad = 18.0;
     let x0 = r.x + pad;
-    let inner = r.w - pad * 2.0;
+    // a password's eye, at the field's end
+    let eye_w = if secret { r.h.min(52.0) } else { 0.0 };
+    // typing a password with Caps Lock on: said beside the eye
+    let caps_o = TextOpts::caps(12.0, BRASS_HI).track(0.06);
+    let caps_tw = c.g.measure_o("Caps Lock", &caps_o);
+    let caps = secret && c.ui.focused(hid_) && c.ui.inp.caps == Some(true);
+    let caps_w = if caps { caps_tw + 26.0 } else { 0.0 };
+    let inner = r.w - pad * 2.0 - eye_w - caps_w;
+    let eye_r = Rect::new(r.x + r.w - eye_w - 4.0, r.y, eye_w, r.h);
+    let eye = if secret {
+        let er = c.ui.interact(hid(&("field-eye", id)), eye_r, true);
+        if er.clicked {
+            e.reveal = !e.reveal;
+            c.ui.sound(UiSound::Toggle);
+        }
+        if er.pressed && e.was_focused {
+            // the eye keeps the typing where it was
+            c.ui.focus(hid_);
+        }
+        if er.hovered {
+            c.ui.cursor = CursorIcon::Pointer;
+        }
+        Some(er)
+    } else {
+        None
+    };
+    let masked = secret && !e.reveal;
     // x of each caret position, from the start of the text
     let stops = |g: &Gfx, v: &str| -> Vec<f32> {
         let mut xs = vec![0.0];
@@ -649,7 +684,7 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
     };
 
     // what is drawn and measured: the text, or a dot for each of its characters
-    let shown = |v: &str| if secret { "•".repeat(v.chars().count()) } else { v.to_string() };
+    let shown = |v: &str| if masked { "•".repeat(v.chars().count()) } else { v.to_string() };
 
     // mouse: place the caret, drag to select, double click a word, triple click everything
     let xs = stops(&c.g, &shown(value));
@@ -686,7 +721,7 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
             e.dragging = false;
         }
     }
-    if resp.hovered || e.dragging {
+    if (resp.hovered && !eye.as_ref().is_some_and(|er| er.hovered)) || e.dragging {
         c.ui.cursor = CursorIcon::Text;
     }
 
@@ -708,6 +743,8 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
         // Ctrl shortcuts (Cmd on macOS); Ctrl+Alt is AltGr, which types letters on some layouts
         let cmd = |m: KeyMods| (m.ctrl && !m.alt) || m.logo;
         let word = |m: KeyMods| if cfg!(target_os = "macos") { m.alt } else { m.ctrl };
+        // macOS: Cmd with an arrow or an erasing key goes to the start or the end
+        let line = |m: KeyMods| cfg!(target_os = "macos") && m.logo;
         let copy = |e: &Edit, v: &str| {
             if e.has_selection() && !secret {
                 clipboard::set(e.selected(v));
@@ -720,8 +757,11 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
             }
             match k {
                 TextKey::Char(ch) => {
-                    if !e.insert(value, ch.encode_utf8(&mut [0; 4]), max_chars, true) {
+                    if !e.insert(value, ch.encode_utf8(&mut [0; 4]), max_chars, accept, true) {
                         e.refused += 1;
+                        // the border says the key was heard and turned away (full, or a
+                        // character this field does not take)
+                        e.bump = c.ui.time;
                     }
                 }
                 TextKey::Uncompose if e.refused > 0 => e.refused -= 1,
@@ -729,6 +769,14 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
                     e.delete(value, false, false);
                 }
                 TextKey::Key(key, m) => match key {
+                    KeyCode::Left if line(m) => e.move_to(0, m.shift),
+                    KeyCode::Right if line(m) => e.move_to(n, m.shift),
+                    KeyCode::Backspace if line(m) => {
+                        e.delete_to(value, 0);
+                    }
+                    KeyCode::Delete if line(m) => {
+                        e.delete_to(value, n);
+                    }
                     KeyCode::Left => {
                         let to = if e.has_selection() && !m.shift {
                             e.selection().0
@@ -765,18 +813,20 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
                     KeyCode::Insert if m.ctrl => copy(&e, value),
                     KeyCode::A if cmd(m) => e.select_all(value),
                     KeyCode::C if cmd(m) => copy(&e, value),
+                    // a password is not cut (nor copied): it would only be erased
+                    KeyCode::X if cmd(m) && secret => {}
                     KeyCode::X if cmd(m) => {
                         copy(&e, value);
                         e.delete(value, false, false);
                     }
                     KeyCode::V if cmd(m) => {
                         if let Some(t) = clipboard::get() {
-                            e.insert(value, &t, max_chars, false);
+                            e.insert(value, &t, max_chars, accept, false);
                         }
                     }
                     KeyCode::Insert if m.shift => {
                         if let Some(t) = clipboard::get() {
-                            e.insert(value, &t, max_chars, false);
+                            e.insert(value, &t, max_chars, accept, false);
                         }
                     }
                     KeyCode::Z if cmd(m) && m.shift => {
@@ -814,11 +864,13 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
     e.scroll = e.scroll.min(total - inner + margin).max(0.0);
 
     let rad = 8.0;
+    let bump = (1.0 - (c.ui.time - e.bump) / 0.45).clamp(0.0, 1.0);
+    let edge = if focused { BRASS } else { mix(alpha(BRASS, 0.3), alpha(BRASS, 0.6), resp.hover_t) };
     c.g.rrect(r.x, r.y, r.w, r.h, rad, Fill::v(hex(0x15110e), hex(0x1d1814)));
-    c.g.stroke(r.x, r.y, r.w, r.h, rad, if focused { 1.5 } else { 1.0 }, if focused { BRASS } else { mix(alpha(BRASS, 0.3), alpha(BRASS, 0.6), resp.hover_t) });
+    c.g.stroke(r.x, r.y, r.w, r.h, rad, if focused { 1.5 } else { 1.0 } + bump, mix(edge, BAD, bump));
     let ty = r.y + r.h * 0.5;
     let tx = x0 - e.scroll;
-    c.g.push_clip(r.x + 6.0, r.y + 2.0, r.w - 12.0, r.h - 4.0);
+    c.g.push_clip(r.x + 6.0, r.y + 2.0, r.w - 12.0 - eye_w - caps_w, r.h - 4.0);
     if value.is_empty() {
         c.g.text(placeholder, x0, ty, TextOpts::body(fs, if focused { alpha(TEXT_FAINT, 0.6) } else { TEXT_FAINT }));
     } else {
@@ -833,6 +885,20 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
         c.g.rrect(tx + cx - 1.0, ty - fs * 0.6, 2.0, fs * 1.2, 1.0, BRASS_HI);
     }
     c.g.pop_clip();
+    if caps {
+        let (bx, by) = (r.x + r.w - eye_w - caps_tw - 26.0, r.y + r.h * 0.5);
+        c.g.rrect(bx, by - 12.0, caps_tw + 16.0, 24.0, 6.0, alpha(BRASS, 0.18));
+        c.g.text("Caps Lock", bx + 8.0 + caps_tw * 0.5, by, caps_o);
+    }
+    if let Some(er) = eye {
+        // the eye shows the password; struck through while it shows, it hides it again
+        let (ex, ey) = (eye_r.x + eye_r.w * 0.5, eye_r.y + eye_r.h * 0.5);
+        let col = mix(TEXT_DIM, BRASS_HI, er.hover_t.max(if e.reveal { 0.6 } else { 0.0 }));
+        c.art.draw_fit(&mut c.g, Art::Icon(Icon::Eye), ex, ey, fs * 1.05, col);
+        if e.reveal {
+            c.g.rrect_rot(ex, ey, fs * 1.25, 2.4, 1.2, -0.75, col);
+        }
+    }
 
     e.was_focused = focused;
     c.ui.edits.insert(hid_, e);

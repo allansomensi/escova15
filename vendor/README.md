@@ -41,5 +41,10 @@ there). What they do for Escova 15:
   pointer is on, at the same size on a scaled screen (125 %, 150 %…) as on a 100 % one;
   emoji typed from the Win+. panel (UTF-16 surrogate pairs) reach the text fields; the
   mouse's side buttons are reported (`MouseButton::Back` / `Forward`).
+- **Linux (X11)** (`src/native/linux_x11.rs`, `src/native/linux_x11/keycodes.rs`): dead
+  keys are put together with their letter (´ then e is é, ~ then a is ã, the accent alone
+  with Space), which XLookupString without an input method never did, so accents could not
+  be typed with a Brazilian or other dead-key layout; Backspace after a dead key takes the
+  accent back instead of the letter before it.
 - Smaller ones the game does not depend on: depth test without depth writes,
   `glCopyTexSubImage2D` loaded, and a clock that a recorder can hold (`date::set_fixed`).

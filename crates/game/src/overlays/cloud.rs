@@ -250,7 +250,7 @@ impl CloudView {
         let ok = valid_password(&self.pass);
         let waiting = state == Auth::Waiting;
         if waiting {
-            spinner(&mut c.g, fr.x + fr.w - 26.0, fy + 30.0, 9.0, BRASS);
+            spinner(&mut c.g, fr.x + fr.w + 10.0, fy + 30.0, 9.0, BRASS);
         }
         let go = widgets::button(c, "account-pass-go", Rect::new(ix + iw - 200.0, fy, 200.0, 60.0), Btn::new(tr("save")).brass().enabled(ok && !waiting).size(18.0));
         if self.pass != before && matches!(state, Auth::Bad | Auth::Taken | Auth::Limited | Auth::Failed | Auth::Done) {
@@ -328,11 +328,23 @@ impl Form<'_> {
         let before = value.clone();
         let user_r = Rect::new(ix, b.y + 112.0, iw, 60.0);
         let pass_r = Rect::new(ix, user_r.y + user_r.h + 14.0, iw, 60.0);
-        let mut submit = widgets::text_field(c, self.ids[0], user_r, &mut value.0, LOGIN_MAX, tr("login_user"));
+        let enter_user = widgets::text_field(c, self.ids[0], user_r, &mut value.0, LOGIN_MAX, tr("login_user"), widgets::Accept::Login);
         value.0 = value.0.to_lowercase();
-        submit |= widgets::password_field(c, self.ids[1], pass_r, &mut value.1, PASSWORD_MAX, self.pass_hint);
+        let enter_pass = widgets::password_field(c, self.ids[1], pass_r, &mut value.1, PASSWORD_MAX, self.pass_hint);
         let user = clean_login(&value.0);
         let pass_ok = valid_password(&value.1);
+        // Enter sends the form once both are right; until then it goes to the field that
+        // still needs typing
+        let mut submit = false;
+        if enter_user || enter_pass {
+            if user.is_some() && pass_ok {
+                submit = true;
+            } else if user.is_none() {
+                widgets::focus_field(c, self.ids[0]);
+            } else {
+                widgets::focus_field(c, self.ids[1]);
+            }
+        }
         let rule = if !self.rules {
             None
         } else if user.is_none() && !value.0.is_empty() {

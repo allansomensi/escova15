@@ -253,7 +253,7 @@ impl Table {
         let bs = 40.0;
         let fw = inner - (bs + 8.0) * 2.0;
         let mut draft = std::mem::take(&mut self.chat.draft);
-        let submit = widgets::text_field(c, FIELD, Rect::new(x0 + pad, iy, fw, in_h), &mut draft, CHAT_MAX, tr("chat_placeholder"));
+        let submit = widgets::text_field(c, FIELD, Rect::new(x0 + pad, iy, fw, in_h), &mut draft, CHAT_MAX, tr("chat_placeholder"), widgets::Accept::Chat);
         self.chat.draft = draft;
         let ex = x0 + pad + fw + 8.0 + bs * 0.5;
         let face = if self.chat.emoji { BtnStyle::Brass } else { BtnStyle::Dark };

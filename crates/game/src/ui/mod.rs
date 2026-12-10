@@ -37,6 +37,9 @@ pub struct Input {
     pub keys: Vec<KeyCode>,
     /// Text editing input of this frame, in the order it was typed.
     pub text: Vec<TextKey>,
+    /// Caps Lock, as the letters typed tell it (a capital typed without Shift, or a small
+    /// letter with it); None until a letter says.
+    pub caps: Option<bool>,
     pub shift: bool,
     pub ctrl: bool,
 }
@@ -53,23 +56,32 @@ pub enum TextKey {
 
 /// Collects [`TextKey`]s from miniquad's event queue, in order.
 #[derive(Default)]
-struct TextEvents(Vec<TextKey>);
+struct TextEvents(Vec<TextKey>, Option<bool>);
 
 impl macroquad::miniquad::EventHandler for TextEvents {
     fn update(&mut self) {}
     fn draw(&mut self) {}
     fn char_event(&mut self, ch: char, mods: macroquad::miniquad::KeyMods, _repeat: bool) {
         // Android's on-screen keyboard erases with these characters (it composes words and
-        // corrects them as it goes; android/java/…/GameInput.java)
-        match ch {
-            '\u{8}' => return self.0.push(TextKey::Key(KeyCode::Backspace, mods)),
-            '\u{18}' => return self.0.push(TextKey::Uncompose),
-            '\u{7f}' => return self.0.push(TextKey::Key(KeyCode::Delete, mods)),
-            _ => {}
+        // corrects them as it goes; android/java/…/GameInput.java). A computer sends them
+        // too, for the Backspace and Delete keys (U+0008 and U+007F on Windows and Linux,
+        // U+007F for Backspace on macOS), but those keys already came as keys: read again
+        // as characters they would erase twice, or erase forward.
+        if cfg!(target_os = "android") {
+            match ch {
+                '\u{8}' => return self.0.push(TextKey::Key(KeyCode::Backspace, mods)),
+                '\u{18}' => return self.0.push(TextKey::Uncompose),
+                '\u{7f}' => return self.0.push(TextKey::Key(KeyCode::Delete, mods)),
+                _ => {}
+            }
         }
-        // Ctrl shortcuts aren't text (AltGr, which some layouts use for letters, is Ctrl+Alt)
+        // Ctrl shortcuts aren't text (AltGr, which some layouts use for letters such as @, is
+        // Ctrl+Alt); which characters a field takes is the field's business (text_edit::Accept)
         if !ch.is_control() && !(mods.ctrl && !mods.alt) && !mods.logo {
             self.0.push(TextKey::Char(ch));
+            if !cfg!(target_os = "android") && ch.is_uppercase() != ch.is_lowercase() {
+                self.1 = Some(ch.is_uppercase() != mods.shift);
+            }
         }
     }
     fn key_down_event(&mut self, key: KeyCode, mods: macroquad::miniquad::KeyMods, _repeat: bool) {
@@ -254,7 +266,11 @@ impl Ui {
                 TouchPhase::Ended | TouchPhase::Cancelled => i.released = true,
             }
         }
-        if crate::touch::on() {
+        // a press where the pointer only just arrived (a tap, or a mouse moved and clicked
+        // between two frames) waits a frame: the widgets under it must see it first, or the
+        // one the pointer left would still be the one under it
+        let jumped = i.pressed && (i.mouse - i.prev_mouse).length_squared() > 4.0;
+        if crate::touch::on() || jumped || self.held_press.is_some() {
             if let Some((down, released)) = self.held_press.take() {
                 // the press that came down last frame, now that every widget saw the finger
                 i.pressed = true;
@@ -267,7 +283,7 @@ impl Ui {
                 i.pressed = false;
                 i.down = false;
                 i.released = false;
-            } else if !i.down && !i.released {
+            } else if crate::touch::on() && !i.down && !i.released {
                 // no finger on the screen: nothing is under it (nothing stays highlighted
                 // where the last tap was)
                 i.mouse = vec2(-1.0e5, -1.0e5);
@@ -300,6 +316,9 @@ impl Ui {
         let mut text = TextEvents::default();
         macroquad::input::utils::repeat_all_miniquad_input(&mut text, sub);
         i.text = text.0;
+        if text.1.is_some() {
+            i.caps = text.1;
+        }
         i.text.extend(self.inject_text.drain(..).map(TextKey::Char));
         // the char queue is not used, but would grow forever if not drained
         while get_char_pressed().is_some() {}

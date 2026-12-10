@@ -133,7 +133,7 @@ impl Onboard {
 
     fn profile(&mut self, c: &mut Ctx, r: Rect) {
         let fr = Rect::new(r.x + r.w * 0.5 - 260.0, r.y, 520.0, 76.0);
-        let submit = widgets::text_field(c, NAME_FIELD, fr, &mut self.name, NAME_MAX, tr("your_name"));
+        let submit = widgets::text_field(c, NAME_FIELD, fr, &mut self.name, NAME_MAX, tr("your_name"), widgets::Accept::Name);
         // country
         let cy = r.y + 130.0;
         let code = c.save.profile.country.clone();

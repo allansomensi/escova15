@@ -174,3 +174,47 @@ pub unsafe extern "C" fn keysym_to_unicode(
 ) -> i32 {
     (libxkbcommon.xkb_keysym_to_utf32)(keysym as u32) as i32
 }
+
+// Snook Legend patch: dead keys. XLookupString without an input method leaves them
+// alone, so an accent and its letter are put together here, as an input method would.
+
+/// dead_grave (0xfe50) to dead_cedilla (0xfe5b).
+pub fn is_dead(keysym: super::libx11::KeySym) -> bool {
+    (0xfe50..=0xfe5b).contains(&(keysym as u64))
+}
+
+/// The accent a dead key types on its own (with Space, or before a letter it does not go
+/// on), as the usual compose tables have it.
+pub fn spacing_accent(dead: super::libx11::KeySym) -> Option<char> {
+    Some(match dead as u64 {
+        0xfe50 => '`',
+        0xfe51 => '\'',
+        0xfe52 => '^',
+        0xfe53 => '~',
+        0xfe54 => '¯',
+        0xfe55 => '˘',
+        0xfe56 => '˙',
+        0xfe57 => '"',
+        0xfe58 => '°',
+        0xfe59 => '˝',
+        0xfe5a => 'ˇ',
+        0xfe5b => '¸',
+        _ => return None,
+    })
+}
+
+/// The letter `base` with the accent of `dead`, if there is one.
+pub fn compose(dead: super::libx11::KeySym, base: char) -> Option<char> {
+    let (from, to) = match dead as u64 {
+        0xfe50 => ("aeiouAEIOU", "àèìòùÀÈÌÒÙ"),
+        0xfe51 => ("aeiouyAEIOUYcnszCNSZ", "áéíóúýÁÉÍÓÚÝćńśźĆŃŚŹ"),
+        0xfe52 => ("aeiouAEIOU", "âêîôûÂÊÎÔÛ"),
+        0xfe53 => ("aonAON", "ãõñÃÕÑ"),
+        0xfe57 => ("aeiouyAEIOU", "äëïöüÿÄËÏÖÜ"),
+        0xfe58 => ("auAU", "åůÅŮ"),
+        0xfe5a => ("cszenrCSZENR", "čšžěňřČŠŽĚŇŘ"),
+        0xfe5b => ("csCS", "çşÇŞ"),
+        _ => return None,
+    };
+    from.chars().position(|c| c == base).and_then(|i| to.chars().nth(i))
+}

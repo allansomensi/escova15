@@ -434,7 +434,7 @@ impl RoomView {
             c.g.text(l, cx, b.y + 92.0 + i as f32 * 26.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular).center());
         }
         let fr = Rect::new(b.x + 60.0, b.y + 190.0, b.w - 120.0, 76.0);
-        let submit = widgets::text_field(c, "room-code", fr, &mut self.code, ROOM_CODE_LEN, "ABCDE");
+        let submit = widgets::text_field(c, "room-code", fr, &mut self.code, ROOM_CODE_LEN, "ABCDE", widgets::Accept::Code);
         self.code = self.code.to_uppercase();
         let valid = clean_room_code(&self.code);
         let go = widgets::button(c, "room-join", Rect::new(cx - 130.0, b.y + b.h - 84.0, 260.0, 64.0), Btn::new(tr("join")).felt().icon(Icon::ArrowRight).enabled(valid.is_some()).size(20.0));

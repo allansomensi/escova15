@@ -136,7 +136,7 @@ impl ProfileView {
         let ny = r.y + 250.0;
         if mine && self.editing {
             let fr = Rect::new(r.x + 24.0, ny - 26.0, r.w - 48.0, 54.0);
-            let submit = widgets::text_field(c, "name-edit", fr, &mut self.name_buf, escova_core::protocol::NAME_MAX, tr("your_name"));
+            let submit = widgets::text_field(c, "name-edit", fr, &mut self.name_buf, escova_core::protocol::NAME_MAX, tr("your_name"), widgets::Accept::Name);
             // every change of name costs coins; keeping the same name costs nothing
             let price = data::RENAME_PRICE;
             let valid = sanitize_name(&self.name_buf);

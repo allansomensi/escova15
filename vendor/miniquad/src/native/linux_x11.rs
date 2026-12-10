@@ -47,6 +47,9 @@ pub struct X11Display {
     root: Window,
     window: Window,
     repeated_keycodes: [bool; 256],
+    // Snook Legend patch: a dead key (an accent typed before its letter) waiting for the
+    // next key, which XLookupString alone never composes.
+    dead_key: Option<KeySym>,
     empty_cursor: libx11::Cursor,
     cursor_cache: HashMap<CursorIcon, libx11::Cursor>,
     cursor_icon: CursorIcon,
@@ -72,13 +75,55 @@ impl X11Display {
                     &mut keysym,
                     std::ptr::null_mut(),
                 );
-                let chr = keycodes::keysym_to_unicode(&mut self.libxkbcommon, keysym);
-                if chr > 0 {
-                    if let Some(chr) = char::from_u32(chr as u32) {
-                        event_handler.char_event(chr, mods, repeat);
+                // Snook Legend patch: dead keys put together with their letter
+                let mut swallow = false;
+                'key: {
+                    if keycodes::is_dead(keysym) {
+                        // a second dead key types the first one's accent (twice the same:
+                        // once), then waits itself
+                        if let Some(prev) = self.dead_key.take() {
+                            if let Some(c) = keycodes::spacing_accent(prev) {
+                                event_handler.char_event(c, mods, repeat);
+                            }
+                            if prev == keysym {
+                                break 'key;
+                            }
+                        }
+                        self.dead_key = Some(keysym);
+                        break 'key;
+                    }
+                    if key == crate::event::KeyCode::Backspace && self.dead_key.take().is_some() {
+                        // Backspace takes back the accent waiting for its letter, which
+                        // nothing showed yet, rather than the letter before it
+                        swallow = true;
+                        break 'key;
+                    }
+                    let chr = keycodes::keysym_to_unicode(&mut self.libxkbcommon, keysym);
+                    if chr <= 0 {
+                        break 'key;
+                    }
+                    let Some(chr) = char::from_u32(chr as u32) else { break 'key };
+                    match self.dead_key.take() {
+                        Some(dead) if !chr.is_control() => match keycodes::compose(dead, chr) {
+                            Some(c) => event_handler.char_event(c, mods, repeat),
+                            // the accent alone (Space), or the accent and the letter it does
+                            // not go on
+                            None => {
+                                if let Some(a) = keycodes::spacing_accent(dead) {
+                                    event_handler.char_event(a, mods, repeat);
+                                }
+                                if chr != ' ' {
+                                    event_handler.char_event(chr, mods, repeat);
+                                }
+                            }
+                        },
+                        // Enter, Escape, Tab: the accent is dropped
+                        _ => event_handler.char_event(chr, mods, repeat),
                     }
                 }
-                event_handler.key_down_event(key, mods, repeat);
+                if !swallow {
+                    event_handler.key_down_event(key, mods, repeat);
+                }
             }
             3 => {
                 let keycode = event.xkey.keycode;
@@ -686,6 +731,7 @@ where
             libxkbcommon,
             libxi,
             repeated_keycodes: [false; 256],
+            dead_key: None,
             cursor_cache: HashMap::new(),
             update_requested: true,
             drag_n_drop: Default::default(),
