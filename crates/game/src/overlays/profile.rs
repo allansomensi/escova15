@@ -231,7 +231,7 @@ impl ProfileView {
             widgets::rating(c, r.x + 160.0, ly + 18.0, p.trophies, 22.0, false);
         } else {
             c.art.draw(&mut c.g, Art::League(0), r.x + 92.0, ly, 112.0, alpha(WHITE, 0.4));
-            let lines = c.g.wrap(tr("ranked_unplayed"), 18.0, Style::Regular, r.w - 190.0);
+            let lines = c.g.wrap(tr("ranked_unplayed"), 18.0, Style::Regular, r.w - 216.0);
             let y0 = ly - (lines.len() as f32 - 1.0) * 12.0;
             for (i, l) in lines.iter().enumerate() {
                 c.g.text(l, r.x + 160.0, y0 + i as f32 * 24.0, TextOpts::body(18.0, TEXT_DIM).style(Style::Regular).left());
@@ -288,21 +288,20 @@ impl ProfileView {
             let won = tour.cups_won[i];
             let icon = if tier >= 3 { Icon::Crown } else { Icon::Trophy };
             if won > 0 {
-                c.g.glow(cx, r.y + 78.0, 70.0, hexa(0xffe7a0, 0.07));
+                c.g.glow(cx, r.y + 70.0, 66.0, hexa(0xffe7a0, 0.07));
             }
-            medal(c, cx, r.y + 78.0, 84.0, icon, (won > 0).then_some(i.min(2)));
-            if won > 1 {
-                widgets::dot(&mut c.g, cx + 30.0, r.y + 48.0, won);
-            }
+            medal(c, cx, r.y + 70.0, 78.0, icon, (won > 0).then_some(i.min(2)));
             let name = cup_name(tier);
             let fs = c.g.fit(name, 19.0, Style::Bold, cw - 12.0);
-            c.g.text(name, cx, r.y + 138.0, TextOpts::body(fs, if won > 0 { TEXT } else { TEXT_DIM }).center());
+            c.g.text(name, cx, r.y + 126.0, TextOpts::body(fs, if won > 0 { TEXT } else { TEXT_DIM }).center());
+            // how many times it was won, as the Arena medals count theirs
+            c.g.text(&format!("× {won}"), cx, r.y + 152.0, TextOpts::label(18.0).color(if won > 0 { BRASS_HI } else { TEXT_FAINT }));
             let best = match tour.cup_best[i] {
                 0 => tr("cup_never").to_string(),
                 b => trf("cup_best", &[&tr(["cup_best_r16", "cup_best_0", "cup_best_1", "cup_best_2", "cup_best_3"][(b - 1).min(4) as usize])]),
             };
-            let fs = c.g.fit(&best, 15.0, Style::Bold, cw - 12.0);
-            c.g.text(&best, cx, r.y + 164.0, TextOpts::body(fs, if won > 0 { BRASS } else { TEXT_FAINT }).center());
+            let fs = c.g.fit(&best, 14.0, Style::Bold, cw - 12.0);
+            c.g.text(&best, cx, r.y + 176.0, TextOpts::body(fs, if won > 0 { BRASS } else { TEXT_FAINT }).center());
             c.g.pop();
         }
         // offline Arena
