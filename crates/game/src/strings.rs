@@ -145,7 +145,7 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     ("cards_each_n", "{0} cards each", "{0} cartas cada um", "{0} cartas cada uno"),
     ("sopro_take", "Collect", "Soprar", "Soplar"),
     ("sopro_hint", "A 15 was left on the table: pick its cards", "Deixaram um 15 na mesa: escolha as cartas", "Dejaron un 15 en la mesa: elige las cartas"),
-    ("sopro_bad", "Pick the card that was laid and table cards that add up to 15 with it", "Escolha a carta descartada e cartas da mesa que somem 15 com ela", "Elige la carta dejada y cartas de la mesa que sumen 15 con ella"),
+    ("sopro_bad", "No sopro: only the card just laid, if it made 15, can be collected with table cards adding up to 15 with it", "Não é sopro: só a carta recém-jogada, se fazia 15, pode ser recolhida com cartas da mesa que somem 15 com ela", "No es soplo: solo la carta recién jugada, si sumaba 15, se recoge con cartas de la mesa que sumen 15 con ella"),
     ("sopro_by", "{0} collects the forgotten 15", "{0} sopra o 15 esquecido", "{0} sopla el 15 olvidado"),
     ("not_fifteen", "The cards must add up to {0}", "As cartas precisam somar {0}", "Las cartas deben sumar {0}"),
     ("escova_shout", "SCOPA!", "ESCOVA!", "¡ESCOBA!"),

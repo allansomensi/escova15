@@ -1272,12 +1272,35 @@ impl Table {
         self.forgotten.filter(|_| self.turn == self.me && self.sel_hand.is_none() && self.coach.as_ref().is_none_or(|co| co.sopro()))
     }
 
+    /// Whether the table points at a forgotten 15. Only the tutorial's lesson does: in a real
+    /// match the player has to notice it on their own, so nothing on the screen (glow, hint,
+    /// button) changes when there is one.
+    pub(super) fn sopro_hinted(&self) -> bool {
+        self.coach.as_ref().is_some_and(|co| co.sopro()) && self.sopro_offer().is_some()
+    }
+
+    /// Table cards adding up to 15 picked and no hand card: the action button offers the sopro,
+    /// whether or not a 15 was really left (the button must not tell: it only reads the
+    /// player's own pick, never the forgotten card).
+    pub(super) fn sopro_attempt(&self) -> bool {
+        self.turn == self.me
+            && self.sel_hand.is_none()
+            && !self.sel_table.is_empty()
+            && self.sel_sum() == 15
+            && self.coach.as_ref().is_none_or(|co| co.sopro())
+    }
+
     /// The table cards picked for a sopro, when they are one: the forgotten card and cards
     /// adding up to 15 with it.
     pub(super) fn sopro_take(&self) -> Option<Vec<Card>> {
         let card = self.sopro_offer()?;
         let take: Vec<Card> = self.sel_table.iter().filter_map(|&i| self.spr[i].card).collect();
         (take.contains(&card) && take.iter().map(|c| c.value() as u32).sum::<u32>() == 15).then_some(take)
+    }
+
+    /// The value of the table cards picked.
+    pub(super) fn sel_sum(&self) -> u32 {
+        self.sel_table.iter().filter_map(|&i| self.spr[i].card).map(|c| c.value() as u32).sum()
     }
 
     /// Collects the forgotten 15 with the table cards picked.

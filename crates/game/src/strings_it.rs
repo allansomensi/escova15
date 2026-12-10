@@ -145,7 +145,7 @@ pub const S: &[(&str, &str)] = &[
     ("cards_each_n", "{0} carte a testa"),
     ("sopro_take", "Soffia"),
     ("sopro_hint", "Hanno lasciato un 15 in tavola: scegli le carte"),
-    ("sopro_bad", "Scegli la carta calata e carte in tavola che facciano 15 con essa"),
+    ("sopro_bad", "Niente soffio: solo la carta appena calata, se faceva 15, si raccoglie con carte in tavola che facciano 15 con essa"),
     ("sopro_by", "{0} soffia il 15 dimenticato"),
     ("not_fifteen", "Le carte devono fare {0}"),
     ("escova_shout", "SCOPA!"),

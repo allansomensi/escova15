@@ -419,8 +419,8 @@ impl Table {
             if s.zone == Zone::Hand(self.me) && self.sel_hand == Some(i) {
                 glow = glow.max(0.75);
             }
-            if can && s.zone == Zone::Table && s.card.is_some() && s.card == self.sopro_offer() && !self.sel_table.contains(&i) {
-                // the forgotten 15 calls for attention
+            if can && self.sopro_hinted() && s.zone == Zone::Table && s.card.is_some() && s.card == self.sopro_offer() && !self.sel_table.contains(&i) {
+                // the tutorial's forgotten 15 calls for attention (never in a real match)
                 glow = glow.max(0.5 + 0.4 * (self.time * 3.4).sin().abs());
             }
             if let Some(co) = &self.coach
@@ -487,8 +487,9 @@ impl Table {
         }
         let press = c.ui.key(KeyCode::Enter) || c.ui.key(KeyCode::KpEnter) || c.ui.key(KeyCode::Space);
         let Some(i) = self.kcur.filter(|_| press && c.ui.nav.on) else { return false };
-        if self.table.contains(&i) && self.sel_table.contains(&i) && self.sopro_take().is_some() {
-            // a second press on the picked cards of a forgotten 15 collects it
+        if self.table.contains(&i) && self.sel_table.contains(&i) && self.sopro_attempt() {
+            // a second press on picked table cards that add up to 15 tries the sopro (whether a
+            // 15 was really left is for the player to have noticed)
             self.commit_sopro(c);
         } else if self.table.contains(&i) {
             self.toggle_table(c, i);
@@ -563,7 +564,7 @@ impl Table {
             self.commit(c);
             return;
         }
-        if (c.ui.key(KeyCode::Enter) || c.ui.key(KeyCode::KpEnter) || c.ui.key(KeyCode::Space)) && self.sopro_take().is_some() {
+        if (c.ui.key(KeyCode::Enter) || c.ui.key(KeyCode::KpEnter) || c.ui.key(KeyCode::Space)) && self.sopro_attempt() {
             self.commit_sopro(c);
             return;
         }

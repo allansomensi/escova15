@@ -257,8 +257,11 @@ impl Table {
         let h = c.g.h;
         let show = c.ui.smooth(hid("act-show"), if can { 1.0 } else { 0.0 }, 10.0);
         if show > 0.02 {
-            // a forgotten 15 on the table and no card picked from the hand: the button collects it
-            let sopro = self.sopro_offer().is_some() && (!self.sel_table.is_empty() || self.sel_hand.is_none());
+            // table cards adding up to 15 and no hand card picked: the button tries the sopro. It
+            // looks the same whether or not a 15 was left on the table (only the tutorial points
+            // at it): noticing it is the player's part.
+            let hinted = self.sopro_hinted();
+            let sopro = self.sopro_attempt() || hinted;
             let capture = !self.sel_table.is_empty() || sopro;
             let label = if sopro { tr("sopro_take") } else if capture { tr("capture") } else { tr("lay_card") };
             let r = Rect::new(w - 316.0, h - 132.0 + (1.0 - out_cubic(show)) * 40.0, 264.0, 72.0);
@@ -267,8 +270,8 @@ impl Table {
                 .style(if capture { BtnStyle::Brass } else { BtnStyle::Dark })
                 .icon(if capture { Icon::Hand } else { Icon::Cards })
                 .size(24.0)
-                .enabled(if sopro { self.sopro_take().is_some() } else { self.sel_hand.is_some() })
-                .pulse(if sopro { self.sopro_take().is_some() } else { self.sel_hand.is_some() });
+                .enabled(if hinted { self.sopro_take().is_some() } else if sopro { true } else { self.sel_hand.is_some() })
+                .pulse(if hinted { self.sopro_take().is_some() } else { self.sel_hand.is_some() });
             if widgets::button(c, "table-action", r, btn) && can {
                 if sopro {
                     self.commit_sopro(c);
@@ -277,7 +280,7 @@ impl Table {
                 }
             }
             if self.sel_hand.is_none() && self.coach.is_none() {
-                let hint = if sopro { tr("sopro_hint") } else { tr("pick_a_card") };
+                let hint = if hinted { tr("sopro_hint") } else { tr("pick_a_card") };
                 c.g.push_alpha(0.7 + 0.3 * (c.g.t * 1.6).sin().abs());
                 // as wide as the button and a little more, inside the felt at any text size
                 let fs = c.g.fit(hint, 18.0, Style::Italic, r.w + 24.0);
