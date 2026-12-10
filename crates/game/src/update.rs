@@ -81,10 +81,19 @@ impl Checker {
     }
 }
 
-/// Off in Store packages (the Store updates them), in debug builds and with
-/// `ESCOVA_NO_UPDATE_CHECK`.
+/// Off in Store packages (the Store updates them), on Android (Google Play does), in debug
+/// builds and with `ESCOVA_NO_UPDATE_CHECK`.
 fn enabled() -> bool {
-    !cfg!(debug_assertions) && std::env::var_os("ESCOVA_NO_UPDATE_CHECK").is_none() && !packaged()
+    !cfg!(debug_assertions) && !cfg!(target_os = "android") && std::env::var_os("ESCOVA_NO_UPDATE_CHECK").is_none() && !packaged()
+}
+
+/// Opens where this copy of the game is updated: its page on Google Play (Android), the
+/// releases page elsewhere.
+pub fn open_update_page() {
+    #[cfg(target_os = "android")]
+    crate::android::open_store_page();
+    #[cfg(not(target_os = "android"))]
+    open_url(RELEASES_PAGE);
 }
 
 /// Whether the game runs from an MSIX package (the Microsoft Store build).
@@ -205,14 +214,19 @@ pub fn open_url(url: &str) {
     if !url.starts_with("https://") {
         return;
     }
-    #[cfg(windows)]
-    let r = std::process::Command::new("explorer").arg(url).spawn();
-    #[cfg(target_os = "macos")]
-    let r = std::process::Command::new("open").arg(url).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let r = std::process::Command::new("xdg-open").arg(url).spawn();
-    if let Err(e) = r {
-        eprintln!("open {url}: {e}");
+    #[cfg(target_os = "android")]
+    crate::android::open_url(url);
+    #[cfg(not(target_os = "android"))]
+    {
+        #[cfg(windows)]
+        let r = std::process::Command::new("explorer").arg(url).spawn();
+        #[cfg(target_os = "macos")]
+        let r = std::process::Command::new("open").arg(url).spawn();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let r = std::process::Command::new("xdg-open").arg(url).spawn();
+        if let Err(e) = r {
+            eprintln!("open {url}: {e}");
+        }
     }
 }
 

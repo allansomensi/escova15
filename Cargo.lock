@@ -496,6 +496,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "escova15-android"
+version = "0.1.5"
+dependencies = [
+ "escova15",
+]
+
+[[package]]
 name = "euclid"
 version = "0.22.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"

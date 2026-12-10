@@ -21,7 +21,7 @@ use serde_json::Value;
 use crate::save::Save;
 
 /// What this device knows of the cloud save (stored in the save file, never uploaded).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CloudMeta {
     /// The account's user name, when it has one (as the server last told it): the device is
@@ -34,12 +34,6 @@ pub struct CloudMeta {
     pub hash: u64,
     /// When the matching revision was uploaded (unix seconds).
     pub at: u64,
-}
-
-impl Default for CloudMeta {
-    fn default() -> Self {
-        CloudMeta { login: None, rev: 0, hash: 0, at: 0 }
-    }
 }
 
 /// Top-level save fields that stay on the device.

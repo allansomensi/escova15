@@ -57,7 +57,7 @@ impl Lang {
 
     /// Best language for the system locale.
     pub fn from_system() -> Lang {
-        let loc = sys_locale::get_locale().unwrap_or_default().to_lowercase();
+        let loc = system_locale().to_lowercase();
         if loc.starts_with("pt") {
             Lang::Pt
         } else if loc.starts_with("es") || loc.starts_with("ca") || loc.starts_with("gl") {
@@ -73,7 +73,7 @@ impl Lang {
 
     /// Country guessed from the system locale ("pt-BR" → "BR").
     pub fn system_country() -> String {
-        let loc = sys_locale::get_locale().unwrap_or_default();
+        let loc = system_locale();
         let part = loc.split(['-', '_']).nth(1).unwrap_or("");
         let cc = escova_core::protocol::clean_country(part);
         if escova_art::COUNTRIES.contains(&cc.as_str()) { cc } else { String::new() }
@@ -107,6 +107,24 @@ fn table() -> &'static HashMap<&'static str, [&'static str; LANGS]> {
 }
 
 /// Translated text for `key` (the key itself if missing, so gaps are visible).
+/// The system's language and region ("pt-BR"): the Android app says it (`ESCOVA_LOCALE`, the
+/// phone's or this app's language), elsewhere the system is asked.
+fn system_locale() -> String {
+    std::env::var("ESCOVA_LOCALE").ok().filter(|l| !l.is_empty()).or_else(sys_locale::get_locale).unwrap_or_default()
+}
+
+/// The rules (How to play). On a touch screen the controls are the touches alone (no keys).
+pub fn rules_text() -> String {
+    let t = tr("rules_text");
+    if !crate::touch::on() {
+        return t.to_string();
+    }
+    // the last section is the controls: its heading stays, its text is the touches'
+    let Some(i) = t.rfind("\n#") else { return t.to_string() };
+    let head = t[i + 1..].find('\n').map_or(t.len(), |j| i + 1 + j);
+    format!("{}\n{}", &t[..head], tr("controls_touch"))
+}
+
 pub fn tr(key: &'static str) -> &'static str {
     match table().get(key) {
         Some(v) => v[lang() as usize],

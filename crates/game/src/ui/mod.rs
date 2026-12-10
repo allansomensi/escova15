@@ -57,6 +57,13 @@ impl macroquad::miniquad::EventHandler for TextEvents {
     fn update(&mut self) {}
     fn draw(&mut self) {}
     fn char_event(&mut self, ch: char, mods: macroquad::miniquad::KeyMods, _repeat: bool) {
+        // Android's on-screen keyboard erases with these characters (it composes words and
+        // corrects them as it goes; android/java/…/GameInput.java)
+        match ch {
+            '\u{8}' => return self.0.push(TextKey::Key(KeyCode::Backspace, mods)),
+            '\u{7f}' => return self.0.push(TextKey::Key(KeyCode::Delete, mods)),
+            _ => {}
+        }
         // Ctrl shortcuts aren't text (AltGr, which some layouts use for letters, is Ctrl+Alt)
         if !ch.is_control() && !(mods.ctrl && !mods.alt) && !mods.logo {
             self.0.push(TextKey::Char(ch));
@@ -90,6 +97,9 @@ pub struct Ui {
     frame: u64,
     hot: u64,
     next_hot: u64,
+    /// How far from the pointer `next_hot` is (0 inside it): with a finger's margin around
+    /// every widget, the nearest one takes the tap.
+    next_hot_d: f32,
     active: u64,
     focus: u64,
     mem: HashMap<u64, Mem>,
@@ -122,6 +132,25 @@ pub struct Ui {
     pub inject: Vec<KeyCode>,
     /// Text to type next frame (screenshots).
     pub inject_text: Vec<char>,
+    /// Touch screen: the margin a fingertip adds around small widgets (design units, 0 with
+    /// a mouse), set each frame by the app.
+    pub finger: f32,
+    /// Touch screen: a finger came down last frame and its press is delivered this frame,
+    /// once every widget saw where it is (so the nearest one takes it).
+    held_press: Option<(bool, bool)>,
+    /// Dialog zoom for the next [`crate::ui::widgets::modal_begin`] (set by
+    /// [`crate::ui::widgets::modal`]; 1 for a dialog that draws its own panel).
+    pub next_zoom: f32,
+    /// Zooms around a point in effect (dialogs drawn larger on a phone): the pointer is
+    /// brought into their space while they are drawn.
+    zooms: Vec<(f32, Vec2)>,
+    /// How far the interface slid up (design units), to keep a text field above the
+    /// on-screen keyboard; the pointer follows.
+    pub lift: f32,
+    /// The text field with the focus drew itself here (screen design units, this frame), and
+    /// whether a field was tapped.
+    pub field_rect: Option<Rect>,
+    pub field_tapped: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -183,6 +212,14 @@ impl Ui {
             nav: nav::Nav::default(),
             inject: vec![],
             inject_text: vec![],
+            finger: 0.0,
+            held_press: None,
+            next_hot_d: f32::INFINITY,
+            next_zoom: 1.0,
+            zooms: vec![],
+            lift: 0.0,
+            field_rect: None,
+            field_tapped: false,
         }
     }
 
@@ -195,13 +232,15 @@ impl Ui {
         let (mx, my) = mouse_position();
         let i = &mut self.inp;
         i.prev_mouse = i.mouse;
-        i.mouse = vec2(mx / s, my / s);
+        i.mouse = vec2(mx / s, my / s + self.lift);
         i.pressed = is_mouse_button_pressed(MouseButton::Left);
         i.released = is_mouse_button_released(MouseButton::Left);
         i.right_pressed = is_mouse_button_pressed(MouseButton::Right);
         i.down = is_mouse_button_down(MouseButton::Left);
-        // touch input (Windows touch screens) maps to the left button
-        for t in touches() {
+        // touch input (Windows touch screens) maps to the left button; on Android the first
+        // finger is the mouse already (vendor/miniquad)
+        let touches = if cfg!(target_os = "android") { vec![] } else { touches() };
+        for t in touches {
             i.mouse = vec2(t.position.x / s, t.position.y / s);
             match t.phase {
                 TouchPhase::Started => {
@@ -210,6 +249,25 @@ impl Ui {
                 }
                 TouchPhase::Moved | TouchPhase::Stationary => i.down = true,
                 TouchPhase::Ended | TouchPhase::Cancelled => i.released = true,
+            }
+        }
+        if crate::touch::on() {
+            if let Some((down, released)) = self.held_press.take() {
+                // the press that came down last frame, now that every widget saw the finger
+                i.pressed = true;
+                i.down = down || i.down;
+                i.released = released || i.released;
+            } else if i.pressed {
+                // a finger came down: widgets see where it is this frame, and the press comes
+                // next frame (the nearest one takes it, not the first drawn under the finger)
+                self.held_press = Some((i.down, i.released));
+                i.pressed = false;
+                i.down = false;
+                i.released = false;
+            } else if !i.down && !i.released {
+                // no finger on the screen: nothing is under it (nothing stays highlighted
+                // where the last tap was)
+                i.mouse = vec2(-1.0e5, -1.0e5);
             }
         }
         if i.pressed {
@@ -229,6 +287,10 @@ impl Ui {
         i.keys.clear();
         i.keys.extend(get_keys_pressed());
         i.keys.append(&mut self.inject);
+        // Android's Back is Esc: it closes dialogs and steps back
+        if i.keys.contains(&KeyCode::Back) && !i.keys.contains(&KeyCode::Escape) {
+            i.keys.push(KeyCode::Escape);
+        }
         // gamepad buttons as keys, and held arrows repeating
         self.nav.input(&mut i.keys, dt);
         let sub = *self.text_sub.get_or_insert_with(macroquad::input::utils::register_input_subscriber);
@@ -247,6 +309,11 @@ impl Ui {
         }
         self.hot = self.next_hot;
         self.next_hot = 0;
+        self.next_hot_d = f32::INFINITY;
+        self.next_zoom = 1.0;
+        self.zooms.clear();
+        self.field_rect = None;
+        self.field_tapped = false;
         self.top_layer = self.top_layer_next;
         self.top_layer_next = 0;
         self.layer = 0;
@@ -393,18 +460,25 @@ impl Ui {
     /// Hit-tests `r` and updates hover/press state for widget `id`.
     pub fn interact(&mut self, id: u64, r: Rect, enabled: bool) -> Resp {
         let can = enabled && self.input_here();
-        let over = can && r.contains(self.inp.mouse);
+        let m = self.inp.mouse;
+        let over = can && if self.finger > 0.0 { self.finger_rect(r).contains(m) } else { r.contains(m) };
         if over {
-            self.next_hot = id;
+            // the nearest widget wins; at the same distance (inside both), the last drawn
+            let d = vec2((r.x - m.x).max(m.x - r.x - r.w).max(0.0), (r.y - m.y).max(m.y - r.y - r.h).max(0.0)).length();
+            if d <= self.next_hot_d {
+                self.next_hot = id;
+                self.next_hot_d = d;
+            }
         }
         // the last widget drawn under the pointer in the previous frame wins (top-most)
         let mut resp = Resp { hovered: over && !self.nav.on && (self.hot == id || self.hot == 0), ..Resp::default() };
         if can {
             // keys and gamepad: a widget the focus can reach; the focused one looks hovered
-            self.nav.cands.push((id, r));
+            let outer = self.outer(r);
+            self.nav.cands.push((id, outer));
             if self.nav.on && self.nav.focus == id {
                 resp.hovered = true;
-                self.nav.rect_next = Some(r);
+                self.nav.rect_next = Some(outer);
             }
             if self.nav.activate == id {
                 resp.clicked = true;
@@ -425,9 +499,56 @@ impl Ui {
         resp
     }
 
+    /// `r` grown to a fingertip's size where it is smaller (touch screens), with a little
+    /// margin around anything larger.
+    fn finger_rect(&self, r: Rect) -> Rect {
+        let f = self.finger / self.zoom();
+        let px = ((f - r.w) * 0.5).max(f * 0.12);
+        let py = ((f - r.h) * 0.5).max(f * 0.12);
+        Rect::new(r.x - px, r.y - py, r.w + px * 2.0, r.h + py * 2.0)
+    }
+
     /// Whether the pointer is over `r` in a layer that receives input.
     pub fn over(&self, r: Rect) -> bool {
         self.input_here() && r.contains(self.inp.mouse)
+    }
+
+    // ───────────── zoom ─────────────
+
+    /// What is drawn from here on is drawn `k` times larger around `c` (a dialog on a phone):
+    /// the pointer is brought into its space. Pair with [`Ui::pop_zoom`].
+    pub fn push_zoom(&mut self, k: f32, c: Vec2) {
+        let i = &mut self.inp;
+        let into = |p: Vec2| c + (p - c) / k;
+        i.mouse = into(i.mouse);
+        i.prev_mouse = into(i.prev_mouse);
+        i.press_pos = into(i.press_pos);
+        self.zooms.push((k, c));
+    }
+
+    pub fn pop_zoom(&mut self) {
+        if let Some((k, c)) = self.zooms.pop() {
+            let i = &mut self.inp;
+            let out = |p: Vec2| c + (p - c) * k;
+            i.mouse = out(i.mouse);
+            i.prev_mouse = out(i.prev_mouse);
+            i.press_pos = out(i.press_pos);
+        }
+    }
+
+    /// The zoom in effect (1 outside zoomed dialogs).
+    pub fn zoom(&self) -> f32 {
+        self.zooms.iter().map(|z| z.0).product()
+    }
+
+    /// `r` (in the current zoom's space) on the screen.
+    pub fn outer(&self, r: Rect) -> Rect {
+        let (mut a, mut b) = (r.point(), r.point() + r.size());
+        for &(k, c) in self.zooms.iter().rev() {
+            a = c + (a - c) * k;
+            b = c + (b - c) * k;
+        }
+        Rect::new(a.x, a.y, b.x - a.x, b.y - a.y)
     }
 
     /// Claims the pointer (e.g. a drag in progress) so widgets under it don't react.
@@ -447,6 +568,11 @@ impl Ui {
     pub fn focus(&mut self, id: u64) {
         self.focus = id;
         self.caret = 0.0;
+    }
+
+    /// The text field with the focus, if any.
+    pub fn focus_id(&self) -> Option<u64> {
+        (self.focus != 0).then_some(self.focus)
     }
 
     /// Frame counter (one per [`Ui::begin`]).

@@ -331,6 +331,7 @@ impl Table {
         let ph = 122.0 + lines.len() as f32 * row_h + prim_h + 190.0;
         let r = Rect::new(w * 0.5 - pw * 0.5, (h - ph) * 0.5 + 16.0, pw, ph);
         let cx = r.x + r.w * 0.5;
+        widgets::zoom_for(c, pw, ph + 32.0);
         widgets::modal_begin(c, t);
         widgets::panel(&mut c.g, r);
         heading_digits(&mut c.g, cx, r.y + 44.0, &trf("round_n", &[&self.round]), 34.0, pw - 120.0);
@@ -573,6 +574,7 @@ impl Table {
 
         c.ui.push_layer();
         widgets::dim(&mut c.g, out_cubic(t / 0.4));
+        widgets::zoom_for(c, pw, ph + 24.0);
         widgets::modal_begin(c, t);
         widgets::panel(&mut c.g, r);
         // title

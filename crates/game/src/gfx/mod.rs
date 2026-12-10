@@ -105,6 +105,9 @@ pub struct Gfx {
     clips: Vec<(f32, f32, f32, f32)>,
     /// Screen shake offset applied on top of everything (design units).
     pub shake: Vec2,
+    /// How far everything is slid up (design units): a text field kept above the on-screen
+    /// keyboard of a phone.
+    pub lift: f32,
     /// Text size setting (1.0 = normal): small text grows by it, titles keep their size.
     pub text_scale: f32,
     /// High contrast setting: dim text is drawn brighter, on paper darker.
@@ -200,6 +203,7 @@ impl Gfx {
             fonts,
             clips: vec![],
             shake: Vec2::ZERO,
+            lift: 0.0,
         };
         g.begin_frame(0.0);
         g
@@ -220,7 +224,7 @@ impl Gfx {
         self.t += self.dt;
         self.stack.clear();
         self.fonts.begin_frame();
-        self.cur = Xf { a: 1.0, tx: self.shake.x, ty: self.shake.y, alpha: 1.0 };
+        self.cur = Xf { a: 1.0, tx: self.shake.x, ty: self.shake.y - self.lift, alpha: 1.0 };
         self.mat = Mat::Default;
         gl_use_default_material();
         let aa = 0.75 / self.dpi;

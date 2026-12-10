@@ -41,6 +41,20 @@ pub fn connection_status(c: &mut Ctx, cx: f32, y: f32) -> bool {
             }
             true
         }
+        Status::Failed | Status::Offline if c.online.version_mismatch => {
+            // the server no longer takes this version: say so, and where to update
+            c.art.draw_fit(&mut c.g, Art::Icon(Icon::Refresh), cx, y, 52.0, BRASS);
+            c.g.text(tr("err_version"), cx, y + 54.0, TextOpts::title(26.0));
+            let lines = c.g.wrap(tr("err_version_hint"), 19.0, Style::Regular, 560.0);
+            for (i, l) in lines.iter().enumerate() {
+                c.g.text(l, cx, y + 90.0 + i as f32 * 26.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular).center());
+            }
+            let by = y + 120.0 + lines.len() as f32 * 26.0;
+            if widgets::button(c, "update-game", Rect::new(cx - 130.0, by, 260.0, 56.0), Btn::new(tr("update_game")).brass().icon(Icon::Refresh)) {
+                crate::update::open_update_page();
+            }
+            true
+        }
         Status::Failed | Status::Offline => {
             c.art.draw_fit(&mut c.g, Art::Icon(Icon::WifiOff), cx, y, 56.0, TEXT_DIM);
             c.g.text(tr("offline_error"), cx, y + 54.0, TextOpts::title(26.0));

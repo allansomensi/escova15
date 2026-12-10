@@ -80,6 +80,9 @@ pub struct Online {
     time: f64,
     /// The server replaced this session (same account elsewhere).
     pub replaced: bool,
+    /// The phone's app is off the screen for a while: out of the server until it is back
+    /// (unless a match or a search keeps it).
+    pub asleep: bool,
     pub version_mismatch: bool,
     /// The account's cloud save.
     pub cloud: crate::cloud::Sync,
@@ -127,6 +130,7 @@ impl Online {
             time: 0.0,
             replaced: false,
             version_mismatch: false,
+            asleep: false,
             cloud: crate::cloud::Sync::new(),
             arena: None,
             podiums: VecDeque::new(),
@@ -194,6 +198,10 @@ impl Online {
     }
 
     pub fn queue(&mut self, save: &Save, mode: QueueMode) {
+        // a phone tells "match found" with a notification when the game is in the background:
+        // Android 13 and later ask the player once, the first time it matters
+        #[cfg(target_os = "android")]
+        crate::android::ask_notification_permission();
         self.ensure(save);
         if self.is_online() {
             self.send(ClientMsg::Queue { mode });
@@ -300,6 +308,13 @@ impl Online {
             self.idle = 0.0;
         } else {
             self.idle += dt;
+        }
+        let kept = self.in_match || self.queued.is_some() || self.room.is_some();
+        if self.asleep && !kept {
+            if self.net.is_some() {
+                self.disconnect();
+            }
+            return;
         }
         // retry after failures while something needs the connection
         if self.net.is_none() && self.status == Status::Failed && (self.pending.is_some() || self.in_match) {
@@ -461,7 +476,7 @@ impl Online {
                 self.inbox.clear();
                 self.inbox.push_back(MatchMsg::Start { kind, cfg, seat, seats });
                 // the player may have left the game in the background while searching
-                crate::attention::request();
+                crate::attention::request(crate::i18n::tr("notify_match"), crate::i18n::tr("notify_match_text"));
             }
             ServerMsg::Resume { kind, cfg, seat, seats, snap, clock } => {
                 self.queued = None;
@@ -473,7 +488,7 @@ impl Online {
             ServerMsg::Chat { seat, id } => self.inbox.push_back(MatchMsg::Chat(seat, id)),
             ServerMsg::Said { seat, text } => self.inbox.push_back(MatchMsg::Said(seat, text)),
             ServerMsg::Rematch { offer } => {
-                crate::attention::request();
+                crate::attention::request(crate::i18n::tr("notify_rematch"), crate::i18n::tr("notify_rematch_text"));
                 self.inbox.push_back(MatchMsg::Rematch(offer));
             }
             ServerMsg::RematchOff => self.inbox.push_back(MatchMsg::RematchOff),

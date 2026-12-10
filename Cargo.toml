@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/art", "crates/sound", "crates/server", "crates/game"]
+members = ["crates/core", "crates/art", "crates/sound", "crates/server", "crates/game", "crates/android"]
 exclude = ["vendor"]
-default-members = ["crates/core", "crates/art", "crates/sound", "crates/server", "crates/game"]
+default-members = ["crates/core", "crates/art", "crates/sound", "crates/server", "crates/game", "crates/android"]
 
 [workspace.package]
 version = "0.1.5"

@@ -146,8 +146,12 @@ impl TablePage {
         self.challenges(c, Rect::new(w * 0.5 - cw * 0.5, h - 146.0, cw, 92.0));
         c.g.pop();
         self.top_bar(c);
-        // Escape on the main menu offers to close the game
+        // Escape on the main menu offers to close the game; Android's Back steps out to the
+        // phone's home screen instead, the game kept as it is, as other apps do
         if nav.is_none() && c.overlays.is_empty() && c.ui.key(KeyCode::Escape) {
+            #[cfg(target_os = "android")]
+            crate::android::move_to_back();
+            #[cfg(not(target_os = "android"))]
             super::ask_quit(c);
         }
         nav

@@ -33,6 +33,7 @@ platform, each a single file with everything inside:
 | Windows 10/11 (x64) | `…-windows-x64.msi` (installer) or `…-windows-x64-portable.exe` (nothing to install) |
 | macOS 11 or newer (Apple silicon and Intel) | `…-macos-universal.dmg` or `.zip` |
 | Linux (x86_64) | `…-linux-x86_64.tar.gz` |
+| Android 8.0 or newer | `…apk` (to install by hand; Google Play is coming, see [docs/ANDROID.md](docs/ANDROID.md)) |
 
 A `.sha256` file next to each one holds its checksum. The macOS app is not notarized: open it
 the first time with right-click > *Open*. Versions downloaded here tell you when a newer one is
@@ -152,6 +153,9 @@ The first launch starts with a short guided hand that teaches all of this.
 
 - **Mouse or touch**: tap a card, then the table cards to take, and press *Capture*; or drag
   the card up. Keys 1–0 pick a hand card and Enter plays it.
+- **Phones and tablets** (Android): every button takes a fingertip's touch, dialogs are drawn
+  larger on a phone, the interface slides above the on-screen keyboard, and Back closes
+  dialogs and steps back.
 - **Keyboard or gamepad** (Xbox, PlayStation and most others): the arrows or d-pad move a
   cursor over the hand and the table, Enter / A picks and plays, Esc / B goes back, Start
   opens the menu. In menus the arrows and Tab move a focus ring between buttons.
@@ -204,7 +208,8 @@ top of [`crates/game/src/debug.rs`](crates/game/src/debug.rs).
 | [`crates/core`](crates/core) (`escova-core`) | Cards, rules, scoring, the authoritative match engine, the four-level AI, the online protocol and the rating system. |
 | [`crates/art`](crates/art) (`escova-art`) | All the art, as SVG generated in Rust: icons, logo, app icon, league medallions, venue emblems, the Journey's illustrated map, avatars, frames, card backs, the drawn decks, flags. |
 | [`crates/sound`](crates/sound) (`escova-sound`) | Synthesized sound effects and music. |
-| [`crates/game`](crates/game) (`escova15`) | The game client (macroquad): rendering and UI kits, scenes, saves, online client. |
+| [`crates/game`](crates/game) (`escova15`) | The game client (macroquad): rendering and UI kits, scenes, saves, online client. A library, which the desktop executable and the Android app start. |
+| [`crates/android`](crates/android) (`escova15-android`) | The Android app's native library (`libescova15.so`); the activity is in `android/`. |
 | [`crates/server`](crates/server) (`escova-server`) | The online server (axum + WebSocket): accounts, matchmaking, rooms, ranking, Postgres or file persistence. |
 
 `assets/` holds the card scans and the fonts. `packaging/windows/` has the MSIX manifest, the
@@ -216,11 +221,14 @@ Store images and the package build script.
   Render's free plan with a free Postgres.
 - [docs/MS_STORE.md](docs/MS_STORE.md): building the MSIX package and publishing on the
   Microsoft Store.
+- [docs/ANDROID.md](docs/ANDROID.md) (Portuguese): the Android app, what changes on a phone,
+  building the `.apk` / `.aab` and publishing on Google Play.
 - [docs/AUDIT.md](docs/AUDIT.md): the security, performance, bug and polish audits: what
   was checked, fixed and measured, and how to run the checks again.
 - [`.github/workflows/release.yml`](.github/workflows/release.yml): releasing a version (raise
   `version` in `Cargo.toml` and merge to `main`); it starts
-  [`builds.yml`](.github/workflows/builds.yml), which builds and attaches the downloads above.
+  [`builds.yml`](.github/workflows/builds.yml) and
+  [`android.yml`](.github/workflows/android.yml), which build and attach the downloads above.
 
 ## Credits
 

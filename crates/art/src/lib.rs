@@ -306,6 +306,17 @@ pub fn app_icon_small() -> String {
     appicon::svg_small()
 }
 
+/// Android's adaptive icon, back layer (108 dp, viewBox 256×256): the felt to every edge.
+pub fn app_icon_background() -> String {
+    appicon::adaptive_background()
+}
+
+/// Android's adaptive icon, front layer (108 dp, viewBox 256×256): the medallion inside the
+/// safe zone; `small` is the bolder one of tiny sizes (the notification icon).
+pub fn app_icon_foreground(small: bool) -> String {
+    appicon::adaptive_foreground(small)
+}
+
 // ───────────────────────── logo (logo.rs) ─────────────────────────
 
 /// Game wordmark "Escova 15". viewBox 1000×360, transparent background.

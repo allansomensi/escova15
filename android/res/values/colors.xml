@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The game's own dark (the colour it clears the screen to): no flash of black or
+         white between the launcher and the first frame. -->
+    <color name="backdrop">#120E0B</color>
+</resources>

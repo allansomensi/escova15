@@ -429,7 +429,7 @@ impl Debug {
                 }
                 "album" => Overlay::Album(Box::new(crate::overlays::Album::new(c))),
                 "quit" => Overlay::confirm(crate::i18n::tr("quit_game"), crate::i18n::tr("quit_q"), Action::Quit),
-                "rules" => Overlay::info(crate::i18n::tr("how_to_play"), crate::i18n::tr("rules_text")),
+                "rules" => Overlay::info(crate::i18n::tr("how_to_play"), &crate::i18n::rules_text()),
                 _ => return,
             };
             c.push(ov);

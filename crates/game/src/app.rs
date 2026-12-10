@@ -133,6 +133,11 @@ impl Ctx {
     pub fn flush_ui_sounds(&mut self) {
         let list = std::mem::take(&mut self.ui.sounds);
         for s in list {
+            // a light tap under the finger for a button (touch feedback, if the phone has it on)
+            #[cfg(target_os = "android")]
+            if matches!(s, UiSound::Tap | UiSound::Toggle | UiSound::Tab) {
+                crate::android::haptic();
+            }
             let sfx = match s {
                 UiSound::Tap => Sfx::UiTap,
                 UiSound::Back => Sfx::UiBack,

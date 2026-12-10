@@ -1,0 +1,20 @@
+[package]
+name = "escova15-android"
+description = "Escova 15 on Android: the game as the library the Android app loads"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+# The app's activity loads `libescova15.so` (android/java/…/MainActivity.java), packed by
+# tools/android.py.
+name = "escova15"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+# Elsewhere this crate is empty: the desktop builds never compile the game twice.
+[target.'cfg(target_os = "android")'.dependencies]
+escova15 = { path = "../game" }

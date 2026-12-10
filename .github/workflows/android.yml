@@ -1,0 +1,107 @@
+# The Android app (docs/ANDROID.md).
+#
+# - Every push to main and every pull request: the game built for Android (one processor: a
+#   quick check that the shared code still builds there, and that the app packs).
+# - A version's tag (started by release.yml), or a run by hand with "release": every
+#   processor's, signed with the upload key: the .aab for Google Play and an .apk to install
+#   by hand, kept as the run's artifacts; the .apk is attached to the GitHub release too. On a
+#   tag, before the upload key is in the secrets, they are signed with a debug key instead,
+#   with a warning. Once the repository variable GOOGLE_PLAY_TRACK is set (internal, alpha,
+#   beta or production) and the service account's key is in the secret
+#   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON, the bundle goes to that track on Google Play too.
+
+name: Android
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Every processor's, signed with the upload key (run it on a version's tag)
+        type: boolean
+        default: false
+      upload:
+        description: Send the bundle to Google Play (with "release"; the track in GOOGLE_PLAY_TRACK, else internal)
+        type: boolean
+        default: false
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # The NDK tools/android.py builds with (the SDK levels are in the script).
+  NDK_VERSION: 28.2.13676358
+
+jobs:
+  android:
+    name: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.release) && 'Release build' || 'Check' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == true }}
+      PLAY_KEY_SET: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != '' }}
+      UPLOAD_KEY_SET: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: android
+      - name: Android SDK and NDK
+        timeout-minutes: 20
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Build
+        env:
+          ESCOVA_ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ESCOVA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ESCOVA_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ESCOVA_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # A version's tag, not a run by hand asking for a release.
+          ON_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && inputs.release != true }}
+        run: |
+          if [[ "$RELEASE" != true ]]; then
+            python3 tools/android.py --abi arm64-v8a --apk --out dist-android
+          elif [[ -z "$ESCOVA_ANDROID_KEYSTORE_BASE64" && "$ON_TAG" == true ]]; then
+            # a version released before Google Play is set up: its files anyway, to install by
+            # hand (a run by hand still asks for the key)
+            echo "::warning::No upload key yet (the secret ANDROID_KEYSTORE_BASE64, docs/ANDROID.md step 2): signed with a debug key, to install by hand; Google Play refuses these."
+            python3 tools/android.py --out dist-android
+          else
+            python3 tools/android.py --require-upload-key --out dist-android
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Escova15-android-${{ github.sha }}
+          path: dist-android/*
+          if-no-files-found: error
+      - name: Attach the APK to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist-android/*.apk --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Send to Google Play
+        if: >-
+          env.RELEASE == 'true' && env.PLAY_KEY_SET == 'true' && env.UPLOAD_KEY_SET == 'true' &&
+          (inputs.upload || (startsWith(github.ref, 'refs/tags/v') && vars.GOOGLE_PLAY_TRACK != ''))
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: io.github.allansomensi.escova15
+          releaseFiles: dist-android/*.aab
+          track: ${{ vars.GOOGLE_PLAY_TRACK || 'internal' }}
+          status: completed

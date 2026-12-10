@@ -102,7 +102,9 @@ impl SettingsView {
         let jx = right.x + 26.0;
         let jw = right.w - 52.0;
         widgets::section(c, jx, right.y + 30.0, tr("options"), jw);
-        let mut y = right.y + 92.0;
+        // a phone is always in full screen
+        let first = usize::from(crate::touch::on());
+        let mut y = right.y + 92.0 + first as f32 * 41.0;
         let toggles: [(&str, &str); 5] = [
             ("fullscreen", "fullscreen_hint"),
             ("value_badges", "value_badges_hint"),
@@ -111,7 +113,7 @@ impl SettingsView {
             ("offline_timer", "offline_timer_hint"),
         ];
         let print = |s: &crate::save::Settings| crate::assets::Print::from_settings(s.value_badges, s.high_contrast);
-        for (i, (key, hint)) in toggles.iter().enumerate() {
+        for (i, (key, hint)) in toggles.iter().enumerate().skip(first) {
             let mut v = match i {
                 0 => c.save.settings.fullscreen,
                 1 => c.save.settings.value_badges || c.save.settings.high_contrast,
@@ -162,7 +164,7 @@ impl SettingsView {
         let x0 = r.x + r.w * 0.5 - (n as f32 * bw + (n - 1) as f32 * gap) * 0.5;
         let at = |i: usize| Rect::new(x0 + i as f32 * (bw + gap), by, bw, 62.0);
         if widgets::button(c, "set-how", at(0), Btn::new(tr("how_to_play")).icon(Icon::Book).size(17.0)) {
-            c.push(Overlay::info(tr("how_to_play"), tr("rules_text")));
+            c.push(Overlay::info(tr("how_to_play"), &crate::i18n::rules_text()));
         }
         if widgets::button(c, "set-cloud", at(1), Btn::new(tr("account")).icon(Icon::User).size(17.0)) {
             c.push(Overlay::cloud());

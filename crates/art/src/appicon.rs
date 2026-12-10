@@ -4,6 +4,10 @@
 //! `svg()` is the full picture (viewBox 256×256, transparent outside the tile); `svg_small()`
 //! is the same picture for 16 to 32 px: the tile fills the square, the rim loses its beads,
 //! and the figures are cut dark into the metal and slightly emboldened.
+//!
+//! Android's adaptive icon is the same picture in two layers, each 108 dp square (viewBox
+//! 256×256 here) that the launcher cuts to its own shape: `adaptive_background()` is the felt
+//! to every edge, `adaptive_foreground()` the medallion inside the 66 dp safe zone.
 
 use crate::kit::f;
 use crate::logo::{medallion, Medal};
@@ -63,6 +67,29 @@ pub fn svg_small() -> String {
     crate::doc(256, 256, &s)
 }
 
+/// The adaptive icon's back layer: the felt and its guilloche, to every edge.
+pub fn adaptive_background() -> String {
+    let mut s = format!("<defs>{}</defs>", felt_defs("felt"));
+    s += r##"<rect width="256" height="256" fill="url(#felt)"/>"##;
+    s += &guilloche(128.0, 128.0, 36, 20.0, 70.0);
+    // a brass ring around the medallion, inside every launcher's mask
+    s += &format!(r##"<circle cx="128" cy="128" r="78" fill="none" stroke="{BRASS}" stroke-width="2.2" opacity="0.75"/>"##);
+    crate::doc(256, 256, &s)
+}
+
+/// The adaptive icon's front layer: the medallion, in the safe zone (a circle of 66 of the
+/// 108 dp), on transparent. `small` draws the bolder medallion of tiny sizes (the
+/// notification icon).
+pub fn adaptive_foreground(small: bool) -> String {
+    let medal = if small {
+        Medal { id: "c", beads: 0, marks: false, figures: 104.0, engraved: true, bold: 34.0 }
+    } else {
+        Medal { id: "c", beads: 36, marks: false, figures: 94.0, engraved: true, bold: 14.0 }
+    };
+    let r = if small { 112.0 } else { 64.0 };
+    crate::doc(256, 256, &medallion(128.0, 126.0, r, &medal))
+}
+
 #[cfg(test)]
 mod tests {
     use crate::testkit::{check, render};
@@ -81,6 +108,21 @@ mod tests {
         }
         assert_eq!(pm.pixel(128, 12).unwrap().alpha(), 255);
         assert_eq!(pm.pixel(128, 128).unwrap().alpha(), 255);
+    }
+
+    #[test]
+    fn adaptive_layers() {
+        check("adaptive_background", &super::adaptive_background(), 40_000);
+        check("adaptive_foreground", &super::adaptive_foreground(false), 40_000);
+        let bg = render(&super::adaptive_background(), 108, 108);
+        assert_eq!(bg.pixel(0, 0).unwrap().alpha(), 255, "the felt reaches the corners");
+        let fg = render(&super::adaptive_foreground(false), 108, 108);
+        assert_eq!(fg.pixel(0, 0).unwrap().alpha(), 0, "the medallion leaves the corners");
+        assert_eq!(fg.pixel(54, 54).unwrap().alpha(), 255);
+        // nothing outside the 66 dp safe zone
+        for (x, y) in [(54, 18), (54, 92), (18, 54), (92, 54)] {
+            assert_eq!(fg.pixel(x, y).unwrap().alpha(), 0, "({x}, {y})");
+        }
     }
 
     #[test]

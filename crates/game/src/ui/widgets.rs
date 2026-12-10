@@ -328,12 +328,17 @@ pub fn dim(g: &mut Gfx, a: f32) {
 
 /// Modal dialog: dim backdrop, panel fading in, serif title and close button.
 /// `t` = seconds since opened. Returns (content rect, close requested).
+///
+/// On a phone the dialog is drawn larger, as much as the screen lets it
+/// ([`crate::touch::dialog_zoom`]): its content, drawn between [`modal_begin`] and
+/// [`modal_end`], follows.
 pub fn modal(c: &mut Ctx, id: &str, w: f32, h: f32, title: &str, t: f32) -> (Rect, bool) {
     let a = out_cubic(t / 0.2);
     dim(&mut c.g, a);
     let cx = c.g.w * 0.5;
     let cy = c.g.h * 0.5;
     let r = Rect::new(cx - w * 0.5, cy - h * 0.5, w, h);
+    c.ui.next_zoom = crate::touch::dialog_zoom(c.g.s, c.g.dpi, c.g.w, c.g.h, w, h);
     modal_begin(c, t);
     panel(&mut c.g, r);
     let mut close = false;
@@ -352,18 +357,27 @@ pub fn modal(c: &mut Ctx, id: &str, w: f32, h: f32, title: &str, t: f32) -> (Rec
     (Rect::new(r.x + 32.0, r.y + top, w - 64.0, h - top - 28.0), close)
 }
 
+/// A dialog of `w × h` that draws its own panel: on a phone, the next [`modal_begin`] draws it
+/// as large as the screen lets it (as [`modal`] does).
+pub fn zoom_for(c: &mut Ctx, w: f32, h: f32) {
+    c.ui.next_zoom = crate::touch::dialog_zoom(c.g.s, c.g.dpi, c.g.w, c.g.h, w, h);
+}
+
 /// Same transform as [`modal`] so content can be drawn inside it: pair with [`modal_end`].
 pub fn modal_begin(c: &mut Ctx, t: f32) {
     let a = out_cubic(t / 0.2);
     let k = 0.97 + 0.03 * out_cubic(t / 0.28);
+    let z = c.ui.next_zoom;
     let cx = c.g.w * 0.5;
     let cy = c.g.h * 0.5;
     c.g.push_offset(0.0, (1.0 - out_cubic(t / 0.28)) * 14.0);
-    c.g.push_scale(k, cx, cy);
+    c.g.push_scale(k * z, cx, cy);
     c.g.push_alpha(a);
+    c.ui.push_zoom(z, vec2(cx, cy));
 }
 
 pub fn modal_end(c: &mut Ctx) {
+    c.ui.pop_zoom();
     c.g.pop();
     c.g.pop();
     c.g.pop();
@@ -676,6 +690,11 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
     }
 
     let focused = c.ui.focused(hid_);
+    if focused {
+        // the on-screen keyboard keeps this in sight (touch screens)
+        c.ui.field_rect = Some(c.ui.outer(r));
+        c.ui.field_tapped |= resp.pressed;
+    }
     if focused && !e.was_focused && !resp.pressed {
         // focused from elsewhere (an edit button): select it all, so typing replaces it
         e.select_all(value);

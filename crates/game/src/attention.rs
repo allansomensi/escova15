@@ -2,10 +2,17 @@
 //! background (an online match was found, a rematch was offered).
 //!
 //! On Windows the taskbar button flashes until the window comes to the front, the usual
-//! signal games use. Elsewhere nothing is shown besides the game's own sounds.
+//! signal games use. On Android the phone shows a notification (`title` and `text`), which
+//! opens the game. Elsewhere nothing is shown besides the game's own sounds.
 
-/// Flashes the game's taskbar button if the window is minimized or behind other windows.
-pub fn request() {
+/// Flashes the game's taskbar button if the window is minimized or behind other windows; on
+/// a phone, a notification while the game is off the screen.
+pub fn request(title: &str, text: &str) {
+    #[cfg(target_os = "android")]
+    if crate::touch::off_screen() {
+        crate::android::notify(title, text);
+    }
+    let _ = (title, text);
     imp::request();
 }
 

@@ -54,7 +54,9 @@ impl Table {
             self.draw_seat(c, seat);
         }
         self.draw_score(c, w);
-        if widgets::icon_button(c, "table-menu", 70.0, 68.0, 46.0, Icon::Gear, BtnStyle::Dark) && self.menu_open.is_none() {
+        // a thumb's size on a phone
+        let k = if crate::touch::on() { 1.25 } else { 1.0 };
+        if widgets::icon_button(c, "table-menu", 70.0, 68.0, 46.0 * k, Icon::Gear, BtnStyle::Dark) && self.menu_open.is_none() {
             self.menu_open = Some(0.0);
         }
         if c.ui.back_pressed() && self.menu_open.is_none() && self.result.is_none() && self.summary.is_none() && self.sel_hand.is_none() && self.sel_table.is_empty() && self.chat_open <= 0.0 {
@@ -64,7 +66,7 @@ impl Table {
         if self.result.is_none() && self.mode != Mode::Tutorial {
             let p = self.chat_button_pos(w);
             let open = self.chat_open > 0.0;
-            let mut toggle = widgets::icon_button(c, "chat-btn", p.x, p.y, 42.0, Icon::Chat, if open { BtnStyle::Brass } else { BtnStyle::Dark });
+            let mut toggle = widgets::icon_button(c, "chat-btn", p.x, p.y, 42.0 * k, Icon::Chat, if open { BtnStyle::Brass } else { BtnStyle::Dark });
             if self.chat.unread > 0 && !open {
                 widgets::dot(&mut c.g, p.x + 16.0, p.y - 16.0, self.chat.unread);
             }
