@@ -252,16 +252,35 @@ fn practice(c: &mut Ctx, level: Level, cfg: MatchConfig) -> Scene {
     Scene::Table(Box::new(Table::new(c, Setup { mode, cfg, me: 0, seats, driver, theme })))
 }
 
+/// The seats of a Cup or Arena match: the player and the opponent the draw gave, and in pairs
+/// a partner for each (seats 0 and 2 play together, 1 and 3).
+fn tour_seats(c: &mut Ctx, foe: &crate::tour::Entrant, players: usize) -> Vec<SeatInfo> {
+    let mut seats = vec![me_seat(c), bot_seat(c, &foe.name, foe.avatar, foe.frame, foe.level)];
+    if players == 4 {
+        let mut names: Vec<&str> = BOT_NAMES.iter().copied().filter(|n| *n != foe.name && *n != c.save.profile.name).collect();
+        c.fx.rng.shuffle(&mut names);
+        for (k, name) in names.into_iter().take(2).enumerate() {
+            let av = c.fx.rng.below(crate::data::AVATAR_COUNT as usize) as u16;
+            // my partner plays at my level, theirs at the opponent's
+            let lv = if k == 0 { (c.save.level as u16).max(1) } else { foe.level.max(1) };
+            let fr = if k == 0 { c.fx.rng.below(3) as u16 } else { foe.frame };
+            seats.push(bot_seat(c, name, av, fr, lv));
+        }
+    }
+    seats
+}
+
 /// The player's match in the round of the Cup being played.
 fn cup_match(c: &mut Ctx) -> Scene {
-    let Some((tier, level, e)) = c.save.tour.cup.as_ref().and_then(|cup| cup.opponent().map(|o| (cup.tier, cup.level(), cup.entrants[o as usize].clone()))) else {
+    let Some((tier, level, e, team, hand)) = c.save.tour.cup.as_ref().and_then(|cup| cup.opponent().map(|o| (cup.tier, cup.level(), cup.entrants[o as usize].clone(), cup.team, cup.hand))) else {
         return build(c, Go::Home);
     };
-    let cfg = MatchConfig { players: 2, target: crate::tour::CUP_TARGET, sevens: false, hand_size: 3 };
-    let seats = vec![me_seat(c), bot_seat(c, &e.name, e.avatar, e.frame, e.level)];
+    let (players, hand_size) = crate::tour::table_of(team, hand);
+    let cfg = MatchConfig { players, target: crate::tour::CUP_TARGET, sevens: false, hand_size };
+    let seats = tour_seats(c, &e, players);
     let sd = seed(c);
-    let dealer = c.fx.rng.below(2);
-    let driver = Driver::local(cfg, 0, vec![level; 2], sd, dealer, c.save.settings.offline_timer);
+    let dealer = c.fx.rng.below(players);
+    let driver = Driver::local(cfg, 0, vec![level; players], sd, dealer, c.save.settings.offline_timer);
     // each Cup is played on the table of a venue, the higher the tier the grander
     let venue = (tier * 3).min(c.save.journey.venue().max(tier));
     let theme = theme_for(c, venue);
@@ -270,14 +289,15 @@ fn cup_match(c: &mut Ctx) -> Scene {
 
 /// The next match of the Arena, against the opponent the fixtures give.
 fn arena_match(c: &mut Ctx) -> Scene {
-    let Some((level, foe)) = c.save.tour.arena.as_ref().filter(|a| a.valid()).and_then(|a| Some((a.level(), a.entrants[a.opponent()? as usize].clone()))) else {
+    let Some((level, foe, team, hand)) = c.save.tour.arena.as_ref().filter(|a| a.valid()).and_then(|a| Some((a.level(), a.entrants[a.opponent()? as usize].clone(), a.team, a.hand))) else {
         return build(c, Go::Home);
     };
-    let cfg = MatchConfig { players: 2, target: crate::tour::ARENA_TARGET, sevens: false, hand_size: 3 };
-    let seats = vec![me_seat(c), bot_seat(c, &foe.name, foe.avatar, foe.frame, foe.level)];
+    let (players, hand_size) = crate::tour::table_of(team, hand);
+    let cfg = MatchConfig { players, target: crate::tour::ARENA_TARGET, sevens: false, hand_size };
+    let seats = tour_seats(c, &foe, players);
     let sd = seed(c);
-    let dealer = c.fx.rng.below(2);
-    let driver = Driver::local(cfg, 0, vec![level; 2], sd, dealer, c.save.settings.offline_timer);
+    let dealer = c.fx.rng.below(players);
+    let driver = Driver::local(cfg, 0, vec![level; players], sd, dealer, c.save.settings.offline_timer);
     let theme = theme_for(c, c.save.journey.venue());
     Scene::Table(Box::new(Table::new(c, Setup { mode: Mode::Arena(level), cfg, me: 0, seats, driver, theme })))
 }

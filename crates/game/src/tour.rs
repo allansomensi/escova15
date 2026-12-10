@@ -155,6 +155,10 @@ pub struct Cup {
     pub started: u64,
     /// The end of the Cup has not been shown yet.
     pub unseen: bool,
+    /// Played in pairs (2 vs 2: the player with a partner against each opponent and theirs).
+    pub team: bool,
+    /// Cards dealt to each player in its matches: 3, or 9 or 10 in pairs (0 in older saves: 3).
+    pub hand: u8,
     seed: u64,
 }
 
@@ -182,7 +186,7 @@ impl Cup {
         let mut draw: Vec<u8> = (1..CUP_SIZE as u8).collect();
         rng.shuffle(&mut draw);
         draw.insert(0, 0);
-        Cup { tier, entrants, ties: vec![], alive: vec![draw], coins: 0, started: t, unseen: false, seed: rng.next_u64() }
+        Cup { tier, entrants, ties: vec![], alive: vec![draw], coins: 0, started: t, unseen: false, team: false, hand: 3, seed: rng.next_u64() }
     }
 
     pub fn level(&self) -> Level {
@@ -335,6 +339,10 @@ pub struct Arena {
     pub over: bool,
     /// Its summary was shown.
     pub shown: bool,
+    /// Played in pairs (2 vs 2: the player with a partner against each opponent and theirs).
+    pub team: bool,
+    /// Cards dealt to each player in its matches: 3, or 9 or 10 in pairs (0 in older saves: 3).
+    pub hand: u8,
     seed: u64,
 }
 
@@ -362,7 +370,7 @@ impl Arena {
         let mut entrants = vec![player];
         entrants.extend(field(&mut rng, level, venue, ARENA_SIZE - 1));
         let rows = vec![ArenaRow::default(); entrants.len()];
-        Arena { level, entrants, rows, started: t, seed: rng.next_u64(), ..Default::default() }
+        Arena { level, entrants, rows, started: t, team: false, hand: 3, seed: rng.next_u64(), ..Default::default() }
     }
 
     pub fn level(&self) -> Level {
@@ -477,6 +485,19 @@ pub struct Tournaments {
     /// Online Arena podiums: first, second, third (as the server last reported).
     pub online_podiums: [u32; 3],
     pub online_arena_best: u32,
+    /// The next Cup or Arena entered is played in pairs.
+    pub team: bool,
+    /// Cards each for the next Cup or Arena entered in pairs: 3, 9 or 10 (0: 3).
+    pub hand: u8,
+}
+
+/// The table of a Cup or Arena match: players and cards each (nine or ten only in pairs).
+pub fn table_of(team: bool, hand: u8) -> (usize, usize) {
+    match (team, hand) {
+        (true, 9 | 10) => (4, hand as usize),
+        (true, _) => (4, 3),
+        _ => (2, 3),
+    }
 }
 
 impl Tournaments {
@@ -533,6 +554,17 @@ impl Tournaments {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn nine_or_ten_cards_only_in_pairs() {
+        assert_eq!(table_of(false, 10), (2, 3));
+        assert_eq!(table_of(false, 3), (2, 3));
+        assert_eq!(table_of(true, 0), (4, 3));
+        assert_eq!(table_of(true, 9), (4, 9));
+        assert_eq!(table_of(true, 10), (4, 10));
+        assert_eq!(table_of(true, 7), (4, 3));
+    }
+
     use super::*;
 
     fn me() -> Entrant {

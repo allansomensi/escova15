@@ -58,6 +58,45 @@ fn main_button(c: &mut Ctx, id: &str, body: Rect, label: &str, icon: Icon, enabl
     widgets::button(c, id, r, Btn::new(label).felt().icon(icon).size(24.0).enabled(enabled))
 }
 
+/// The table of the next Cup or Arena: alone or in pairs, and the cards each (nine or ten
+/// only in pairs), centred on `y` above the main button.
+fn table_row(c: &mut Ctx, id: &str, body: Rect, y: f32) {
+    let o = TextOpts::caps(14.0, TEXT_DIM).left().track(0.12);
+    let (pl, cl) = (up(tr("players")), up(tr("cards_each")));
+    let (pw, cw) = (c.g.measure_o(&pl, &o), c.g.measure_o(&cl, &o));
+    let (sw, hw, gap) = (230.0, 240.0, 44.0);
+    let total = pw + 16.0 + sw + gap + cw + 16.0 + hw;
+    let mut x = body.x + body.w * 0.5 - total * 0.5;
+    let team = c.save.tour.team;
+    c.g.text(&pl, x, y, o);
+    x += pw + 16.0;
+    if let Some(i) = widgets::segmented(c, &format!("tour-players-{id}"), Rect::new(x, y - 22.0, sw, 44.0), &[tr("mode_1v1"), tr("mode_2v2")], team as usize) {
+        c.save.tour.team = i == 1;
+        c.mark();
+    }
+    x += sw + gap;
+    c.g.text(&cl, x, y, o);
+    x += cw + 16.0;
+    let (players, hand) = crate::tour::table_of(team, c.save.tour.hand);
+    if let Some(h) = super::hand_choice(c, &format!("tour-hand-{id}"), Rect::new(x, y - 22.0, hw, 44.0), players, hand) {
+        c.save.tour.hand = h as u8;
+        c.mark();
+    }
+}
+
+/// "2 vs 2 · 10 cards each" for a Cup or Arena played in pairs (empty alone).
+fn table_note(team: bool, hand: u8) -> String {
+    let (players, hand) = crate::tour::table_of(team, hand);
+    if players != 4 {
+        return String::new();
+    }
+    let mut s = tr("mode_2v2").to_string();
+    if hand != 3 {
+        s = format!("{s}  ·  {}", trf("cards_each_n", &[&hand]));
+    }
+    s
+}
+
 fn celebrate(c: &mut Ctx, x: f32, y: f32, big: bool) {
     c.sfx(if big { Sfx::Victory } else { Sfx::LevelUp });
     c.fx.confetti(x, y, if big { 90 } else { 40 }, data::fx_palette(0), if big { 1.0 } else { 0.7 });
@@ -133,10 +172,12 @@ impl TourTabs {
         let w = c.g.measure(&rules, 19.0, Style::Regular) + 34.0;
         c.art.draw_fit(&mut c.g, Art::Icon(Icon::Swords), body.x + body.w * 0.5 - w * 0.5 + 11.0, ry, 22.0, BRASS);
         c.g.text(&rules, body.x + body.w * 0.5 - w * 0.5 + 34.0, ry, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular).left());
+        table_row(c, "cup", body, body.y + body.h - 120.0);
         if main_button(c, "cup-enter", body, tr("cup_enter"), Icon::Play, true) {
             let me = Entrant { name: c.save.profile.name.clone(), avatar: c.save.profile.avatar, frame: c.save.profile.frame, level: c.save.level as u16, power: 0 };
             let seed = crate::debug::seed().unwrap_or_else(|| c.fx.rng.next_u64() ^ c.now);
-            let cup = Cup::new(self.cup_tier, c.save.journey.venue(), me, seed, c.now);
+            let mut cup = Cup::new(self.cup_tier, c.save.journey.venue(), me, seed, c.now);
+            (cup.team, cup.hand) = (c.save.tour.team, crate::tour::table_of(c.save.tour.team, c.save.tour.hand).1 as u8);
             c.save.tour.start_cup(cup);
             c.mark();
             self.choosing_cup = false;
@@ -175,6 +216,8 @@ impl TourTabs {
         } else {
             tr(["cup_out_r16", "cup_out_0", "cup_out_1", "cup_out_2", "cup_champion"][(cup.finish() as usize).min(4)]).to_string()
         };
+        let note = table_note(cup.team, cup.hand);
+        let status = if note.is_empty() { status } else { format!("{status}  ·  {note}") };
         let nw = c.g.measure(cup_name(cup.tier), 24.0, Style::Display);
         c.g.text(&format!("·  {status}"), body.x + 64.0 + nw, hy + 7.0, TextOpts::body(19.0, if cup.won() { BRASS_HI } else { TEXT_DIM }).left());
         let won = widgets::fmt_num(cup.coins);
@@ -378,10 +421,13 @@ impl TourTabs {
             let best = trf("arena_best_finish", &[&trf("arena_place", &[&best])]);
             c.g.text(&best, body.x + body.w * 0.5, y + 4.0, TextOpts::body(16.0, TEXT_FAINT).style(Style::Italic).center());
         }
+        table_row(c, "arena", body, body.y + body.h - 120.0);
         if main_button(c, "arena-start", body, tr("arena_start"), Icon::Play, true) {
             let me = Entrant { name: c.save.profile.name.clone(), avatar: c.save.profile.avatar, frame: c.save.profile.frame, level: c.save.level as u16, power: 0 };
             let seed = crate::debug::seed().unwrap_or_else(|| c.fx.rng.next_u64() ^ c.now);
-            c.save.tour.arena = Some(Arena::new(self.arena_level, c.save.journey.venue(), me, seed, c.now));
+            let mut arena = Arena::new(self.arena_level, c.save.journey.venue(), me, seed, c.now);
+            (arena.team, arena.hand) = (c.save.tour.team, crate::tour::table_of(c.save.tour.team, c.save.tour.hand).1 as u8);
+            c.save.tour.arena = Some(arena);
             self.reveal = None;
             self.giving_up = 0.0;
             c.mark();
@@ -489,7 +535,12 @@ impl TourTabs {
         widgets::well(&mut c.g, right, 12.0);
         let round = trf("arena_round", &[&(a.round() + 1).min(ARENA_ROUNDS), &ARENA_ROUNDS]);
         c.g.text(&up(&round), cx, right.y + 30.0, TextOpts::caps(15.0, BRASS_HI).track(0.14));
-        c.g.text(&trf("arena_level", &[&level_name(a.level())]), cx, right.y + 56.0, TextOpts::body(15.0, TEXT_DIM).style(Style::Regular).center());
+        let mut level = trf("arena_level", &[&level_name(a.level())]);
+        let note = table_note(a.team, a.hand);
+        if !note.is_empty() {
+            level = format!("{level}  ·  {note}");
+        }
+        c.g.text(&level, cx, right.y + 56.0, TextOpts::body(15.0, TEXT_DIM).style(Style::Regular).center());
         self.run_marks(c, cx, right.y + 96.0, a);
         widgets::separator(&mut c.g, right.x + 24.0, right.y + 130.0, right.w - 48.0);
         if let Some(foe) = a.opponent().and_then(|o| a.entrants.get(o as usize).map(|e| (o, e.clone()))) {
