@@ -245,8 +245,7 @@ impl Driver {
 
     pub fn forfeit(&mut self, c: &mut Ctx) {
         if let Driver::Online(_) = self {
-            c.online.send(ClientMsg::Forfeit);
-            c.online.in_match = false;
+            c.online.forfeit();
         }
     }
 

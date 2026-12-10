@@ -643,6 +643,7 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     ("month_10", "Oct", "out", "oct"),
     ("month_11", "Nov", "nov", "nov"),
     ("month_12", "Dec", "dez", "dic"),
+    ("unit_day", "d", "d", "d"),
     ("achievements", "Achievements", "Conquistas", "Logros"),
     ("collection", "Collection", "Coleção", "Colección"),
     ("level_n", "Level {0}", "Nível {0}", "Nivel {0}"),
@@ -810,7 +811,7 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     ("need_coins", "{0} more coins needed", "Faltam {0} moedas", "Te faltan {0} monedas"),
     ("need_coins_one", "{0} more coin needed", "Falta {0} moeda", "Te falta {0} moneda"),
     ("unlock_shop", "Sold in the collection", "À venda na coleção", "A la venta en la colección"),
-    ("unlock_venue", "Win at the {0} in the Journey", "Vença no {0} na Jornada", "Gana en {0} en la Travesía"),
+    ("unlock_venue", "Reach {0} in the Journey", "Chegue ao local {0} na Jornada", "Llega al lugar {0} en la Travesía"),
     ("table_unequip_hint", "Tap again to play each venue on its own table", "Toque de novo para jogar cada salão na própria mesa", "Toca de nuevo para jugar cada salón en su propia mesa"),
     ("table_bordeaux", "Bordeaux", "Bordô", "Burdeos"),
     // online

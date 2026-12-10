@@ -30,6 +30,8 @@ pub struct CloudView {
     pass: String,
     /// The form whose user name field took the keyboard when it appeared.
     focused: Option<usize>,
+    /// An account is being created (its answer is "account created", not "password saved").
+    creating: bool,
 }
 
 const W: f32 = 880.0;
@@ -40,7 +42,7 @@ const GAP: f32 = 18.0;
 
 impl CloudView {
     pub fn new() -> CloudView {
-        CloudView { t: 0.0, tab: 0, create: Default::default(), other: Default::default(), pass: String::new(), focused: None }
+        CloudView { t: 0.0, tab: 0, create: Default::default(), other: Default::default(), pass: String::new(), focused: None, creating: false }
     }
 
     /// Opened on "sign in" (the first launch's "I already have an account").
@@ -55,6 +57,23 @@ impl CloudView {
         }
         self.t += c.g.dt;
         let login = c.save.cloud.login.clone();
+        // answers that turn the view to the account: said here, as the forms are gone by then
+        if matches!(c.online.cloud.set_login, Auth::Bad | Auth::Taken | Auth::Limited | Auth::Failed | Auth::Idle) {
+            self.creating = false;
+        }
+        if login.is_some() {
+            if self.creating && c.online.cloud.set_login == Auth::Done {
+                self.creating = false;
+                c.online.cloud.set_login = Auth::Idle;
+                self.create = Default::default();
+                c.toast(tr("account_created"), ToastKind::Good);
+            }
+            if c.online.cloud.sign_in == Auth::Done {
+                c.online.cloud.sign_in = Auth::Idle;
+                self.other = Default::default();
+                c.toast(tr("login_done"), ToastKind::Good);
+            }
+        }
         let h = match login {
             Some(_) => 96.0 + 170.0 + GAP + 230.0 + GAP + 70.0 + 28.0,
             None => 96.0 + HEAD_H + GAP + TAB_H + 16.0 + FORM_H + 28.0,
@@ -132,12 +151,7 @@ impl CloudView {
         }
         if let Some((user, pass)) = go {
             c.online.set_login(&c.save, user, pass);
-        }
-        if state == Auth::Done {
-            // the account exists: the view turns to it
-            c.online.cloud.set_login = Auth::Idle;
-            self.create = Default::default();
-            c.toast(tr("account_created"), ToastKind::Good);
+            self.creating = true;
         }
     }
 
@@ -164,11 +178,6 @@ impl CloudView {
         }
         if let Some((user, pass)) = go {
             c.online.sign_in(&c.save, user, pass);
-        }
-        if state == Auth::Done && c.save.cloud.login.is_some() {
-            c.online.cloud.sign_in = Auth::Idle;
-            self.other = Default::default();
-            c.toast(tr("login_done"), ToastKind::Good);
         }
     }
 

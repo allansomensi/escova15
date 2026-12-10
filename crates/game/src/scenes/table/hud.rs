@@ -61,6 +61,7 @@ impl Table {
         }
         if c.ui.back_pressed() && self.menu_open.is_none() && self.result.is_none() && self.summary.is_none() && self.sel_hand.is_none() && self.sel_table.is_empty() && self.chat_open <= 0.0 {
             self.menu_open = Some(0.0);
+            c.ui.take_back();
         }
         // quick chat
         if self.result.is_none() && self.mode != Mode::Tutorial {
@@ -70,8 +71,10 @@ impl Table {
             if self.chat.unread > 0 && !open {
                 widgets::dot(&mut c.g, p.x + 16.0, p.y - 16.0, self.chat.unread);
             }
-            // online: Enter opens the chat when no card is selected
-            let free = self.menu_open.is_none() && self.summary.is_none() && self.sel_hand.is_none() && !c.ui.modal_open() && !c.ui.has_focus();
+            // online: Enter opens the chat when no card is selected (with the keyboard cursor on
+            // a card, Enter picks the card instead)
+            let cursor = c.ui.nav.on && self.kcur.is_some();
+            let free = self.menu_open.is_none() && self.summary.is_none() && self.sel_hand.is_none() && self.sel_table.is_empty() && !cursor && !c.ui.modal_open() && !c.ui.has_focus();
             if self.is_online() && !open && free && (c.ui.key(KeyCode::Enter) || c.ui.key(KeyCode::KpEnter)) {
                 toggle = true;
             }

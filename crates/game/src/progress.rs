@@ -9,6 +9,12 @@ use crate::data::*;
 use crate::i18n::{tr, trf};
 use crate::save::{MatchRecord, Quest, Record, Save};
 
+/// Coins a Journey stage pays for a win, before the escova bonus (the stage's own prize is
+/// added on its first clear).
+pub fn journey_win_coins(i: usize) -> i64 {
+    [8, 12, 18, 26][JOURNEY[i].level.index()]
+}
+
 pub fn now() -> u64 {
     escova_core::protocol::now_secs()
 }
@@ -259,12 +265,30 @@ impl Save {
         self.daily.day = d;
         self.daily.rerolls = 0;
         self.daily.quests.clear();
-        let mut kinds: Vec<QuestKind> = QuestKind::ALL.to_vec();
+        let mut kinds = self.quest_kinds();
         rng.shuffle(&mut kinds);
         for k in kinds.into_iter().take(3) {
-            let target = *rng.pick(k.targets());
+            let target = self.quest_target(k, &mut rng);
             self.daily.quests.push(Quest { kind: Some(k), target, progress: 0, claimed: false });
         }
+    }
+
+    /// The challenges this player can still complete (no Journey stars to earn once every
+    /// star is won).
+    fn quest_kinds(&self) -> Vec<QuestKind> {
+        let left = self.stars_left();
+        QuestKind::ALL.iter().copied().filter(|&k| k != QuestKind::Stars || k.targets().iter().any(|&t| t <= left)).collect()
+    }
+
+    fn quest_target(&self, k: QuestKind, rng: &mut Rng) -> u32 {
+        let left = self.stars_left();
+        let ok: Vec<u32> = k.targets().iter().copied().filter(|&t| k != QuestKind::Stars || t <= left).collect();
+        if ok.is_empty() { *rng.pick(k.targets()) } else { *rng.pick(&ok) }
+    }
+
+    /// Journey stars not yet won.
+    fn stars_left(&self) -> u32 {
+        (3 * JOURNEY.len() as u32).saturating_sub(self.journey.total_stars())
     }
 
     /// Replaces challenge `i` with another kind (one free replacement per day).
@@ -274,9 +298,12 @@ impl Save {
         }
         let mut rng = rng_for(self);
         let used: Vec<QuestKind> = self.daily.quests.iter().filter_map(|q| q.kind).collect();
-        let pool: Vec<QuestKind> = QuestKind::ALL.iter().copied().filter(|k| !used.contains(k)).collect();
+        let pool: Vec<QuestKind> = self.quest_kinds().into_iter().filter(|k| !used.contains(k)).collect();
+        if pool.is_empty() {
+            return false;
+        }
         let k = *rng.pick(&pool);
-        let target = *rng.pick(k.targets());
+        let target = self.quest_target(k, &mut rng);
         self.daily.quests[i] = Quest { kind: Some(k), target, progress: 0, claimed: false };
         self.daily.rerolls += 1;
         true
@@ -518,9 +545,8 @@ impl Save {
                 if o.won { (g.round() as i64, x.round() as u32) } else { ((g * 0.25).round() as i64, (x * 0.4).round() as u32) }
             }
             Mode::Journey(i) => {
-                let l = JOURNEY[i].level.index();
-                let x = [10, 14, 20, 28][l];
-                if o.won { ([8, 12, 18, 26][l], x) } else { (2, x / 2) }
+                let x = [10, 14, 20, 28][JOURNEY[i].level.index()];
+                if o.won { (journey_win_coins(i), x) } else { (2, x / 2) }
             }
             Mode::Ranked => {
                 if o.won { (22, 25) } else { (5, 10) }

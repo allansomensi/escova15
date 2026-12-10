@@ -91,8 +91,13 @@ def fail(message: str) -> None:
     sys.exit(f"android.py: {message}")
 
 
-def run(cmd: list, **kwargs) -> None:
-    print("+", " ".join(str(c) for c in cmd), flush=True)
+def run(cmd: list, hide: tuple = (), **kwargs) -> None:
+    """Runs `cmd`, printing it first with the strings in `hide` (passwords) masked."""
+    shown = " ".join(str(c) for c in cmd)
+    for secret in hide:
+        if secret:
+            shown = shown.replace(str(secret), "***")
+    print("+", shown, flush=True)
     subprocess.run([str(c) for c in cmd], check=True, **kwargs)
 
 
@@ -347,7 +352,7 @@ def build_bundle(tool: Path, work: Path, module: Path, key: Key, compressed_libr
          f"--config={config}", *metadata])
     run(["jarsigner", "-keystore", key.keystore, "-storepass", key.store_password,
          "-keypass", key.key_password, "-sigalg", "SHA256withRSA", "-digestalg", "SHA-256",
-         aab, key.alias], stdout=subprocess.DEVNULL)
+         aab, key.alias], hide=(key.store_password, key.key_password), stdout=subprocess.DEVNULL)
     return aab
 
 
@@ -438,7 +443,8 @@ def main() -> None:
             apks = work / "app.apks"
             run(["java", "-jar", tool, "build-apks", f"--bundle={aab}", f"--output={apks}",
                  "--mode=universal", f"--ks={key.keystore}", f"--ks-pass=pass:{key.store_password}",
-                 f"--ks-key-alias={key.alias}", f"--key-pass=pass:{key.key_password}"])
+                 f"--ks-key-alias={key.alias}", f"--key-pass=pass:{key.key_password}"],
+                hide=(key.store_password, key.key_password))
             with zipfile.ZipFile(apks) as z:
                 (out / f"{name}.apk").write_bytes(z.read("universal.apk"))
             apk = out / f"{name}.apk"

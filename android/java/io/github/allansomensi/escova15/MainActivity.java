@@ -115,7 +115,6 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         QuadNative.activityOnResume();
-        nativeForeground(true);
         if (fullscreen) {
             hideSystemBars();
         }
@@ -125,7 +124,29 @@ public final class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         QuadNative.activityOnPause();
+    }
+
+    // The game counts as on screen while it can be seen: a dialog over it (the
+    // notification permission) or split screen pauses it without hiding it.
+    @Override
+    protected void onStart() {
+        super.onStart();
+        nativeForeground(true);
+        // back in the game: a "match found" waiting in the shade is old news
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.cancel(NOTIFICATION_ID);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "cancel notification: " + e);
+        }
+    }
+
+    @Override
+    protected void onStop() {
         nativeForeground(false);
+        super.onStop();
     }
 
     @Override

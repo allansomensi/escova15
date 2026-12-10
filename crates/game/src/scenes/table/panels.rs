@@ -1113,6 +1113,7 @@ impl Table {
                 } else {
                     // the server answers with MatchOver{forfeit}
                     self.waiting_server = 0.001;
+                    self.forfeited = true;
                 }
             }
             _ => {

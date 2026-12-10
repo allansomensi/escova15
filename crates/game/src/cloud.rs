@@ -169,6 +169,8 @@ const PUT_SPACING: f32 = 21.0;
 const CHECK_EVERY: f32 = 60.0;
 /// Wait before asking again for a save after the server said "too soon".
 const GET_RETRY: f32 = 6.0;
+/// How long an upload waits for its answer before it is sent again.
+const SEND_WAIT: f32 = 45.0;
 /// While offline with changes to upload, how often to connect for them.
 const RECONNECT_EVERY: f32 = 600.0;
 
@@ -203,6 +205,9 @@ pub struct Sync {
     auth_wait: f32,
     /// A match is on the table (online or not): changes from the cloud wait.
     pub hold: bool,
+    /// The player chose this device's progress over the cloud's revision: kept until that
+    /// upload is stored, so a dropped connection does not ask again.
+    keep_over: Option<u64>,
 }
 
 impl Sync {
@@ -224,6 +229,7 @@ impl Sync {
             sign_in: Auth::Idle,
             auth_wait: 0.0,
             hold: false,
+            keep_over: None,
         }
     }
 
@@ -293,7 +299,10 @@ impl Sync {
             Some(r) => {
                 // the same progress on both sides (signing in again) is no choice either
                 let same = || merge(save, &r.data).is_some_and(|m| fingerprint(&m) == fingerprint(save));
-                if !dirty || is_fresh(save) || same() {
+                if self.keep_over == Some(r.rev) && dirty && !is_fresh(save) {
+                    // the choice made before the connection dropped
+                    self.upload(r.rev, save, out);
+                } else if !dirty || is_fresh(save) || same() {
                     self.adopt(r, save);
                 } else {
                     self.phase = Phase::Conflict;
@@ -321,7 +330,19 @@ impl Sync {
 
     /// The player kept this device's progress over the cloud's revision `over`.
     pub fn keep_local(&mut self, over: u64, save: &mut Save, out: &mut Vec<ClientMsg>) {
+        self.keep_over = Some(over);
         self.upload(over, save, out);
+    }
+
+    /// Signed out: a choice made for the account no longer stands.
+    pub fn forget_choice(&mut self) {
+        self.keep_over = None;
+    }
+
+    /// The same choice made while offline: it is sent once the cloud's save is looked at again.
+    pub fn keep_local_later(&mut self, over: u64) {
+        self.keep_over = Some(over);
+        self.phase = Phase::Idle;
     }
 
     fn upload(&mut self, base: u64, save: &Save, out: &mut Vec<ClientMsg>) {
@@ -344,6 +365,7 @@ impl Sync {
 
     /// The upload was stored as revision `rev`.
     pub fn on_saved(&mut self, rev: u64, at: u64, save: &mut Save) {
+        self.keep_over = None;
         if let Some(hash) = self.sending.take() {
             save.cloud.hash = hash;
         }
@@ -399,6 +421,12 @@ impl Sync {
                 out.push(ClientMsg::CloudGet);
             }
         }
+        if self.sending.is_some() && self.since_put >= SEND_WAIT {
+            // no answer to the upload (its "too soon" may have been taken for a sign-in's):
+            // send it again
+            self.sending = None;
+            self.queued = Some(self.keep_over.unwrap_or(save.cloud.rev));
+        }
         if let Some(base) = self.queued
             && self.since_put >= PUT_SPACING
         {
@@ -407,7 +435,8 @@ impl Sync {
         self.check_in -= dt;
         if self.check_in <= 0.0 {
             self.check_in = CHECK_EVERY;
-            if self.phase == Phase::Synced && fingerprint(save) != save.cloud.hash {
+            // (after a failure too: the server may keep it now)
+            if matches!(self.phase, Phase::Synced | Phase::Failed) && save.cloud.rev > 0 && fingerprint(save) != save.cloud.hash {
                 self.upload(save.cloud.rev, save, out);
             }
         }
@@ -445,6 +474,7 @@ impl Sync {
         }
         save.online.token = Some(token);
         save.cloud = CloudMeta::default();
+        self.keep_over = None;
         self.changed = true;
         self.phase = Phase::Idle;
     }
@@ -608,6 +638,30 @@ mod tests {
         let mut fresh = Save::default();
         sync.on_cloud(Some(cloud(5, &theirs)), &mut fresh, false, &mut out);
         assert_eq!(fresh.level, 30);
+    }
+
+    #[test]
+    fn keeping_this_device_survives_a_dropped_connection() {
+        let mut sync = Sync::new();
+        let mut out = vec![];
+        let mut s = played();
+        s.cloud.rev = 4;
+        s.cloud.hash = fingerprint(&s);
+        s.coins += 1;
+        let mut theirs = played();
+        theirs.level = 30;
+        // chosen while offline: nothing goes out, and the next look at the cloud uploads
+        sync.keep_local_later(5);
+        sync.on_closed();
+        sync.on_welcome(&mut out);
+        out.clear();
+        sync.on_cloud(Some(cloud(5, &theirs)), &mut s, false, &mut out);
+        assert_eq!(sync.conflict, None);
+        assert!(matches!(out.pop(), Some(ClientMsg::CloudPut { base: 5, .. })));
+        assert_eq!(s.level, 17);
+        // stored: the choice is spent
+        sync.on_saved(6, 0, &mut s);
+        assert_eq!(sync.keep_over, None);
     }
 
     #[test]

@@ -144,6 +144,14 @@ struct MainThreadState {
     mouse_finger: Option<u64>,
     fingers_joined: bool,
     mouse_at: (f32, f32),
+    /// Escova 15 patch: while the app is in the background there is no window
+    /// surface. The context is then made current on a 1x1 pbuffer (or on no
+    /// surface at all, where the driver allows it) so that `draw`, which runs
+    /// the game's own loop, keeps running: the game sleeps, keeps its
+    /// connection and posts its notifications there. `Some(false)`: neither
+    /// works on this device, and the loop just waits for the window to return.
+    idle_surface: egl::EGLSurface,
+    idle_ok: Option<bool>,
 }
 
 impl MainThreadState {
@@ -156,6 +164,37 @@ impl MainThreadState {
         );
         (self.libegl.eglDestroySurface)(self.egl_display, self.surface);
         self.surface = std::ptr::null_mut();
+        self.make_idle_current();
+    }
+
+    /// Escova 15 patch: keeps the context current without a window (see
+    /// `idle_surface`). True when it is.
+    unsafe fn make_idle_current(&mut self) -> bool {
+        if self.idle_ok == Some(false) {
+            return false;
+        }
+        if self.idle_ok.is_none() {
+            let attributes = [egl::EGL_WIDTH, 1, egl::EGL_HEIGHT, 1, egl::EGL_NONE];
+            self.idle_surface = (self.libegl.eglCreatePbufferSurface)(
+                self.egl_display,
+                self.egl_config,
+                attributes.as_ptr() as _,
+            );
+        }
+        // with no pbuffer, EGL_KHR_surfaceless_context (most Android GPUs)
+        let ok = (self.libegl.eglMakeCurrent)(
+            self.egl_display,
+            self.idle_surface,
+            self.idle_surface,
+            self.egl_context,
+        ) != 0;
+        self.idle_ok = Some(ok);
+        ok
+    }
+
+    /// Escova 15 patch: whether `draw` can run while there is no window.
+    fn idle_drawing(&self) -> bool {
+        self.surface.is_null() && self.idle_ok == Some(true)
     }
 
     unsafe fn update_surface(&mut self, window: *mut ndk_sys::ANativeWindow) {
@@ -297,6 +336,14 @@ impl MainThreadState {
             unsafe {
                 (self.libegl.eglSwapBuffers)(self.egl_display, self.surface);
             }
+        } else if self.idle_drawing() {
+            // Escova 15 patch: the game runs on in the background, drawing to
+            // nowhere (it sleeps between these frames itself)
+            self.update_requested = false;
+            self.event_handler.draw();
+            unsafe {
+                crate::native::gl::glFlush();
+            }
         }
     }
 
@@ -381,8 +428,17 @@ impl crate::native::Clipboard for AndroidClipboard {
                 return None;
             }
 
-            let text = ndk_utils::get_utf_str!(env, text);
-            Some(text)
+            // Escova 15 patch: read as UTF-16. The "UTF" chars are modified
+            // UTF-8, where an emoji is a surrogate pair that Rust's UTF-8
+            // check refuses: pasting one made the game panic.
+            let len = ((**env).GetStringLength.unwrap())(env, text).max(0) as usize;
+            let chars = ((**env).GetStringChars.unwrap())(env, text, std::ptr::null_mut());
+            if chars.is_null() {
+                return None;
+            }
+            let string = String::from_utf16_lossy(std::slice::from_raw_parts(chars, len));
+            ((**env).ReleaseStringChars.unwrap())(env, text, chars);
+            Some(string)
         }
     }
 
@@ -518,6 +574,8 @@ where
             mouse_finger: None,
             fingers_joined: false,
             mouse_at: (0.0, 0.0),
+            idle_surface: std::ptr::null_mut(),
+            idle_ok: None,
         };
 
         let rx_timeout = conf
@@ -553,7 +611,15 @@ where
                 s.quit = true;
             }
 
-            thread::yield_now();
+            if s.surface.is_null() && !s.idle_drawing() && !s.quit {
+                // Escova 15 patch: nothing to draw until the window returns:
+                // wait for it (spinning here kept a whole core busy)
+                if let Ok(msg) = rx.recv_timeout(Duration::from_millis(100)) {
+                    s.process_message(msg);
+                }
+            } else {
+                thread::yield_now();
+            }
         }
 
         (s.libegl.eglMakeCurrent)(
@@ -563,6 +629,9 @@ where
             std::ptr::null_mut(),
         );
         (s.libegl.eglDestroySurface)(s.egl_display, s.surface);
+        if !s.idle_surface.is_null() {
+            (s.libegl.eglDestroySurface)(s.egl_display, s.idle_surface);
+        }
         (s.libegl.eglDestroyContext)(s.egl_display, s.egl_context);
         (s.libegl.eglTerminate)(s.egl_display);
         // Snook Legend patch: the activity is gone (or the game quit): end

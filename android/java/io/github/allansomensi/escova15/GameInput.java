@@ -10,12 +10,15 @@ import quad_native.QuadNative;
  * What the on-screen keyboard types, as characters for the game's focused
  * field. A word being composed (Chinese, Japanese, Korean, a keyboard that
  * composes anyway) is typed as it goes and corrected with backspaces
- * (U+0008) when the keyboard changes it; the game's fields take U+0008 as
- * Backspace and U+007F as Delete (crates/game/src/ui).
+ * (U+0018) when the keyboard changes it; the game's fields take U+0008 as
+ * Backspace, U+007F as Delete and U+0018 as "take back a composed
+ * character", which skips the ones the field had refused (crates/game/src/ui).
  */
 final class GameInput extends BaseInputConnection {
     private static final int BACKSPACE = 0x08;
     private static final int DELETE = 0x7f;
+    /** Takes back one character of the composing text (the game knows which it refused). */
+    private static final int UNCOMPOSE = 0x18;
 
     /** The composing text already typed into the field. */
     private String composing = "";
@@ -55,6 +58,13 @@ final class GameInput extends BaseInputConnection {
         return true;
     }
 
+    // Keyboards that count in characters rather than UTF-16 units: the game's
+    // fields count characters too.
+    @Override
+    public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+        return deleteSurroundingText(beforeLength, afterLength);
+    }
+
     @Override
     public boolean performEditorAction(int actionCode) {
         enter();
@@ -74,7 +84,7 @@ final class GameInput extends BaseInputConnection {
         }
         int erase = composing.codePointCount(same, composing.length());
         for (int i = 0; i < erase; i++) {
-            QuadNative.surfaceOnCharacter(BACKSPACE);
+            QuadNative.surfaceOnCharacter(UNCOMPOSE);
         }
         text.substring(same).codePoints().forEach(c -> {
             if (c == '\n') {

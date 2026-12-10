@@ -83,6 +83,13 @@ pub struct Online {
     /// The phone's app is off the screen for a while: out of the server until it is back
     /// (unless a match or a search keeps it).
     pub asleep: bool,
+    /// This player's seat in the current match, and the seats that already agreed to a
+    /// rematch (only someone else's new "yes" is worth a notification).
+    seat: Option<usize>,
+    rematch_yes: Vec<usize>,
+    /// The player left a match while the connection was down: the forfeit goes out once
+    /// signed in again, and the match's resume that comes with the sign-in is not taken.
+    forfeit_later: bool,
     pub version_mismatch: bool,
     /// The account's cloud save.
     pub cloud: crate::cloud::Sync,
@@ -131,6 +138,9 @@ impl Online {
             replaced: false,
             version_mismatch: false,
             asleep: false,
+            seat: None,
+            rematch_yes: vec![],
+            forfeit_later: false,
             cloud: crate::cloud::Sync::new(),
             arena: None,
             podiums: VecDeque::new(),
@@ -151,6 +161,11 @@ impl Online {
 
     /// Starts connecting if needed (call when the player opens something online).
     pub fn ensure(&mut self, save: &Save) {
+        // in the background (Android) nothing on screen can want a new connection: a list
+        // that keeps asking would only wake the radio and the server
+        if self.asleep {
+            return;
+        }
         self.idle = 0.0;
         self.replaced = false;
         if self.net.is_none() {
@@ -174,9 +189,16 @@ impl Online {
         self.queued = None;
         self.room = None;
         self.pending = None;
+        // a sign-in typed before must not go through on some later connection
+        self.pending_auth = None;
     }
 
     pub fn send(&mut self, m: ClientMsg) {
+        // before the sign-in only the greeting may go: anything else would reach the server
+        // first and come back as "not signed in" (a move is sent again from the resumed match)
+        if !self.is_online() && !matches!(m, ClientMsg::Hello { .. }) {
+            return;
+        }
         if let Some(n) = &self.net {
             n.send(m);
         }
@@ -189,6 +211,16 @@ impl Online {
         let text = clean_chat(text)?;
         self.send(ClientMsg::Say { text: text.clone() });
         Some(text)
+    }
+
+    /// Gives up the match on the server (now, or as soon as the connection is back).
+    pub fn forfeit(&mut self) {
+        if self.is_online() {
+            self.send(ClientMsg::Forfeit);
+        } else {
+            self.forfeit_later = true;
+        }
+        self.in_match = false;
     }
 
     /// Answers the rematch offer.
@@ -313,11 +345,15 @@ impl Online {
         if self.asleep && !kept {
             if self.net.is_some() {
                 self.disconnect();
+                // back on screen, a screen that wants the connection opens it again at once
+                self.status = Status::Failed;
+                self.retry_in = 0.0;
             }
             return;
         }
-        // retry after failures while something needs the connection
-        if self.net.is_none() && self.status == Status::Failed && (self.pending.is_some() || self.in_match) {
+        // retry after failures while something needs the connection (a screen showing
+        // something online included: it says it is retrying)
+        if self.net.is_none() && self.status == Status::Failed && (self.pending.is_some() || self.in_match || busy) {
             self.retry_in -= dt;
             if self.retry_in <= 0.0 {
                 self.open(save);
@@ -352,7 +388,14 @@ impl Online {
                     };
                     self.send(hello);
                 }
-                NetEvent::Msg(m) => self.handle(m, save),
+                NetEvent::Msg(m) => {
+                    let linked = matches!(m, ServerMsg::Linked { .. });
+                    self.handle(m, save);
+                    if linked {
+                        // what is left came for the account this device just left
+                        break;
+                    }
+                }
                 NetEvent::Closed(reason) => {
                     self.net = None;
                     self.pending_auth = None;
@@ -406,6 +449,9 @@ impl Online {
                 save.online.registered = true;
                 self.apply_me(me, save);
                 let mut out = vec![];
+                if self.forfeit_later {
+                    out.push(ClientMsg::Forfeit);
+                }
                 self.cloud.on_welcome(&mut out);
                 // a user name and password typed while the connection was coming up
                 out.extend(self.pending_auth.take());
@@ -473,14 +519,23 @@ impl Online {
                     self.send(ClientMsg::Arena);
                 }
                 self.in_match = true;
+                self.forfeit_later = false;
+                self.seat = Some(seat);
+                self.rematch_yes.clear();
                 self.inbox.clear();
                 self.inbox.push_back(MatchMsg::Start { kind, cfg, seat, seats });
                 // the player may have left the game in the background while searching
                 crate::attention::request(crate::i18n::tr("notify_match"), crate::i18n::tr("notify_match_text"));
             }
+            ServerMsg::Resume { .. } if self.forfeit_later => {
+                // the match the player already left
+                self.forfeit_later = false;
+            }
             ServerMsg::Resume { kind, cfg, seat, seats, snap, clock } => {
                 self.queued = None;
                 self.in_match = true;
+                self.seat = Some(seat);
+                self.rematch_yes.clear();
                 self.inbox.push_back(MatchMsg::Resume { kind, cfg, seat, seats, snap: Box::new(snap), clock });
             }
             ServerMsg::Game { ev } => self.inbox.push_back(MatchMsg::Game(ev)),
@@ -488,13 +543,22 @@ impl Online {
             ServerMsg::Chat { seat, id } => self.inbox.push_back(MatchMsg::Chat(seat, id)),
             ServerMsg::Said { seat, text } => self.inbox.push_back(MatchMsg::Said(seat, text)),
             ServerMsg::Rematch { offer } => {
-                crate::attention::request(crate::i18n::tr("notify_rematch"), crate::i18n::tr("notify_rematch_text"));
+                // the offer opening, or this player's own "yes" echoed back, asks nothing of them
+                let other = offer.accepted.iter().any(|&s| Some(s) != self.seat && !self.rematch_yes.contains(&s));
+                if other {
+                    crate::attention::request(crate::i18n::tr("notify_rematch"), crate::i18n::tr("notify_rematch_text"));
+                }
+                self.rematch_yes = offer.accepted.clone();
                 self.inbox.push_back(MatchMsg::Rematch(offer));
             }
-            ServerMsg::RematchOff => self.inbox.push_back(MatchMsg::RematchOff),
+            ServerMsg::RematchOff => {
+                self.rematch_yes.clear();
+                self.inbox.push_back(MatchMsg::RematchOff);
+            }
             ServerMsg::Seats { seats } => self.inbox.push_back(MatchMsg::Seats(seats)),
             ServerMsg::MatchOver { result } => {
                 self.in_match = false;
+                self.forfeit_later = false;
                 // the Arena line moves with the result, before the standings are asked again
                 if let (Some(g), Some((info, _))) = (result.arena, self.arena.as_mut())
                     && let Some(me) = info.me.as_mut()
@@ -544,6 +608,9 @@ impl Online {
     }
 
     fn apply_me(&mut self, me: PublicProfile, save: &mut Save) {
+        // the server's own numbers (trophies, record, name) are not progress made on this
+        // device: progress that matched the cloud still does after taking them
+        let clean = crate::cloud::fingerprint(save) == save.cloud.hash;
         // the server took the new name: only now it is paid for
         if self.renaming.is_some() && !me.name.is_empty() && me.name != save.online.name {
             self.renaming = None;
@@ -561,6 +628,9 @@ impl Online {
             save.profile.name = me.name.clone();
         }
         self.me = Some(me);
+        if clean && save.cloud.rev != 0 {
+            save.cloud.hash = crate::cloud::fingerprint(save);
+        }
     }
 
     /// Asks for the Arena event and its standings (connecting if needed).
@@ -616,6 +686,12 @@ impl Online {
 
     /// Cloud save: the player kept this device's progress over the cloud's revision `over`.
     pub fn cloud_keep_local(&mut self, over: u64, save: &mut Save) {
+        if !self.is_online() {
+            // nothing would go out now: the choice waits for the connection
+            self.cloud.keep_local_later(over);
+            self.ensure(save);
+            return;
+        }
         let mut out = vec![];
         self.cloud.keep_local(over, save, &mut out);
         for m in out {
@@ -650,6 +726,8 @@ impl Online {
     /// knew of the account is forgotten (the caller resets the progress).
     pub fn sign_out(&mut self) {
         self.disconnect();
+        self.cloud.forget_choice();
+        self.forfeit_later = false;
         self.status = Status::Offline;
         self.me = None;
         self.players_online = 0;

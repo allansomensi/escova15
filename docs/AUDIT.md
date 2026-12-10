@@ -94,6 +94,82 @@ accounted for, scoring and ties, teams, and turn and dealer rotation.
 - Background writes of the save and of a paused match could land out of order. They now
   carry a sequence number.
 
+### Second pass: accounts, the match screen and Android
+
+`cargo audit` lists only the three crates already left as is above. Clippy is clean but for
+two naming lints in the art. The Windows and Android builds check.
+
+**Fixed**
+
+- The match:
+  - Escape, Android's Back and the right button never opened the pause menu. The
+    menu read the same key as "close" in the frame it opened.
+  - Online, Enter on a card picked with the keyboard also opened the chat.
+  - A Ranked forfeit whose answer never came unlocked the table again after 8 s. It now
+    ends as a loss.
+  - After a reconnect, card selections could point at cards that were dealt again.
+- On a phone in the background:
+  - Offline matches went on without the player: bots played, the round summary moved on
+    and the turn timer played for them. The match now waits in its pause menu.
+  - The game's loop stopped when the window went away, while the render thread spun a
+    whole core. With no window the GL context now runs on a 1×1 pbuffer (or on no
+    surface), so the game sleeps, drops the connection after two minutes and posts its
+    notifications as intended (`vendor/miniquad`).
+  - The save is written the moment the app leaves the screen.
+  - "On screen" follows `onStart`/`onStop`, so a permission dialog or split screen no
+    longer mutes and slows a visible game. The "match found" notification is cleared on
+    return.
+- Accounts and the cloud save:
+  - Connecting took the server's trophies and record into the save, which made an
+    unchanged device look changed. That could ask "which progress to keep?" for nothing
+    and overwrite another device's progress.
+  - Screens that say "retrying" (Arena, Ranking, a room) now really retry, also after the
+    phone wakes.
+  - A list left open in the background no longer reconnects every 5 s.
+  - A sign-in that had failed could go through on a later connection.
+  - "Keep this device" chosen while offline was lost. It is now kept until the upload is
+    stored.
+  - An upload whose answer never came is sent again.
+  - "Account created" and "Signed in" were never shown.
+  - The rematch notification also fired for the offer opening and for the player's own
+    "yes".
+  - Messages sent while connecting reached the server before the greeting. A forfeit
+    made with no connection is sent once signed in, and the match is not resumed.
+- Server:
+  - Sign-ins waiting for their password hash were not counted against the hourly limit,
+    so a flood could try more than 10 per hour. Every attempt now counts at once, and a
+    right password takes it back.
+  - A mistyped room code, or a queue that was turned down, cancelled everyone's rematch
+    offer.
+  - Bots could show a level above the maximum.
+- Text input on Android:
+  - Correcting a composed word past a field's limit erased characters that were really
+    there.
+  - Keyboards that delete by code points did nothing.
+  - A finger held on a button while the keyboard went away slid off it, and the tap was
+    lost.
+  - Pasting text with an emoji made the game panic (modified UTF-8). It is read as UTF-16.
+- Daily challenges: "Earn N Journey stars" is no longer given to a player without that
+  many stars left to win.
+- The Journey stage dialog showed coins that differed from what a win pays.
+- Text:
+  - "Win at the {venue}" described an unlock that comes on arrival, with wrong articles in
+    three languages.
+  - The day unit of durations is now translated ("j", "g").
+- Build:
+  - The Play upload action is pinned to a commit.
+  - `tools/android.py` masks key passwords in what it prints.
+  - `crates/android` is out of the default members (on Windows its library shared the
+    game's symbol file name).
+
+**Left as is**
+
+- Leaving a casual online match (Duo, Trio, Friendly, Arena online) records no loss
+  locally, and an early Ranked forfeit still counts as a win, without trophies, for the
+  winner. Both are by design (the server's tests describe the second).
+- A failed art raster is not retried. Retrying it every frame would cost more than the
+  missing flag it stands for.
+
 ## Performance
 
 Measured at 1920×1080 under a software GL (xvfb, where texture memory counts as RSS), so

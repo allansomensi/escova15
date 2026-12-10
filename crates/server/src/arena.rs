@@ -125,7 +125,7 @@ impl State {
     }
 
     /// Decides the podium of every event that is over and has no match left to finish.
-    /// Called from the housekeeping and at start-up.
+    /// Called from the housekeeping, every minute (the first time a minute after start-up).
     pub fn arena_award(&mut self) {
         let now = self.arena_now();
         // events with lines still waiting for their podium

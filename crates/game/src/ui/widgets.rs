@@ -453,7 +453,8 @@ pub fn fmt_num(n: i64) -> String {
 pub fn fmt_dur(secs: i64) -> String {
     let s = secs.max(0);
     if s >= 86400 {
-        format!("{}d {}h", s / 86400, (s % 86400) / 3600)
+        // (the day's letter is the language's: "j" in French, "g" in Italian)
+        format!("{}{} {}h", s / 86400, crate::i18n::tr("unit_day"), (s % 86400) / 3600)
     } else if s >= 3600 {
         format!("{}h {:02}m", s / 3600, (s % 3600) / 60)
     } else if s >= 60 {
@@ -695,6 +696,9 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
         c.ui.field_rect = Some(c.ui.outer(r));
         c.ui.field_tapped |= resp.pressed;
     }
+    if focused && !e.was_focused {
+        e.refused = 0;
+    }
     if focused && !e.was_focused && !resp.pressed {
         // focused from elsewhere (an edit button): select it all, so typing replaces it
         e.select_all(value);
@@ -711,9 +715,18 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
         };
         for k in c.ui.inp.text.clone() {
             let n = value.chars().count();
+            if matches!(k, TextKey::Key(..)) {
+                e.refused = 0;
+            }
             match k {
                 TextKey::Char(ch) => {
-                    e.insert(value, ch.encode_utf8(&mut [0; 4]), max_chars, true);
+                    if !e.insert(value, ch.encode_utf8(&mut [0; 4]), max_chars, true) {
+                        e.refused += 1;
+                    }
+                }
+                TextKey::Uncompose if e.refused > 0 => e.refused -= 1,
+                TextKey::Uncompose => {
+                    e.delete(value, false, false);
                 }
                 TextKey::Key(key, m) => match key {
                     KeyCode::Left => {

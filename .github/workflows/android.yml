@@ -98,7 +98,7 @@ jobs:
         if: >-
           env.RELEASE == 'true' && env.PLAY_KEY_SET == 'true' && env.UPLOAD_KEY_SET == 'true' &&
           (inputs.upload || (startsWith(github.ref, 'refs/tags/v') && vars.GOOGLE_PLAY_TRACK != ''))
-        uses: r0adkll/upload-google-play@v1
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: io.github.allansomensi.escova15

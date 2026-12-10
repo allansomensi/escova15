@@ -435,19 +435,20 @@ impl State {
                 country,
                 look,
             } => self.set_profile(cid, token, &name, &country, look),
-            // moving on to something else turns a pending rematch down
+            // moving on to something else turns a pending rematch down (a request turned down,
+            // a mistyped room code, moves on to nothing)
             ClientMsg::Queue { mode } => {
-                self.leave_rematch(token);
-                self.queue_join(token, mode)
+                self.queue_join(token, mode);
+                self.left_for_other(token);
             }
             ClientMsg::CancelQueue => self.queue_cancel(token),
             ClientMsg::CreateRoom { cfg } => {
-                self.leave_rematch(token);
-                self.room_create(token, cfg)
+                self.room_create(token, cfg);
+                self.left_for_other(token);
             }
             ClientMsg::JoinRoom { code } => {
-                self.leave_rematch(token);
-                self.room_join(token, &code)
+                self.room_join(token, &code);
+                self.left_for_other(token);
             }
             ClientMsg::RoomAddBot => self.room_add_bot(token),
             ClientMsg::RoomStart => self.room_start(token),
@@ -576,12 +577,20 @@ impl State {
 
     /// The account that signs in as `user` and its password hash (`Some(None)`: no such
     /// user name). None when `ip` or the name had too many wrong passwords this hour.
-    pub fn login_lookup(&self, user: &str, ip: IpAddr) -> Option<Option<(String, String)>> {
+    ///
+    /// The attempt counts as a wrong password from now on (`login_ok` takes it back): the
+    /// hash takes a while, and attempts still waiting for theirs must count against the limit.
+    pub fn login_lookup(&mut self, user: &str, ip: IpAddr) -> Option<Option<(String, String)>> {
         let now = Instant::now();
         if fails_in_hour(&self.login_fails, ip, now) >= LOGIN_FAILS_PER_HOUR
             || fails_in_hour(&self.login_name_fails, user.to_string(), now) >= LOGIN_NAME_FAILS_PER_HOUR
         {
             return None;
+        }
+        count_fail(&mut self.login_fails, ip, now);
+        // only names that exist are worth a counter: made-up ones would fill the map
+        if self.logins.contains_key(user) {
+            count_fail(&mut self.login_name_fails, user.to_string(), now);
         }
         Some(self.logins.get(user).and_then(|token| {
             let phc = self.accounts.get(token)?.pass.clone()?;
@@ -589,13 +598,17 @@ impl State {
         }))
     }
 
-    /// Counts a wrong password for `ip` and for the user name tried.
-    pub fn login_failed(&mut self, user: &str, ip: IpAddr) {
-        let now = Instant::now();
-        count_fail(&mut self.login_fails, ip, now);
-        // only names that exist are worth a counter: made-up ones would fill the map
-        if self.logins.contains_key(user) {
-            count_fail(&mut self.login_name_fails, user.to_string(), now);
+    /// The password was right: the attempt `login_lookup` counted is taken back.
+    pub fn login_ok(&mut self, user: &str, ip: IpAddr) {
+        for n in [self.login_fails.get_mut(&ip), self.login_name_fails.get_mut(user)].into_iter().flatten() {
+            n.1 = n.1.saturating_sub(1);
+        }
+    }
+
+    /// The player is now in a queue, a room or a match: a rematch offer they were in is off.
+    fn left_for_other(&mut self, token: &str) {
+        if self.activity.contains_key(token) {
+            self.leave_rematch(token);
         }
     }
 

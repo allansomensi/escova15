@@ -38,6 +38,10 @@ pub struct Edit {
     pub clicks: u32,
     /// Frame the field was last drawn in (a field that went away starts afresh).
     pub seen: u64,
+    /// Characters typed since the last editing key that the field turned away (full, or not
+    /// allowed): Android's keyboard, correcting a word it composes, erases those too, and
+    /// erasing one of them must not take a character that is really there.
+    pub refused: usize,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     last_change: Change,

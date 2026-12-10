@@ -351,15 +351,14 @@ fn login(app: &Arc<Shared>, cid: u64, msg: ClientMsg, times: &mut CloudTimes) {
                 let right = crate::auth::verify(pass, phc).await;
                 match account.filter(|_| right) {
                     Some(account) => {
+                        app.lock().login_ok(&user, ip);
                         if account != token {
                             tracing::info!("device signed in to an account with its password");
                         }
                         reply(&ServerMsg::Linked { token: account });
                     }
-                    None => {
-                        app.lock().login_failed(&user, ip);
-                        reply(&error(ErrorCode::BadLogin));
-                    }
+                    // (counted as wrong already, by `login_lookup`)
+                    None => reply(&error(ErrorCode::BadLogin)),
                 }
             });
         }

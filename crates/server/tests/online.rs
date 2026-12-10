@@ -222,8 +222,12 @@ async fn duo_with_three_bots_finishes() {
             mode: QueueMode::Duo
         }
     );
+    // (the rematch offer is off once the player is in the queue)
     c.send(&ClientMsg::CancelQueue).await;
-    assert_eq!(c.recv().await, ServerMsg::QueueLeft);
+    assert_eq!(
+        c.recv_until(|m| !matches!(m, ServerMsg::RematchOff)).await,
+        ServerMsg::QueueLeft
+    );
     server.shutdown().await.unwrap();
     let _ = std::fs::remove_file(file);
 }

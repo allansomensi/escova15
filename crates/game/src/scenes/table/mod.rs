@@ -183,6 +183,8 @@ pub struct Table {
     pub(super) sel_table: Vec<usize>,
     pub(super) drag: Option<Drag>,
     pub(super) waiting_server: f32,
+    /// Ranked: the player forfeited and the server's result is awaited (play stays locked).
+    pub(super) forfeited: bool,
     pub(super) clock: Option<(usize, f32)>,
     pub(super) clock_tick: i32,
     pub(super) banners: Vec<Banner>,
@@ -267,6 +269,7 @@ impl Table {
             sel_table: vec![],
             drag: None,
             waiting_server: 0.0,
+            forfeited: false,
             clock: None,
             clock_tick: -1,
             banners: vec![],
@@ -405,6 +408,11 @@ impl Table {
             self.greeted = true;
             self.character_says(c, crate::data::Cue::Hello, 0.0, 1.0);
         }
+        // the app went to the background (Android): an offline match waits in its pause menu
+        // instead of playing on, and timing out, without the player
+        if crate::touch::off_screen() && self.pausable() && self.result.is_none() && self.summary.is_none() && self.menu_open.is_none() {
+            self.menu_open = Some(0.0);
+        }
         // input from the driver
         let idle = self.idle() && self.queue.is_empty() && self.summary.is_none() && self.result.is_none() && self.menu_open.is_none() && !self.coach.as_ref().is_some_and(|c| c.blocking());
         let incoming = self.driver.poll(c, dt, idle);
@@ -453,6 +461,12 @@ impl Table {
                     self.seats = seats;
                     self.queue.clear();
                     self.tl.clear();
+                    // selections and pending moves point at sprites that are dealt again
+                    self.sel_hand = None;
+                    self.sel_table.clear();
+                    self.kcur = None;
+                    self.drag = None;
+                    self.waiting_server = 0.0;
                     self.resume(c, *snap);
                 }
                 other => self.queue.push_back(other),
@@ -522,6 +536,11 @@ impl Table {
             self.waiting_server += dt;
             if self.waiting_server > 8.0 {
                 self.waiting_server = 0.0;
+                if self.forfeited && self.result.is_none() {
+                    // the server's answer to the forfeit never came: the match is lost all the same
+                    let sc = self.duel(&self.scores);
+                    self.finish(c, false, sc, true);
+                }
             }
         }
         // offline bots occasionally react
@@ -546,7 +565,11 @@ impl Table {
         }
         self.chats.retain(|e| e.age < e.life);
         self.chat_cool = (self.chat_cool - dt).max(0.0);
-        if let Some(s) = &mut self.summary {
+        // offline, the summary's clock (it moves on by itself) waits for the player's return
+        let away = crate::touch::off_screen() && self.pausable();
+        if let Some(s) = &mut self.summary
+            && !away
+        {
             s.t += dt;
         }
         if let Some(r) = &mut self.result {
@@ -647,6 +670,7 @@ impl Table {
             && self.result.is_none()
             && self.menu_open.is_none()
             && self.waiting_server <= 0.0
+            && !self.forfeited
             && self.hands.get(self.me).is_some_and(|h| !h.is_empty())
     }
 

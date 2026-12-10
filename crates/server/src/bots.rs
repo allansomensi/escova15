@@ -97,7 +97,7 @@ pub fn random_look(rng: &mut Rng, level: u16) -> Look {
         avatar: rng.below(40) as u16,
         frame,
         card_back: rng.below(14) as u16,
-        level: lvl.clamp(1, u16::MAX as i32) as u16,
+        level: lvl.clamp(1, escova_core::protocol::LEVEL_MAX as i32) as u16,
     }
 }
 

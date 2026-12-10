@@ -241,7 +241,7 @@ impl StageInfo {
         // rewards
         let ry = r.y + 300.0;
         widgets::section(c, ox, ry, if cleared { tr("replay_rewards") } else { tr("first_win_rewards") }, ow);
-        let coins = if cleared { st.coins / 4 } else { st.coins };
+        let coins = crate::progress::journey_win_coins(self.i) + if cleared { 0 } else { st.coins };
         c.art.draw_fit(&mut c.g, Art::Coin, ox + 26.0, ry + 50.0, 38.0, WHITE);
         c.g.text(&widgets::fmt_num(coins), ox + 54.0, ry + 50.0, TextOpts::label(28.0).left().color(BRASS_HI));
         let last = self.i == JOURNEY.len() - 1;

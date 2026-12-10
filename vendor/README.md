@@ -31,6 +31,12 @@ there). What they do for Escova 15:
   ends the loop, the process ends with the activity, and the GL surface falls back to a
   smaller depth buffer and to no multisampling instead of failing on GPUs that lack the
   exact format.
+- **Escova 15's own Android fixes** (marked "Escova 15 patch"): with the app in the
+  background there is no window surface, and miniquad stopped calling `draw` (which runs
+  the game) while its loop spun a whole core. The GL context now goes on a 1×1 pbuffer, or
+  on no surface where the driver allows it, so the game keeps running at its slow
+  background pace; a device that allows neither waits for the window without spinning.
+  Clipboard text is read as UTF-16, so pasting an emoji no longer panics.
 - **Windows** (`src/native/windows.rs`): the window opens in the middle of the monitor the
   pointer is on, at the same size on a scaled screen (125 %, 150 %…) as on a 100 % one;
   emoji typed from the Win+. panel (UTF-16 surrogate pairs) reach the text fields; the

@@ -130,6 +130,11 @@ async fn game() {
         // while (the game seems online no longer than it is played)
         let hidden = touch::off_screen();
         if hidden {
+            if off_screen_since.is_none() {
+                // the system may end a background app at any moment: what was just won is
+                // written now, not after the usual short wait
+                c.save_now();
+            }
             let since = *off_screen_since.get_or_insert_with(std::time::Instant::now);
             c.online.asleep = since.elapsed().as_secs_f64() > ASLEEP_AFTER;
             std::thread::sleep(std::time::Duration::from_millis(60));
@@ -152,9 +157,14 @@ async fn game() {
             Some(r) if covers > 0.0 => (r.y + r.h + 24.0 - (c.g.h - covers)).clamp(0.0, covers),
             _ => 0.0,
         };
-        c.ui.lift = ui::anim::approach(c.ui.lift, lift, 16.0, dt);
-        if (c.ui.lift - lift).abs() < 0.5 {
-            c.ui.lift = lift;
+        // a finger on the screen holds the view where it is: the button it pressed (which
+        // put the keyboard away) must still be under it when it lifts
+        let held = is_mouse_button_down(MouseButton::Left) || is_mouse_button_released(MouseButton::Left);
+        if !held {
+            c.ui.lift = ui::anim::approach(c.ui.lift, lift, 16.0, dt);
+            if (c.ui.lift - lift).abs() < 0.5 {
+                c.ui.lift = lift;
+            }
         }
         c.g.lift = c.ui.lift;
         c.g.begin_frame(dt);

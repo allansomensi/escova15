@@ -47,6 +47,8 @@ pub enum TextKey {
     Char(char),
     /// An editing key (arrows, Home/End, Backspace/Delete, Ctrl shortcuts) with its modifiers.
     Key(KeyCode, macroquad::miniquad::KeyMods),
+    /// Android's keyboard takes back one character of the word it is composing.
+    Uncompose,
 }
 
 /// Collects [`TextKey`]s from miniquad's event queue, in order.
@@ -61,6 +63,7 @@ impl macroquad::miniquad::EventHandler for TextEvents {
         // corrects them as it goes; android/java/…/GameInput.java)
         match ch {
             '\u{8}' => return self.0.push(TextKey::Key(KeyCode::Backspace, mods)),
+            '\u{18}' => return self.0.push(TextKey::Uncompose),
             '\u{7f}' => return self.0.push(TextKey::Key(KeyCode::Delete, mods)),
             _ => {}
         }
@@ -241,7 +244,7 @@ impl Ui {
         // finger is the mouse already (vendor/miniquad)
         let touches = if cfg!(target_os = "android") { vec![] } else { touches() };
         for t in touches {
-            i.mouse = vec2(t.position.x / s, t.position.y / s);
+            i.mouse = vec2(t.position.x / s, t.position.y / s + self.lift);
             match t.phase {
                 TouchPhase::Started => {
                     i.pressed = true;
@@ -563,6 +566,13 @@ impl Ui {
     /// Escape / back pressed in the current layer.
     pub fn back_pressed(&self) -> bool {
         self.key(KeyCode::Escape) || (self.input_here() && self.inp.right_pressed)
+    }
+
+    /// Spends this frame's Escape / back, so the dialog it just opened does not also read it
+    /// as "close".
+    pub fn take_back(&mut self) {
+        self.inp.keys.retain(|k| *k != KeyCode::Escape);
+        self.inp.right_pressed = false;
     }
 
     pub fn focus(&mut self, id: u64) {

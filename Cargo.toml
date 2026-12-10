@@ -2,7 +2,9 @@
 resolver = "2"
 members = ["crates/core", "crates/art", "crates/sound", "crates/server", "crates/game", "crates/android"]
 exclude = ["vendor"]
-default-members = ["crates/core", "crates/art", "crates/sound", "crates/server", "crates/game", "crates/android"]
+# (crates/android is built for phones by tools/android.py; on a computer its library, named like
+# the game, would clash with the game's debug symbols)
+default-members = ["crates/core", "crates/art", "crates/sound", "crates/server", "crates/game"]
 
 [workspace.package]
 version = "0.1.5"
