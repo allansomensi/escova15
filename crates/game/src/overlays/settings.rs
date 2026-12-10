@@ -164,7 +164,7 @@ impl SettingsView {
         if widgets::button(c, "set-how", at(0), Btn::new(tr("how_to_play")).icon(Icon::Book).size(17.0)) {
             c.push(Overlay::info(tr("how_to_play"), tr("rules_text")));
         }
-        if widgets::button(c, "set-cloud", at(1), Btn::new(tr("cloud_save")).icon(Icon::Cloud).size(17.0)) {
+        if widgets::button(c, "set-cloud", at(1), Btn::new(tr("account")).icon(Icon::User).size(17.0)) {
             c.push(Overlay::cloud());
         }
         if widgets::button(c, "set-credits", at(2), Btn::new(tr("credits")).icon(Icon::Info).size(17.0)) {

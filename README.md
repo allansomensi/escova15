@@ -100,10 +100,9 @@ path and the night express runs on its line.
   computer can fill the empty seats.
 - A chat with quick phrases, typed messages and emoji (filtered, rate-limited, and every
   player can be muted), and an instant rematch with the same players when a match ends.
-- **Cloud save**: the progress of the online account is kept on the server and follows you
-  to another computer. Give the account a user name and a password (Settings, Cloud save)
-  and sign in with them on any device, or link a device with a one-time code shown on
-  another; when both played since the last sync, the game asks which progress to keep.
+- **Account**: create one with a user name and a password (Settings, Account) and your
+  progress is kept on the server; sign in on another computer or phone and it follows you.
+  When both devices have progress of their own, the game asks which one to keep.
   There is no e-mail: a device still signed in can always set a new password.
 
 <p align="center">

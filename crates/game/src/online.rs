@@ -92,6 +92,8 @@ pub struct Online {
     pub players: Option<(Vec<OnlinePlayer>, f64)>,
     /// When the list of players was last asked for.
     players_asked: f64,
+    /// A user name and password message waiting for the connection.
+    pending_auth: Option<ClientMsg>,
 }
 
 /// Disconnect after this long without online activity (lets the free server sleep).
@@ -130,6 +132,7 @@ impl Online {
             podiums: VecDeque::new(),
             players: None,
             players_asked: f64::NEG_INFINITY,
+            pending_auth: None,
         }
     }
 
@@ -337,6 +340,7 @@ impl Online {
                 NetEvent::Msg(m) => self.handle(m, save),
                 NetEvent::Closed(reason) => {
                     self.net = None;
+                    self.pending_auth = None;
                     self.cloud.on_closed();
                     let was_online = self.status == Status::Online;
                     self.status = if self.replaced || self.version_mismatch { Status::Offline } else { Status::Failed };
@@ -377,14 +381,19 @@ impl Online {
             ServerMsg::Welcome { token, me, online, login } => {
                 self.status = Status::Online;
                 self.players_asked = f64::NEG_INFINITY;
-                self.cloud.login = login;
+                if save.cloud.login != login {
+                    save.cloud.login = login;
+                    self.cloud.changed = true;
+                }
                 self.fails = 0;
                 self.players_online = online;
                 save.online.token = Some(token);
                 save.online.registered = true;
                 self.apply_me(me, save);
                 let mut out = vec![];
-                self.cloud.on_welcome(save, &mut out);
+                self.cloud.on_welcome(&mut out);
+                // a user name and password typed while the connection was coming up
+                out.extend(self.pending_auth.take());
                 for m in out {
                     self.send(m);
                 }
@@ -411,17 +420,9 @@ impl Online {
                         self.cloud.on_unavailable();
                         return;
                     }
-                    ErrorCode::BadLinkCode => {
-                        self.cloud.redeem = crate::cloud::Redeem::Bad;
-                        return;
-                    }
                     ErrorCode::BadLogin if self.cloud.on_auth_error(crate::cloud::Auth::Bad) => return,
                     ErrorCode::LoginTaken if self.cloud.on_auth_error(crate::cloud::Auth::Taken) => return,
                     ErrorCode::RateLimited if self.cloud.on_auth_error(crate::cloud::Auth::Limited) => return,
-                    ErrorCode::RateLimited if self.cloud.redeem == crate::cloud::Redeem::Waiting => {
-                        self.cloud.redeem = crate::cloud::Redeem::Limited;
-                        return;
-                    }
                     ErrorCode::RateLimited if self.cloud.on_rate_limited(save) => return,
                     _ => {}
                 }
@@ -506,9 +507,12 @@ impl Online {
                 }
             }
             ServerMsg::CloudSaved { rev, at } => self.cloud.on_saved(rev, at, save),
-            ServerMsg::LinkCode { code, secs } => self.cloud.link = Some((code, self.time + f64::from(secs))),
+            // codes are no longer asked for (signing in with a user name and password took
+            // their place)
+            ServerMsg::LinkCode { .. } => {}
             ServerMsg::LoginSet { user } => {
-                self.cloud.login = Some(user);
+                save.cloud.login = Some(user);
+                self.cloud.changed = true;
                 self.cloud.set_login = crate::cloud::Auth::Done;
             }
             ServerMsg::Linked { token } => {
@@ -604,44 +608,52 @@ impl Online {
         }
     }
 
-    /// Asks for a code to link another device (shown for a few minutes).
-    pub fn request_link_code(&mut self, save: &Save) {
-        self.ensure(save);
-        if self.is_online() {
-            self.send(ClientMsg::LinkCode);
-        }
-    }
-
-    /// Seconds the link code is still good for.
-    pub fn link_code(&self) -> Option<(&str, f64)> {
-        self.cloud.link.as_ref().map(|(c, until)| (c.as_str(), until - self.time)).filter(|(_, left)| *left > 0.0)
-    }
-
-    /// Redeems a code shown on another device.
-    pub fn redeem_link_code(&mut self, save: &Save, code: String) {
-        self.ensure(save);
-        if self.is_online() {
-            self.cloud.redeem = crate::cloud::Redeem::Waiting;
-            self.send(ClientMsg::Redeem { code });
-        }
-    }
-
     /// Gives the account a user name and a password, or changes them.
+    /// (Sent as soon as the connection is up: the screen shows it waiting meanwhile.)
     pub fn set_login(&mut self, save: &Save, user: String, pass: String) {
+        self.cloud.set_login = crate::cloud::Auth::Waiting;
+        self.send_auth(save, ClientMsg::SetLogin { user, pass });
+    }
+
+    /// Signs in to an account with its user name and password (as soon as the connection
+    /// is up).
+    pub fn sign_in(&mut self, save: &Save, user: String, pass: String) {
+        self.cloud.sign_in = crate::cloud::Auth::Waiting;
+        self.send_auth(save, ClientMsg::Login { user, pass });
+    }
+
+    fn send_auth(&mut self, save: &Save, m: ClientMsg) {
         self.ensure(save);
         if self.is_online() {
-            self.cloud.set_login = crate::cloud::Auth::Waiting;
-            self.send(ClientMsg::SetLogin { user, pass });
+            self.send(m);
+        } else {
+            self.pending_auth = Some(m);
         }
     }
 
-    /// Signs in to an account with its user name and password.
-    pub fn sign_in(&mut self, save: &Save, user: String, pass: String) {
-        self.ensure(save);
-        if self.is_online() {
-            self.cloud.sign_in = crate::cloud::Auth::Waiting;
-            self.send(ClientMsg::Login { user, pass });
-        }
+    /// Leaves the account on this device: the connection closes and everything this session
+    /// knew of the account is forgotten (the caller resets the progress).
+    pub fn sign_out(&mut self) {
+        self.disconnect();
+        self.status = Status::Offline;
+        self.me = None;
+        self.players_online = 0;
+        self.renaming = None;
+        self.renamed = None;
+        self.queued = None;
+        self.room = None;
+        self.in_match = false;
+        self.inbox.clear();
+        self.boards.clear();
+        self.profiles.clear();
+        self.errors.clear();
+        self.pending = None;
+        self.pending_auth = None;
+        self.replaced = false;
+        self.cloud = crate::cloud::Sync::new();
+        self.arena = None;
+        self.podiums.clear();
+        self.players = None;
     }
 
     pub fn take_error(&mut self) -> Option<ErrorCode> {

@@ -188,7 +188,7 @@ pub fn squeezed(s: &str, ratio: f32) {
     }
 }
 
-fn var(k: &str) -> Option<String> {
+pub fn var(k: &str) -> Option<String> {
     std::env::var(k).ok().filter(|v| !v.is_empty())
 }
 
@@ -364,8 +364,8 @@ impl Debug {
                 "leagues" => Overlay::leagues(),
                 "players" => Overlay::players(),
                 "cloud" => {
-                    // a code on screen, and a sync a few hours ago
-                    c.online.cloud.link = Some(("K7MP3QXA".into(), 512.0));
+                    // a sync a few hours ago (`ESCOVA_LOGIN=name`: signed in to that account)
+                    c.save.cloud.login = std::env::var("ESCOVA_LOGIN").ok();
                     c.save.cloud.at = c.now.saturating_sub(3 * 3600 + 840);
                     Overlay::cloud()
                 }

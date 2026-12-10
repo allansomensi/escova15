@@ -157,6 +157,23 @@ impl Onboard {
                 None => c.toast(tr("bad_name"), ToastKind::Bad),
             }
         }
+        // a player coming back on another device signs in instead, and takes their progress
+        let q = tr("have_account_q");
+        let link = tr("login_in_btn");
+        let o = TextOpts::body(19.0, TEXT_DIM).style(Style::Regular);
+        let lo = TextOpts::body(19.0, BRASS_HI).style(Style::Bold);
+        let (qw, lw) = (c.g.measure_o(q, &o), c.g.measure_o(link, &lo));
+        let x0 = r.x + r.w * 0.5 - (qw + 8.0 + lw) * 0.5;
+        let ly = r.y + 330.0;
+        let hit = Rect::new(x0 + qw - 4.0, ly - 22.0, lw + 20.0, 44.0);
+        let resp = c.ui.interact(hid("ob-have-account"), hit, true);
+        c.g.text(q, x0, ly, o.left());
+        c.g.text(link, x0 + qw + 8.0, ly, lo.color(mix(BRASS_HI, TEXT, resp.hover_t)).left());
+        c.g.rrect(x0 + qw + 8.0, ly + 13.0, lw, 1.5, 0.75, alpha(BRASS_HI, 0.4 + 0.5 * resp.hover_t));
+        if resp.clicked {
+            c.ui.sound(crate::ui::UiSound::Tap);
+            c.push(Overlay::sign_in());
+        }
     }
 
     fn avatar(&mut self, c: &mut Ctx, r: Rect) {
@@ -190,7 +207,8 @@ impl Onboard {
             }
             c.save_now();
             c.sfx(Sfx::Claim);
-            c.go(Go::Tutorial);
+            // (a player who signed out of an account already knows the game)
+            c.go(if c.save.tutorial_done { Go::Home } else { Go::Tutorial });
         }
     }
 }

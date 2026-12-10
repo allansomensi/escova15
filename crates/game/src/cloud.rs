@@ -7,8 +7,10 @@
 //! someone else uploaded in between, the server answers with the newer save and the player
 //! chooses which one to keep (unless only one side changed, which is settled without asking).
 //!
-//! Another device joins the account with a one-time code shown here (`LinkCode`), typed
-//! there (`Redeem`): it then signs in with the same token and takes the cloud's progress.
+//! The account becomes portable once it has a user name and a password (`SetLogin`).
+//! Another device signs in with them (`Login`): it then plays with the account's token and
+//! its progress. When that device had progress of its own, the player chooses which one to
+//! keep; a fresh install simply takes the account's.
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -22,8 +24,9 @@ use crate::save::Save;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CloudMeta {
-    /// Keep the progress in sync (on by default).
-    pub on: bool,
+    /// The account's user name, when it has one (as the server last told it): the device is
+    /// signed in to an account that other devices can use.
+    pub login: Option<String>,
     /// Revision of the cloud save this progress matches (0: never synced).
     pub rev: u64,
     /// Fingerprint of the progress at that revision: when it differs, there is something to
@@ -35,7 +38,7 @@ pub struct CloudMeta {
 
 impl Default for CloudMeta {
     fn default() -> Self {
-        CloudMeta { on: true, rev: 0, hash: 0, at: 0 }
+        CloudMeta { login: None, rev: 0, hash: 0, at: 0 }
     }
 }
 
@@ -147,18 +150,6 @@ pub enum Phase {
     Failed,
 }
 
-/// Redeeming a code typed on this device.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Redeem {
-    Idle,
-    Waiting,
-    /// Wrong or expired code.
-    Bad,
-    /// Too many wrong codes for now.
-    Limited,
-    Done,
-}
-
 /// Setting the account's user name and password, or signing in with them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Auth {
@@ -204,19 +195,12 @@ pub struct Sync {
     looked: bool,
     /// A server answer kept until no match or search is on.
     held: Option<Option<CloudSave>>,
-    /// Just linked to another device's account: take its progress without asking.
-    prefer_cloud: bool,
     /// The cloud's save when both sides changed (taken by the app, which asks the player).
     pub conflict: Option<CloudSave>,
     /// The progress was just replaced by the cloud's (the app reloads the screens).
     pub adopted: bool,
     /// The sync state in the save changed (to be written to disk).
     pub changed: bool,
-    /// The code to show for linking another device, and when it expires (online clock).
-    pub link: Option<(String, f64)>,
-    pub redeem: Redeem,
-    /// The account's user name, when it has one (told by the server at sign-in).
-    pub login: Option<String>,
     /// Setting the user name and password of this account.
     pub set_login: Auth,
     /// Signing in to an account with its user name and password.
@@ -239,13 +223,9 @@ impl Sync {
             connect_in: 4.0,
             looked: false,
             held: None,
-            prefer_cloud: false,
             conflict: None,
             adopted: false,
             changed: false,
-            link: None,
-            redeem: Redeem::Idle,
-            login: None,
             set_login: Auth::Idle,
             sign_in: Auth::Idle,
             auth_wait: 0.0,
@@ -254,17 +234,13 @@ impl Sync {
     }
 
     /// Signed in: ask for the cloud's save.
-    pub fn on_welcome(&mut self, save: &Save, out: &mut Vec<ClientMsg>) {
+    pub fn on_welcome(&mut self, out: &mut Vec<ClientMsg>) {
         self.looked = true;
         self.sending = None;
         self.queued = None;
         self.since_put = PUT_SPACING;
-        if save.cloud.on || self.prefer_cloud {
-            self.phase = Phase::Checking;
-            out.push(ClientMsg::CloudGet);
-        } else {
-            self.phase = Phase::Idle;
-        }
+        self.phase = Phase::Checking;
+        out.push(ClientMsg::CloudGet);
     }
 
     /// The connection closed.
@@ -275,10 +251,6 @@ impl Sync {
         self.sending = None;
         self.queued = None;
         self.get_in = None;
-        // a link code stays good on the server for its whole time
-        if self.redeem == Redeem::Waiting {
-            self.redeem = Redeem::Idle;
-        }
         for a in [&mut self.set_login, &mut self.sign_in] {
             if *a == Auth::Waiting {
                 *a = Auth::Failed;
@@ -314,13 +286,9 @@ impl Sync {
     fn settle(&mut self, remote: Option<CloudSave>, save: &mut Save, out: &mut Vec<ClientMsg>) {
         let dirty = fingerprint(save) != save.cloud.hash;
         match remote {
-            None => {
-                if self.prefer_cloud {
-                    // the other device never uploaded: this progress becomes the account's
-                    self.prefer_cloud = false;
-                }
-                self.upload(0, save, out);
-            }
+            // nothing kept yet (an account signed in to before it ever synced): this progress
+            // becomes the account's
+            None => self.upload(0, save, out),
             Some(r) if r.rev == save.cloud.rev => {
                 if dirty {
                     self.upload(r.rev, save, out);
@@ -329,7 +297,9 @@ impl Sync {
                 }
             }
             Some(r) => {
-                if self.prefer_cloud || !dirty || is_fresh(save) {
+                // the same progress on both sides (signing in again) is no choice either
+                let same = || merge(save, &r.data).is_some_and(|m| fingerprint(&m) == fingerprint(save));
+                if !dirty || is_fresh(save) || same() {
                     self.adopt(r, save);
                 } else {
                     self.phase = Phase::Conflict;
@@ -341,7 +311,6 @@ impl Sync {
 
     /// Replaces the progress with the cloud's.
     pub fn adopt(&mut self, r: CloudSave, save: &mut Save) {
-        self.prefer_cloud = false;
         match merge(save, &r.data) {
             Some(mut new) => {
                 new.cloud.rev = r.rev;
@@ -414,7 +383,8 @@ impl Sync {
     /// Per frame. `online`: signed in; `busy`: a match or search is on.
     pub fn tick(&mut self, dt: f32, save: &mut Save, online: bool, busy: bool, out: &mut Vec<ClientMsg>) {
         self.since_put += dt;
-        if self.set_login == Auth::Waiting || self.sign_in == Auth::Waiting {
+        // (counted once connected: waking the server may take a minute)
+        if (self.set_login == Auth::Waiting || self.sign_in == Auth::Waiting) && online {
             self.auth_wait += dt;
             if self.auth_wait >= AUTH_WAIT {
                 self.on_auth_error(Auth::Failed);
@@ -443,14 +413,14 @@ impl Sync {
         self.check_in -= dt;
         if self.check_in <= 0.0 {
             self.check_in = CHECK_EVERY;
-            if save.cloud.on && self.phase == Phase::Synced && fingerprint(save) != save.cloud.hash {
+            if self.phase == Phase::Synced && fingerprint(save) != save.cloud.hash {
                 self.upload(save.cloud.rev, save, out);
             }
         }
     }
 
     /// Per frame while not connected: true when it is time to connect for the sync (players
-    /// with an account and sync on): soon after launch, then every few minutes while there
+    /// with an account): soon after launch, then every few minutes while there
     /// are changes to upload.
     pub fn wants_connection(&mut self, dt: f32, save: &Save) -> bool {
         self.connect_in -= dt;
@@ -458,8 +428,7 @@ impl Sync {
             return false;
         }
         self.connect_in = RECONNECT_EVERY;
-        save.cloud.on
-            && save.online.token.is_some()
+        save.online.token.is_some()
             && (!self.looked || save.cloud.rev == 0 || fingerprint(save) != save.cloud.hash)
     }
 
@@ -471,28 +440,25 @@ impl Sync {
         }
     }
 
-    /// Redeemed a link code, or signed in with a user name and password: the next sign-in
-    /// uses `token` and takes that account's progress.
+    /// Signed in with a user name and a password: the next sign-in uses `token`. A fresh
+    /// install then takes the account's progress; a device with progress of its own asks which
+    /// one to keep (see [`Sync::settle`]).
     pub fn on_linked(&mut self, token: String, save: &mut Save) {
+        self.sign_in = Auth::Done;
         if save.online.token.as_deref() == Some(token.as_str()) {
             // signed in to the account this device already plays with: nothing to take
-            if self.sign_in == Auth::Waiting {
-                self.sign_in = Auth::Done;
-            } else {
-                self.redeem = Redeem::Done;
-            }
             return;
         }
         save.online.token = Some(token);
-        save.cloud = CloudMeta { on: true, ..CloudMeta::default() };
-        self.prefer_cloud = true;
-        if self.sign_in == Auth::Waiting {
-            self.sign_in = Auth::Done;
-        } else {
-            self.redeem = Redeem::Done;
-        }
+        save.cloud = CloudMeta::default();
         self.changed = true;
         self.phase = Phase::Idle;
+    }
+
+    /// Whether everything this device has is in the account: nothing waiting to be sent, no
+    /// choice pending. Signing out is safe only then.
+    pub fn settled(&self, save: &Save) -> bool {
+        self.phase == Phase::Synced && self.held.is_none() && self.queued.is_none() && save.cloud.rev > 0 && fingerprint(save) == save.cloud.hash
     }
 }
 
@@ -518,12 +484,11 @@ mod tests {
         sync.set_login = Auth::Waiting;
         assert!(sync.on_auth_error(Auth::Taken));
         assert_eq!((sync.set_login, sync.sign_in), (Auth::Taken, Auth::Idle));
-        // signing in takes the account's token and its progress, like a link code
+        // signing in takes the account's token
         sync.sign_in = Auth::Waiting;
         sync.on_linked("0123456789abcdef0123456789abcdef".into(), &mut save);
-        assert_eq!((sync.sign_in, sync.redeem), (Auth::Done, Redeem::Idle));
+        assert_eq!(sync.sign_in, Auth::Done);
         assert_eq!(save.online.token.as_deref(), Some("0123456789abcdef0123456789abcdef"));
-        assert!(sync.prefer_cloud);
         // no answer in time, or a dropped connection, ends the wait
         sync.sign_in = Auth::Waiting;
         let mut out = vec![];
@@ -597,7 +562,7 @@ mod tests {
         let mut out = vec![];
         // nothing in the cloud: upload
         let mut s = played();
-        sync.on_welcome(&s, &mut out);
+        sync.on_welcome(&mut out);
         assert_eq!(out.pop(), Some(ClientMsg::CloudGet));
         sync.on_cloud(None, &mut s, false, &mut out);
         assert!(matches!(out.pop(), Some(ClientMsg::CloudPut { base: 0, .. })));
@@ -656,7 +621,7 @@ mod tests {
         let mut sync = Sync::new();
         let mut out = vec![];
         let mut s = played();
-        sync.on_welcome(&s, &mut out);
+        sync.on_welcome(&mut out);
         out.clear();
         assert!(sync.on_rate_limited(&s));
         sync.tick(GET_RETRY + 0.1, &mut s, true, false, &mut out);
@@ -675,17 +640,39 @@ mod tests {
     }
 
     #[test]
-    fn linking_takes_the_other_device_progress() {
+    fn signing_in_asks_which_progress_to_keep() {
+        let mut theirs = played();
+        theirs.coins = 1;
+        // a device with progress of its own: the player chooses
         let mut sync = Sync::new();
         let mut out = vec![];
         let mut s = played();
         sync.on_linked("c".repeat(32), &mut s);
         assert_eq!(s.online.token.as_deref(), Some(&*"c".repeat(32)));
-        let mut theirs = played();
-        theirs.coins = 1;
-        sync.on_welcome(&s, &mut out);
+        sync.on_welcome(&mut out);
         sync.on_cloud(Some(cloud(7, &theirs)), &mut s, false, &mut out);
-        assert_eq!((s.coins, s.cloud.rev), (1, 7));
-        assert_eq!(s.online.token.as_deref(), Some(&*"c".repeat(32)));
+        assert_eq!(sync.phase, Phase::Conflict);
+        assert_eq!(s.coins, 4321, "nothing is replaced before the choice");
+        assert!(!sync.settled(&s));
+        // a fresh install takes the account's progress
+        let mut sync = Sync::new();
+        let mut fresh = Save::default();
+        sync.on_linked("c".repeat(32), &mut fresh);
+        sync.on_cloud(Some(cloud(7, &theirs)), &mut fresh, false, &mut out);
+        assert_eq!((fresh.coins, fresh.cloud.rev), (1, 7));
+        assert!(sync.adopted && sync.settled(&fresh));
+        // the same progress as the account's: nothing to choose
+        let mut sync = Sync::new();
+        let mut same = theirs.clone();
+        sync.on_linked("d".repeat(32), &mut same);
+        sync.on_cloud(Some(cloud(3, &theirs)), &mut same, false, &mut out);
+        assert_eq!((sync.phase, same.cloud.rev), (Phase::Synced, 3));
+        // an account that never synced takes this device's progress
+        let mut sync = Sync::new();
+        let mut mine = played();
+        out.clear();
+        sync.on_linked("e".repeat(32), &mut mine);
+        sync.on_cloud(None, &mut mine, false, &mut out);
+        assert!(matches!(out.pop(), Some(ClientMsg::CloudPut { base: 0, .. })));
     }
 }

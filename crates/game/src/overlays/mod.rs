@@ -72,6 +72,10 @@ impl Overlay {
     pub fn cloud() -> Overlay {
         Overlay::Cloud(Box::new(CloudView::new()))
     }
+    /// The account dialog on "sign in".
+    pub fn sign_in() -> Overlay {
+        Overlay::Cloud(Box::new(CloudView::sign_in()))
+    }
     pub fn cloud_choice(remote: escova_core::protocol::CloudSave, local: &crate::save::Save) -> Overlay {
         Overlay::CloudChoice(Box::new(CloudChoice::new(remote, local)))
     }
@@ -325,6 +329,8 @@ pub enum Action {
     Update(String),
     /// Start another match, giving up the paused tournament match.
     Replace(Box<crate::scenes::Go>),
+    /// Leave the account on this device.
+    SignOut,
 }
 
 impl Action {
@@ -335,6 +341,7 @@ impl Action {
             Action::Resume => tr("resume"),
             Action::Update(_) => tr("download"),
             Action::Replace(_) => tr("play"),
+            Action::SignOut => tr("sign_out"),
             _ => tr("confirm"),
         }
     }
@@ -393,6 +400,7 @@ pub fn perform(c: &mut Ctx, a: Action) {
                 c.next = Some(*to);
             }
         }
+        Action::SignOut => cloud::sign_out(c),
     }
 }
 
