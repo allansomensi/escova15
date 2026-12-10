@@ -16,7 +16,8 @@ use axum::extract::ws::{CloseFrame, Message};
 use escova_core::card::Rng;
 use escova_core::protocol::{
     ClientMsg, ErrorCode, LINK_CODE_LEN, LINK_SECONDS, Look, MatchResult, NAME_MAX,
-    PROTOCOL_VERSION, PublicProfile, QueueMode, ROOM_ALPHABET, ServerMsg, clean_country,
+    OnlinePlayer, PLAYERS_MAX, PROTOCOL_VERSION, Presence, PublicProfile, QueueMode,
+    ROOM_ALPHABET, ServerMsg, clean_country,
     clean_link_code, now_secs, sanitize_name,
 };
 use escova_core::ranking::START_TROPHIES;
@@ -483,6 +484,10 @@ impl State {
                 let info = self.arena_info(token);
                 self.send(cid, &ServerMsg::Arena { info });
             }
+            ClientMsg::Players => {
+                let m = self.players_msg();
+                self.send(cid, &m);
+            }
             ClientMsg::LinkCode => self.link_code(cid, token),
             ClientMsg::Redeem { code } => self.redeem(cid, token, &code),
             // need the store or a password hash; answered by the connection task (see
@@ -789,6 +794,34 @@ impl State {
         if let Some(Activity::Room(code)) = self.activity.get(token).cloned() {
             self.room_refresh_human(&code, token);
         }
+    }
+
+    /// Who is online and what they are doing, the highest rated first.
+    pub fn players_msg(&self) -> ServerMsg {
+        let mut players: Vec<OnlinePlayer> = self
+            .sessions
+            .keys()
+            .filter_map(|t| {
+                let a = self.accounts.get(t)?;
+                let presence = match self.activity.get(t) {
+                    Some(Activity::Queue(_)) => Presence::Searching,
+                    Some(Activity::Room(_)) => Presence::Room,
+                    Some(Activity::Match(_)) => Presence::Playing,
+                    None => Presence::Menu,
+                };
+                Some(OnlinePlayer {
+                    name: a.profile.name.clone(),
+                    country: a.profile.country.clone(),
+                    look: a.profile.look.clone(),
+                    trophies: a.profile.trophies,
+                    presence,
+                })
+            })
+            .collect();
+        let total = players.len() as u32;
+        players.sort_by(|a, b| b.trophies.cmp(&a.trophies).then_with(|| a.name.cmp(&b.name)));
+        players.truncate(PLAYERS_MAX);
+        ServerMsg::Players { players, total }
     }
 
     /// Lower-case names of everybody online (bots avoid them).

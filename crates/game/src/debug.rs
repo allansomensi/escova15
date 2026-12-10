@@ -7,7 +7,7 @@
 //! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team[:9|:10]|trio|resume|online` — screen to open
 //!   after loading (`online`: a made-up ranked match, with `ESCOVA_OVERLAY=chat|rematch`).
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
-//! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit|cloud|cloud_choice`
+//! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit|cloud|cloud_choice|players`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
 //! * `ESCOVA_KEYS=40:Down,60:Enter` — keys pressed at those frames (Left, Right, Up, Down,
 //!   Enter, Space, Tab, Escape, 1, 2, 3).
@@ -362,6 +362,7 @@ impl Debug {
                 }
                 "rewards" => Overlay::rewards(crate::i18n::tr("daily_challenges"), vec![Reward::Coins(250), Reward::Xp(40), Reward::Item { item: Item::new(Kind::Frame, 4), dup: 0 }]),
                 "leagues" => Overlay::leagues(),
+                "players" => Overlay::players(),
                 "cloud" => {
                     // a code on screen, and a sync a few hours ago
                     c.online.cloud.link = Some(("K7MP3QXA".into(), 512.0));

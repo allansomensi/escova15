@@ -1712,3 +1712,40 @@ async fn shutdown_saves_changes_caught_in_a_running_flush() {
     }
     let _ = std::fs::remove_file(file);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_is_online() {
+    use escova_core::protocol::Presence;
+    let file = temp_file("players");
+    let server = start(test_config(file.clone())).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, None, "Alice", "BR").await;
+    let mut b = Client::login(addr, None, "Bruno", "PT").await;
+    // Bruno looks for a match: Alice sees him searching, and herself in the menus
+    b.send(&ClientMsg::Queue { mode: QueueMode::Ranked }).await;
+    b.recv_until(|m| matches!(m, ServerMsg::Queued { .. })).await;
+    a.send(&ClientMsg::Players).await;
+    let (players, total) = match a.recv_until(|m| matches!(m, ServerMsg::Players { .. })).await {
+        ServerMsg::Players { players, total } => (players, total),
+        m => panic!("{m:?}"),
+    };
+    assert_eq!(total, 2);
+    let presence = |name: &str| players.iter().find(|p| p.name == name).map(|p| (p.presence, p.country.clone()));
+    assert_eq!(presence("Alice"), Some((Presence::Menu, "BR".to_string())));
+    assert_eq!(presence("Bruno"), Some((Presence::Searching, "PT".to_string())));
+    // gone once disconnected
+    drop(b);
+    let mut gone = false;
+    for _ in 0..50 {
+        a.send(&ClientMsg::Players).await;
+        if let ServerMsg::Players { total: 1, players } = a.recv_until(|m| matches!(m, ServerMsg::Players { .. })).await {
+            assert_eq!(players[0].name, "Alice");
+            gone = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(gone, "a player who left is still listed");
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}

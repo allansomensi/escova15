@@ -873,6 +873,20 @@ pub fn flag(c: &mut Ctx, code: &str, cx: f32, cy: f32, h: f32) {
 /// Server presence: a pill with a live dot, the people icon and how many players are online
 /// (or that it is connecting, or offline), placed at `x` by `align`. Returns its width.
 pub fn online_pill(c: &mut Ctx, x: f32, cy: f32, align: Align) -> f32 {
+    pill(c, None, x, cy, align).0
+}
+
+/// The [`online_pill`] as a button that opens the list of who is online (an arrow at its end
+/// says so). Returns whether it was pressed, after which the caller opens the list.
+pub fn online_pill_button(c: &mut Ctx, id: &str, x: f32, cy: f32, align: Align) -> bool {
+    let clicked = pill(c, Some(id), x, cy, align).1;
+    if clicked {
+        c.ui.sound(UiSound::Tap);
+    }
+    clicked
+}
+
+fn pill(c: &mut Ctx, link: Option<&str>, x: f32, cy: f32, align: Align) -> (f32, bool) {
     use crate::online::Status;
     let n = c.online.players_online;
     let (dot_col, count, label) = match c.online.status {
@@ -883,15 +897,19 @@ pub fn online_pill(c: &mut Ctx, x: f32, cy: f32, align: Align) -> f32 {
     let h = 40.0;
     let cw = count.as_ref().map(|s| c.g.measure(s, 21.0, Style::Black) + 7.0).unwrap_or(0.0);
     let lw = c.g.measure(&label, 17.0, Style::Bold);
-    let w = 18.0 + 10.0 + 12.0 + 24.0 + 8.0 + cw + lw + 18.0;
+    let arrow = if link.is_some() { 26.0 } else { 0.0 };
+    let w = 18.0 + 10.0 + 12.0 + 24.0 + 8.0 + cw + lw + 18.0 + arrow;
     let x0 = match align {
         Align::Left => x,
         Align::Center => x - w * 0.5,
         Align::Right => x - w,
     };
+    let r = Rect::new(x0, cy - h * 0.5, w, h);
+    let resp = link.map(|id| c.ui.interact(hid(&("online-pill", id)), r, true));
+    let hover = resp.as_ref().map_or(0.0, |r| r.hover_t);
     c.g.soft_rect(x0, cy - h * 0.5 + 3.0, w, h, h * 0.5, 8.0, hexa(0x000000, 0.35));
-    c.g.rrect(x0, cy - h * 0.5, w, h, h * 0.5, Fill::v(hex(0x1c1713), hex(0x14100d)));
-    c.g.stroke(x0, cy - h * 0.5, w, h, h * 0.5, 1.0, alpha(BRASS, 0.45));
+    c.g.rrect(x0, cy - h * 0.5, w, h, h * 0.5, Fill::v(mix(hex(0x1c1713), hex(0x2c241c), hover), hex(0x14100d)));
+    c.g.stroke(x0, cy - h * 0.5, w, h, h * 0.5, 1.0, alpha(BRASS, 0.45 + 0.4 * hover));
     // the live dot breathes; connecting blinks
     let t = c.ui.time;
     let dx = x0 + 18.0 + 5.0;
@@ -910,7 +928,10 @@ pub fn online_pill(c: &mut Ctx, x: f32, cy: f32, align: Align) -> f32 {
         tx += cw;
     }
     c.g.text(&label, tx, cy, TextOpts::body(17.0, TEXT_DIM).style(Style::Bold).left());
-    w
+    if link.is_some() {
+        c.art.draw_fit(&mut c.g, Art::Icon(Icon::ArrowRight), x0 + w - 26.0 + hover * 3.0, cy, 15.0, alpha(BRASS_HI, 0.7 + 0.3 * hover));
+    }
+    (w, resp.is_some_and(|r| r.clicked))
 }
 
 /// Rating counter: laurel + number. Returns its width.

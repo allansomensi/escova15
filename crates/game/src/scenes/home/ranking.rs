@@ -159,7 +159,9 @@ impl RankingPage {
                 }
             }
         }
-        widgets::online_pill(c, r.x + r.w, r.y + 22.0, Align::Right);
+        if widgets::online_pill_button(c, "ranking", r.x + r.w, r.y + 22.0, Align::Right) {
+            c.push(Overlay::players());
+        }
         widgets::separator(&mut c.g, r.x, r.y + 46.0, r.w);
         let list = Rect::new(r.x, r.y + 60.0, r.w, r.h - 60.0);
         widgets::well(&mut c.g, list, 12.0);

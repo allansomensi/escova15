@@ -50,6 +50,8 @@ pub const ARENA_WIN_POINTS: u32 = 2;
 pub const ARENA_STREAK_FROM: u32 = 3;
 /// Rows of the Arena standings sent to the clients.
 pub const ARENA_TOP: usize = 10;
+/// Most players listed in an answer to `ClientMsg::Players`.
+pub const PLAYERS_MAX: usize = 100;
 
 /// The Arena event that `now` falls in or after: (start, end). It is open while
 /// `start <= now < end`; the next one starts at `start + ARENA_EVERY`.
@@ -118,6 +120,31 @@ pub struct PublicProfile {
     pub arena_podiums: [u32; 3],
     /// Most points scored in one Arena event.
     pub arena_best: u32,
+}
+
+/// What a player who is online is doing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Presence {
+    /// In the menus.
+    #[default]
+    Menu,
+    /// Looking for an opponent.
+    Searching,
+    /// In a private room's lobby.
+    Room,
+    /// Playing a match.
+    Playing,
+}
+
+/// A player connected right now, as the list of who is online shows them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OnlinePlayer {
+    pub name: String,
+    pub country: String,
+    pub look: Look,
+    pub trophies: i32,
+    pub presence: Presence,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -319,6 +346,8 @@ pub enum ClientMsg {
     SetLogin { user: String, pass: String },
     /// Signs in to the account with that user name and password (answered with `Linked`).
     Login { user: String, pass: String },
+    /// Who is online (answered with `Players`).
+    Players,
 }
 
 /// Progress kept on the server for an account: compressed by the client, opaque here.
@@ -410,6 +439,9 @@ pub enum ServerMsg {
     Arena { info: ArenaInfo },
     /// An Arena event ended with the player on its podium (place 1 to 3).
     ArenaPodium { place: u8, points: u32, start: u64 },
+    /// The players online, at most [`PLAYERS_MAX`] of them (the highest rated first), and
+    /// how many there are in all.
+    Players { players: Vec<OnlinePlayer>, total: u32 },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -604,5 +636,9 @@ mod tests {
         let r = serde_json::to_string(&ServerMsg::Rematch { offer: RematchOffer { accepted: vec![1], ms: 30_000 } }).unwrap();
         assert_eq!(r, r#"{"t":"Rematch","offer":{"accepted":[1],"ms":30000}}"#);
         assert_eq!(serde_json::to_string(&ClientMsg::Say { text: "oi".into() }).unwrap(), r#"{"t":"Say","text":"oi"}"#);
+        assert_eq!(serde_json::to_string(&ClientMsg::Players).unwrap(), r#"{"t":"Players"}"#);
+        let p = r#"{"t":"Players","players":[{"name":"Vera","presence":"Playing"}],"total":7}"#;
+        let Ok(ServerMsg::Players { players, total }) = serde_json::from_str(p) else { panic!("the list of players no longer parses") };
+        assert_eq!((players[0].presence, players[0].name.as_str(), total), (Presence::Playing, "Vera", 7));
     }
 }

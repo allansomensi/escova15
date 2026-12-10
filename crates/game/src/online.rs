@@ -87,6 +87,11 @@ pub struct Online {
     pub arena: Option<(ArenaInfo, f64)>,
     /// Podiums the server announced, waiting to be celebrated: (place, points).
     pub podiums: VecDeque<(u8, u32)>,
+    /// Who is online as last reported (at most `PLAYERS_MAX`), and when it came (seconds of
+    /// this session).
+    pub players: Option<(Vec<OnlinePlayer>, f64)>,
+    /// When the list of players was last asked for.
+    players_asked: f64,
 }
 
 /// Disconnect after this long without online activity (lets the free server sleep).
@@ -123,6 +128,8 @@ impl Online {
             cloud: crate::cloud::Sync::new(),
             arena: None,
             podiums: VecDeque::new(),
+            players: None,
+            players_asked: f64::NEG_INFINITY,
         }
     }
 
@@ -369,6 +376,7 @@ impl Online {
         match m {
             ServerMsg::Welcome { token, me, online, login } => {
                 self.status = Status::Online;
+                self.players_asked = f64::NEG_INFINITY;
                 self.cloud.login = login;
                 self.fails = 0;
                 self.players_online = online;
@@ -427,6 +435,10 @@ impl Online {
                 self.errors.push_back(code);
             }
             ServerMsg::Online { count } => self.players_online = count,
+            ServerMsg::Players { players, total } => {
+                self.players_online = total;
+                self.players = Some((players, self.time));
+            }
             ServerMsg::Me { me } => self.apply_me(me, save),
             ServerMsg::Queued { mode } => self.queued = Some(mode),
             ServerMsg::QueueLeft => self.queued = None,
@@ -538,6 +550,29 @@ impl Online {
         if self.is_online() {
             self.send(ClientMsg::Arena);
         }
+    }
+
+    /// Keeps the list of who is online fresh while it is on screen: connects (and tries
+    /// again every few seconds while the connection is down), then asks again every `every`
+    /// seconds.
+    pub fn watch_players(&mut self, save: &Save, every: f64) {
+        if !self.is_online() {
+            if self.net.is_none() && self.time - self.players_asked >= 5.0 {
+                self.players_asked = self.time;
+                self.ensure(save);
+            }
+            return;
+        }
+        let stale = self.players.as_ref().is_none_or(|(_, at)| self.time - at >= every);
+        if stale && self.time - self.players_asked >= every.min(4.0) {
+            self.players_asked = self.time;
+            self.send(ClientMsg::Players);
+        }
+    }
+
+    /// Seconds of this session (the clock the lists are stamped with).
+    pub fn clock(&self) -> f64 {
+        self.time
     }
 
     /// Server time now, by the last Arena report (falls back to this computer's clock).

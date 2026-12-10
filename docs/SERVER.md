@@ -198,6 +198,9 @@ for interpretation, the server behaves as follows.
   socket. The server sends a WebSocket ping every 25 s and drops sockets silent for 70 s
   (standard WebSocket clients answer pings automatically).
 * `Online{count}` is broadcast every 30 s, only when the number changed.
+* `Players` → `Players{players, total}`: who is connected right now (name, country, look,
+  trophies and `presence`: `Menu`, `Searching`, `Room` or `Playing`), the highest rated
+  first, at most `PLAYERS_MAX` (100) of them, and how many there are in all.
 
 **Queues**
 * `Queue{mode}` → `Queued{mode}` (again `Queued` if already in that queue; `Error{Busy}`

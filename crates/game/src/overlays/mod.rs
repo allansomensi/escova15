@@ -6,6 +6,7 @@ mod cloud;
 mod leagues;
 mod online;
 mod play;
+mod players;
 mod profile;
 mod settings;
 mod tour;
@@ -29,6 +30,7 @@ pub use cloud::{CloudChoice, CloudView};
 pub use leagues::LeagueRoad;
 pub use online::{connection_status, OnlineMenu, RoomView, Search};
 pub use play::{hand_choice, PracticeSetup, StageInfo, VenueUnlock};
+pub use players::PlayersView;
 pub use profile::{equipped, medal, ItemView, ProfileView};
 pub use settings::SettingsView;
 pub use tour::table_tag;
@@ -51,6 +53,7 @@ pub enum Overlay {
     Album(Box<Album>),
     Cloud(Box<CloudView>),
     CloudChoice(Box<CloudChoice>),
+    Players(Box<PlayersView>),
 }
 
 impl Overlay {
@@ -71,6 +74,9 @@ impl Overlay {
     }
     pub fn cloud_choice(remote: escova_core::protocol::CloudSave, local: &crate::save::Save) -> Overlay {
         Overlay::CloudChoice(Box::new(CloudChoice::new(remote, local)))
+    }
+    pub fn players() -> Overlay {
+        Overlay::Players(Box::new(PlayersView::new()))
     }
     pub fn leagues() -> Overlay {
         Overlay::Leagues(Box::new(LeagueRoad::new()))
@@ -99,11 +105,12 @@ impl Overlay {
             Overlay::Leagues(o) => o.update(c),
             Overlay::Cloud(o) => o.update(c),
             Overlay::CloudChoice(o) => o.update(c),
+            Overlay::Players(o) => o.update(c),
         }
     }
 
     pub fn online_busy(&self) -> bool {
-        matches!(self, Overlay::Online(_) | Overlay::Arena(_) | Overlay::Search(_) | Overlay::Room(_) | Overlay::Cloud(_) | Overlay::CloudChoice(_))
+        matches!(self, Overlay::Online(_) | Overlay::Arena(_) | Overlay::Search(_) | Overlay::Room(_) | Overlay::Cloud(_) | Overlay::CloudChoice(_) | Overlay::Players(_))
     }
 }
 

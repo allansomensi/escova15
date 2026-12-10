@@ -153,7 +153,9 @@ impl OnlineMenu {
         if resp.clicked {
             c.push(Overlay::leagues());
         }
-        widgets::online_pill(c, r.x + r.w, r.y + 34.0, Align::Right);
+        if widgets::online_pill_button(c, "online-menu", r.x + r.w, r.y + 34.0, Align::Right) {
+            c.push(Overlay::players());
+        }
         // the three ways to play
         let modes: [(&str, &str, Icon); 5] = [
             ("ranked", "ranked_desc", Icon::Laurel),
