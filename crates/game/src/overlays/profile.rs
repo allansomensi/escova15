@@ -237,6 +237,13 @@ impl ProfileView {
                 c.g.text(l, r.x + 160.0, y0 + i as f32 * 24.0, TextOpts::body(18.0, TEXT_DIM).style(Style::Regular).left());
             }
         }
+        // a shortcut to the account (sign in, cloud save, password)
+        if mine {
+            let br = Rect::new(r.x + 40.0, r.y + r.h - 124.0, r.w - 80.0, 58.0);
+            if widgets::button(c, "profile-account", br, Btn::new(tr("account")).icon(Icon::User).size(17.0)) {
+                c.push(Overlay::cloud());
+            }
+        }
         if p.since > 0 {
             let days = (c.now.saturating_sub(p.since) / 86400).max(1);
             c.g.text(&trn("playing_for", days, &[&days]), cx, r.y + r.h - 28.0, TextOpts::body(17.0, TEXT_FAINT).style(Style::Italic).center());
