@@ -156,6 +156,8 @@ two naming lints in the art. The Windows and Android builds check.
   - "Win at the {venue}" described an unlock that comes on arrival, with wrong articles in
     three languages.
   - The day unit of durations is now translated ("j", "g").
+- Leaving an online match of any mode (not only Ranked) now counts as a loss, shown as a
+  result like any other, and pays the one who left nothing.
 - Build:
   - The Play upload action is pinned to a commit.
   - `tools/android.py` masks key passwords in what it prints.
@@ -164,9 +166,8 @@ two naming lints in the art. The Windows and Android builds check.
 
 **Left as is**
 
-- Leaving a casual online match (Duo, Trio, Friendly, Arena online) records no loss
-  locally, and an early Ranked forfeit still counts as a win, without trophies, for the
-  winner. Both are by design (the server's tests describe the second).
+- An early Ranked forfeit still counts as a win, without trophies, for the one who stayed:
+  whoever gives up loses, and the other wins.
 - A failed art raster is not retried. Retrying it every frame would cost more than the
   missing flag it stands for.
 

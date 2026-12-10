@@ -1092,7 +1092,7 @@ impl Table {
     fn leave_label(&self) -> &'static str {
         if self.mode == Mode::Tutorial {
             tr("skip_tutorial")
-        } else if self.is_online() && self.mode == Mode::Ranked {
+        } else if self.is_online() {
             tr("forfeit")
         } else {
             tr("leave_match")
@@ -1107,14 +1107,11 @@ impl Table {
                 c.go(Go::Home);
             }
             _ if self.is_online() => {
+                // leaving gives the match to the others, in every mode: the server answers
+                // with the loss (MatchOver{forfeit}), shown like any result
                 self.driver.forfeit(c);
-                if self.mode != Mode::Ranked {
-                    c.go(Go::Home);
-                } else {
-                    // the server answers with MatchOver{forfeit}
-                    self.waiting_server = 0.001;
-                    self.forfeited = true;
-                }
+                self.waiting_server = 0.001;
+                self.forfeited = true;
             }
             _ => {
                 if self.mode.tournament() {

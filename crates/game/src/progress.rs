@@ -558,6 +558,11 @@ impl Save {
         };
         r.coins = coins + if o.won { o.escovas.min(5) as i64 } else { 0 };
         r.xp = xp + if o.won { o.escovas.min(5) * 2 } else { 0 };
+        if o.forfeit && !o.won {
+            // the one who gave up takes nothing from the match
+            r.coins = 0;
+            r.xp = 0;
+        }
         // journey
         if let Mode::Journey(i) = mode {
             let st = &JOURNEY[i];
@@ -845,6 +850,10 @@ mod tests {
         let r = s.record_match(Mode::Practice(Level::Easy), &o(false, [12, 21], 1, 100), t + 30);
         assert!(r.records.is_empty());
         assert_eq!(s.records.fastest[&15].value, 600);
+        // giving up is a loss that pays nothing
+        let losses = s.stats.losses;
+        let r = s.record_match(Mode::Duo, &Outcome { forfeit: true, ..o(false, [3, 5], 1, 60) }, t + 40);
+        assert_eq!((r.coins, r.xp, s.stats.losses, s.stats.streak), (0, 0, losses + 1, 0));
         // the tutorial never counts
         assert!(s.update_records(Mode::Tutorial, &o(true, [1, 0], 9, 5), t).is_empty());
         // a best from the matches to 31 points of older versions gives way to today's
