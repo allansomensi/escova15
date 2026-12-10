@@ -586,7 +586,10 @@ fn express(c: &mut Ctx, p: &[(f32, f32)], len: f32, top: f32, k: f32, t: f32, li
         if sy < -150.0 || sy > h + 150.0 {
             continue;
         }
-        let fade = inland(y) * smooth((s + CAR) / CAR) * smooth((len + CAR - s) / CAR);
+        // the express only runs once its venue is open: in the dark of a closed venue (where
+        // `lit` drains 82% of the colour) neither the train nor its lights are seen
+        let open = smooth((lit(y, WHITE).a - 0.18) / 0.82);
+        let fade = inland(y) * smooth((s + CAR) / CAR) * smooth((len + CAR - s) / CAR) * open;
         if fade < 0.01 {
             continue;
         }
@@ -604,7 +607,9 @@ fn express(c: &mut Ctx, p: &[(f32, f32)], len: f32, top: f32, k: f32, t: f32, li
             let beam = hexa(0xfff2c8, 1.0);
             c.g.quad([(bx, by), (bx, by), (ex + nx, ey + ny), (ex - nx, ey - ny)], [alpha(beam, 0.28 * fade), alpha(beam, 0.28 * fade), alpha(beam, 0.0), alpha(beam, 0.0)]);
             c.g.glow(bx, by, 40.0 * k, alpha(beam, 0.6 * fade));
-            smoke(c, x + dx * 30.0, y + dy * 30.0 - 10.0, 1.3, top, k, t, false, 5, lit);
+            if open > 0.5 {
+                smoke(c, x + dx * 30.0, y + dy * 30.0 - 10.0, 1.3, top, k, t, false, 5, lit);
+            }
         } else {
             // a carriage: navy and steel, its windows lit warm
             c.g.rrect_rot(sx, sy, CAR * k, 56.0 * k, 8.0 * k, rot, col(0x24345a, 1.0));

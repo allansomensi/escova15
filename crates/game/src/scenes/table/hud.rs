@@ -53,10 +53,10 @@ impl Table {
         for seat in 0..self.n() {
             self.draw_seat(c, seat);
         }
-        self.draw_score(c, w);
         if self.counts_online(c) {
             self.draw_online_count(c, w);
         }
+        self.draw_score(c, w);
         // a thumb's size on a phone
         let k = if crate::touch::on() { 1.25 } else { 1.0 };
         if widgets::icon_button(c, "table-menu", 70.0, 68.0, 46.0 * k, Icon::Gear, BtnStyle::Dark) && self.menu_open.is_none() {
@@ -217,9 +217,14 @@ impl Table {
     }
 
     /// Score plaque: team names, escovas of the round and serif numerals.
-    fn draw_score(&mut self, c: &mut Ctx, w: f32) {
+    /// The score panel, top right.
+    fn score_rect(&self, w: f32) -> Rect {
         let extra = (self.sides() - 2) as f32 * 34.0;
-        let r = Rect::new(w - 306.0, 48.0, 262.0, 114.0 + extra);
+        Rect::new(w - 306.0, 48.0, 262.0, 114.0 + extra)
+    }
+
+    fn draw_score(&mut self, c: &mut Ctx, w: f32) {
+        let r = self.score_rect(w);
         c.g.soft_rect(r.x, r.y + 6.0, r.w, r.h, 10.0, 14.0, hexa(0x000000, 0.5));
         c.g.rrect(r.x, r.y, r.w, r.h, 10.0, Fill::v(alpha(PANEL_TOP, 0.96), alpha(PANEL_BOTTOM, 0.96)));
         c.g.stroke(r.x, r.y, r.w, r.h, 10.0, 1.2, alpha(BRASS, 0.7));
@@ -260,8 +265,8 @@ impl Table {
         }
     }
 
-    /// Against the computer: how many people are online, a small pill beside the score panel
-    /// (a person, a green dot, the number), once the server says.
+    /// Against the computer: how many people are online, on a small tab that hangs under the
+    /// score panel (a person, a green dot, the number), once the server says.
     fn draw_online_count(&mut self, c: &mut Ctx, w: f32) {
         let n = c.online.players_online;
         let on = c.online.status == crate::online::Status::Online && n > 0;
@@ -269,24 +274,26 @@ impl Table {
         if a < 0.02 {
             return;
         }
-        let sw = w;
         let num = widgets::fmt_num(n as i64);
-        let o = TextOpts::body(15.0, TEXT).style(Style::Black).left().no_shadow();
+        let o = TextOpts::body(14.0, TEXT).style(Style::Black).left().no_shadow();
         let tw = c.g.measure_o(&num, &o);
-        let h = 28.0;
-        let w = 12.0 + 16.0 + 6.0 + 8.0 + 6.0 + tw + 12.0;
-        // level with the top of the score panel, just left of it
-        let (x, cy) = (sw - 306.0 - 12.0 - w, 48.0 + h * 0.5);
+        let p = self.score_rect(w);
+        // the tab tucks under the panel's lower edge, which is drawn over it
+        let (tuck, h) = (10.0, 26.0);
+        let tab_w = 12.0 + 14.0 + 7.0 + 7.0 + 6.0 + tw + 13.0;
+        let (x, y) = (p.x + 14.0, p.y + p.h - tuck);
+        let cy = p.y + p.h + h * 0.5;
         c.g.push_alpha(a);
-        c.g.rrect(x, cy - h * 0.5, w, h, h * 0.5, hexa(0x0b0806, 0.55));
-        c.g.stroke(x, cy - h * 0.5, w, h, h * 0.5, 1.0, alpha(BRASS, 0.3));
+        c.g.soft_rect(x, y + 4.0, tab_w, tuck + h, 8.0, 8.0, hexa(0x000000, 0.4));
+        c.g.rrect(x, y, tab_w, tuck + h, 8.0, alpha(PANEL_BOTTOM, 0.96));
+        c.g.stroke(x, y, tab_w, tuck + h, 8.0, 1.0, alpha(BRASS, 0.55));
         let mut px = x + 12.0;
-        c.art.draw_fit(&mut c.g, Art::Icon(Icon::User), px + 8.0, cy, 16.0, TEXT_DIM);
-        px += 16.0 + 6.0;
-        let p = (c.ui.time * 0.6).fract();
-        c.g.circle(px + 4.0, cy, 3.5 + p * 5.0, alpha(GOOD, 0.35 * (1.0 - p)));
-        c.g.circle(px + 4.0, cy, 3.5, GOOD);
-        px += 8.0 + 6.0;
+        c.art.draw_fit(&mut c.g, Art::Icon(Icon::User), px + 7.0, cy, 14.0, TEXT_DIM);
+        px += 14.0 + 7.0;
+        let pulse = (c.ui.time * 0.6).fract();
+        c.g.circle(px + 3.5, cy, 3.0 + pulse * 4.5, alpha(GOOD, 0.35 * (1.0 - pulse)));
+        c.g.circle(px + 3.5, cy, 3.0, GOOD);
+        px += 7.0 + 6.0;
         c.g.text(&num, px, cy, o);
         c.g.pop();
     }
