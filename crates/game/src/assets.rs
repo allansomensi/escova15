@@ -295,7 +295,7 @@ fn make_face(deck: u16, slot: usize, opt: &usvg::Options, print: Print, height: 
     use escova_art::decks::Drawn;
     let card = escova_core::card::Card::from_id(slot as u8)?;
     let drawn = match deck {
-        2 => Some(Drawn::Pife),
+        2 => Some(Drawn::French),
         3 => Some(Drawn::Modern),
         4 => Some(Drawn::Gold),
         _ => None,

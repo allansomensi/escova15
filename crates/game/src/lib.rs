@@ -172,7 +172,7 @@ async fn game() {
         c.ui.finger = if touch::on() { touch::finger_units(s, c.g.dpi) } else { 0.0 };
         c.ui.begin(s, dt);
 
-        let busy = scene.online_busy() || c.overlays.iter().any(|o| o.online_busy());
+        let busy = scene.online_busy() || c.overlays.iter().any(|o| o.online_busy()) || matches!(&scene, Scene::Table(t) if t.counts_online(&c));
         // progress from the cloud waits for the end of a match, of loading, of a transition
         c.online.cloud.hold = matches!(scene, Scene::Table(_) | Scene::Boot(_)) || fade.t.is_some();
         c.online.update(dt, &mut c.save, busy);
@@ -181,8 +181,9 @@ async fn game() {
         }
         c.audio.music(scene.music());
         c.audio.ambience(scene.ambience());
-        let (sfx, music) = if hidden { (0.0, 0.0) } else { (c.save.settings.sfx, c.save.settings.music) };
-        c.audio.update(dt, sfx, music);
+        let st = &c.save.settings;
+        let (sfx, music, amb) = if hidden { (0.0, 0.0, 0.0) } else { (st.sfx, st.music, st.ambience) };
+        c.audio.update(dt, sfx, music, amb);
 
         clear_background(Color::new(0.07, 0.055, 0.045, 1.0));
         // the transition blocks input underneath it

@@ -17,6 +17,8 @@ pub struct Settings {
     pub lang: Option<Lang>,
     pub music: f32,
     pub sfx: f32,
+    /// The places' own sound (wind, waves, a café): Journey venues.
+    pub ambience: f32,
     pub fullscreen: bool,
     /// Show the card value badge on each card.
     pub value_badges: bool,
@@ -38,7 +40,7 @@ pub fn text_scale(size: u8) -> f32 {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { lang: None, music: 0.55, sfx: 0.85, fullscreen: false, value_badges: true, reduce_motion: false, offline_timer: false, high_contrast: false, text_size: 0, server: String::new() }
+        Settings { lang: None, music: 0.55, sfx: 0.85, ambience: 0.85, fullscreen: false, value_badges: true, reduce_motion: false, offline_timer: false, high_contrast: false, text_size: 0, server: String::new() }
     }
 }
 
@@ -291,7 +293,7 @@ impl Default for Save {
             onboarded: false,
             tutorial_done: false,
             hints: BTreeSet::new(),
-            coins: 250,
+            coins: 100,
             xp: 0,
             level: 1,
             owned: BTreeSet::new(),

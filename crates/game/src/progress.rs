@@ -12,7 +12,7 @@ use crate::save::{MatchRecord, Quest, Record, Save};
 /// Coins a Journey stage pays for a win, before the escova bonus (the stage's own prize is
 /// added on its first clear).
 pub fn journey_win_coins(i: usize) -> i64 {
-    [8, 12, 18, 26][JOURNEY[i].level.index()]
+    [3, 5, 7, 10][JOURNEY[i].level.index()]
 }
 
 pub fn now() -> u64 {
@@ -536,27 +536,27 @@ impl Save {
         }
         // base rewards
         let (coins, xp): (i64, u32) = match mode {
-            Mode::Tutorial => (100, 30),
+            Mode::Tutorial => (40, 30),
             Mode::Practice(l) | Mode::Team(l) | Mode::Cup(l) | Mode::Arena(l) => {
                 // coins are scarce: a win at the hardest level pays what an easy one paid before
                 let k = (o.scores[0].max(o.scores[1]) as f32 / 15.0).clamp(0.8, 1.3);
-                let g = [6, 10, 16, 24][l.index()] as f32 * k;
+                let g = [2, 4, 6, 10][l.index()] as f32 * k;
                 let x = [8, 12, 18, 25][l.index()] as f32 * k;
                 if o.won { (g.round() as i64, x.round() as u32) } else { ((g * 0.25).round() as i64, (x * 0.4).round() as u32) }
             }
             Mode::Journey(i) => {
                 let x = [10, 14, 20, 28][JOURNEY[i].level.index()];
-                if o.won { (journey_win_coins(i), x) } else { (2, x / 2) }
+                if o.won { (journey_win_coins(i), x) } else { (1, x / 2) }
             }
             Mode::Ranked => {
-                if o.won { (22, 25) } else { (5, 10) }
+                if o.won { (9, 25) } else { (2, 10) }
             }
             Mode::Duo | Mode::Trio | Mode::ArenaOnline => {
-                if o.won { (18, 18) } else { (4, 8) }
+                if o.won { (7, 18) } else { (2, 8) }
             }
-            Mode::Friendly => (5, 10),
+            Mode::Friendly => (2, 10),
         };
-        r.coins = coins + if o.won { o.escovas.min(5) as i64 } else { 0 };
+        r.coins = coins + if o.won { o.escovas.min(3) as i64 / 2 } else { 0 };
         r.xp = xp + if o.won { o.escovas.min(5) * 2 } else { 0 };
         if o.forfeit && !o.won {
             // the one who gave up takes nothing from the match

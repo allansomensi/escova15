@@ -17,7 +17,7 @@ pub const CUP_ROUNDS: usize = 4;
 /// Points a Cup match is played to.
 pub const CUP_TARGET: u32 = escova_core::engine::TARGET;
 /// Coins for winning each round of a Cup, per tier (the last one is the title).
-pub const CUP_COINS: [[i64; CUP_ROUNDS]; 4] = [[5, 8, 12, 30], [8, 12, 20, 50], [12, 20, 32, 80], [20, 30, 50, 130]];
+pub const CUP_COINS: [[i64; CUP_ROUNDS]; 4] = [[2, 3, 5, 12], [3, 5, 8, 20], [5, 8, 13, 32], [8, 12, 20, 52]];
 /// Extra experience for lifting each Cup.
 pub const CUP_XP: [u32; 4] = [40, 60, 90, 140];
 
@@ -30,8 +30,8 @@ pub const ARENA_TARGET: u32 = escova_core::engine::TARGET;
 pub const ARENA_WIN: u32 = 3;
 /// Coins for each win when the Arena ends, by difficulty, and the medal bonus (bronze,
 /// silver, gold).
-pub const ARENA_WIN_COINS: [i64; 4] = [3, 4, 6, 8];
-pub const ARENA_MEDAL_COINS: [i64; 3] = [20, 45, 90];
+pub const ARENA_WIN_COINS: [i64; 4] = [1, 2, 2, 3];
+pub const ARENA_MEDAL_COINS: [i64; 3] = [8, 18, 36];
 
 pub fn cup_name(tier: u8) -> &'static str {
     tr(["cup_bronze", "cup_silver", "cup_gold", "cup_masters"][tier.min(3) as usize])

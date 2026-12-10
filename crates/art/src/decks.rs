@@ -1,5 +1,5 @@
 //! Card faces of the decks drawn here (the Neapolitan deck is a set of scans kept by the
-//! game): the pife deck, the French-suited deck of Brazilian tables; the same deck in gold
+//! game): the French deck, the French-suited deck of Brazilian tables; the same deck in gold
 //! on black; and a spare modern deck of large numerals.
 //!
 //! Suits map the way Brazilian players map them: coins are diamonds, cups are hearts,
@@ -15,7 +15,7 @@ pub const H: f32 = 700.0;
 /// The decks drawn here, by look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drawn {
-    Pife,
+    French,
     Gold,
     Modern,
 }
@@ -30,7 +30,7 @@ struct Theme {
     line: &'static str,
 }
 
-const PIFE: Theme = Theme { paper: "#fdfbf5", paper_edge: "#efe9da", red: "#c3202c", black: "#1b1714", line: "#1b1714" };
+const FRENCH: Theme = Theme { paper: "#fdfbf5", paper_edge: "#efe9da", red: "#c3202c", black: "#1b1714", line: "#1b1714" };
 const GOLD: Theme = Theme { paper: "#17120d", paper_edge: "#0d0a07", red: "#e9a383", black: "#e9cf8a", line: "#c9a24a" };
 
 /// Suit outlines around the origin, about 100 units tall.
@@ -182,7 +182,7 @@ fn modern(suit: usize, value: u8) -> String {
 pub fn face(deck: Drawn, suit: usize, value: u8) -> String {
     let (suit, value) = (suit.min(3), value.clamp(1, 10));
     match deck {
-        Drawn::Pife => french(suit, value, &PIFE),
+        Drawn::French => french(suit, value, &FRENCH),
         Drawn::Gold => french(suit, value, &GOLD),
         Drawn::Modern => modern(suit, value),
     }
@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn every_face_renders() {
-        for deck in [Drawn::Pife, Drawn::Gold, Drawn::Modern] {
+        for deck in [Drawn::French, Drawn::Gold, Drawn::Modern] {
             for suit in 0..4 {
                 for value in 1..=10 {
                     let svg = face(deck, suit, value);

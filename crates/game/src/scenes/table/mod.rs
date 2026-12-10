@@ -319,8 +319,18 @@ impl Table {
         if t.mode == Mode::Tutorial {
             t.coach = Some(coach::Coach::new());
         }
+        if t.counts_online(c) {
+            // how many are online shows in a corner: the account connects for it
+            c.online.ensure(&c.save);
+        }
         c.fx.clear();
         t
+    }
+
+    /// An offline match whose corner shows how many people are online: only with an
+    /// account already made (a player who never went online gets none for it).
+    pub fn counts_online(&self, c: &Ctx) -> bool {
+        self.pausable() && c.save.online.token.is_some()
     }
 
     pub fn is_online(&self) -> bool {
@@ -885,6 +895,18 @@ impl Table {
         self.tl_end = dur;
     }
 
+    /// A long hand (nine or ten cards) is kept in order, lowest first, as a player sorts it
+    /// in their hand; a short one stays as dealt.
+    fn sort_hand(&mut self) {
+        if self.cfg.hand_size < 9 {
+            return;
+        }
+        let spr = &self.spr;
+        if let Some(h) = self.hands.get_mut(self.me) {
+            h.sort_by_key(|&i| spr[i].card.map(|c| (c.rank, c.suit)));
+        }
+    }
+
     /// Counts captured cards for the local player's stats.
     fn note_capture(&mut self, cards: &[Card], escovas: u32) {
         let o = &mut self.out;
@@ -908,6 +930,7 @@ impl Table {
                             s.zone = Zone::Hand(p);
                             s.back = self.seats.get(p).map(|x| x.look.card_back).unwrap_or(self.deck_back);
                             self.hands[p].push(id);
+                            self.sort_hand();
                         }
                         None => {
                             s.zone = Zone::Table;
@@ -1159,6 +1182,7 @@ impl Table {
                 }
             }
         }
+        self.sort_hand();
         for card in &snap.table {
             if next < 40 {
                 let i = take(&mut next, Zone::Table, Some(*card), &mut self.spr);

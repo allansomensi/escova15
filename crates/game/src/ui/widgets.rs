@@ -841,21 +841,40 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
 
 /// Underlined text tab (sub-pages). Returns true when clicked.
 pub fn text_tab(c: &mut Ctx, id: impl std::hash::Hash, r: Rect, label: &str, selected: bool, badge: u32) -> bool {
-    let hid_ = hid(&("ttab", hid(&id)));
+    tab(c, hid(&("ttab", hid(&id))), r, label, None, selected, badge)
+}
+
+/// A [`text_tab`] with an icon before its label.
+pub fn icon_tab(c: &mut Ctx, id: impl std::hash::Hash, r: Rect, label: &str, icon: Icon, selected: bool, badge: u32) -> bool {
+    tab(c, hid(&("ttab", hid(&id))), r, label, Some(icon), selected, badge)
+}
+
+/// A tab that reads as one: a pill of its own (dark and outlined at rest, lit and filled when
+/// chosen) so a row of them plainly offers to switch.
+fn tab(c: &mut Ctx, hid_: u64, r: Rect, label: &str, icon: Option<Icon>, selected: bool, badge: u32) -> bool {
     let resp = c.ui.interact(hid_, r, true);
     let s = c.ui.smooth(hid_ ^ 3, if selected { 1.0 } else { 0.0 }, 14.0);
+    let p = Rect::new(r.x + 5.0, r.y + 3.0, r.w - 10.0, r.h - 6.0);
+    let rad = p.h * 0.5;
+    let press = resp.press_t * 1.5;
+    c.g.rrect(p.x, p.y + press, p.w, p.h, rad, Fill::v(mix(hexa(0x000000, 0.22 + 0.1 * resp.hover_t), alpha(BRASS, 0.32), s), mix(hexa(0x000000, 0.3), alpha(BRASS, 0.16), s)));
+    c.g.stroke(p.x, p.y + press, p.w, p.h, rad, 1.0 + 0.4 * s, mix(alpha(BRASS, 0.28 + 0.3 * resp.hover_t), BRASS_HI, s));
     let col = mix(mix(TEXT_DIM, TEXT, resp.hover_t), BRASS_HI, s);
-    let o = TextOpts::caps(17.0, col);
-    let tw = c.g.measure_o(label, &o);
-    let cx = r.x + r.w * 0.5;
-    let cy = r.y + r.h * 0.5;
-    c.g.text(label, cx, cy, o);
-    let lw = (tw + 16.0) * s;
-    if lw > 1.0 {
-        c.g.rrect(cx - lw * 0.5, r.y + r.h - 3.0, lw, 2.0, 1.0, BRASS);
+    let mut o = TextOpts::caps(17.0, col);
+    let iw = if icon.is_some() { 26.0 } else { 0.0 };
+    let tw0 = c.g.measure_o(label, &o);
+    if tw0 + iw > p.w - 28.0 {
+        o.size = (17.0 * (p.w - 28.0 - iw) / tw0).max(11.0);
     }
+    let tw = c.g.measure_o(label, &o);
+    let cy = p.y + p.h * 0.5 + press;
+    let x0 = p.x + p.w * 0.5 - (tw + iw) * 0.5;
+    if let Some(ic) = icon {
+        c.art.draw_fit(&mut c.g, Art::Icon(ic), x0 + 10.0, cy, 20.0, col);
+    }
+    c.g.text(label, x0 + iw + tw * 0.5, cy, o);
     if badge > 0 {
-        dot(&mut c.g, cx + tw * 0.5 + 16.0, cy - 10.0, badge);
+        dot(&mut c.g, x0 + iw + tw + 14.0, cy - 10.0, badge);
     }
     if resp.clicked && !selected {
         c.ui.sound(UiSound::Tab);

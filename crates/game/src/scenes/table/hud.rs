@@ -54,6 +54,9 @@ impl Table {
             self.draw_seat(c, seat);
         }
         self.draw_score(c, w);
+        if self.counts_online(c) {
+            self.draw_online_count(c, w);
+        }
         // a thumb's size on a phone
         let k = if crate::touch::on() { 1.25 } else { 1.0 };
         if widgets::icon_button(c, "table-menu", 70.0, 68.0, 46.0 * k, Icon::Gear, BtnStyle::Dark) && self.menu_open.is_none() {
@@ -255,6 +258,29 @@ impl Table {
         if self.mode.tournament() || self.mode == Mode::ArenaOnline {
             crate::overlays::table_tag(c, self.mode, Rect::new(r.x - 262.0, r.y, 250.0, 38.0));
         }
+    }
+
+    /// Against the computer: how many people are online, small on the rail above the score
+    /// (once the server says).
+    fn draw_online_count(&mut self, c: &mut Ctx, w: f32) {
+        let n = c.online.players_online;
+        let on = c.online.status == crate::online::Status::Online && n > 0;
+        let a = c.ui.smooth(hid("online-count"), if on { 1.0 } else { 0.0 }, 3.0);
+        if a < 0.02 {
+            return;
+        }
+        let label = crate::i18n::trn("players_online", n as u64, &[&widgets::fmt_num(n as i64)]);
+        let fs = 14.0;
+        let right = w - 50.0;
+        let cy = 27.0;
+        let tw = c.g.measure(&label, fs, Style::Bold);
+        c.g.push_alpha(a * 0.85);
+        c.g.text(&label, right, cy, TextOpts::body(fs, TEXT_DIM).style(Style::Bold).right());
+        let dx = right - tw - 10.0;
+        let p = (c.ui.time * 0.6).fract();
+        c.g.circle(dx, cy, 3.5 + p * 5.0, alpha(GOOD, 0.35 * (1.0 - p)));
+        c.g.circle(dx, cy, 3.5, GOOD);
+        c.g.pop();
     }
 
     pub(super) fn draw_actions(&mut self, c: &mut Ctx, can: bool) {

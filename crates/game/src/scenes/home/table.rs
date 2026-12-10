@@ -75,8 +75,6 @@ impl Card {
 
 pub struct TablePage {
     t: f32,
-    /// Pointer position relative to the window centre, eased: drives the parallax.
-    par: Vec2,
 }
 
 /// Maps a point given in a card's own coordinates to the screen.
@@ -107,7 +105,7 @@ impl Frame {
 
 impl TablePage {
     pub fn new() -> TablePage {
-        TablePage { t: 0.0, par: Vec2::ZERO }
+        TablePage { t: 0.0 }
     }
 
     pub fn update(&mut self, c: &mut Ctx, a: f32) -> Option<Page> {
@@ -129,18 +127,14 @@ impl TablePage {
         c.g.felt_round(tx + rail, ty + rail, tw - rail * 2.0, th - rail * 2.0, 86.0, &def.felt);
         c.g.stroke(tx + rail, ty + rail, tw - rail * 2.0, th - rail * 2.0, 86.0, 3.0, hexa(0x000000, 0.25));
         let still = c.fx.reduce_motion;
-        // the pointer leans the scene a little: far things move less than near ones
-        let want = if still { Vec2::ZERO } else { (c.ui.inp.mouse - vec2(w * 0.5, h * 0.5)) / vec2(w * 0.5, h * 0.5) };
-        let want = want.clamp(vec2(-1.0, -1.0), vec2(1.0, 1.0));
-        self.par += (want - self.par) * (1.0 - (-c.g.dt * 3.0).exp());
         self.lamp(c, Rect::new(tx + rail, ty + rail, tw - rail * 2.0, th - rail * 2.0), still);
         c.g.push_alpha(a);
         // logo
-        let ly = TOP + 92.0 + (self.t * 0.9).sin() * 2.0 + self.par.y * 3.0;
-        let lx = w * 0.5 + self.par.x * 4.0;
+        let ly = TOP + 92.0 + (self.t * 0.9).sin() * 2.0;
+        let lx = w * 0.5;
         c.g.glow(lx, ly, 260.0, hexa(0xffe7a0, 0.07));
         c.art.draw(&mut c.g, Art::Logo, lx, ly, 112.0, WHITE);
-        let nav = self.fan(c, w * 0.5 + self.par.x * 9.0, 470.0 + self.par.y * 6.0);
+        let nav = self.fan(c, w * 0.5, 470.0);
         // the slips take what the felt offers, so long challenges keep their words
         let cw = (w - 400.0).clamp(1080.0, 1200.0);
         self.challenges(c, Rect::new(w * 0.5 - cw * 0.5, h - 146.0, cw, 92.0));
@@ -175,8 +169,8 @@ impl TablePage {
             let seed = |n: f32| ((k * 12.9898 + n * 78.233).sin() * 43758.547).fract().abs();
             let life = 9.0 + seed(1.0) * 7.0;
             let age = (t + seed(2.0) * life) % life / life;
-            let x = cx + (seed(3.0) - 0.5) * felt.w * 0.6 + (t * (0.15 + seed(4.0) * 0.2) + k).sin() * 22.0 + self.par.x * 14.0;
-            let y = cy + (seed(5.0) - 0.4) * felt.h * 0.7 - age * 70.0 + (t * 0.31 + k * 1.7).cos() * 8.0 + self.par.y * 10.0;
+            let x = cx + (seed(3.0) - 0.5) * felt.w * 0.6 + (t * (0.15 + seed(4.0) * 0.2) + k).sin() * 22.0;
+            let y = cy + (seed(5.0) - 0.4) * felt.h * 0.7 - age * 70.0 + (t * 0.31 + k * 1.7).cos() * 8.0;
             // brighter near the middle of the light
             let d = ((x - cx) / (felt.w * 0.32)).powi(2) + ((y - cy) / (felt.h * 0.4)).powi(2);
             let fade = (age * std::f32::consts::PI).sin() * (1.0 - d).clamp(0.0, 1.0);

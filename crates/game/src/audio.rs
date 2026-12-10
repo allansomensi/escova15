@@ -30,6 +30,8 @@ pub struct Audio {
     playing: HashMap<Music, bool>,
     pub sfx_vol: f32,
     pub music_vol: f32,
+    /// Volume of the venues' ambience (its own setting).
+    pub amb_vol: f32,
     /// Ducking (0..1) applied to music during big moments.
     duck: f32,
     last: HashMap<Sfx, f64>,
@@ -125,6 +127,7 @@ impl Audio {
             playing: HashMap::new(),
             sfx_vol: 0.85,
             music_vol: 0.6,
+            amb_vol: 0.85,
             duck: 0.0,
             last: HashMap::new(),
             time: 0.0,
@@ -231,10 +234,11 @@ impl Audio {
         }
     }
 
-    pub fn update(&mut self, dt: f32, sfx_vol: f32, music_vol: f32) {
+    pub fn update(&mut self, dt: f32, sfx_vol: f32, music_vol: f32, amb_vol: f32) {
         self.time += dt as f64;
         self.sfx_vol = sfx_vol;
         self.music_vol = music_vol;
+        self.amb_vol = amb_vol;
         self.duck = (self.duck - dt * 0.45).max(0.0);
         for m in [Music::Menu, Music::Battle] {
             let Some(snd) = self.music.get(&m) else { continue };
@@ -260,7 +264,7 @@ impl Audio {
             // in slowly, out with the scene's fade
             *cur = if target > *cur { (*cur + dt * 0.5).min(target) } else { (*cur - dt * 1.5).max(target) };
             let playing = self.amb_playing.entry(a).or_insert(false);
-            let vol = *cur * AMBIENCE_LEVEL * self.sfx_vol * (1.0 - self.duck * 0.3);
+            let vol = *cur * AMBIENCE_LEVEL * self.amb_vol * (1.0 - self.duck * 0.3);
             if *cur > 0.0 && !*playing {
                 play_sound(snd, PlaySoundParams { looped: true, volume: vol });
                 *playing = true;

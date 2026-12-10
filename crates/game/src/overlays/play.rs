@@ -70,7 +70,8 @@ impl PracticeSetup {
                 2 => c.save.tour.arena.as_ref().is_some_and(|a| !a.over || !a.shown),
                 _ => false,
             };
-            if widgets::text_tab(c, ("practice-tab", i), Rect::new(r.x + i as f32 * tw, r.y - 14.0, tw, 44.0), l, self.tab == i, u32::from(busy)) && self.tab != i {
+            let icon = [Icon::Cards, Icon::Trophy, Icon::Swords][i];
+            if widgets::icon_tab(c, ("practice-tab", i), Rect::new(r.x + i as f32 * tw, r.y - 16.0, tw, 50.0), l, icon, self.tab == i, u32::from(busy)) && self.tab != i {
                 self.tab = i;
                 c.ui.sound(crate::ui::UiSound::Tab);
             }

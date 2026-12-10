@@ -317,8 +317,15 @@ impl Table {
         let t = sum.t;
         let lines = sum.lines.clone();
         let prim = sum.primiera.clone();
-        // the primiera's cards, under its line (matches paused by older versions have none)
-        let prim_h = if prim.iter().any(|p| !p.is_empty()) { 92.0 } else { 0.0 };
+        // the primiera's cards, under its line, side by side and large enough to read
+        // (matches paused by older versions have none)
+        let sides = self.side_order().len() as f32;
+        let pw = 680.0;
+        let seg = (pw - 56.0) / sides;
+        let (pcw, pgap) = (((seg - 44.0 - 3.0 * 8.0) / 4.0).min(54.0), 8.0);
+        let pch = pcw / RATIO;
+        let note_lines = c.g.wrap(tr("primiera_note"), 14.0, Style::Regular, pw - 90.0);
+        let prim_h = if prim.iter().any(|p| !p.is_empty()) { 14.0 + pch + 28.0 + note_lines.len().min(3) as f32 * 19.0 + 10.0 } else { 0.0 };
         let before = sum.before;
         let after = sum.after;
         let last = sum.last_round;
@@ -327,8 +334,7 @@ impl Table {
         c.ui.push_layer();
         widgets::dim(&mut c.g, out_cubic(t / 0.25));
         let row_h = 50.0;
-        let pw = 680.0;
-        let ph = 122.0 + lines.len() as f32 * row_h + prim_h + 190.0;
+        let ph = 122.0 + lines.len() as f32 * row_h + prim_h + 206.0;
         let r = Rect::new(w * 0.5 - pw * 0.5, (h - ph) * 0.5 + 16.0, pw, ph);
         let cx = r.x + r.w * 0.5;
         widgets::zoom_for(c, pw, ph + 32.0);
@@ -402,43 +408,44 @@ impl Table {
         if prim_h > 0.0 && prim_t > 0.0 {
             let k = out_cubic(prim_t / 0.3);
             let y0 = top + lines.len() as f32 * row_h;
-            let label_w = col_me - 70.0 - (r.x + 54.0);
             c.g.push_alpha(k);
-            let note = tr("primiera_note");
-            let fs = 13.5;
-            for (j, l) in c.g.wrap(note, fs, Style::Regular, label_w.max(60.0)).iter().take(3).enumerate() {
-                c.g.text(l, r.x + 54.0, y0 + 20.0 + j as f32 * 18.0, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).left());
-            }
-            let cw = if cols.len() > 2 { 24.0 } else { 28.0 };
-            let (chh, gap) = (cw / RATIO, 3.0);
-            for &(col, team) in &cols {
-                let x0 = col - (4.0 * cw + 3.0 * gap) * 0.5 + cw * 0.5;
+            for (si, &(_, team)) in cols.iter().enumerate() {
+                let sx = r.x + 28.0 + si as f32 * seg;
+                let group = 4.0 * pcw + 3.0 * pgap;
+                let x0 = sx + seg * 0.5 - group * 0.5 + pcw * 0.5;
+                let y = y0 + 12.0 + pch * 0.5 + (1.0 - k) * 6.0;
+                // whose cards: the side's color beside them
+                c.g.circle(x0 - pcw * 0.5 - 14.0, y, 4.0, team_color(team == mt));
                 let complete = prim[team].len() == 4;
                 for (j, suit) in escova_core::card::Suit::ALL.into_iter().enumerate() {
-                    let x = x0 + j as f32 * (cw + gap);
-                    let y = y0 + 8.0 + chh * 0.5 + (1.0 - k) * 6.0;
+                    let x = x0 + j as f32 * (pcw + pgap);
                     match prim[team].iter().find(|cd| cd.suit == suit) {
                         Some(cd) => {
                             let tint = if complete { WHITE } else { alpha(WHITE, 0.55) };
+                            c.g.soft_rect(x - pcw * 0.5, y - pch * 0.5 + 3.0, pcw, pch, 4.0, 6.0, hexa(0x000000, 0.4));
                             match c.cards.faces[cd.id() as usize].clone() {
-                                Some(tex) => c.g.card_quad(&tex, x, y, cw, chh, 0.0, 1.0, tint),
-                                None => c.g.rrect(x - cw * 0.5, y - chh * 0.5, cw, chh, 3.0, alpha(TEXT, 0.8)),
+                                Some(tex) => c.g.card_quad(&tex, x, y, pcw, pch, 0.0, 1.0, tint),
+                                None => c.g.rrect(x - pcw * 0.5, y - pch * 0.5, pcw, pch, 4.0, alpha(TEXT, 0.8)),
                             }
-                            c.g.text(&cd.primiera_value().to_string(), x, y + chh * 0.5 + 12.0, TextOpts::body(12.0, if complete { TEXT_DIM } else { TEXT_FAINT }).style(Style::Bold).center());
+                            c.g.text(&cd.primiera_value().to_string(), x, y + pch * 0.5 + 14.0, TextOpts::body(15.0, if complete { TEXT_DIM } else { TEXT_FAINT }).style(Style::Bold).center());
                         }
                         None => {
                             // a missing suit: no primiera for this side
-                            c.g.stroke(x - cw * 0.5, y - chh * 0.5, cw, chh, 3.0, 1.0, alpha(BAD, 0.7));
-                            c.g.text("–", x, y, TextOpts::body(14.0, alpha(BAD, 0.9)).center());
+                            c.g.stroke(x - pcw * 0.5, y - pch * 0.5, pcw, pch, 4.0, 1.2, alpha(BAD, 0.7));
+                            c.g.text("–", x, y, TextOpts::body(18.0, alpha(BAD, 0.9)).center());
                         }
                     }
                 }
+            }
+            let ny = y0 + 12.0 + pch + 28.0 + 12.0;
+            for (j, l) in note_lines.iter().take(3).enumerate() {
+                c.g.text(l, cx, ny + j as f32 * 19.0, TextOpts::body(14.0, TEXT_DIM).style(Style::Regular).center());
             }
             c.g.pop();
         }
         // totals
         let all_t = 0.35 + lines.len() as f32 * row_dt + if prim_h > 0.0 { 0.3 } else { 0.0 };
-        let ty = r.y + r.h - 150.0;
+        let ty = r.y + r.h - 164.0;
         if t > all_t {
             let k = out_cubic((t - all_t) / 0.35);
             c.g.push_alpha(k);
@@ -466,7 +473,9 @@ impl Table {
         let label = if last { tr("see_results") } else { tr("next_round") };
         let br = Rect::new(cx - 130.0, r.y + r.h - 84.0, 260.0, 58.0);
         // the computer playing for the player (QA) moves on by itself too
-        let auto = (!last && t > 14.0) || (crate::debug::autoplay() && t > all_t + 1.0);
+        // online the next round starts by itself after a while (the others are waiting);
+        // against the computer it waits for the player
+        let auto = (!last && self.is_online() && t > 14.0) || (crate::debug::autoplay() && t > all_t + 1.0);
         let clicked = widgets::button(c, "sum-next", br, Btn::new(label).brass().size(22.0).enabled(t > all_t * 0.5).pulse(t > all_t + 1.0));
         widgets::modal_end(c);
         if self.mode == Mode::Tutorial && t > all_t {
@@ -993,8 +1002,13 @@ impl Table {
             self.menu_open = None;
         }
         y += 70.0;
-        if widgets::button(c, "pm-settings", Rect::new(x, y, bw, 52.0), Btn::new(tr("settings")).icon(Icon::Gear).size(18.0)) {
+        // the settings, and the rules to read in the middle of a match
+        let hw = (bw - 12.0) * 0.5;
+        if widgets::button(c, "pm-settings", Rect::new(x, y, hw, 52.0), Btn::new(tr("settings")).icon(Icon::Gear).size(18.0)) {
             c.push(Overlay::settings());
+        }
+        if widgets::button(c, "pm-rules", Rect::new(x + hw + 12.0, y, hw, 52.0), Btn::new(tr("how_to_play")).icon(Icon::Book).size(18.0)) {
+            c.push(Overlay::info(tr("how_to_play"), &crate::i18n::rules_text()));
         }
         y += 64.0;
         // sound switches

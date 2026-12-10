@@ -117,7 +117,7 @@ There is one currency, coins. Nothing is random and nothing is sold for money.
 - Coins come from matches, three daily challenges, Journey star milestones, achievements and
   the leagues.
 - The collection has decks (the Neapolitan deck, the same deck aged, the French-suited
-  pife deck, a modern deck of numerals and a black and gold one; every card can be seen
+  French deck, a modern deck of numerals and a black and gold one; every card can be seen
   before buying), card backs, tables, avatars, avatar frames and escova effects, sold at
   fixed prices. One piece is featured each day at 25% off. Some can't be bought: they are
   earned by level, by Journey venue or by league.

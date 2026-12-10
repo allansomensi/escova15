@@ -203,6 +203,7 @@ pub const S: &[(&str, &str)] = &[
     ("settings", "Paramètres"),
     ("music", "Musique"),
     ("sounds", "Effets sonores"),
+    ("ambience", "Ambiance (vent, vagues…)"),
     ("fullscreen", "Plein écran"),
     ("fullscreen_hint", "Aussi avec la touche F11"),
     ("value_badges", "Index des cartes"),

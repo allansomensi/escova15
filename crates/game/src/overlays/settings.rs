@@ -16,15 +16,17 @@ pub struct SettingsView {
     t: f32,
     /// Opened from the menus (offers the tutorial replay).
     home: bool,
+    /// The volume each sound row had before its icon muted it (music, sounds, ambience).
+    unmute: [f32; 3],
 }
 
 impl SettingsView {
     pub fn new() -> SettingsView {
-        SettingsView { t: 0.0, home: false }
+        SettingsView { t: 0.0, home: false, unmute: [0.0; 3] }
     }
 
     pub fn home() -> SettingsView {
-        SettingsView { t: 0.0, home: true }
+        SettingsView { t: 0.0, home: true, unmute: [0.0; 3] }
     }
 
     pub fn update(&mut self, c: &mut Ctx) -> bool {
@@ -65,26 +67,46 @@ impl SettingsView {
             }
         }
 
-        // ── volumes
-        let mut y = left.y + 196.0;
+        // ── volumes: a slider each, and the icon mutes the row (a second press brings its
+        // volume back)
+        let mut y = left.y + 172.0;
         widgets::section(c, ix, y, tr("sound"), iw);
-        y += 56.0;
-        for (i, (key, icon_on, icon_off)) in [("music", Icon::MusicOn, Icon::MusicOff), ("sounds", Icon::SoundOn, Icon::SoundOff)].iter().enumerate() {
-            let v = if i == 0 { c.save.settings.music } else { c.save.settings.sfx };
-            let icon = if v > 0.01 { *icon_on } else { *icon_off };
-            c.art.draw_fit(&mut c.g, Art::Icon(icon), ix + 18.0, y, 30.0, BRASS);
+        y += 46.0;
+        let rows = [("music", Icon::MusicOn, Icon::MusicOff), ("sounds", Icon::SoundOn, Icon::SoundOff), ("ambience", Icon::Globe, Icon::Globe)];
+        for (i, (key, icon_on, icon_off)) in rows.iter().enumerate() {
+            let st = &c.save.settings;
+            let v = [st.music, st.sfx, st.ambience][i];
+            let on = v > 0.01;
+            let ir = Rect::new(ix - 2.0, y - 20.0, 40.0, 40.0);
+            let resp = widgets::pressable_begin(c, hid(&("vol-mute", i)), ir, true);
+            let icon = if on { *icon_on } else { *icon_off };
+            c.g.rrect(ir.x, ir.y, ir.w, ir.h, 8.0, hexa(0x000000, resp.hover_t * 0.18));
+            c.art.draw_fit(&mut c.g, Art::Icon(icon), ix + 18.0, y, 30.0, alpha(BRASS, if on { 1.0 } else { 0.4 }));
+            if !on && i == 2 {
+                // the globe has no muted drawing of its own: a stroke across it
+                c.g.rrect_rot(ix + 18.0, y, 38.0, 3.0, 1.5, -0.8, BRASS);
+            }
+            widgets::pressable_end(c);
             c.g.text(tr(key), ix + 48.0, y - 16.0, TextOpts::body(19.0, TEXT).style(Style::Bold).left());
-            c.g.text(&format!("{}%", (v * 100.0).round()), ix + iw, y - 16.0, TextOpts::body(17.0, TEXT_DIM).right());
+            c.g.text(&if on { format!("{}%", (v * 100.0).round()) } else { tr("off").to_string() }, ix + iw, y - 16.0, TextOpts::body(17.0, TEXT_DIM).right());
             let mut val = v;
-            if widgets::slider(c, ("vol", i), Rect::new(ix + 48.0, y + 10.0, iw - 52.0, 10.0), &mut val) {
-                if i == 0 {
-                    c.save.settings.music = val;
+            let mut changed = widgets::slider(c, ("vol", i), Rect::new(ix + 48.0, y + 10.0, iw - 52.0, 10.0), &mut val);
+            if resp.clicked {
+                c.ui.sound(crate::ui::UiSound::Tap);
+                if on {
+                    self.unmute[i] = v;
+                    val = 0.0;
                 } else {
-                    c.save.settings.sfx = val;
+                    val = if self.unmute[i] > 0.01 { self.unmute[i] } else { 0.6 };
                 }
+                changed = true;
+            }
+            if changed {
+                let st = &mut c.save.settings;
+                *[&mut st.music, &mut st.sfx, &mut st.ambience][i] = val;
                 c.mark();
             }
-            y += 86.0;
+            y += 70.0;
         }
 
         // ── text size

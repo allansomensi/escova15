@@ -44,16 +44,16 @@ impl Rarity {
     /// Price in the shop.
     pub fn price(self) -> i64 {
         match self {
-            Rarity::Common => 600,
-            Rarity::Rare => 2000,
-            Rarity::Epic => 5500,
-            Rarity::Legendary => 14000,
+            Rarity::Common => 1200,
+            Rarity::Rare => 4000,
+            Rarity::Epic => 11000,
+            Rarity::Legendary => 28000,
         }
     }
 }
 
 /// Coins for each change of the player's name (the name chosen on the first launch is free).
-pub const RENAME_PRICE: i64 = 1000;
+pub const RENAME_PRICE: i64 = 2000;
 
 // ───────────────────────── items ─────────────────────────
 
@@ -207,8 +207,8 @@ impl Item {
 // ───────────────────────── decks ─────────────────────────
 
 /// The decks (card faces), by the ids `assets::CardTextures` makes them from: the
-/// Neapolitan scans, the same scans aged, the pife deck, a modern deck of numerals, and the
-/// pife deck in gold on black.
+/// Neapolitan scans, the same scans aged, the French deck, a modern deck of numerals, and the
+/// French deck in gold on black.
 pub const DECKS: &[(&str, Rarity)] = &[
     ("deck_0", Rarity::Common),
     ("deck_1", Rarity::Common),
@@ -417,7 +417,7 @@ pub fn league_label(l: escova_core::ranking::League) -> String {
 
 /// Coins for reaching a league tier for the first time.
 pub fn league_reward(tier: u8) -> i64 {
-    [0, 150, 300, 500, 800, 1250, 2000][tier.min(6) as usize]
+    [0, 60, 120, 200, 320, 500, 800][tier.min(6) as usize]
 }
 
 // ───────────────────────── levels ─────────────────────────
@@ -431,7 +431,7 @@ pub fn xp_need(level: u32) -> u32 {
 
 /// Coins for reaching `level`.
 pub fn level_reward(level: u32) -> i64 {
-    30 + 8 * level as i64 + if level.is_multiple_of(5) { 75 } else { 0 }
+    12 + 3 * level as i64 + if level.is_multiple_of(5) { 30 } else { 0 }
 }
 
 // ───────────────────────── journey ─────────────────────────
@@ -466,7 +466,8 @@ impl Stage {
 
 #[allow(clippy::too_many_arguments)]
 const fn st(name: &'static str, avatar: u16, frame: u16, level: Level, target: u32, players: usize, escovas: u32, margin: u32, coins: i64) -> Stage {
-    Stage { name, avatar, frame, level, target, players, escovas, margin, coins, guest: "", guest_line: "" }
+    // the prizes as written are of an easier economy: each pays a third of it
+    Stage { name, avatar, frame, level, target, players, escovas, margin, coins: coins / 3, guest: "", guest_line: "" }
 }
 
 use Level::{Easy as E, Hard as H, Master as M, Medium as Md};
@@ -680,17 +681,17 @@ pub fn secret_coins(i: usize) -> i64 {
     let (v, _, kind) = secret(i);
     let v = v as i64;
     match kind {
-        SecretKind::Purse => 10 + v * 5,
-        SecretKind::Chest => 50 + v * 25,
+        SecretKind::Purse => 4 + v * 2,
+        SecretKind::Chest => 20 + v * 10,
     }
 }
 
 pub fn venue_star_reward(venue: u8, milestone: usize) -> i64 {
     let v = venue as i64;
     match milestone {
-        0 => 50 + v * 20,
-        1 => 100 + v * 30,
-        _ => 175 + v * 60,
+        0 => 20 + v * 8,
+        1 => 40 + v * 12,
+        _ => 70 + v * 24,
     }
 }
 
@@ -819,7 +820,7 @@ impl QuestKind {
             QuestKind::Stars => 35,
             _ => 40,
         } as i64;
-        let coins = (base * n as i64 / 2).clamp(30, 80) + if hard { 20 } else { 0 };
+        let coins = (base * n as i64 / 5).clamp(12, 32) + if hard { 8 } else { 0 };
         (coins, if hard { 40 } else { 25 })
     }
 }
@@ -865,5 +866,5 @@ pub fn tier_metal(tier: usize) -> (Color, Color) {
 
 /// Coins for claiming tier `t` (0..3) of an achievement.
 pub fn ach_reward(t: usize) -> i64 {
-    [75, 200, 500][t.min(2)]
+    [30, 80, 200][t.min(2)]
 }
