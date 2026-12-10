@@ -413,66 +413,61 @@ jeu de cartes en ligne
 
 ## What's new in this version
 
-For version 0.1.5. The full notes are in `docs/releases/0.1.5.md`.
+For version 0.2.0. The full notes are in `docs/releases/0.2.0.md`.
 
 ### Português (Brasil)
 
 ```
-• Sopro: se o adversário deixar um 15 na mesa, você pode recolher antes de jogar.
-• Toda partida vai a 15 pontos. O ponto dos setes saiu; a primeira continua.
-• Copa com 16 jogadores e Arena de 8 em todos contra todos, com classificação.
-• Baralhos novos na coleção, incluindo o de pife.
-• 2 x 2 com 3, 9 ou 10 cartas por jogador.
-• Moedas mais raras e loja mais cara; as moedas que você já tinha aumentaram em 50%.
-• Correções de som na abertura do jogo, animações mais estáveis e menus sem piscadas.
+• Escova 15 também no Android, feito para jogar com o dedo.
+• Veja quem está online: o número de jogadores no menu Jogar online abre a lista.
+• Conta mais simples: crie com usuário e senha e entre em outro aparelho; se ele também tiver progresso, você escolhe qual manter.
+• O jogo não avisa mais quando dá para fazer sopro: ficar atento é com você.
+• Sair de uma partida online conta como derrota em todos os modos.
+• Fim das piscadas na tela, sons de ambiente da Jornada mais baixos e várias correções.
 ```
 
 ### English (United States)
 
 ```
-• Sopro: if your opponent leaves a 15 on the table, you may collect it before you play.
-• Every match is played to 15 points. The point for sevens is gone; the primiera stays.
-• A Cup of 16 players and an Arena of 8 where everyone plays everyone, with standings.
-• New decks in the collection, the French-suited pife deck among them.
-• 2 vs 2 with 3, 9 or 10 cards for each player.
-• Coins are scarcer and the shop is dearer; the coins you already had grew by 50%.
-• Fixes for sound at startup, steadier animation and menus that no longer blink.
+• Escova 15 is on Android too, made for fingers.
+• See who is online: the count of players in the Play online menu opens the list.
+• Simpler accounts: create one with a user name and a password and sign in on another device; if it has progress too, you choose which to keep.
+• The game no longer points out a sopro: spotting it is up to you.
+• Leaving an online match counts as a loss in every mode.
+• No more screen flicker, quieter Journey ambience and many fixes.
 ```
 
 ### Español (España)
 
 ```
-• Soplo: si el rival deja un 15 en la mesa, puedes recogerlo antes de jugar.
-• Todas las partidas son a 15 puntos. El punto de los sietes desaparece; la primera sigue.
-• Copa de 16 jugadores y Arena de 8 de todos contra todos, con clasificación.
-• Barajas nuevas en la colección, incluida la francesa.
-• 2 contra 2 con 3, 9 o 10 cartas por jugador.
-• Las monedas escasean más y la tienda es más cara; las monedas que ya tenías aumentaron un 50 %.
-• Arreglos de sonido al abrir el juego, animaciones más estables y menús sin parpadeos.
+• Escova 15 también en Android, hecho para jugar con el dedo.
+• Mira quién está en línea: el número de jugadores en el menú Jugar en línea abre la lista.
+• Cuentas más sencillas: crea una con usuario y contraseña y entra en otro dispositivo; si también tiene progreso, eliges cuál conservar.
+• El juego ya no avisa cuando hay soplo: estar atento es cosa tuya.
+• Salir de una partida en línea cuenta como derrota en todos los modos.
+• Sin parpadeos en la pantalla, ambiente de la Travesía más bajo y muchas correcciones.
 ```
 
 ### Italiano (Italia)
 
 ```
-• Soffio: se l'avversario lascia un 15 sul tavolo, puoi raccoglierlo prima di giocare.
-• Ogni partita si gioca a 15 punti. Il punto dei sette non c'è più; la primiera resta.
-• Coppa a 16 giocatori e Arena a 8 tutti contro tutti, con classifica.
-• Nuovi mazzi nella collezione, compreso quello a semi francesi.
-• 2 contro 2 con 3, 9 o 10 carte a giocatore.
-• Monete più rare e negozio più caro; le monete che avevi già sono aumentate del 50%.
-• Correzioni all'audio all'avvio, animazioni più stabili e menu senza sfarfallii.
+• Escova 15 anche su Android, fatto per giocare con le dita.
+• Guarda chi è online: il numero di giocatori nel menu Gioca online apre l'elenco.
+• Account più semplici: creane uno con nome utente e password ed entra da un altro dispositivo; se ha anche lui dei progressi, scegli quali tenere.
+• Il gioco non segnala più il soffio: accorgersene tocca a te.
+• Lasciare una partita online conta come sconfitta in tutte le modalità.
+• Niente più sfarfallii, suoni d'ambiente del Viaggio più bassi e molte correzioni.
 ```
 
 ### Français (France)
 
 ```
-• Souffle : si l'adversaire laisse un 15 sur la table, tu peux le ramasser avant de jouer.
-• Toutes les parties se jouent en 15 points. Le point des sept disparaît ; la primiera reste.
-• Une Coupe à 16 joueurs et une Arène à 8 où chacun affronte tous les autres, avec classement.
-• De nouveaux jeux de cartes dans la collection, dont le jeu à enseignes françaises.
-• 2 contre 2 avec 3, 9 ou 10 cartes par joueur.
-• Les pièces sont plus rares et la boutique plus chère ; tes pièces déjà gagnées ont augmenté de 50 %.
-• Corrections du son au lancement, animations plus stables et menus sans clignotement.
+• Escova 15 arrive aussi sur Android, fait pour jouer du bout des doigts.
+• Vois qui est en ligne : le nombre de joueurs dans le menu Jouer en ligne ouvre la liste.
+• Des comptes plus simples : crée-en un avec un identifiant et un mot de passe et connecte-toi sur un autre appareil ; s'il a aussi une progression, tu choisis laquelle garder.
+• Le jeu ne signale plus le souffle : à toi de le repérer.
+• Quitter une partie en ligne compte comme une défaite dans tous les modes.
+• Plus de clignotement à l'écran, ambiance du Voyage plus discrète et de nombreuses corrections.
 ```
 
 ---

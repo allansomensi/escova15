@@ -7,7 +7,7 @@ exclude = ["vendor"]
 default-members = ["crates/core", "crates/art", "crates/sound", "crates/server", "crates/game"]
 
 [workspace.package]
-version = "0.1.5"
+version = "0.2.0"
 edition = "2024"
 license = "Proprietary"
 repository = "https://github.com/allansomensi/escova15"

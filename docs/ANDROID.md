@@ -122,7 +122,7 @@ Play recusa.
 Para instalar num celular com a depuração USB ligada:
 
 ```bash
-adb install -r target/android/escova15-0.1.5-debug-key.apk
+adb install -r target/android/escova15-0.2.0-debug-key.apk
 ```
 
 e para ver o que o jogo escreve (e um erro, se fechar sozinho):
