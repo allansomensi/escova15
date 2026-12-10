@@ -260,8 +260,8 @@ impl Table {
         }
     }
 
-    /// Against the computer: how many people are online, small on the rail above the score
-    /// (once the server says).
+    /// Against the computer: how many people are online, a small pill beside the score panel
+    /// (a person, a green dot, the number), once the server says.
     fn draw_online_count(&mut self, c: &mut Ctx, w: f32) {
         let n = c.online.players_online;
         let on = c.online.status == crate::online::Status::Online && n > 0;
@@ -269,17 +269,25 @@ impl Table {
         if a < 0.02 {
             return;
         }
-        let label = crate::i18n::trn("players_online", n as u64, &[&widgets::fmt_num(n as i64)]);
-        let fs = 14.0;
-        let right = w - 50.0;
-        let cy = 27.0;
-        let tw = c.g.measure(&label, fs, Style::Bold);
-        c.g.push_alpha(a * 0.85);
-        c.g.text(&label, right, cy, TextOpts::body(fs, TEXT_DIM).style(Style::Bold).right());
-        let dx = right - tw - 10.0;
+        let sw = w;
+        let num = widgets::fmt_num(n as i64);
+        let o = TextOpts::body(15.0, TEXT).style(Style::Black).left().no_shadow();
+        let tw = c.g.measure_o(&num, &o);
+        let h = 28.0;
+        let w = 12.0 + 16.0 + 6.0 + 8.0 + 6.0 + tw + 12.0;
+        // level with the top of the score panel, just left of it
+        let (x, cy) = (sw - 306.0 - 12.0 - w, 48.0 + h * 0.5);
+        c.g.push_alpha(a);
+        c.g.rrect(x, cy - h * 0.5, w, h, h * 0.5, hexa(0x0b0806, 0.55));
+        c.g.stroke(x, cy - h * 0.5, w, h, h * 0.5, 1.0, alpha(BRASS, 0.3));
+        let mut px = x + 12.0;
+        c.art.draw_fit(&mut c.g, Art::Icon(Icon::User), px + 8.0, cy, 16.0, TEXT_DIM);
+        px += 16.0 + 6.0;
         let p = (c.ui.time * 0.6).fract();
-        c.g.circle(dx, cy, 3.5 + p * 5.0, alpha(GOOD, 0.35 * (1.0 - p)));
-        c.g.circle(dx, cy, 3.5, GOOD);
+        c.g.circle(px + 4.0, cy, 3.5 + p * 5.0, alpha(GOOD, 0.35 * (1.0 - p)));
+        c.g.circle(px + 4.0, cy, 3.5, GOOD);
+        px += 8.0 + 6.0;
+        c.g.text(&num, px, cy, o);
         c.g.pop();
     }
 

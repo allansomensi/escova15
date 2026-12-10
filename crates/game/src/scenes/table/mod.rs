@@ -308,7 +308,9 @@ impl Table {
         let opp: Vec<String> = (0..n).filter(|&p| t.side(p) != t.my_team()).map(|p| t.seats.get(p).map(|s| s.name.clone()).unwrap_or_default()).collect();
         t.out.opponent = opp.join(" & ");
         t.out.opp_country = (0..n).filter(|&p| t.side(p) != t.my_team() && !t.seats.get(p).is_some_and(|s| s.bot)).map(|p| t.seats[p].country.clone()).collect();
-        t.deck_back = if t.is_online() { t.seats.first().map(|s| s.look.card_back).unwrap_or(0) } else { c.save.profile.back };
+        // one deck at the table, the player's own: every hand and the deck show its back
+        // (the backs others chose stay theirs, on their own screens)
+        t.deck_back = c.save.profile.back;
         // 40 sprites, all in the deck
         let w = c.g.w;
         for i in 0..40 {
@@ -928,7 +930,7 @@ impl Table {
                     match seat {
                         Some(p) => {
                             s.zone = Zone::Hand(p);
-                            s.back = self.seats.get(p).map(|x| x.look.card_back).unwrap_or(self.deck_back);
+                            s.back = self.deck_back;
                             self.hands[p].push(id);
                             self.sort_hand();
                         }
@@ -1209,10 +1211,7 @@ impl Table {
             self.deck.insert(0, i);
         }
         for s in &mut self.spr {
-            s.back = match s.zone {
-                Zone::Hand(p) => self.seats.get(p).map(|x| x.look.card_back).unwrap_or(self.deck_back),
-                _ => self.deck_back,
-            };
+            s.back = self.deck_back;
         }
         self.relayout(w);
         c.toast(tr(if online { "reconnected" } else { "match_resumed" }), ToastKind::Good);
