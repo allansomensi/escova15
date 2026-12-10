@@ -413,61 +413,61 @@ jeu de cartes en ligne
 
 ## What's new in this version
 
-For version 0.2.1. The full notes are in `docs/releases/0.2.1.md`.
+For version 0.2.2. The full notes are in `docs/releases/0.2.2.md`.
 
 ### Português (Brasil)
 
 ```
-• Economia bem mais difícil: a loja custa o dobro e as moedas vêm em menor quantidade.
-• Contra o computador, a próxima rodada espera você.
-• Cartas da primeira grandes no resumo da rodada e mão de 9 ou 10 cartas em ordem.
-• Volume próprio para os sons de ambiente (vento, ondas…).
-• Abas do Jogar offline mais claras e Como jogar no menu da partida.
-• O jogo abre uma vez só.
+• Copa e Arena em duplas (2 x 2), com 3, 9 ou 10 cartas para cada um.
+• Campos de texto revisados: o Backspace apaga um caractere só, e a senha aceita "@" e mostra o que foi digitado.
+• Um só baralho por partida: todas as cartas usam o seu verso.
+• Jogadores online num selo discreto sob o placar.
+• Atalho para a Conta no perfil e quantas vezes cada Copa foi ganha.
+• O trem da Jornada fica apagado até o salão abrir.
 ```
 
 ### English (United States)
 
 ```
-• A much harder economy: the shop costs twice as much and coins come slower.
-• Against the computer, the next round waits for you.
-• Large primiera cards in the round summary, and 9 or 10 card hands kept in order.
-• A volume of its own for the venues' sounds (wind, waves…).
-• Clearer Play offline tabs, and How to play in the match menu.
-• The game opens only once.
+• Cup and Arena in pairs (2 vs 2), with 3, 9 or 10 cards each.
+• Reworked text fields: Backspace erases one character, and the password takes "@" and can be shown.
+• One deck per match: every card shows your own back.
+• Players online on a discreet tab under the score.
+• A shortcut to the account in the profile, and how many times each Cup was won.
+• The Journey's train stays dark until its venue opens.
 ```
 
 ### Español (España)
 
 ```
-• Una economía mucho más difícil: la tienda cuesta el doble y las monedas llegan más despacio.
-• Contra el ordenador, la siguiente ronda te espera.
-• Cartas de la primera grandes en el resumen de la ronda y manos de 9 o 10 cartas en orden.
-• Volumen propio para los sonidos de ambiente (viento, olas…).
-• Pestañas de Jugar sin conexión más claras y Cómo jugar en el menú de la partida.
-• El juego se abre una sola vez.
+• Copa y Arena por parejas (2 vs 2), con 3, 9 o 10 cartas cada uno.
+• Campos de texto revisados: Retroceso borra un solo carácter, y la contraseña acepta «@» y se puede mostrar.
+• Una sola baraja por partida: todas las cartas llevan tu reverso.
+• Jugadores en línea en una pestaña discreta bajo el marcador.
+• Acceso a la cuenta en el perfil y cuántas veces se ganó cada Copa.
+• El tren de la Travesía sigue apagado hasta que se abre su sede.
 ```
 
 ### Italiano (Italia)
 
 ```
-• Un'economia molto più difficile: il negozio costa il doppio e le monete arrivano più piano.
-• Contro il computer, il giro successivo ti aspetta.
-• Carte della primiera grandi nel riepilogo del giro e mani da 9 o 10 carte in ordine.
-• Un volume a parte per i suoni d'ambiente (vento, onde…).
-• Schede di Gioca offline più chiare e Come si gioca nel menu della partita.
-• Il gioco si apre una volta sola.
+• Coppa e Arena a coppie (2 vs 2), con 3, 9 o 10 carte a testa.
+• Campi di testo rivisti: Backspace cancella un solo carattere, e la password accetta «@» e si può mostrare.
+• Un solo mazzo per partita: tutte le carte hanno il tuo dorso.
+• Giocatori online in una linguetta discreta sotto il punteggio.
+• Una scorciatoia all'account nel profilo, e quante volte è stata vinta ogni Coppa.
+• Il treno del Viaggio resta spento finché la sua sede non si apre.
 ```
 
 ### Français (France)
 
 ```
-• Une économie bien plus difficile : la boutique coûte le double et les pièces arrivent moins vite.
-• Contre l'ordinateur, la manche suivante t'attend.
-• De grandes cartes de primiera dans le résumé de la manche, et les mains de 9 ou 10 cartes rangées.
-• Un volume à part pour les sons d'ambiance (vent, vagues…).
-• Des onglets Jouer hors ligne plus clairs, et Comment jouer dans le menu de la partie.
-• Le jeu ne s'ouvre qu'une fois.
+• Coupe et Arène en équipes (2 vs 2), avec 3, 9 ou 10 cartes chacun.
+• Champs de texte revus : Retour arrière efface un seul caractère, et le mot de passe accepte « @ » et peut s'afficher.
+• Un seul paquet par partie : toutes les cartes portent ton dos.
+• Les joueurs en ligne sur un petit onglet sous le score.
+• Un raccourci vers le compte dans le profil, et combien de fois chaque Coupe a été gagnée.
+• Le train du Voyage reste éteint tant que son lieu n'est pas ouvert.
 ```
 
 ---

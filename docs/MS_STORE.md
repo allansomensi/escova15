@@ -112,7 +112,7 @@ Real install of a signed package (the certificate subject must equal the manifes
 .\packaging\windows\build-msix.ps1 -CreateDevCert
 # once, in an elevated PowerShell:
 Import-Certificate -FilePath .\packaging\windows\out\escova15-dev.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
-Add-AppxPackage -Path .\packaging\windows\out\Escova15_0.2.1.0_x64.msix
+Add-AppxPackage -Path .\packaging\windows\out\Escova15_0.2.2.0_x64.msix
 ```
 
 Check: Start menu entry and tiles, taskbar / Alt+Tab icon, the game starts and online play
@@ -131,7 +131,7 @@ Center publisher; trust its `.cer` as above), then, from an elevated prompt:
 ```powershell
 $appcert = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
 & $appcert reset
-& $appcert test -appxpackagepath .\packaging\windows\out\Escova15_0.2.1.0_x64.msix -reportoutputpath .\packaging\windows\out\wack.xml
+& $appcert test -appxpackagepath .\packaging\windows\out\Escova15_0.2.2.0_x64.msix -reportoutputpath .\packaging\windows\out\wack.xml
 ```
 
 (or the *Windows App Cert Kit* app > *Validate Store App*). Fix every failure before
