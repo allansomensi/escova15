@@ -10,9 +10,11 @@ edition = "2024"
 license = "Proprietary"
 repository = "https://github.com/allansomensi/escova15"
 
-# quad-snd with a Windows output that reopens itself (see vendor/quad-snd/README.md)
+# quad-snd with a Windows output that reopens itself, and miniquad with the drawing fixes
+# and the Android backend the game needs (see vendor/README.md)
 [patch.crates-io]
 quad-snd = { path = "vendor/quad-snd" }
+miniquad = { path = "vendor/miniquad" }
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
