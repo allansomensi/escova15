@@ -112,7 +112,7 @@ Real install of a signed package (the certificate subject must equal the manifes
 .\packaging\windows\build-msix.ps1 -CreateDevCert
 # once, in an elevated PowerShell:
 Import-Certificate -FilePath .\packaging\windows\out\escova15-dev.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
-Add-AppxPackage -Path .\packaging\windows\out\Escova15_0.2.2.0_x64.msix
+Add-AppxPackage -Path .\packaging\windows\out\Escova15_0.2.3.0_x64.msix
 ```
 
 Check: Start menu entry and tiles, taskbar / Alt+Tab icon, the game starts and online play
@@ -131,7 +131,7 @@ Center publisher; trust its `.cer` as above), then, from an elevated prompt:
 ```powershell
 $appcert = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
 & $appcert reset
-& $appcert test -appxpackagepath .\packaging\windows\out\Escova15_0.2.2.0_x64.msix -reportoutputpath .\packaging\windows\out\wack.xml
+& $appcert test -appxpackagepath .\packaging\windows\out\Escova15_0.2.3.0_x64.msix -reportoutputpath .\packaging\windows\out\wack.xml
 ```
 
 (or the *Windows App Cert Kit* app > *Validate Store App*). Fix every failure before
@@ -151,7 +151,7 @@ submitting, then upload the unsigned build.
   sexual content, bad language or drugs; no real gambling and no real-money purchases;
   online multiplayer where other players see your nickname, country, cosmetics,
   predefined quick-chat phrases and emoji reactions (every player can be muted). Typed
-  chat existed from 0.1.3 to 0.2.2 and was removed after it: from then on answer **no** to
+  chat existed from 0.1.3 to 0.2.2 and was removed in 0.2.3: from then on answer **no** to
   users exchanging free-text messages; no location sharing (the country is chosen by the
   player); no ads. Expect a "Users Interact" notice.
 * **Privacy policy**: required, because the game connects to the internet and the server

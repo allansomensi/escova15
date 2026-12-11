@@ -39,7 +39,8 @@ ONLINE
 • Ranqueada 1 contra 1, com sete ligas com nomes do baralho: de Paus até o Sete Belo.
 • 2 contra 2 com parceiros aleatórios.
 • Salas privadas com código para jogar com os amigos; o computador completa as cadeiras vazias.
-• Conversa só com frases rápidas, sem chat livre.
+• Reações com emoji e frases rápidas, sem chat livre.
+• Rede local: jogue com quem está no mesmo Wi-Fi, sem internet e sem conta.
 
 COLEÇÃO E PROGRESSO
 Uma única moeda, ganha jogando: partidas, desafios diários, estrelas da Jornada, conquistas e ligas. Com ela você monta a sua coleção de versos de cartas, mesas, avatares, molduras e efeitos de escova. Nada é sorteado e nada é vendido por dinheiro.
@@ -118,7 +119,8 @@ ONLINE
 • Ranked 1 vs 1, with seven leagues named after the deck: from Clubs to the Settebello.
 • 2 vs 2 with random partners.
 • Private rooms with a code to play with friends; the computer fills the empty seats.
-• Quick-chat phrases only, no free-text chat.
+• Emoji reactions and quick phrases, no free-text chat.
+• Local network: play with whoever is on the same Wi-Fi, with no internet and no account.
 
 COLLECTION AND PROGRESSION
 One currency, earned by playing: matches, daily challenges, Journey stars, achievements and leagues. Spend it on card backs, tables, avatars, frames and scopa effects. Nothing is random and nothing is sold for money.
@@ -197,7 +199,8 @@ EN LÍNEA
 • Clasificatoria 1 contra 1, con siete ligas con nombres de la baraja: de Bastos al Siete de Oros.
 • 2 contra 2 con compañeros al azar.
 • Salas privadas con código para jugar con amigos; la computadora ocupa los asientos libres.
-• Solo frases rápidas, sin chat libre.
+• Reacciones con emoji y frases rápidas, sin chat libre.
+• Red local: juega con quien esté en la misma red Wi-Fi, sin internet y sin cuenta.
 
 COLECCIÓN Y PROGRESO
 Una sola moneda, ganada jugando: partidas, desafíos diarios, estrellas de la Travesía, logros y ligas. Con ella reúnes reversos de cartas, mesas, avatares, marcos y efectos de escoba. Nada es al azar y nada se vende por dinero.
@@ -276,7 +279,8 @@ ONLINE
 • Classificata 1 contro 1, con sette leghe che prendono il nome dal mazzo: da Bastoni al Settebello.
 • 2 contro 2 con compagni casuali.
 • Stanze private con codice per giocare con gli amici; il computer occupa i posti liberi.
-• Solo frasi rapide, niente chat libera.
+• Reazioni con emoji e frasi rapide, niente chat libera.
+• Rete locale: gioca con chi è sulla stessa rete Wi-Fi, senza internet e senza account.
 
 COLLEZIONE E PROGRESSI
 Un'unica moneta, che guadagni giocando: partite, sfide del giorno, stelle del Viaggio, obiettivi e leghe. Spendila in dorsi, tavoli, avatar, cornici ed effetti scopa. Niente è lasciato al caso e niente si compra con soldi veri.
@@ -355,7 +359,8 @@ EN LIGNE
 • Parties classées en 1 contre 1, avec sept ligues aux noms des cartes : des Bâtons au Settebello.
 • 2 contre 2 avec des partenaires aléatoires.
 • Salons privés avec code pour jouer entre amis ; l'ordinateur occupe les places libres.
-• Phrases rapides uniquement, pas de chat libre.
+• Réactions en emoji et phrases rapides, pas de chat libre.
+• Réseau local : jouez avec ceux qui sont sur le même Wi-Fi, sans internet ni compte.
 
 COLLECTION ET PROGRESSION
 Une seule monnaie, gagnée en jouant : parties, défis du jour, étoiles du Voyage, succès et ligues. Dépensez-la en dos de cartes, tables, avatars, cadres et effets de scopa. Rien n'est laissé au hasard et rien ne s'achète avec de l'argent réel.
@@ -413,64 +418,62 @@ jeu de cartes en ligne
 
 ## What's new in this version
 
-For version 0.2.2. The full notes are in `docs/releases/0.2.2.md`.
+For version 0.2.3. The full notes are in `docs/releases/0.2.3.md`.
 
 ### Português (Brasil)
 
 ```
-• Copa e Arena em duplas (2 x 2), com 3, 9 ou 10 cartas para cada um.
-• Campos de texto revisados: o Backspace apaga um caractere só, e a senha aceita "@" e mostra o que foi digitado.
-• Um só baralho por partida: todas as cartas usam o seu verso.
-• Jogadores online num selo discreto sob o placar.
-• Atalho para a Conta no perfil e quantas vezes cada Copa foi ganha.
-• O trem da Jornada fica apagado até o salão abrir.
+• Rede local: abra uma mesa no seu aparelho e jogue com quem está no mesmo Wi-Fi, sem internet e sem conta.
+• Online só contra pessoas: a fila espera o tempo que for, sem bots.
+• Reações com emoji que aparecem sobre o retrato, e frases rápidas novas. O chat livre saiu.
+• 34 conquistas, 17 delas novas, e as antigas mais difíceis.
+• Ligas sobem de I para III: Paus I, Paus II, Paus III.
+• O anel do turno só aparece com tempo de jogada e não cobre mais o nível.
 ```
 
 ### English (United States)
 
 ```
-• Cup and Arena in pairs (2 vs 2), with 3, 9 or 10 cards each.
-• Reworked text fields: Backspace erases one character, and the password takes "@" and can be shown.
-• One deck per match: every card shows your own back.
-• Players online on a discreet tab under the score.
-• A shortcut to the account in the profile, and how many times each Cup was won.
-• The Journey's train stays dark until its venue opens.
+• Local network: open a table on your device and play with whoever is on the same Wi-Fi, with no internet and no account.
+• Online is people only: the queue waits as long as it takes, no bots.
+• Emoji reactions that pop over the portrait, and new quick phrases. Free-text chat is gone.
+• 34 achievements, 17 of them new, and the old ones harder.
+• Leagues climb from I to III: Clubs I, Clubs II, Clubs III.
+• The turn ring shows only when the turn has a clock, and no longer covers the level.
 ```
 
 ### Español (España)
 
 ```
-• Copa y Arena por parejas (2 vs 2), con 3, 9 o 10 cartas cada uno.
-• Campos de texto revisados: Retroceso borra un solo carácter, y la contraseña acepta «@» y se puede mostrar.
-• Una sola baraja por partida: todas las cartas llevan tu reverso.
-• Jugadores en línea en una pestaña discreta bajo el marcador.
-• Acceso a la cuenta en el perfil y cuántas veces se ganó cada Copa.
-• El tren de la Travesía sigue apagado hasta que se abre su sede.
+• Red local: abre una mesa en tu dispositivo y juega con quien esté en la misma red Wi-Fi, sin internet y sin cuenta.
+• En línea solo contra personas: la cola espera lo que haga falta, sin bots.
+• Reacciones con emoji que aparecen sobre el retrato, y frases rápidas nuevas. El chat libre se fue.
+• 34 logros, 17 de ellos nuevos, y los antiguos más difíciles.
+• Las ligas suben de I a III: Bastos I, Bastos II, Bastos III.
+• El anillo del turno solo aparece cuando la jugada tiene tiempo y ya no tapa el nivel.
 ```
 
 ### Italiano (Italia)
 
 ```
-• Coppa e Arena a coppie (2 vs 2), con 3, 9 o 10 carte a testa.
-• Campi di testo rivisti: Backspace cancella un solo carattere, e la password accetta «@» e si può mostrare.
-• Un solo mazzo per partita: tutte le carte hanno il tuo dorso.
-• Giocatori online in una linguetta discreta sotto il punteggio.
-• Una scorciatoia all'account nel profilo, e quante volte è stata vinta ogni Coppa.
-• Il treno del Viaggio resta spento finché la sua sede non si apre.
+• Rete locale: apri un tavolo sul tuo dispositivo e gioca con chi è sulla stessa rete Wi-Fi, senza internet e senza account.
+• Online solo contro persone: la coda aspetta quanto serve, niente bot.
+• Reazioni con emoji che compaiono sul ritratto, e nuove frasi rapide. La chat libera non c'è più.
+• 34 obiettivi, 17 dei quali nuovi, e quelli vecchi più difficili.
+• Le leghe salgono da I a III: Bastoni I, Bastoni II, Bastoni III.
+• L'anello del turno compare solo quando la mossa ha un tempo e non copre più il livello.
 ```
 
 ### Français (France)
 
 ```
-• Coupe et Arène en équipes (2 vs 2), avec 3, 9 ou 10 cartes chacun.
-• Champs de texte revus : Retour arrière efface un seul caractère, et le mot de passe accepte « @ » et peut s'afficher.
-• Un seul paquet par partie : toutes les cartes portent ton dos.
-• Les joueurs en ligne sur un petit onglet sous le score.
-• Un raccourci vers le compte dans le profil, et combien de fois chaque Coupe a été gagnée.
-• Le train du Voyage reste éteint tant que son lieu n'est pas ouvert.
+• Réseau local : ouvrez une table sur votre appareil et jouez avec ceux qui sont sur le même Wi-Fi, sans internet ni compte.
+• En ligne, uniquement contre des personnes : la file attend le temps qu'il faut, sans bots.
+• Des réactions en emoji qui apparaissent sur le portrait, et de nouvelles phrases rapides. Le chat libre disparaît.
+• 34 succès, dont 17 nouveaux, et les anciens plus difficiles.
+• Les ligues montent de I à III : Bâtons I, Bâtons II, Bâtons III.
+• L'anneau du tour n'apparaît que lorsque le coup a un temps limité et ne cache plus le niveau.
 ```
-
----
 
 ## Images
 
