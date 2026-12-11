@@ -70,7 +70,7 @@ fn progress(rating: i32) -> f32 {
     t as f32 + ((rating - a) as f32 / (b - a) as f32).clamp(0.0, 1.0)
 }
 
-/// The divisions of league `t` (III, II, I) and where each starts, with the player's own lit.
+/// The divisions of league `t` (I, II, III) and where each starts, with the player's own lit.
 impl LeagueRoad {
     fn divisions(&self, c: &mut Ctx, t: usize, cx: f32, col: f32, floor: f32, locked: bool) {
         let steps: Vec<(u8, i32)> = LADDER.iter().filter(|s| s.0.index() == t && s.1 > 0).map(|s| (s.1, s.2)).collect();

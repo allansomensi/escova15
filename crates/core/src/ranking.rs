@@ -24,7 +24,7 @@ impl Tier {
     }
 }
 
-/// A league position: tier plus division (3 = lowest, 1 = highest; 0 for Settebello).
+/// A league position: tier plus division (I = lowest, then II and III; 0 for Settebello).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct League {
     pub tier: Tier,
@@ -33,24 +33,24 @@ pub struct League {
 
 /// Trophy threshold of every league step, lowest first: (tier, division, trophies).
 pub const LADDER: [(Tier, u8, i32); 19] = [
-    (Tier::Clubs, 3, 0),
+    (Tier::Clubs, 1, 0),
     (Tier::Clubs, 2, 100),
-    (Tier::Clubs, 1, 200),
-    (Tier::Cups, 3, 300),
+    (Tier::Clubs, 3, 200),
+    (Tier::Cups, 1, 300),
     (Tier::Cups, 2, 400),
-    (Tier::Cups, 1, 500),
-    (Tier::Swords, 3, 600),
+    (Tier::Cups, 3, 500),
+    (Tier::Swords, 1, 600),
     (Tier::Swords, 2, 750),
-    (Tier::Swords, 1, 900),
-    (Tier::Coins, 3, 1050),
+    (Tier::Swords, 3, 900),
+    (Tier::Coins, 1, 1050),
     (Tier::Coins, 2, 1200),
-    (Tier::Coins, 1, 1350),
-    (Tier::Knight, 3, 1500),
+    (Tier::Coins, 3, 1350),
+    (Tier::Knight, 1, 1500),
     (Tier::Knight, 2, 1700),
-    (Tier::Knight, 1, 1900),
-    (Tier::King, 3, 2100),
+    (Tier::Knight, 3, 1900),
+    (Tier::King, 1, 2100),
     (Tier::King, 2, 2350),
-    (Tier::King, 1, 2600),
+    (Tier::King, 3, 2600),
     (Tier::Settebello, 0, 2850),
 ];
 
@@ -109,9 +109,9 @@ mod tests {
 
     #[test]
     fn leagues() {
-        assert_eq!(League::of(0), League { tier: Tier::Clubs, division: 3 });
-        assert_eq!(League::of(299), League { tier: Tier::Clubs, division: 1 });
-        assert_eq!(League::of(300), League { tier: Tier::Cups, division: 3 });
+        assert_eq!(League::of(0), League { tier: Tier::Clubs, division: 1 });
+        assert_eq!(League::of(299), League { tier: Tier::Clubs, division: 3 });
+        assert_eq!(League::of(300), League { tier: Tier::Cups, division: 1 });
         assert_eq!(League::of(5000), League { tier: Tier::Settebello, division: 0 });
         assert_eq!(League::of(-5).min_trophies(), 0);
         assert_eq!(League::of(950).next_trophies(), Some(1050));
