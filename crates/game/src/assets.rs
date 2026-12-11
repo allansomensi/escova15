@@ -169,33 +169,17 @@ impl Print {
         }
     }
 
-    fn ink(self) -> Option<Ink> {
+    fn ink(self) -> Ink {
         match self {
-            Print::Plain => None,
-            Print::Indexed => Some(Ink::NORMAL),
-            Print::Bold => Some(Ink::BOLD),
+            Print::Plain => Ink::PLAIN,
+            Print::Indexed => Ink::INDEXED,
+            Print::Bold => Ink::BOLD,
         }
     }
 }
 
-/// The look of the corner numbers.
-#[derive(Clone, Copy, Debug)]
-struct Ink {
-    /// Scale of the picture on the card (smaller leaves the corners free).
-    art: f32,
-    /// Corner box, as a fraction of the face.
-    corner: (f32, f32),
-    /// Font size and centre of the number, as fractions of the face height / width.
-    size: f32,
-    at: (f32, f32),
-    weight: u16,
-}
-
-impl Ink {
-    /// Real indexed decks print the picture a little smaller, so the corners stay free.
-    const NORMAL: Ink = Ink { art: 0.9, corner: (0.2, 0.16), size: 0.099, at: (0.092, 0.072), weight: 700 };
-    const BOLD: Ink = Ink { art: 0.85, corner: (0.24, 0.19), size: 0.122, at: (0.104, 0.074), weight: 900 };
-}
+/// How the scans are printed: see [`escova_art::decks::ScanPrint`].
+type Ink = escova_art::decks::ScanPrint;
 
 impl CardTextures {
     /// Starts making every card of `deck`, printed as `print` says.
@@ -306,12 +290,10 @@ fn make_face(deck: u16, slot: usize, opt: &usvg::Options, print: Print, height: 
         let (w, h, rgba) = rasterize(&svg, opt, height)?;
         return image::RgbaImage::from_raw(w, h, rgba);
     }
-    let img = decode_face(slot, CARD_FILES.get(slot)?, height, None)?;
-    let img = if deck == 1 { aged(img, slot as u32) } else { img };
-    Some(match print.ink() {
-        Some(ink) => print_indexed(&img, card.value(), opt, ink),
-        None => img,
-    })
+    let img = decode_face(CARD_FILES.get(slot)?, height)?;
+    let img = print_classic(&img, slot / 10, card.value(), opt, print.ink());
+    // the old deck ages as a whole: paper, frame and numbers alike
+    Some(if deck == 1 { aged(img, slot as u32) } else { img })
 }
 
 /// A scan as an old, much played card: yellowed paper, faded ink, worn darker edges.
@@ -350,70 +332,48 @@ fn aged(mut img: image::RgbaImage, seed: u32) -> image::RgbaImage {
 /// Height card faces are kept at (see [`decode_face`]).
 const FACE_H: u32 = 700;
 
-/// Decodes the scan of card `slot` at `height` pixels. With `opt` (the fonts) the face is
-/// printed like an indexed deck.
-fn decode_face(slot: usize, bytes: &[u8], height: u32, opt: Option<(&usvg::Options, Ink)>) -> Option<image::RgbaImage> {
+/// Decodes a scan at `height` pixels.
+fn decode_face(bytes: &[u8], height: u32) -> Option<image::RgbaImage> {
     let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).ok()?;
     // The scans are 640×1000; a hand card is about 230 design units tall, ~550 px on a 4K
-    // screen. 448×700 keeps them sharp there and saves ~70 MB of texture memory (and makes
-    // the indexed print twice as fast).
+    // screen. 448×700 keeps them sharp there and saves ~70 MB of texture memory.
     let img = if img.height() > height { img.resize_exact(height * img.width() / img.height(), height, image::imageops::FilterType::CatmullRom) } else { img };
-    let img = img.to_rgba8();
-    match (opt, escova_core::card::Card::from_id(slot as u8)) {
-        (Some((opt, ink)), Some(card)) => Some(print_indexed(&img, card.value(), opt, ink)),
-        _ => Some(img),
-    }
+    Some(img.to_rgba8())
 }
 
-/// Prints a face the way indexed Neapolitan decks are printed: the picture slightly smaller on
-/// the white card and the value in black ink in the top-left and bottom-right corners (the
-/// second one upside down, so the card reads the same both ways).
-fn print_indexed(img: &image::RgbaImage, value: u8, opt: &usvg::Options, look: Ink) -> image::RgbaImage {
+/// Prints a scan the classic way (see [`Ink`]): the picture a little smaller on the white
+/// card, the frame with its suit breaks, and the numbers.
+fn print_classic(img: &image::RgbaImage, suit: usize, value: u8, opt: &usvg::Options, look: Ink) -> image::RgbaImage {
     let (w, h) = img.dimensions();
-    let mut out = indexed_art(img, look);
-    if let Some((bw, _, ink)) = index_ink(w, h, value, opt, look) {
-        for (i, src) in ink.chunks_exact(4).enumerate() {
+    let mut out = classic_art(img, look);
+    let svg = escova_art::decks::scan_overlay(w, h, suit, value, look);
+    if let Some((iw, ih, ink)) = rasterize(&svg, opt, w.max(h))
+        && (iw, ih) == (w, h)
+    {
+        for (src, p) in ink.chunks_exact(4).zip(out.pixels_mut()) {
             if src[3] == 0 {
                 continue;
             }
             let a = src[3] as f32 / 255.0;
-            let (x, y) = (i as u32 % bw, i as u32 / bw);
-            // the same corner turned half a turn about the card's center
-            for (px, py) in [(x, y), (w - 1 - x, h - 1 - y)] {
-                let p = out.get_pixel_mut(px, py);
-                for k in 0..3 {
-                    p[k] = (src[k] as f32 * a + p[k] as f32 * (1.0 - a)).round() as u8;
-                }
+            for k in 0..3 {
+                p[k] = (src[k] as f32 * a + p[k] as f32 * (1.0 - a)).round() as u8;
             }
         }
     }
     out
 }
 
-/// The picture of a face set slightly smaller on the white card.
-fn indexed_art(img: &image::RgbaImage, look: Ink) -> image::RgbaImage {
+/// The picture of a face set smaller on the white card, in the middle.
+fn classic_art(img: &image::RgbaImage, look: Ink) -> image::RgbaImage {
     let (w, h) = img.dimensions();
     let aw = (w as f32 * look.art).round() as u32;
     let ah = (h as f32 * look.art).round() as u32;
     let art = image::imageops::resize(img, aw, ah, image::imageops::FilterType::CatmullRom);
+    // centred by the picture itself, not by the scan around it
+    let (dx, dy) = escova_art::decks::scan_offset(art.as_raw(), aw, ah);
     let mut out = image::RgbaImage::from_pixel(w, h, image::Rgba([255, 255, 255, 255]));
-    image::imageops::overlay(&mut out, &art, ((w - aw) / 2) as i64, ((h - ah) / 2) as i64);
+    image::imageops::overlay(&mut out, &art, ((w - aw) as f32 / 2.0 + dx).round() as i64, ((h - ah) as f32 / 2.0 + dy).round() as i64);
     out
-}
-
-/// The top-left index of a `w`×`h` face rendered in its corner box: (box width, box height,
-/// straight-alpha RGBA). The bottom-right index is the same box turned half a turn.
-fn index_ink(w: u32, h: u32, value: u8, opt: &usvg::Options, look: Ink) -> Option<(u32, u32, Vec<u8>)> {
-    let bw = (w as f32 * look.corner.0).round() as u32;
-    let bh = (h as f32 * look.corner.1).round() as u32;
-    let (wf, hf) = (w as f32, h as f32);
-    let size = hf * look.size;
-    let (x, y) = (wf * look.at.0, hf * look.at.1 + size * 0.36);
-    let weight = look.weight;
-    let svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{bw}" height="{bh}" viewBox="0 0 {bw} {bh}"><text transform="translate({x} {y}) scale(0.86 1)" font-family="&apos;Source Sans 3&apos;" font-weight="{weight}" font-size="{size}" text-anchor="middle" fill="#1d1916" fill-opacity="0.94">{value}</text></svg>"##
-    );
-    rasterize(&svg, opt, bw.max(bh)).filter(|&(iw, ih, _)| iw == bw && ih == bh)
 }
 
 // ───────────────────────── vector art ─────────────────────────
@@ -665,56 +625,115 @@ pub fn window_icon() -> Option<macroquad::miniquad::conf::Icon> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use escova_art::decks::{scan_frame, scan_numbers, FRAME_AT, FRAME_RULE, H as FACE_HU, W as FACE_W};
 
-    /// The corner numbers render (the font is found) and land on blank paper on every card:
-    /// no part of the picture lies under them or within a few pixels of them.
+    /// `body` (face units) as an SVG document of `w`×`h` pixels.
+    fn face_doc(w: u32, h: u32, body: &str) -> String {
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {FACE_W} {FACE_HU}" preserveAspectRatio="none">{body}</svg>"#)
+    }
+
+    /// Every scanned face printed the classic way, in every print: the numbers render, all
+    /// at one size and place, clear of the frame; the picture stays clear of the numbers and
+    /// of the frame.
     #[test]
-    fn indices_print_on_blank_corners() {
+    fn classic_print_is_clean() {
         let opt = svg_options();
-        for look in [Ink::NORMAL, Ink::BOLD] {
-            corners_are_blank(&opt, look);
+        for (name, look) in [("plain", Ink::PLAIN), ("indexed", Ink::INDEXED), ("bold", Ink::BOLD)] {
+            check_print(&opt, name, look);
         }
     }
 
-    fn corners_are_blank(opt: &usvg::Options, look: Ink) {
+    /// Pixels of a straight-alpha RGBA buffer `w` wide with alpha above `min`.
+    fn inked(rgba: &[u8], w: u32, min: u8) -> Vec<(i32, i32)> {
+        rgba.chunks_exact(4).enumerate().filter(|(_, p)| p[3] > min).map(|(i, _)| ((i as u32 % w) as i32, (i as u32 / w) as i32)).collect()
+    }
+
+    fn check_print(opt: &usvg::Options, name: &str, look: Ink) {
         let mut sheet = std::env::var("ESCOVA_CARD_SHEET").ok().map(|_| image::RgbaImage::from_pixel(10 * 256 + 110, 4 * 400 + 50, image::Rgba([26, 92, 67, 255])));
+        let px = FACE_H as f32 / FACE_HU;
+        // the inside of the frame, in pixels
+        let inner = ((FRAME_AT + FRAME_RULE / 2.0) * px) as i32;
+        let mut boxes = Vec::new();
         for (slot, bytes) in CARD_FILES.iter().enumerate() {
             let card = escova_core::card::Card::from_id(slot as u8).unwrap();
-            let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).unwrap().to_rgba8();
+            let img = decode_face(bytes, FACE_H).unwrap();
             let (w, h) = img.dimensions();
-            let (bw, bh, ink) = index_ink(w, h, card.value(), opt, look).expect("index box");
-            let inked = ink.chunks_exact(4).filter(|p| p[3] > 128).count();
-            assert!(inked > 200, "card {slot}: the index did not render ({inked} px)");
-            // the ink stays inside its box: its edges are blank
-            for (i, p) in ink.chunks_exact(4).enumerate() {
-                let (x, y) = (i as u32 % bw, i as u32 / bw);
-                if x == 0 || y == 0 || x == bw - 1 || y == bh - 1 {
-                    assert!(p[3] < 8, "card {slot}: the index is cut by its box at ({x}, {y})");
+            assert_eq!((w, h), (FACE_W as u32, FACE_HU as u32), "card {slot}: the scan is not 640×1000");
+            let art = classic_art(&img, look);
+            let blank = |x: i32, y: i32| {
+                let q = art.get_pixel(x.clamp(0, w as i32 - 1) as u32, y.clamp(0, h as i32 - 1) as u32);
+                (q[0] as u32 + q[1] as u32 + q[2] as u32) / 3 > 200
+            };
+            // the picture sits in the middle of the card
+            let (dx, dy) = escova_art::decks::scan_offset(art.as_raw(), w, h);
+            assert!(dx.abs() <= 1.0 && dy.abs() <= 1.0, "{name}: card {slot}: the picture is off centre by ({dx}, {dy})");
+            // the picture keeps clear of the frame
+            let pad = 8;
+            for y in 0..h as i32 {
+                for x in 0..w as i32 {
+                    let near = x < inner + pad || y < inner + pad || x >= w as i32 - inner - pad || y >= h as i32 - inner - pad;
+                    if near {
+                        assert!(blank(x, y), "{name}: card {slot}: the picture reaches the frame at ({x}, {y})");
+                    }
                 }
             }
-            let art = indexed_art(&img, look);
-            let pad = 6i32;
-            for (i, p) in ink.chunks_exact(4).enumerate() {
-                if p[3] < 40 {
-                    continue;
+            if look.size > 0.0 {
+                let (_, _, ink) = rasterize(&face_doc(w, h, &scan_numbers(card.value(), look)), opt, h).expect("numbers");
+                let all = inked(&ink, w, 40);
+                assert!(all.len() > 400, "{name}: card {slot}: the numbers did not render ({} px)", all.len());
+                // the top-left number: its box, clear of the frame
+                let top: Vec<_> = all.iter().filter(|&&(_, y)| y < h as i32 / 2).collect();
+                let (x0, x1) = (top.iter().map(|p| p.0).min().unwrap(), top.iter().map(|p| p.0).max().unwrap());
+                let (y0, y1) = (top.iter().map(|p| p.1).min().unwrap(), top.iter().map(|p| p.1).max().unwrap());
+                assert!(x0 >= inner + 7 && y0 >= inner + 7, "{name}: card {slot}: the number comes within {} px of the frame", (x0 - inner).min(y0 - inner));
+                // "10", the widest, has as much paper to its left as above it
+                if card.value() == 10 {
+                    assert!(((x0 - inner) - (y0 - inner)).abs() <= 2, "{name}: \"10\" stands {} px from the left rule and {} px from the top one", x0 - inner, y0 - inner);
                 }
-                let (bx, by) = ((i as u32 % bw) as i32, (i as u32 / bw) as i32);
-                for (x, y) in [(bx, by), (w as i32 - 1 - bx, h as i32 - 1 - by)] {
+                boxes.push((card.value(), x0, x1, y0, y1));
+                // and clear of the picture
+                let pad = 6;
+                for &(x, y) in &all {
                     for (dx, dy) in [(-pad, 0), (pad, 0), (0, -pad), (0, pad), (0, 0)] {
-                        let (px, py) = ((x + dx).clamp(0, w as i32 - 1) as u32, (y + dy).clamp(0, h as i32 - 1) as u32);
-                        let q = art.get_pixel(px, py);
-                        let lum = (q[0] as u32 + q[1] as u32 + q[2] as u32) / 3;
-                        assert!(lum > 200, "card {slot}: the index at ({x}, {y}) touches the picture");
+                        assert!(blank(x + dx, y + dy), "{name}: card {slot}: the number at ({x}, {y}) touches the picture");
                     }
                 }
             }
             if let Some(sheet) = sheet.as_mut() {
-                let face = image::imageops::resize(&print_indexed(&img, card.value(), opt, look), 256, 400, image::imageops::FilterType::Triangle);
+                let face = image::imageops::resize(&print_classic(&img, slot / 10, card.value(), opt, look), 256, 400, image::imageops::FilterType::Triangle);
                 image::imageops::overlay(sheet, &face, 10 + (slot % 10) as i64 * 266, 10 + (slot / 10) as i64 * 410);
             }
         }
+        if !boxes.is_empty() {
+            // one size and one place for every value: the same height and baseline, the same
+            // centre
+            let (hmin, hmax) = boxes.iter().fold((i32::MAX, 0), |(a, b), &(_, _, _, y0, y1)| (a.min(y1 - y0), b.max(y1 - y0)));
+            assert!(hmax - hmin <= 2, "{name}: number heights run from {hmin} to {hmax} px");
+            let base: Vec<i32> = boxes.iter().map(|b| b.4).collect();
+            assert!(base.iter().max().unwrap() - base.iter().min().unwrap() <= 2, "{name}: the numbers do not share a baseline");
+            let mid: Vec<i32> = boxes.iter().map(|b| b.1 + b.2).collect();
+            // (sums of both edges: 2 is a centre within 1 px)
+            assert!(mid.iter().max().unwrap() - mid.iter().min().unwrap() <= 2, "{name}: the numbers are not centred alike: {boxes:?}");
+        }
         if let (Some(sheet), Ok(path)) = (sheet, std::env::var("ESCOVA_CARD_SHEET")) {
-            sheet.save(path.replace(".png", &format!("_{}.png", look.weight))).unwrap();
+            sheet.save(path.replace(".png", &format!("_{name}.png"))).unwrap();
+        }
+    }
+
+    /// The frame's breaks tell the suit: none for coins, then one, two and three.
+    #[test]
+    fn frames_break_by_suit() {
+        let opt = svg_options();
+        for suit in 0..4 {
+            let (w, h, ink) = rasterize(&face_doc(448, 700, &scan_frame(suit)), &opt, 700).unwrap();
+            // walk the top rule and count the gaps
+            let y = FRAME_AT as u32;
+            let on: Vec<bool> = (FRAME_AT as u32..w - FRAME_AT as u32).map(|x| ink[((y * w + x) * 4 + 3) as usize] > 128).collect();
+            let gaps = on.windows(2).filter(|p| p[0] && !p[1]).count();
+            assert_eq!(gaps, suit, "suit {suit}: {gaps} breaks in the top rule");
+            // the sides are whole
+            let x = FRAME_AT as u32;
+            assert!((FRAME_AT as u32..h - FRAME_AT as u32).all(|y| ink[((y * w + x) * 4 + 3) as usize] > 128), "suit {suit}: the left rule is broken");
         }
     }
 }

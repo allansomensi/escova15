@@ -85,14 +85,164 @@ fn layout(value: u8) -> &'static [(f32, f32)] {
     }
 }
 
+/// Corner numbers and letters: the same face, size and place on every deck, scans included
+/// (the game prints those the same way). Source Sans 3 has lining figures, all one height.
+const INDEX_FONT: &str = "font-family=\"'Source Sans 3'\" font-weight=\"700\"";
+const INDEX_SIZE: f32 = 66.0;
+const INDEX_SQUEEZE: f32 = 0.86;
+/// Centre and baseline of the top-left index: "10", the widest label, then has 12 units of
+/// blank paper both to its left and above it, inside a frame whose inner edge is 23.5 units
+/// from the edge of the card (the scanned deck's). The small pip goes under it.
+const INDEX_AT: (f32, f32) = (62.5, 78.0);
+const INDEX_PIP_Y: f32 = 114.0;
+
+/// How far the ink of a label sits right of the middle of its advance, per unit of font size
+/// (Source Sans 3 Bold). Labels are centred by their ink, so "1", "10" and "K" all stand on
+/// the same axis.
+fn ink_centre(label: &str) -> f32 {
+    match label {
+        "1" => 0.008,
+        "2" => -0.0055,
+        "3" => -0.0135,
+        "4" => -0.0025,
+        "5" => -0.0125,
+        "6" => 0.0025,
+        "7" | "8" => 0.001,
+        "9" => -0.004,
+        "10" => 0.0165,
+        "A" => -0.0005,
+        "Q" => 0.017,
+        "J" => -0.028,
+        "K" => 0.0415,
+        _ => 0.0,
+    }
+}
+
+/// A corner label (a number or a letter), condensed a little so "10" stays compact, its ink
+/// centred on `x` with its baseline on `y`.
+fn index_text(x: f32, y: f32, size: f32, label: &str, ink: &str) -> String {
+    let x = x - ink_centre(label) * size * INDEX_SQUEEZE;
+    format!(
+        r#"<text transform="translate({} {}) scale({INDEX_SQUEEZE} 1)" {INDEX_FONT} font-size="{}" text-anchor="middle" fill="{ink}">{label}</text>"#,
+        f(x),
+        f(y),
+        f(size)
+    )
+}
+
 /// The corner index, drawn twice: upright in the top-left and turned in the bottom-right.
-fn corners(suit: usize, value: u8, ink: &str) -> String {
-    let label = index(value);
-    let one = format!(
-        r#"<text x="56" y="92" font-family="'Playfair Display'" font-weight="700" font-size="74" text-anchor="middle" fill="{ink}">{label}</text>{}"#,
-        pip(suit, 56.0, 136.0, 0.42, false, ink)
-    );
+fn corners(suit: usize, label: &str, ink: &str) -> String {
+    let (x, y) = INDEX_AT;
+    let one = format!("{}{}", index_text(x, y, INDEX_SIZE, label, ink), pip(suit, x, INDEX_PIP_Y, 0.36, false, ink));
     format!(r#"{one}<g transform="rotate(180 {} {})">{one}</g>"#, f(W / 2.0), f(H / 2.0))
+}
+
+// ───────────────────────── the scanned deck's print ─────────────────────────
+
+/// How the scanned (Neapolitan) faces are printed, the classic way: the picture inside a
+/// fine frame whose top and bottom rules are broken once for cups, twice for swords and three
+/// times for clubs (coins keep them whole), and the value in the top-left and bottom-right
+/// corners inside the frame, at the place and size of the drawn decks' indices.
+///
+/// Lengths are in units of a face (`W`×`H`: the scans' 640×1000 at the faces' height).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScanPrint {
+    /// Scale of the picture on the card: the largest at which no picture of the deck comes
+    /// near the frame or the numbers (the game's tests check every face).
+    pub art: f32,
+    /// Font size of the numbers (0: no numbers) and the centre and baseline of the top-left
+    /// one. The place fits "10", the widest value, so every value sits at the same place and
+    /// at the same size.
+    pub size: f32,
+    pub at: (f32, f32),
+    /// Extra weight: an outline of the number in its own ink.
+    pub stroke: f32,
+}
+
+impl ScanPrint {
+    /// The frame alone.
+    pub const PLAIN: ScanPrint = ScanPrint { art: 0.88, size: 0.0, at: (0.0, 0.0), stroke: 0.0 };
+    /// With numbers, as the drawn decks have them.
+    pub const INDEXED: ScanPrint = ScanPrint { art: 0.86, size: INDEX_SIZE, at: INDEX_AT, stroke: 0.0 };
+    /// High contrast: larger, heavier numbers.
+    pub const BOLD: ScanPrint = ScanPrint { art: 0.82, size: 84.0, at: (70.0, 90.0), stroke: 1.6 };
+}
+
+/// The shift (in pixels, x and y) that brings the picture of a scan to the middle of its
+/// face: the scans are not all centred alike, off by up to 2.5% of the card. The picture's
+/// box is the span of the rows and columns holding at least three pixels of ink, so stray
+/// specks of the scan do not count. `rgba` is `w`×`h` straight RGBA.
+pub fn scan_offset(rgba: &[u8], w: u32, h: u32) -> (f32, f32) {
+    let (w, h) = (w as usize, h as usize);
+    let (mut cols, mut rows) = (vec![0u32; w], vec![0u32; h]);
+    for (i, p) in rgba.chunks_exact(4).enumerate().take(w * h) {
+        if p[0].min(p[1]).min(p[2]) < 215 && p[3] > 128 {
+            cols[i % w] += 1;
+            rows[i / w] += 1;
+        }
+    }
+    let span = |v: &[u32]| {
+        let first = v.iter().position(|&n| n >= 3)?;
+        let last = v.iter().rposition(|&n| n >= 3)?;
+        Some((first as f32 + last as f32) / 2.0)
+    };
+    match (span(&cols), span(&rows)) {
+        (Some(cx), Some(cy)) => ((w as f32 - 1.0) / 2.0 - cx, (h as f32 - 1.0) / 2.0 - cy),
+        _ => (0.0, 0.0),
+    }
+}
+
+/// The frame: the middle of its rule, from the edge of the face, and the rule's width.
+pub const FRAME_AT: f32 = 22.0;
+pub const FRAME_RULE: f32 = 3.0;
+const FRAME_INK: &str = "#3d3933";
+const NUMBER_INK: &str = "#1d1916";
+
+/// The frame of a scanned card of `suit` (0 coins, 1 cups, 2 swords, 3 clubs), in face units.
+pub fn scan_frame(suit: usize) -> String {
+    let (x0, y0, x1, y1) = (FRAME_AT, FRAME_AT, W - FRAME_AT, H - FRAME_AT);
+    // the top and bottom rules in 2n + 1 equal pieces, rule and gap in turn
+    let pieces = 2 * suit.min(3) + 1;
+    let step = (x1 - x0) / pieces as f32;
+    let d = if pieces == 1 {
+        format!("M{} {}H{}V{}H{}Z", f(x0), f(y0), f(x1), f(y1), f(x0))
+    } else {
+        // the two sides with the end pieces of the rules, then the pieces in between
+        let (a, b) = (x0 + step, x1 - step);
+        let mut d = format!("M{a} {y0}H{x0}V{y1}H{a}M{b} {y0}H{x1}V{y1}H{b}", a = f(a), b = f(b), x0 = f(x0), x1 = f(x1), y0 = f(y0), y1 = f(y1));
+        for i in (2..pieces - 1).step_by(2) {
+            let (a, b) = (f(x0 + i as f32 * step), f(x0 + (i + 1) as f32 * step));
+            d.push_str(&format!("M{a} {y0}H{b}M{a} {y1}H{b}", y0 = f(y0), y1 = f(y1)));
+        }
+        d
+    };
+    format!(r#"<path d="{d}" fill="none" stroke="{FRAME_INK}" stroke-width="{}" stroke-linejoin="miter"/>"#, f(FRAME_RULE))
+}
+
+/// The value of a scanned card in the top-left corner and, turned half a turn, in the
+/// bottom-right one, in face units.
+pub fn scan_numbers(value: u8, print: ScanPrint) -> String {
+    if print.size <= 0.0 {
+        return String::new();
+    }
+    let (x, y) = print.at;
+    let mut one = index_text(x, y, print.size, &value.to_string(), NUMBER_INK);
+    if print.stroke > 0.0 {
+        one = one.replace("<text ", &format!(r#"<text stroke="{NUMBER_INK}" stroke-width="{}" stroke-linejoin="round" "#, f(print.stroke)));
+    }
+    format!(r#"{one}<g transform="rotate(180 {} {})">{one}</g>"#, f(W / 2.0), f(H / 2.0))
+}
+
+/// The ink a scanned face is printed with (frame and numbers), as an SVG document of
+/// `w`×`h` pixels with a transparent ground, to lay over the picture set at `print.art`.
+pub fn scan_overlay(w: u32, h: u32, suit: usize, value: u8, print: ScanPrint) -> String {
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {} {}" preserveAspectRatio="none">{}{}</svg>"#,
+        f(W),
+        f(H),
+        scan_frame(suit),
+        scan_numbers(value, print)
+    )
 }
 
 /// A crown for the king, a coronet for the queen, a plumed cap for the jack, about 120 wide,
@@ -141,7 +291,7 @@ fn french(suit: usize, value: u8, t: &Theme) -> String {
         iw = f(W - 10.0),
         ih = f(H - 10.0),
     );
-    body.push_str(&corners(suit, value, ink));
+    body.push_str(&corners(suit, index(value), ink));
     if value >= 8 {
         body.push_str(&court(suit, value, t, ink));
     } else if value == 1 {
@@ -160,20 +310,17 @@ fn french(suit: usize, value: u8, t: &Theme) -> String {
 fn modern(suit: usize, value: u8) -> String {
     let ink = ["#c98a1b", "#b3262f", "#22365f", "#1f6a4a"][suit.min(3)];
     let paper = "#f6f1e6";
-    let small = format!(
-        r#"<text x="58" y="88" font-family="'Source Sans 3'" font-weight="700" font-size="66" text-anchor="middle" fill="{ink}">{value}</text>{}"#,
-        pip(suit, 58.0, 128.0, 0.36, false, ink)
-    );
+    let value_s = value.to_string();
+    let big = index_text(W / 2.0, 548.0, 236.0, &value_s, ink);
     let body = format!(
-        r#"<rect width="{w}" height="{h}" fill="{paper}"/><rect x="26" y="26" width="{iw}" height="{ih}" rx="22" fill="none" stroke="{ink}" stroke-width="3" stroke-opacity="0.35"/>{small}<g transform="rotate(180 {cx} {cy})">{small}</g>{}<text x="{cx}" y="548" font-family="'Playfair Display'" font-weight="700" font-size="{big}" text-anchor="middle" fill="{ink}">{value}</text>"#,
-        pip(suit, W / 2.0, 236.0, 1.5, false, ink),
-        big = if value >= 10 { 200 } else { 250 },
+        r#"<rect width="{w}" height="{h}" fill="{paper}"/><rect x="20" y="20" width="{iw}" height="{ih}" rx="24" fill="none" stroke="{ink}" stroke-width="3" stroke-opacity="0.35"/>{}{}{big}"#,
+        corners(suit, &value_s, ink),
+        // the pip and the numeral, one group centred on the card
+        pip(suit, W / 2.0, 227.0, 1.5, false, ink),
         w = f(W),
         h = f(H),
-        iw = f(W - 52.0),
-        ih = f(H - 52.0),
-        cx = f(W / 2.0),
-        cy = f(H / 2.0),
+        iw = f(W - 40.0),
+        ih = f(H - 40.0),
     );
     crate::doc(W as u32, H as u32, &body)
 }

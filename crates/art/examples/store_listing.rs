@@ -5,7 +5,7 @@
 //!
 //! Writes `docs/store/*.png`, relative to the workspace root. Every picture is the game's own
 //! material: its red baize, the real Neapolitan card faces of `assets/cards` printed with
-//! corner indices as the game prints them, the gold coin and the wordmark. The hero art has no
+//! the frame and corner indices as the game prints them, the gold coin and the wordmark. The hero art has no
 //! title, as Partner Center asks. The output is deterministic.
 
 use resvg::tiny_skia::{self, FillRule, FilterQuality, Mask, Paint, PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform};
@@ -44,22 +44,27 @@ fn inner(svg: &str) -> &str {
     svg.split_once('>').map(|x| x.1).unwrap_or("").trim_end().trim_end_matches("</svg>")
 }
 
-/// A face printed the way the game prints it: the picture a little smaller on white card and
-/// the value in the top-left and bottom-right corners.
+/// A face printed the way the game prints it (`escova_art::decks::ScanPrint`): the picture a
+/// little smaller on white card, inside the frame with the suit's breaks, and the value in the
+/// top-left and bottom-right corners.
 fn face(root: &Path, file: &str, value: u8, opt: &usvg::Options) -> Pixmap {
+    use escova_art::decks::{scan_overlay, ScanPrint};
     let path = root.join("assets/cards").join(format!("{file}.jpg"));
     let img = image::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).to_rgba8();
     let (w, h) = img.dimensions();
+    // centred by the picture itself, as the game does
+    let (dx, dy) = escova_art::decks::scan_offset(img.as_raw(), w, h);
     let art = Pixmap::from_vec(img.into_raw(), tiny_skia::IntSize::from_wh(w, h).expect("size")).expect("pixmap");
     let mut pm = Pixmap::new(FACE_W as u32, FACE_H as u32).expect("face");
     pm.fill(tiny_skia::Color::WHITE);
-    let k = 0.9;
-    let t = Transform::from_translate(FACE_W * (1.0 - k) * 0.5, FACE_H * (1.0 - k) * 0.5).pre_scale(k * FACE_W / w as f32, k * FACE_H / h as f32);
+    let print = ScanPrint::INDEXED;
+    let k = print.art;
+    let (sx, sy) = (k * FACE_W / w as f32, k * FACE_H / h as f32);
+    let t = Transform::from_translate(FACE_W * (1.0 - k) * 0.5 + dx * sx, FACE_H * (1.0 - k) * 0.5 + dy * sy).pre_scale(sx, sy);
     pm.draw_pixmap(0, 0, art.as_ref(), &PixmapPaint { quality: FilterQuality::Bicubic, ..Default::default() }, t, None);
-    let size = FACE_H * 0.099;
-    let (x, y) = (FACE_W * 0.092, FACE_H * 0.072 + size * 0.36);
-    let ink = |rot: &str| format!(r##"<text transform="{rot}translate({x} {y}) scale(0.86 1)" font-family="'Source Sans 3'" font-weight="700" font-size="{size}" text-anchor="middle" fill="#1d1916" fill-opacity="0.94">{value}</text>"##);
-    layer(&mut pm, &(ink("") + &ink(&format!("rotate(180 {} {}) ", FACE_W * 0.5, FACE_H * 0.5))), opt);
+    let suit = ["coins", "cups", "swords", "clubs"].iter().position(|s| file.starts_with(s)).expect("suit");
+    let tree = usvg::Tree::from_str(&scan_overlay(FACE_W as u32, FACE_H as u32, suit, value, print), opt).expect("overlay");
+    resvg::render(&tree, Transform::identity(), &mut pm.as_mut());
     pm
 }
 

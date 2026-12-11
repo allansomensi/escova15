@@ -4,6 +4,10 @@ Source: Wikimedia Commons, Category:Naples deck
   https://commons.wikimedia.org/wiki/Category:Naples_deck
   Faces: files "01 Asso di denari.jpg" ... "40 Dieci di Bastoni.jpg"
 Images were scaled to 1000 px height and centered on a 640x1000 canvas.
+The maker's mark in the middle of the 4 of coins and the 4 of cups was removed, a few
+specks of dust were cleaned off, and the pips of the number cards whose pips stand apart
+(coins and cups 2-7, swords 6, clubs 2 and 4-7) were set on an exact grid: one x per
+column, one y per row, mirrored about the middle, the group centred on the card.
 
 File names: <suit>_<rank>.jpg with suit in coins (denari), cups (coppe),
 swords (spade), clubs (bastoni) and rank 01..10 (08 Jack/Fante, 09 Knight/Cavallo, 10 King/Re).

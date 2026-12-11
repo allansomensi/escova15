@@ -241,7 +241,8 @@ Store images and the package build script.
 ## Credits
 
 - Neapolitan playing cards by Trocche100, public domain (Wikimedia Commons). The game prints
-  the corner indices on them, as on indexed decks (this can be turned off in the settings).
+  them the classic way: inside a fine frame whose breaks tell the suit, as on Spanish decks,
+  with the value in the corners (the numbers can be turned off in the settings).
 - Playfair Display and Source Sans 3, SIL Open Font License 1.1 ([`assets/fonts`](assets/fonts)).
 - Some interface icons are adapted from Lucide, ISC License
   ([`crates/art/LICENSE-lucide.txt`](crates/art/LICENSE-lucide.txt)).
