@@ -147,7 +147,10 @@ impl OnlineMenu {
     pub fn update(&mut self, c: &mut Ctx) -> bool {
         self.t += c.g.dt;
         show_errors(c);
-        let (r, close) = widgets::modal(c, "online", 1440.0, 690.0, tr("play_online"), self.t);
+        // a phone's short screen: as wide as it allows, lower, the tiles tighter
+        let short = c.g.compact();
+        let (w, h) = if short { ((c.g.w - 60.0).clamp(1000.0, 1440.0), 592.0) } else { (1440.0, 690.0) };
+        let (r, close) = widgets::modal(c, "online", w, h, tr("play_online"), self.t);
         widgets::modal_begin(c, self.t);
         // my standing
         let rating = c.save.online.trophies;
@@ -178,27 +181,31 @@ impl OnlineMenu {
             ("trio", "trio_desc", Icon::Handshake),
             ("private_room", "private_room_desc", Icon::Key),
         ];
-        let gap = 20.0;
+        let gap = if short { 14.0 } else { 20.0 };
         let cw = (r.w - gap * 4.0) / 5.0;
+        // card top, icon, name, ornament, description (top, size, step), button height
+        let (top, iy, ir, ny, oy, dy, ds, dstep, bh) =
+            if short { (84.0, 66.0, 42.0, 140.0, 166.0, 194.0, 17.0, 22.0, 52.0) } else { (96.0, 90.0, 52.0, 182.0, 212.0, 246.0, 18.0, 25.0, 58.0) };
         // the Arena tile tells whether an event is on
         let now = c.online.arena_now();
         let (start, end) = escova_core::protocol::arena_event(now);
         let arena_open = now < end;
         let mut pick = None;
         for (i, (name, desc, icon)) in modes.iter().enumerate() {
-            let card = Rect::new(r.x + i as f32 * (cw + gap), r.y + 96.0, cw, r.h - 110.0);
+            let card = Rect::new(r.x + i as f32 * (cw + gap), r.y + top, cw, r.h - top - 14.0);
             let resp = widgets::pressable_begin(c, hid(&("online-mode", i)), card, true);
             widgets::tile(&mut c.g, card, BRASS, resp.hover_t);
             let cx = card.x + card.w * 0.5;
-            c.g.circle(cx, card.y + 90.0, 52.0, hexa(0x000000, 0.25));
-            c.g.ring(cx, card.y + 90.0, 52.0, 1.2, alpha(BRASS, 0.6));
-            c.g.ring(cx, card.y + 90.0, 46.0, 0.8, alpha(BRASS, 0.25));
-            c.art.draw_fit(&mut c.g, Art::Icon(*icon), cx, card.y + 90.0, 50.0, BRASS_HI);
-            c.g.text(tr(name), cx, card.y + 182.0, TextOpts::title(28.0));
-            widgets::ornament(&mut c.g, cx, card.y + 212.0, 120.0, alpha(BRASS, 0.6));
-            let lines = c.g.wrap(tr(desc), 18.0, Style::Regular, card.w - 44.0);
+            c.g.circle(cx, card.y + iy, ir, hexa(0x000000, 0.25));
+            c.g.ring(cx, card.y + iy, ir, 1.2, alpha(BRASS, 0.6));
+            c.g.ring(cx, card.y + iy, ir - 6.0, 0.8, alpha(BRASS, 0.25));
+            c.art.draw_fit(&mut c.g, Art::Icon(*icon), cx, card.y + iy, ir - 2.0, BRASS_HI);
+            let fs = if short { c.g.fit(tr(name), 26.0, Style::Display, card.w - 20.0) } else { 28.0 };
+            c.g.text(tr(name), cx, card.y + ny, TextOpts::title(fs));
+            widgets::ornament(&mut c.g, cx, card.y + oy, 120.0, alpha(BRASS, 0.6));
+            let lines = c.g.wrap(tr(desc), ds, Style::Regular, card.w - if short { 28.0 } else { 44.0 });
             for (k, l) in lines.iter().enumerate() {
-                c.g.text(l, cx, card.y + 246.0 + k as f32 * 25.0, TextOpts::body(18.0, TEXT_DIM).style(Style::Regular).center());
+                c.g.text(l, cx, card.y + dy + k as f32 * dstep, TextOpts::body(ds, TEXT_DIM).style(Style::Regular).center());
             }
             if i == 1 {
                 let (txt, col) = if arena_open {
@@ -207,13 +214,17 @@ impl OnlineMenu {
                     (trf("arena_next_short", &[&widgets::fmt_dur((start + escova_core::protocol::ARENA_EVERY - now) as i64)]), TEXT_DIM)
                 };
                 let fs = c.g.fit(&txt, 16.0, Style::Bold, card.w - 30.0);
-                c.g.text(&txt, cx, card.y + card.h - 104.0, TextOpts::body(fs, col).center());
+                c.g.text(&txt, cx, card.y + card.h - bh - if short { 40.0 } else { 46.0 }, TextOpts::body(fs, col).center());
             }
             let label = if i == 4 { tr("open_room") } else if i == 1 { tr("arena_enter") } else { tr("find_match") };
-            let br = Rect::new(card.x + 26.0, card.y + card.h - 80.0, card.w - 52.0, 58.0);
+            let inset = if short { 16.0 } else { 26.0 };
+            let br = Rect::new(card.x + inset, card.y + card.h - bh - 22.0 + if short { 6.0 } else { 0.0 }, card.w - inset * 2.0, bh);
             widgets::draw_button_body(&mut c.g, br, if i == 0 { BtnStyle::Brass } else { BtnStyle::Dark }, resp.press_t, resp.hover_t);
             let tc = if i == 0 { BtnStyle::Brass.text_color() } else { TEXT };
-            c.g.text(label, br.x + br.w * 0.5, br.y + br.h * 0.5, TextOpts::caps(17.0, tc));
+            // a narrow tile (a phone's 16:9 screen) shrinks its label to fit
+            let o = TextOpts::caps(17.0, tc);
+            let fs = if short { c.g.fit_o(label, &o, br.w - 20.0) } else { 17.0 };
+            c.g.text(label, br.x + br.w * 0.5, br.y + br.h * 0.5, TextOpts { size: fs, ..o });
             widgets::pressable_end(c);
             if resp.clicked {
                 pick = Some(i);
@@ -382,7 +393,7 @@ impl RoomView {
             return false;
         }
         let title = if self.lan { tr("lan_table") } else { tr("private_room") };
-        let (r, close) = widgets::modal(c, "room", 1060.0, 660.0, title, self.t);
+        let (r, close) = widgets::modal(c, "room", 1060.0, widgets::on_phone(c, 660.0, 600.0), title, self.t);
         widgets::modal_begin(c, self.t);
         let mut leave = close;
         if c.online.room.is_some() {

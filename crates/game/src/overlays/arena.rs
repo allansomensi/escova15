@@ -41,7 +41,12 @@ impl ArenaView {
             self.asked = 0.0;
             c.online.request_arena(&c.save);
         }
-        let (r, close) = widgets::modal(c, "arena", 1180.0, 760.0, tr("online_arena"), self.t);
+        // a phone's short screen: lower, and tighter
+        let short = c.g.compact();
+        let (r, close) = widgets::modal(c, "arena", 1180.0, if short { 592.0 } else { 760.0 }, tr("online_arena"), self.t);
+        // the clock's well (height, label, clock, bar, status), my line, the rules (top, size)
+        let (wh, wl, wc, wb, ws, my_y, my_h, ry, rs) =
+            if short { (140.0, 26.0, 66.0, 100.0, 122.0, 154.0, 54.0, 236.0, 16.0) } else { (168.0, 32.0, 80.0, 126.0, 150.0, 186.0, 62.0, 282.0, 17.0) };
         widgets::modal_begin(c, self.t);
         let now = c.online.arena_now();
         let (start, end) = arena_event(now);
@@ -51,22 +56,22 @@ impl ArenaView {
         let cx = left.x + left.w * 0.5;
         let k = out_cubic(self.t / 0.4);
         c.g.push_alpha(k);
-        widgets::well(&mut c.g, Rect::new(left.x, left.y, left.w, 168.0), 12.0);
+        widgets::well(&mut c.g, Rect::new(left.x, left.y, left.w, wh), 12.0);
         let (label, secs) = if open { (tr("arena_ends_in"), end - now) } else { (tr("arena_next_in"), start + ARENA_EVERY - now) };
-        c.g.text(&up(label), cx, left.y + 32.0, TextOpts::caps(14.0, if open { BRASS } else { TEXT_DIM }).track(0.14));
+        c.g.text(&up(label), cx, left.y + wl, TextOpts::caps(14.0, if open { BRASS } else { TEXT_DIM }).track(0.14));
         let clock = widgets::fmt_dur(secs as i64);
         let tw = c.g.measure(&clock, 46.0, Style::Display);
-        c.art.draw_fit(&mut c.g, Art::Icon(Icon::Hourglass), cx - tw * 0.5 - 26.0, left.y + 80.0, 30.0, BRASS);
-        c.g.text(&clock, cx, left.y + 80.0, TextOpts::title(46.0).color(if open { BRASS_HI } else { TEXT }));
+        c.art.draw_fit(&mut c.g, Art::Icon(Icon::Hourglass), cx - tw * 0.5 - 26.0, left.y + wc, 30.0, BRASS);
+        c.g.text(&clock, cx, left.y + wc, TextOpts::title(46.0).color(if open { BRASS_HI } else { TEXT }));
         // the event's share of the cycle, as a bar
         let p = if open { (now - start) as f32 / ARENA_LENGTH as f32 } else { 1.0 - (start + ARENA_EVERY - now) as f32 / (ARENA_EVERY - ARENA_LENGTH) as f32 };
-        widgets::bar_brass(&mut c.g, Rect::new(left.x + 30.0, left.y + 126.0, left.w - 60.0, 8.0), p.clamp(0.0, 1.0));
+        widgets::bar_brass(&mut c.g, Rect::new(left.x + 30.0, left.y + wb, left.w - 60.0, 8.0), p.clamp(0.0, 1.0));
         let status = if open { tr("arena_open") } else { tr("arena_closed") };
-        c.g.text(status, cx, left.y + 150.0, TextOpts::body(15.0, TEXT_DIM).center());
+        c.g.text(status, cx, left.y + ws, TextOpts::body(15.0, TEXT_DIM).center());
         // my line
         let info = c.online.arena.as_ref().map(|(i, _)| i.clone()).filter(|i| i.start == start);
         let me = info.as_ref().and_then(|i| i.me.clone());
-        let my = Rect::new(left.x, left.y + 186.0, left.w, 62.0);
+        let my = Rect::new(left.x, left.y + my_y, left.w, my_h);
         let (place, pts) = match &me {
             Some(m) => (trf("arena_place", &[&m.rank]), trf("arena_pts", &[&m.points])),
             None => (tr("arena_not_yet").to_string(), String::new()),
@@ -79,18 +84,19 @@ impl ArenaView {
             (Icon::Flame, tr("arena_rules_streak").to_string()),
             (Icon::Trophy, tr("arena_online_rules_podium").to_string()),
         ];
-        let mut y = left.y + 282.0;
+        let (step, gap) = if short { (21.0, 12.0) } else { (22.0, 16.0) };
+        let mut y = left.y + ry;
         for (icon, text) in &rules {
             c.art.draw_fit(&mut c.g, Art::Icon(*icon), left.x + 14.0, y + 10.0, 20.0, BRASS);
-            let lines = c.g.wrap(text, 17.0, Style::Regular, left.w - 40.0);
+            let lines = c.g.wrap(text, rs, Style::Regular, left.w - 40.0);
             for (i, l) in lines.iter().take(2).enumerate() {
-                c.g.text(l, left.x + 36.0, y + 10.0 + i as f32 * 22.0, TextOpts::body(17.0, TEXT_DIM).style(Style::Regular).left());
+                c.g.text(l, left.x + 36.0, y + 10.0 + i as f32 * step, TextOpts::body(rs, TEXT_DIM).style(Style::Regular).left());
             }
-            y += 22.0 * lines.len().min(2) as f32 + 16.0;
+            y += step * lines.len().min(2) as f32 + gap;
         }
         c.g.pop();
         // the standings
-        let right = Rect::new(r.x + 432.0, r.y, r.w - 432.0, r.h - 90.0);
+        let right = Rect::new(r.x + 432.0, r.y, r.w - 432.0, r.h - if short { 76.0 } else { 90.0 });
         widgets::section(c, right.x, right.y + 8.0, tr("arena_standings"), right.w);
         if let Some(n) = info.as_ref().map(|i| i.players).filter(|&n| n > 0) {
             let s = trf("arena_players", &[&n]);
@@ -108,10 +114,12 @@ impl ArenaView {
                 c.g.text(text, right.x + right.w * 0.5, right.y + 250.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Italic).center());
             }
             Some(i) => {
-                let row_h = 46.0;
+                let row_h = if short { 42.0 } else { 46.0 };
                 let mut y = right.y + 32.0;
                 let mut shown_me = false;
-                for (n, row) in i.top.iter().enumerate() {
+                // as many as the phone's shorter list has room for, with room for mine under it
+                let fit = if short { ((right.h - 32.0 - 58.0) / row_h).floor().max(1.0) as usize } else { usize::MAX };
+                for (n, row) in i.top.iter().take(fit).enumerate() {
                     let mine = me.as_ref().is_some_and(|m| m.rank == row.rank);
                     shown_me |= mine;
                     let a = out_cubic((self.t - 0.1 - n as f32 * 0.03) / 0.3).clamp(0.0, 1.0);
@@ -127,7 +135,8 @@ impl ArenaView {
             }
         }
         // the way in
-        let br = Rect::new(right.x + right.w * 0.5 - 170.0, r.y + r.h - 72.0, 340.0, 72.0);
+        let bh = if short { 62.0 } else { 72.0 };
+        let br = Rect::new(right.x + right.w * 0.5 - 170.0, r.y + r.h - bh, 340.0, bh);
         let go = widgets::button(c, "arena-find", br, Btn::new(tr("find_match")).brass().icon(Icon::Swords).size(22.0).enabled(open && c.online.is_online()));
         widgets::modal_end(c);
         if go && open {

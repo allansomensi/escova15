@@ -69,26 +69,41 @@ impl RankingPage {
         let league = League::of(rating);
         let tier = league.tier.index() as u8;
         let float = (self.t * 1.2).sin() * 3.0;
-        c.g.glow(cx, r.y + 112.0, 170.0, hexa(0xffe7a0, 0.1));
-        c.art.draw(&mut c.g, Art::League(tier), cx, r.y + 110.0 + float, 170.0, WHITE);
-        c.g.text(&data::league_label(league), cx, r.y + 216.0, TextOpts::title(30.0));
-        let rw = c.g.measure(&widgets::fmt_num(rating as i64), 24.0, Style::Black) + 24.0 * 1.4;
-        widgets::rating(c, cx - rw * 0.5, r.y + 252.0, rating, 24.0, false);
+        // a phone's short screen: the emblem beside the league's name, the record left out
+        let short = c.g.compact();
+        let top = if short {
+            let (ex, ey) = (r.x + 78.0, r.y + 74.0);
+            c.g.glow(ex, ey, 120.0, hexa(0xffe7a0, 0.1));
+            c.art.draw(&mut c.g, Art::League(tier), ex, ey + float, 112.0, WHITE);
+            let name = data::league_label(league);
+            let tx = r.x + 150.0;
+            let fs = c.g.fit(&name, 30.0, Style::Bold, r.x + r.w - 20.0 - tx);
+            c.g.text(&name, tx, ey - 16.0, TextOpts::title(fs).left());
+            widgets::rating(c, tx, ey + 22.0, rating, 24.0, false);
+            r.y - 140.0
+        } else {
+            c.g.glow(cx, r.y + 112.0, 170.0, hexa(0xffe7a0, 0.1));
+            c.art.draw(&mut c.g, Art::League(tier), cx, r.y + 110.0 + float, 170.0, WHITE);
+            c.g.text(&data::league_label(league), cx, r.y + 216.0, TextOpts::title(30.0));
+            let rw = c.g.measure(&widgets::fmt_num(rating as i64), 24.0, Style::Black) + 24.0 * 1.4;
+            widgets::rating(c, cx - rw * 0.5, r.y + 252.0, rating, 24.0, false);
+            r.y
+        };
         // progress to the next step
-        let bar = Rect::new(r.x + 50.0, r.y + 286.0, r.w - 100.0, 8.0);
+        let bar = Rect::new(r.x + 50.0, top + 286.0, r.w - 100.0, 8.0);
         match league.next_trophies() {
             Some(next) => {
                 let min = league.min_trophies();
                 widgets::bar_brass(&mut c.g, bar, (rating - min) as f32 / (next - min).max(1) as f32);
-                c.g.text(&trf("to_next_step", &[&(next - rating).max(0)]), cx, r.y + 312.0, TextOpts::body(16.0, TEXT_DIM).center());
+                c.g.text(&trf("to_next_step", &[&(next - rating).max(0)]), cx, top + 312.0, TextOpts::body(16.0, TEXT_DIM).center());
             }
             None => {
                 widgets::bar_brass(&mut c.g, bar, 1.0);
-                c.g.text(tr("top_league"), cx, r.y + 312.0, TextOpts::body(16.0, TEXT_DIM).style(Style::Italic).center());
+                c.g.text(tr("top_league"), cx, top + 312.0, TextOpts::body(16.0, TEXT_DIM).style(Style::Italic).center());
             }
         }
         // the seven leagues and their rewards: the whole strip opens the league road
-        let ly = r.y + 374.0;
+        let ly = top + 374.0;
         widgets::section(c, r.x + 24.0, ly - 22.0, tr("leagues"), r.w - 48.0);
         let strip = Rect::new(r.x + 12.0, ly - 8.0, r.w - 24.0, 160.0);
         let resp = c.ui.interact(hid("rank-leagues"), strip, true);
@@ -134,10 +149,13 @@ impl RankingPage {
             (Icon::Swords, tr("stat_online_wins"), widgets::fmt_num(c.save.stats.online_wins as i64)),
         ];
         let sy = (ly + 160.0).max(r.y + r.h - 84.0 - 20.0 - rows.len() as f32 * 54.0);
-        for (i, (icon, label, value)) in rows.iter().enumerate() {
-            widgets::stat_row(c, Rect::new(r.x + 24.0, sy + i as f32 * 54.0, r.w - 48.0, 46.0), *icon, label, value);
+        if !short {
+            for (i, (icon, label, value)) in rows.iter().enumerate() {
+                widgets::stat_row(c, Rect::new(r.x + 24.0, sy + i as f32 * 54.0, r.w - 48.0, 46.0), *icon, label, value);
+            }
         }
-        if widgets::button(c, "rank-play", Rect::new(r.x + 40.0, r.y + r.h - 84.0, r.w - 80.0, 66.0), Btn::new(tr("play_ranked")).brass().icon(Icon::Laurel).size(20.0)) {
+        let play = if short { Rect::new(r.x + 30.0, r.y + r.h - 72.0, r.w - 60.0, 58.0) } else { Rect::new(r.x + 40.0, r.y + r.h - 84.0, r.w - 80.0, 66.0) };
+        if widgets::button(c, "rank-play", play, Btn::new(tr("play_ranked")).brass().icon(Icon::Laurel).size(20.0)) {
             let s = Search::new(c, QueueMode::Ranked);
             c.push(Overlay::Search(Box::new(s)));
         }

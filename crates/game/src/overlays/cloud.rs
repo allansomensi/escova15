@@ -74,11 +74,15 @@ impl CloudView {
                 c.toast(tr("login_done"), ToastKind::Good);
             }
         }
-        let h = match login {
-            Some(_) => 96.0 + 170.0 + GAP + 230.0 + GAP + 70.0 + 28.0,
-            None => 96.0 + HEAD_H + GAP + TAB_H + 16.0 + FORM_H + 28.0,
+        // a phone's short screen: the slimmer title bar, and the guest's card beside the form
+        let short = c.g.compact();
+        let (head, foot) = if short { (72.0, 22.0) } else { (96.0, 28.0) };
+        let (w, h) = match login {
+            Some(_) => (W, head + 170.0 + GAP + 230.0 + GAP + 70.0 + foot),
+            None if short => ((c.g.w - 80.0).clamp(1000.0, 1180.0), head + TAB_H + 16.0 + FORM_H + foot),
+            None => (W, head + HEAD_H + GAP + TAB_H + 16.0 + FORM_H + foot),
         };
-        let (r, close) = widgets::modal(c, "cloud", W, h, tr("account"), self.t);
+        let (r, close) = widgets::modal(c, "cloud", w, h, tr("account"), self.t);
         widgets::modal_begin(c, self.t);
         match login {
             Some(user) => self.signed_in(c, r, &user),
@@ -91,21 +95,39 @@ impl CloudView {
     // ───────────── as a guest
 
     fn guest(&mut self, c: &mut Ctx, r: Rect) {
-        // where the progress is now
-        let top = Rect::new(r.x, r.y, r.w, HEAD_H);
-        widgets::well(&mut c.g, top, 12.0);
-        let cy = top.y + top.h * 0.5;
-        emblem(c, top.x + 72.0, cy, Icon::User);
-        let tx = top.x + 136.0;
-        let tw = top.w - 136.0 - 32.0;
-        c.g.text(tr("guest_title"), tx, cy - 34.0, TextOpts::body(23.0, TEXT).style(Style::Bold).left());
-        let lines = c.g.wrap(tr("guest_text"), 17.0, Style::Regular, tw);
-        for (i, l) in lines.iter().take(3).enumerate() {
-            c.g.text(l, tx, cy - 2.0 + i as f32 * 23.0, TextOpts::body(17.0, TEXT_DIM).style(Style::Regular).left());
-        }
+        // where the progress is now: a card over the form, or beside it on a phone
+        let short = c.g.compact();
+        let side = 360.0;
+        let r = if short {
+            let card = Rect::new(r.x, r.y, side, r.h);
+            widgets::well(&mut c.g, card, 12.0);
+            let cx = card.x + card.w * 0.5;
+            emblem(c, cx, card.y + 80.0, Icon::User);
+            let title = tr("guest_title");
+            let fs = c.g.fit(title, 23.0, Style::Bold, card.w - 40.0);
+            c.g.text(title, cx, card.y + 162.0, TextOpts::body(fs, TEXT).style(Style::Bold).center());
+            let lines = c.g.wrap(tr("guest_text"), 17.0, Style::Regular, card.w - 56.0);
+            for (i, l) in lines.iter().take(9).enumerate() {
+                c.g.text(l, cx, card.y + 204.0 + i as f32 * 24.0, TextOpts::body(17.0, TEXT_DIM).style(Style::Regular).center());
+            }
+            Rect::new(r.x + side + GAP + 6.0, r.y, r.w - side - GAP - 6.0, r.h)
+        } else {
+            let top = Rect::new(r.x, r.y, r.w, HEAD_H);
+            widgets::well(&mut c.g, top, 12.0);
+            let cy = top.y + top.h * 0.5;
+            emblem(c, top.x + 72.0, cy, Icon::User);
+            let tx = top.x + 136.0;
+            let tw = top.w - 136.0 - 32.0;
+            c.g.text(tr("guest_title"), tx, cy - 34.0, TextOpts::body(23.0, TEXT).style(Style::Bold).left());
+            let lines = c.g.wrap(tr("guest_text"), 17.0, Style::Regular, tw);
+            for (i, l) in lines.iter().take(3).enumerate() {
+                c.g.text(l, tx, cy - 2.0 + i as f32 * 23.0, TextOpts::body(17.0, TEXT_DIM).style(Style::Regular).left());
+            }
+            Rect::new(r.x, r.y + HEAD_H + GAP, r.w, r.h - HEAD_H - GAP)
+        };
 
         // create an account, or sign in to one
-        let tabs = Rect::new(r.x + (r.w - 560.0) * 0.5, top.y + top.h + GAP, 560.0, TAB_H);
+        let tabs = Rect::new(r.x + (r.w - 560.0) * 0.5, r.y, 560.0, TAB_H);
         if let Some(i) = widgets::segmented(c, "account-tab", tabs, &[tr("account_create"), tr("account_have")], self.tab) {
             self.tab = i;
         }
@@ -411,7 +433,7 @@ impl CloudChoice {
 
     pub fn update(&mut self, c: &mut Ctx) -> bool {
         self.t += c.g.dt;
-        let (r, close) = widgets::modal(c, "cloud-choice", 900.0, 640.0, tr("cloud_choose"), self.t);
+        let (r, close) = widgets::modal(c, "cloud-choice", widgets::on_phone(c, 900.0, 1100.0), widgets::on_phone(c, 640.0, 596.0), tr("cloud_choose"), self.t);
         widgets::modal_begin(c, self.t);
         let lines = c.g.wrap(tr("cloud_choose_text"), 19.0, Style::Regular, r.w - 60.0);
         for (i, l) in lines.iter().enumerate() {
@@ -449,12 +471,15 @@ impl CloudChoice {
 fn side(c: &mut Ctx, id: &str, b: Rect, icon: Icon, title: &str, s: Option<&Summary>) -> bool {
     widgets::well(&mut c.g, b, 12.0);
     let cx = b.x + b.w * 0.5;
-    c.art.draw_fit(&mut c.g, Art::Icon(icon), cx, b.y + 40.0, 34.0, BRASS_HI);
+    // a phone's short screen: the same, tighter
+    let short = c.g.compact();
+    let (iy, ty, ry, rh, step) = if short { (34.0, 74.0, 102.0, 42.0, 46.0) } else { (40.0, 84.0, 112.0, 40.0, 46.0) };
+    c.art.draw_fit(&mut c.g, Art::Icon(icon), cx, b.y + iy, 34.0, BRASS_HI);
     let fs = c.g.fit(title, 24.0, Style::Display, b.w - 40.0);
-    c.g.text(title, cx, b.y + 84.0, TextOpts::title(fs));
+    c.g.text(title, cx, b.y + ty, TextOpts::title(fs));
     let rw = b.w - 52.0;
     let rx = b.x + 26.0;
-    let mut y = b.y + 112.0;
+    let mut y = b.y + ry;
     match s {
         Some(s) => {
             let rows = [
@@ -465,14 +490,14 @@ fn side(c: &mut Ctx, id: &str, b: Rect, icon: Icon, title: &str, s: Option<&Summ
                 (Icon::Album, tr("stat_collection").to_string(), s.items.to_string()),
             ];
             for (icon, label, value) in rows {
-                widgets::stat_row(c, Rect::new(rx, y, rw, 40.0), icon, &label, &value);
-                y += 46.0;
+                widgets::stat_row(c, Rect::new(rx, y, rw, rh), icon, &label, &value);
+                y += step;
             }
         }
         None => {
             c.g.text(tr("cloud_failed"), cx, y + 60.0, TextOpts::body(18.0, BAD).style(Style::Bold).center());
         }
     }
-    let br = Rect::new(cx - 130.0, b.y + b.h - 80.0, 260.0, 62.0);
+    let br = if short { Rect::new(cx - 130.0, b.y + b.h - 72.0, 260.0, 58.0) } else { Rect::new(cx - 130.0, b.y + b.h - 80.0, 260.0, 62.0) };
     widgets::button(c, id, br, Btn::new(tr("keep_this")).brass().enabled(s.is_some()).size(19.0))
 }

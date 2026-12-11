@@ -24,17 +24,49 @@ impl Table {
         self.n() >= 3
     }
 
+    /// A phone's short screen: the table is laid out for it, with larger cards in the hand,
+    /// the rivals' hands reaching in from the edges and the counters closer together.
+    pub(super) fn compact(&self) -> bool {
+        self.screen_h < 800.0
+    }
+
+    /// Inset of the rail's outer edge, of the felt and the felt's corner radius.
+    pub(super) fn felt_insets(&self) -> (f32, f32, f32) {
+        if self.compact() { (6.0, 22.0, 30.0) } else { (RAIL_OUT, FELT_IN, FELT_R) }
+    }
+
+    /// Width of the deck's cards and of the capture piles'.
+    fn stack_w(&self) -> (f32, f32) {
+        if self.compact() { (84.0, 76.0) } else { (100.0, 90.0) }
+    }
+
     pub(super) fn deck_pos(&self, _w: f32) -> Vec2 {
-        if self.four() { vec2(262.0, 206.0) } else { vec2(156.0, 412.0) }
+        let h = self.screen_h;
+        match (self.compact(), self.four()) {
+            (true, true) => vec2(190.0, h * 0.5),
+            (true, false) => vec2(120.0, h * 0.48),
+            (false, true) => vec2(262.0, 206.0),
+            (false, false) => vec2(156.0, 412.0),
+        }
     }
 
     pub(super) fn deck_pose(&self, w: f32, i: usize) -> Pose {
         let base = self.deck_pos(w);
         let k = i.min(39) as f32 * 0.32;
-        Pose { pos: base + vec2(-k * 0.6, -k), rot: -0.04 + (i % 3) as f32 * 0.004, w: 100.0 }
+        Pose { pos: base + vec2(-k * 0.6, -k), rot: -0.04 + (i % 3) as f32 * 0.004, w: self.stack_w().0 }
     }
 
     pub(super) fn hand_anchor(&self, w: f32, rel: usize) -> Vec2 {
+        let h = self.screen_h;
+        if self.compact() {
+            // the rivals' hands reach in from the edges, as if held across the table
+            return match rel {
+                0 => vec2(w * 0.5, h - 86.0),
+                1 => vec2(w - 34.0, h * 0.55),
+                2 => vec2(w * 0.5, 22.0),
+                _ => vec2(34.0, h * 0.55),
+            };
+        }
         match rel {
             0 => vec2(w * 0.5, 772.0),
             1 => vec2(w - 92.0, 440.0),
@@ -48,43 +80,79 @@ impl Table {
         let a = self.hand_anchor(w, rel);
         let mid = (count as f32 - 1.0) * 0.5;
         let d = k as f32 - mid;
+        let long = count > 5;
+        let compact = self.compact();
         match rel {
             0 => {
-                let cw = if count > 5 { 118.0 } else { HAND_W };
-                // long hands (4 players) stay clear of the seat plaque and the action button
-                let spread = if count > 5 { (820.0 / count as f32).min(96.0).min(((w - 760.0) / (count as f32 - 1.0)).max(48.0)) } else { 152.0 };
-                Pose { pos: a + vec2(d * spread, d * d * if count > 5 { 2.0 } else { 6.0 }), rot: d * if count > 5 { 0.035 } else { 0.055 }, w: cw }
+                let (cw, spread) = if compact {
+                    // long hands (4 players) stay clear of the seat plaque and the action button
+                    if long { (100.0, ((w - 700.0) / (count as f32 - 1.0)).clamp(36.0, 80.0)) } else { (124.0, 136.0) }
+                } else if long {
+                    (118.0, (820.0 / count as f32).min(96.0).min(((w - 760.0) / (count as f32 - 1.0)).max(48.0)))
+                } else {
+                    (HAND_W, 152.0)
+                };
+                Pose { pos: a + vec2(d * spread, d * d * if long { 2.0 } else { 6.0 }), rot: d * if long { 0.035 } else { 0.055 }, w: cw }
             }
             2 => {
-                let spread = if count > 5 { 40.0 } else { 62.0 };
-                Pose { pos: a + vec2(-d * spread, -d * d * 3.0), rot: PI - d * 0.06, w: 84.0 }
+                let spread = match (compact, long) {
+                    (true, true) => 34.0,
+                    (true, false) => 54.0,
+                    (false, true) => 40.0,
+                    (false, false) => 62.0,
+                };
+                Pose { pos: a + vec2(-d * spread, -d * d * 3.0), rot: PI - d * 0.06, w: if compact { 78.0 } else { 84.0 } }
             }
             1 => {
-                let spread = if count > 5 { 30.0 } else { 50.0 };
-                Pose { pos: a + vec2(d * d * 3.0, -d * spread), rot: -PI * 0.5 - d * 0.06, w: 74.0 }
+                let spread = match (compact, long) {
+                    (true, true) => 24.0,
+                    (true, false) => 44.0,
+                    (false, true) => 30.0,
+                    (false, false) => 50.0,
+                };
+                Pose { pos: a + vec2(d * d * 3.0, -d * spread), rot: -PI * 0.5 - d * 0.06, w: if compact { 70.0 } else { 74.0 } }
             }
             _ => {
-                let spread = if count > 5 { 30.0 } else { 50.0 };
-                Pose { pos: a + vec2(-d * d * 3.0, d * spread), rot: PI * 0.5 - d * 0.06, w: 74.0 }
+                let spread = match (compact, long) {
+                    (true, true) => 24.0,
+                    (true, false) => 44.0,
+                    (false, true) => 30.0,
+                    (false, false) => 50.0,
+                };
+                Pose { pos: a + vec2(-d * d * 3.0, d * spread), rot: PI * 0.5 - d * 0.06, w: if compact { 70.0 } else { 74.0 } }
             }
         }
     }
 
     pub(super) fn table_center(&self, w: f32) -> Vec2 {
+        if self.compact() {
+            return vec2(w * 0.5, self.screen_h * if self.four() { 0.45 } else { 0.43 });
+        }
         vec2(w * 0.5, if self.four() { 432.0 } else { 414.0 })
     }
 
     fn table_pose(&self, w: f32, k: usize, count: usize, card: Option<Card>) -> Pose {
         let c = self.table_center(w);
-        let max_w = if self.four() { w - 560.0 } else { w - 640.0 };
-        let per_row = ((max_w / 136.0).floor() as usize).clamp(4, 7);
+        let compact = self.compact();
+        let max_w = match (compact, self.four()) {
+            (true, true) => w - 520.0,
+            (true, false) => w - 420.0,
+            (false, true) => w - 560.0,
+            (false, false) => w - 640.0,
+        };
+        let per_row = ((max_w / if compact { 112.0 } else { 136.0 }).floor() as usize).clamp(4, 7);
         let rows = count.div_ceil(per_row).max(1);
         let row = k / per_row;
         let in_row = if row + 1 == rows { count - row * per_row } else { per_row };
         let col = k % per_row;
-        let cw = if rows >= 3 { 100.0 } else { TABLE_W };
-        let sx = if rows >= 3 { 112.0 } else { 138.0 };
-        let sy = if rows >= 3 { 150.0 } else { 196.0 };
+        // (card width, spacing across, spacing down)
+        let (cw, sx, sy) = match (compact, rows) {
+            (true, 1) => (100.0, 112.0, 0.0),
+            (true, 2) => (88.0, 100.0, 144.0),
+            (true, _) => (72.0, 84.0, 118.0),
+            (false, r) if r >= 3 => (100.0, 112.0, 150.0),
+            (false, _) => (TABLE_W, 138.0, 196.0),
+        };
         let x = c.x + (col as f32 - (in_row as f32 - 1.0) * 0.5) * sx;
         let y = c.y + (row as f32 - (rows as f32 - 1.0) * 0.5) * sy;
         let j = card.map(|c| hash01(c.id() as u64 * 7919) - 0.5).unwrap_or(0.0);
@@ -93,17 +161,30 @@ impl Table {
 
     fn play_pose(&self, w: f32, seat: usize) -> Pose {
         let c = self.table_center(w);
+        let (dy, dx, cw) = if self.compact() { (118.0, 220.0, 100.0) } else { (150.0, 260.0, TABLE_W) };
         let p = match self.rel(seat) {
-            0 => c + vec2(0.0, 150.0),
-            2 => c + vec2(0.0, -150.0),
-            1 => c + vec2(260.0, 0.0),
-            _ => c + vec2(-260.0, 0.0),
+            0 => c + vec2(0.0, dy),
+            2 => c + vec2(0.0, -dy),
+            1 => c + vec2(dx, 0.0),
+            _ => c + vec2(-dx, 0.0),
         };
-        Pose { pos: p, rot: 0.0, w: TABLE_W * 1.08 }
+        Pose { pos: p, rot: 0.0, w: cw * 1.08 }
     }
 
     pub(super) fn pile_pos(&self, w: f32, team: usize) -> Vec2 {
         let mine = team == self.my_team();
+        let h = self.screen_h;
+        if self.compact() {
+            return if self.n() == 3 && !mine {
+                if self.rel(team) == 1 { vec2(w * 0.5 + 220.0, 70.0) } else { vec2(w * 0.5 - 160.0, 70.0) }
+            } else if self.four() {
+                if mine { vec2(w - 150.0, h * 0.63) } else { vec2(w * 0.5 + 230.0, 70.0) }
+            } else if mine {
+                vec2(w - 150.0, h * 0.62)
+            } else {
+                vec2(w - 150.0, 222.0)
+            };
+        }
         if self.n() == 3 && !mine {
             // the top edge is free: one pile for each rival, on their side
             let right = self.rel(team) == 1;
@@ -121,13 +202,15 @@ impl Table {
         let p = self.pile_pos(w, team);
         let kk = k.min(30) as f32;
         let j = hash01(k as u64 * 31 + team as u64) - 0.5;
-        Pose { pos: p + vec2(-kk * 0.3 + j * 3.0, -kk * 0.45), rot: j * 0.12, w: 90.0 }
+        Pose { pos: p + vec2(-kk * 0.3 + j * 3.0, -kk * 0.45), rot: j * 0.12, w: self.stack_w().1 }
     }
 
     fn mark_pose(&self, w: f32, team: usize, k: usize) -> Pose {
         let p = self.pile_pos(w, team);
         let j = hash01(k as u64 * 17 + 3) - 0.5;
-        Pose { pos: p + vec2(-70.0 - k as f32 * 20.0, 10.0 + k as f32 * 4.0 + j * 6.0), rot: PI * 0.5 + j * 0.1, w: 90.0 }
+        let pw = self.stack_w().1;
+        let (x0, step) = if self.compact() { (60.0, 18.0) } else { (70.0, 20.0) };
+        Pose { pos: p + vec2(-x0 - k as f32 * step, 10.0 + k as f32 * 4.0 + j * 6.0), rot: PI * 0.5 + j * 0.1, w: pw }
     }
 
     /// Recomputes every sprite's target pose; sprites whose target moved start a tween.
@@ -211,14 +294,15 @@ impl Table {
         let th = &TABLES[(self.theme as usize).min(TABLES.len() - 1)];
         let (w, h) = (c.g.w, c.g.h);
         let rail = th.rail;
+        let (rail_out, felt_in, felt_r) = self.felt_insets();
         c.g.backdrop(mix(darken(rail, 0.35), hex(0x1a120c), 0.5), hex(0x0b0806), hexa(0xffffff, 0.05));
         // rail: rounded wooden frame resting on the room
-        let o = Rect::new(RAIL_OUT, RAIL_OUT, w - RAIL_OUT * 2.0, h - RAIL_OUT * 2.0);
-        let ro = FELT_R + (FELT_IN - RAIL_OUT);
+        let o = Rect::new(rail_out, rail_out, w - rail_out * 2.0, h - rail_out * 2.0);
+        let ro = felt_r + (felt_in - rail_out);
         c.g.soft_rect(o.x - 2.0, o.y + 8.0, o.w + 4.0, o.h, ro, 26.0, hexa(0x000000, 0.65));
         c.g.rrect(o.x, o.y, o.w, o.h, ro, Fill::v(lighten(rail, 0.10), darken(rail, 0.25)));
         // grain: long faint streaks along the four sides
-        let band = FELT_IN - RAIL_OUT;
+        let band = felt_in - rail_out;
         for k in 0..22 {
             let j = hash01(k as u64 * 7 + 1);
             let j2 = hash01(k as u64 * 13 + 5);
@@ -245,35 +329,37 @@ impl Table {
         c.g.stroke(o.x, o.y, o.w, o.h, ro, 1.2, hexa(0xffe7c0, 0.16));
         c.g.stroke(o.x + 1.2, o.y + 1.2, o.w - 2.4, o.h - 2.4, ro - 1.2, 1.0, hexa(0x000000, 0.35));
         // brass inlay
-        let f = Rect::new(FELT_IN, FELT_IN, w - FELT_IN * 2.0, h - FELT_IN * 2.0);
-        c.g.stroke(f.x - 6.0, f.y - 6.0, f.w + 12.0, f.h + 12.0, FELT_R + 6.0, 2.0, hexa(0x000000, 0.45));
-        c.g.stroke(f.x - 4.5, f.y - 4.5, f.w + 9.0, f.h + 9.0, FELT_R + 4.5, 1.5, alpha(BRASS, 0.85));
-        c.g.stroke(f.x - 4.0, f.y - 4.0, f.w + 8.0, f.h + 8.0, FELT_R + 4.0, 0.6, alpha(BRASS_HI, 0.35));
+        let f = Rect::new(felt_in, felt_in, w - felt_in * 2.0, h - felt_in * 2.0);
+        c.g.stroke(f.x - 6.0, f.y - 6.0, f.w + 12.0, f.h + 12.0, felt_r + 6.0, 2.0, hexa(0x000000, 0.45));
+        c.g.stroke(f.x - 4.5, f.y - 4.5, f.w + 9.0, f.h + 9.0, felt_r + 4.5, 1.5, alpha(BRASS, 0.85));
+        c.g.stroke(f.x - 4.0, f.y - 4.0, f.w + 8.0, f.h + 8.0, felt_r + 4.0, 0.6, alpha(BRASS_HI, 0.35));
         // felt, with the rail's shadow falling on its edge
-        c.g.felt_round(f.x, f.y, f.w, f.h, FELT_R, &th.felt);
-        c.g.stroke(f.x, f.y, f.w, f.h, FELT_R, 8.0, hexa(0x000000, 0.22));
-        c.g.stroke(f.x, f.y, f.w, f.h, FELT_R, 20.0, hexa(0x000000, 0.10));
-        c.g.stroke(f.x, f.y, f.w, f.h, FELT_R, 40.0, hexa(0x000000, 0.05));
+        c.g.felt_round(f.x, f.y, f.w, f.h, felt_r, &th.felt);
+        c.g.stroke(f.x, f.y, f.w, f.h, felt_r, 8.0, hexa(0x000000, 0.22));
+        c.g.stroke(f.x, f.y, f.w, f.h, felt_r, 20.0, hexa(0x000000, 0.10));
+        c.g.stroke(f.x, f.y, f.w, f.h, felt_r, 40.0, hexa(0x000000, 0.05));
         // a fine ring printed on the cloth around the playing area
         let tc = self.table_center(w);
         let print = alpha(mix(th.accent, BRASS_HI, 0.55), 0.10);
-        c.g.ring(tc.x, tc.y, 300.0, 1.2, print);
-        c.g.ring(tc.x, tc.y, 293.0, 0.7, alpha(print, 0.7));
+        let rr = if self.compact() { 230.0 } else { 300.0 };
+        c.g.ring(tc.x, tc.y, rr, 1.2, print);
+        c.g.ring(tc.x, tc.y, rr - 7.0, 0.7, alpha(print, 0.7));
         for k in 0..4 {
             let a = k as f32 * PI * 0.5;
-            c.g.rrect_rot(tc.x + a.cos() * 296.5, tc.y + a.sin() * 296.5, 7.0, 7.0, 0.5, PI * 0.25, print);
+            c.g.rrect_rot(tc.x + a.cos() * (rr - 3.5), tc.y + a.sin() * (rr - 3.5), 7.0, 7.0, 0.5, PI * 0.25, print);
         }
     }
 
     pub(super) fn draw_zones(&mut self, c: &mut Ctx) {
         let w = c.g.w;
         let p = self.deck_pos(w);
+        let (dw, pw) = self.stack_w();
         if self.deck.is_empty() {
-            Self::empty_spot(c, p, 100.0);
+            Self::empty_spot(c, p, dw);
         }
         for team in 0..self.sides() {
             if self.piles[team].len() + self.marks[team].len() == 0 {
-                Self::empty_spot(c, self.pile_pos(w, team), 90.0);
+                Self::empty_spot(c, self.pile_pos(w, team), pw);
             }
         }
     }
@@ -288,11 +374,13 @@ impl Table {
     /// Small counters on the deck and on both capture piles.
     pub(super) fn draw_counters(&mut self, c: &mut Ctx) {
         let w = c.g.w;
+        // the chips sit on the cards' lower right corner
+        let (dw, pw) = self.stack_w();
         if !self.deck.is_empty() {
             let n = self.deck_left.min(self.deck.len());
             if n > 0 {
                 let p = self.deck_pos(w);
-                Self::counter_chip(c, p.x + 42.0, p.y + 66.0, &n.to_string(), None);
+                Self::counter_chip(c, p.x + dw * 0.42, p.y + dw * 0.66, &n.to_string(), None);
             }
         }
         for team in 0..self.sides() {
@@ -302,7 +390,7 @@ impl Table {
             }
             let p = self.pile_pos(w, team);
             let col = team_color(team == self.my_team());
-            Self::counter_chip(c, p.x + 38.0, p.y + 62.0, &n.to_string(), Some(col));
+            Self::counter_chip(c, p.x + pw * 0.42, p.y + pw * 0.69, &n.to_string(), Some(col));
         }
     }
 

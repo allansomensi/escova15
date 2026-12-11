@@ -50,9 +50,9 @@ jobs:
           fi
           notes="docs/releases/$version.md"
           if [ -f "$notes" ]; then
-            gh release create "$tag" --target "$GITHUB_SHA" --title "Escova 15 $version" --notes-file "$notes"
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$version" --notes-file "$notes"
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --title "Escova 15 $version" --generate-notes
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$version" --generate-notes
           fi
           # a tag created with this workflow's token does not start other workflows by itself
           gh workflow run msix.yml --ref "$tag"

@@ -582,9 +582,10 @@ impl Ui {
         self.input_here() && self.inp.keys.contains(&k)
     }
 
-    /// Escape / back pressed in the current layer.
+    /// Escape / back pressed in the current layer (a phone's Back arrives as Escape; the
+    /// mouse's right button is not a back).
     pub fn back_pressed(&self) -> bool {
-        self.key(KeyCode::Escape) || (self.input_here() && self.inp.right_pressed)
+        self.key(KeyCode::Escape)
     }
 
     /// Spends this frame's Escape / back, so the dialog it just opened does not also read it

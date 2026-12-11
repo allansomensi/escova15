@@ -69,11 +69,23 @@ pub struct Fx {
     /// Flyers that arrived this frame.
     pub arrivals: Vec<Art>,
     pub reduce_motion: bool,
+    /// The graphics setting (0 low .. 3 ultra): the lower ones throw fewer particles.
+    pub detail: u8,
 }
 
 impl Fx {
     pub fn new() -> Fx {
-        Fx { parts: vec![], flyers: vec![], texts: vec![], rng: Rng::from_time(), flash: 0.0, flash_color: WHITE, trauma: 0.0, arrivals: vec![], reduce_motion: false }
+        Fx { parts: vec![], flyers: vec![], texts: vec![], rng: Rng::from_time(), flash: 0.0, flash_color: WHITE, trauma: 0.0, arrivals: vec![], reduce_motion: false, detail: 3 }
+    }
+
+    /// How many of `n` particles the graphics setting keeps (each one is a soft sprite
+    /// blended over the screen, and a burst of them is a burst of shading work).
+    fn thin(&self, n: usize) -> usize {
+        match self.detail {
+            0 => n.div_ceil(3),
+            1 => (n * 2).div_ceil(3),
+            _ => n,
+        }
     }
 
     pub fn clear(&mut self) {
@@ -103,7 +115,7 @@ impl Fx {
 
     /// Confetti explosion.
     pub fn confetti(&mut self, x: f32, y: f32, n: usize, palette: &[u32], power: f32) {
-        for _ in 0..n {
+        for _ in 0..self.thin(n) {
             let ang = self.r(-std::f32::consts::PI, 0.0) + self.r(-0.4, 0.4);
             let sp = self.r(300.0, 900.0) * power;
             let col = hex(palette[self.rng.below(palette.len())]);
@@ -127,7 +139,7 @@ impl Fx {
 
     /// Bright sparks around a point.
     pub fn sparks(&mut self, x: f32, y: f32, n: usize, color: Color, power: f32) {
-        for _ in 0..n {
+        for _ in 0..self.thin(n) {
             let ang = self.r(0.0, std::f32::consts::TAU);
             let sp = self.r(150.0, 520.0) * power;
             let p = Particle {
@@ -150,7 +162,7 @@ impl Fx {
 
     /// Soft glowing motes drifting up (magic, rewards).
     pub fn motes(&mut self, x: f32, y: f32, w: f32, n: usize, color: Color) {
-        for _ in 0..n {
+        for _ in 0..self.thin(n) {
             let p = Particle {
                 pos: vec2(x + self.r(-w * 0.5, w * 0.5), y + self.r(-20.0, 20.0)),
                 vel: vec2(self.r(-30.0, 30.0), self.r(-160.0, -60.0)),
@@ -195,7 +207,7 @@ impl Fx {
 
     /// Petals drifting down and sideways (slow, elegant).
     pub fn petals(&mut self, x: f32, y: f32, n: usize, palette: &[u32]) {
-        for _ in 0..n {
+        for _ in 0..self.thin(n) {
             let ang = self.r(-std::f32::consts::PI, 0.0);
             let sp = self.r(120.0, 420.0);
             let col = hex(palette[self.rng.below(palette.len())]);

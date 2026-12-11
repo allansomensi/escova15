@@ -4,7 +4,18 @@
 //! when the driver ignores vertical sync and frames come as fast as they can. An uneven
 //! step is what makes every animation tremble.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
+
+/// The most frames a second the player's graphics setting allows (0: as many as the
+/// display shows). Fewer frames is what keeps a phone cool: most of a frame's cost is the
+/// screen's every pixel being shaded again.
+static MAX_FPS: AtomicU32 = AtomicU32::new(0);
+
+/// Limits the frames a second (0 lifts the limit).
+pub fn set_cap(fps: u32) {
+    MAX_FPS.store(fps, Ordering::Relaxed);
+}
 
 /// Refresh rates a steady run of frames is recognised as.
 const RATES: [f32; 12] = [30.0, 48.0, 50.0, 60.0, 72.0, 75.0, 90.0, 100.0, 120.0, 144.0, 165.0, 240.0];
@@ -40,6 +51,17 @@ impl Pace {
     /// Seconds to advance the game by this frame.
     pub fn tick(&mut self) -> f32 {
         let mut raw = self.last.elapsed().as_secs_f32();
+        // a frame limit: wait out the rest of the frame asleep, which is what saves the
+        // power (a frame within 2 ms of it is let through, so a display already at the
+        // limit is not pushed back a whole refresh)
+        let fps = MAX_FPS.load(Ordering::Relaxed);
+        if fps > 0 {
+            let want = 1.0 / fps as f32;
+            if raw < want - 0.002 {
+                std::thread::sleep(Duration::from_secs_f32(want - raw - 0.001));
+                raw = self.last.elapsed().as_secs_f32();
+            }
+        }
         // vertical sync is not holding the frames back: hold them here
         self.fast = if raw < UNSYNCED { self.fast + 1 } else { 0 };
         if self.fast > 30 {

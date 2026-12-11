@@ -165,11 +165,15 @@ impl Table {
         let targets = co.highlight();
         let first = targets.first().and_then(|cd| self.spr.iter().find(|s| s.card == Some(*cd)).map(|s| s.cur));
         let card_target = first.filter(|_| step != Step::Escova || self.sel_hand.is_none()).map(|p| vec2(p.pos.x, p.pos.y - p.w / RATIO * 0.5 - 18.0));
-        let button_target = (step == Step::Capture || (step == Step::Sopro && self.sopro_take().is_some())).then(|| vec2(w - 184.0, h - 132.0 - 14.0));
+        let button_target = (step == Step::Capture || (step == Step::Sopro && self.sopro_take().is_some()))
+            .then(|| if self.compact() { vec2(w - 165.0, h - 114.0) } else { vec2(w - 184.0, h - 132.0 - 14.0) });
         let point = if blocking { None } else { button_target.or(card_target) };
         c.g.push_alpha(k);
         c.g.push_offset(0.0, (1.0 - k) * 12.0);
-        let note = self.draw_tip(c, text, vec2(w * 0.5, 160.0), point);
+        // on a phone the note covers the rival's hand at the top, above the table cards (and
+        // clear of the score panel)
+        let at = if self.compact() { vec2((w - 260.0) * 0.5, 14.0) } else { vec2(w * 0.5, 160.0) };
+        let note = self.draw_tip(c, text, at, point);
         c.g.pop();
         c.g.pop();
         // a small brass arrow resting over each target
@@ -186,7 +190,7 @@ impl Table {
         if blocking {
             let ok = tr("ok");
             // between the note and the table cards, covering neither
-            let r = Rect::new(w * 0.5 - 100.0, note.y + note.h + 12.0, 200.0, 46.0);
+            let r = Rect::new(note.x + note.w * 0.5 - 100.0, note.y + note.h + 12.0, 200.0, 46.0);
             c.g.push_alpha(k);
             let clicked = widgets::button(c, "coach-ok", r, Btn::new(ok).brass().size(19.0).pulse(t > 1.2)) || (t > 0.4 && c.ui.key(KeyCode::Enter));
             c.g.pop();

@@ -123,6 +123,6 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Escova 15 ${TAG#v}" --generate-notes
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "${TAG#v}" --generate-notes
           fi
           gh release upload "$TAG" out/*.msix --clobber --repo "$GITHUB_REPOSITORY"

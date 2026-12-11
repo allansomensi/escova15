@@ -66,12 +66,24 @@ impl Onboard {
         c.g.backdrop(hex(0x3a281c), hex(0x100b08), hexa(0xffffff, 0.06));
         // the table
         let def = &TABLES[0];
-        let tr_ = Rect::new(w * 0.5 - 600.0, 170.0, 1200.0, h - 230.0);
+        // a phone's short screen: the logo, the table and every step tighter, so the step's
+        // button stays on the screen
+        let short = c.g.compact();
+        let tr_ = if short {
+            let tw = (w - 40.0).min(1200.0);
+            Rect::new(w * 0.5 - tw * 0.5, 86.0, tw, h - 100.0)
+        } else {
+            Rect::new(w * 0.5 - 600.0, 170.0, 1200.0, h - 230.0)
+        };
         c.g.soft_rect(tr_.x - 4.0, tr_.y + 14.0, tr_.w + 8.0, tr_.h, 80.0, 36.0, hexa(0x000000, 0.6));
         c.g.rrect(tr_.x, tr_.y, tr_.w, tr_.h, 80.0, Fill::v(lighten(def.rail, 0.14), darken(def.rail, 0.25)));
         c.g.stroke(tr_.x + 12.0, tr_.y + 12.0, tr_.w - 24.0, tr_.h - 24.0, 70.0, 1.2, alpha(BRASS, 0.65));
         c.g.felt_round(tr_.x + 24.0, tr_.y + 24.0, tr_.w - 48.0, tr_.h - 48.0, 58.0, &def.felt);
-        c.art.draw(&mut c.g, Art::Logo, w * 0.5, 88.0, 96.0, WHITE);
+        if short {
+            c.art.draw(&mut c.g, Art::Logo, w * 0.5, 44.0, 70.0, WHITE);
+        } else {
+            c.art.draw(&mut c.g, Art::Logo, w * 0.5, 88.0, 96.0, WHITE);
+        }
         // the step's question
         let (title, sub) = match self.step {
             0 => (tr("onboard_hi"), tr("onboard_hi_sub")),
@@ -81,10 +93,12 @@ impl Onboard {
         let enter = out_cubic(self.st / 0.35);
         c.g.push_alpha(enter);
         c.g.push_offset(0.0, (1.0 - enter) * 12.0);
-        c.g.text(title, w * 0.5, tr_.y + 86.0, TextOpts::title(40.0));
-        widgets::ornament(&mut c.g, w * 0.5, tr_.y + 122.0, 220.0, alpha(BRASS, 0.7));
-        c.g.text(sub, w * 0.5, tr_.y + 152.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Italic).center());
-        let panel = Rect::new(w * 0.5 - 500.0, tr_.y + 210.0, 1000.0, tr_.h - 260.0);
+        let (ty, ts, oy, sy, py, pb) = if short { (62.0, 36.0, 94.0, 120.0, 150.0, 190.0) } else { (86.0, 40.0, 122.0, 152.0, 210.0, 260.0) };
+        c.g.text(title, w * 0.5, tr_.y + ty, TextOpts::title(ts));
+        widgets::ornament(&mut c.g, w * 0.5, tr_.y + oy, 220.0, alpha(BRASS, 0.7));
+        c.g.text(sub, w * 0.5, tr_.y + sy, TextOpts::body(19.0, TEXT_DIM).style(Style::Italic).center());
+        let pw = (tr_.w - 60.0).min(1000.0);
+        let panel = Rect::new(w * 0.5 - pw * 0.5, tr_.y + py, pw, tr_.h - pb);
         match self.step {
             0 => self.language(c, panel),
             1 => self.profile(c, panel),
@@ -95,7 +109,7 @@ impl Onboard {
         // step marks
         for i in 0..3 {
             let x = w * 0.5 + (i as f32 - 1.0) * 26.0;
-            let y = tr_.y + tr_.h - 46.0;
+            let y = tr_.y + tr_.h - if short { 28.0 } else { 46.0 };
             if i == self.step {
                 c.g.rrect_rot(x, y, 10.0, 10.0, 1.0, std::f32::consts::FRAC_PI_4, BRASS_HI);
             } else {
@@ -112,14 +126,16 @@ impl Onboard {
         let x0 = r.x + r.w * 0.5 - (n * bw + (n - 1.0) * gap) * 0.5;
         for (i, l) in Lang::ALL.iter().enumerate() {
             // centered where the step's content sits (no button below)
-            let br = Rect::new(x0 + i as f32 * (bw + gap), r.y + 45.0, bw, 170.0);
+            let short = c.g.compact();
+            let (top, th, fy, fsz, ny) = if short { (54.0, 150.0, 58.0, 48.0, 116.0) } else { (45.0, 170.0, 66.0, 52.0, 132.0) };
+            let br = Rect::new(x0 + i as f32 * (bw + gap), r.y + top, bw, th);
             let sel = *l == cur;
             let resp = widgets::pressable_begin(c, hid(&("ob-lang", i)), br, true);
             let s = c.ui.smooth(hid(&("ob-lang-s", i)), if sel { 1.0 } else { 0.0 }, 14.0);
             widgets::tile(&mut c.g, br, mix(alpha(BRASS, 0.4), BRASS_HI, s), resp.hover_t.max(s * 0.5));
-            widgets::flag(c, l.flag(), br.x + br.w * 0.5, br.y + 66.0, 52.0);
+            widgets::flag(c, l.flag(), br.x + br.w * 0.5, br.y + fy, fsz);
             let fs = c.g.fit(l.native_name(), 28.0, Style::Display, br.w - 20.0);
-            c.g.text(l.native_name(), br.x + br.w * 0.5, br.y + 132.0, TextOpts::title(fs).color(mix(TEXT, BRASS_HI, s)));
+            c.g.text(l.native_name(), br.x + br.w * 0.5, br.y + ny, TextOpts::title(fs).color(mix(TEXT, BRASS_HI, s)));
             widgets::pressable_end(c);
             // picking a language moves on, after a moment to show the choice
             if resp.clicked && self.advance.is_none() {
@@ -132,10 +148,13 @@ impl Onboard {
     }
 
     fn profile(&mut self, c: &mut Ctx, r: Rect) {
-        let fr = Rect::new(r.x + r.w * 0.5 - 260.0, r.y, 520.0, 76.0);
+        let short = c.g.compact();
+        // the field's height, the country's line, the button (top, height), the link
+        let (fh, cyo, bo, bh, lo_) = if short { (70.0, 112.0, 170.0, 64.0, 262.0) } else { (76.0, 130.0, 220.0, 70.0, 330.0) };
+        let fr = Rect::new(r.x + r.w * 0.5 - 260.0, r.y, 520.0, fh);
         let submit = widgets::text_field(c, NAME_FIELD, fr, &mut self.name, NAME_MAX, tr("your_name"), widgets::Accept::Name);
         // country
-        let cy = r.y + 130.0;
+        let cy = r.y + cyo;
         let code = c.save.profile.country.clone();
         c.g.text(tr("country"), r.x + r.w * 0.5 - 130.0, cy, TextOpts::body(20.0, TEXT_DIM).right());
         if !code.is_empty() {
@@ -146,7 +165,7 @@ impl Onboard {
             c.push(Overlay::Profile(Box::new(ProfileView::country_only())));
         }
         let valid = sanitize_name(&self.name);
-        let go = widgets::button(c, "ob-next1", Rect::new(r.x + r.w * 0.5 - 140.0, r.y + 220.0, 280.0, 70.0), Btn::new(tr("next")).brass().icon(Icon::ArrowRight).enabled(valid.is_some()).size(22.0));
+        let go = widgets::button(c, "ob-next1", Rect::new(r.x + r.w * 0.5 - 140.0, r.y + bo, 280.0, bh), Btn::new(tr("next")).brass().icon(Icon::ArrowRight).enabled(valid.is_some()).size(22.0));
         if go || submit {
             match valid {
                 Some(n) => {
@@ -164,7 +183,7 @@ impl Onboard {
         let lo = TextOpts::body(19.0, BRASS_HI).style(Style::Bold);
         let (qw, lw) = (c.g.measure_o(q, &o), c.g.measure_o(link, &lo));
         let x0 = r.x + r.w * 0.5 - (qw + 8.0 + lw) * 0.5;
-        let ly = r.y + 330.0;
+        let ly = r.y + lo_;
         let hit = Rect::new(x0 + qw - 4.0, ly - 22.0, lw + 20.0, 44.0);
         let resp = c.ui.interact(hid("ob-have-account"), hit, true);
         c.g.text(q, x0, ly, o.left());
@@ -178,8 +197,9 @@ impl Onboard {
 
     fn avatar(&mut self, c: &mut Ctx, r: Rect) {
         let owned: Vec<u16> = (0..data::AVATAR_COUNT).filter(|&id| c.save.owns(Item::new(Kind::Avatar, id))).collect();
-        let size = 124.0;
+        // as large as the row allows, up to the usual size
         let gap = 34.0;
+        let size = ((r.w + gap) / owned.len().max(1) as f32 - gap).min(124.0);
         let x0 = r.x + r.w * 0.5 - (owned.len() as f32 * (size + gap) - gap) * 0.5;
         for (i, id) in owned.iter().enumerate() {
             let cx = x0 + i as f32 * (size + gap) + size * 0.5;
@@ -199,8 +219,10 @@ impl Onboard {
                 c.mark();
             }
         }
-        c.g.text(tr("more_avatars"), r.x + r.w * 0.5, r.y + 160.0, TextOpts::body(17.0, TEXT_DIM).style(Style::Italic).center());
-        if widgets::button(c, "ob-play", Rect::new(r.x + r.w * 0.5 - 160.0, r.y + 216.0, 320.0, 76.0), Btn::new(tr("take_a_seat")).felt().icon(Icon::Play).size(22.0).pulse(true)) {
+        let short = c.g.compact();
+        let (my, bo, bh) = if short { (150.0, 190.0, 70.0) } else { (160.0, 216.0, 76.0) };
+        c.g.text(tr("more_avatars"), r.x + r.w * 0.5, r.y + my, TextOpts::body(17.0, TEXT_DIM).style(Style::Italic).center());
+        if widgets::button(c, "ob-play", Rect::new(r.x + r.w * 0.5 - 160.0, r.y + bo, 320.0, bh), Btn::new(tr("take_a_seat")).felt().icon(Icon::Play).size(22.0).pulse(true)) {
             c.save.onboarded = true;
             if c.save.profile.created == 0 {
                 c.save.profile.created = c.now;

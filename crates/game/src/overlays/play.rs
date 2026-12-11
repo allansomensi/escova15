@@ -64,7 +64,9 @@ impl PracticeSetup {
 
     pub fn update(&mut self, c: &mut Ctx) -> bool {
         self.t += c.g.dt;
-        let (r, close) = widgets::modal(c, "practice", 1060.0, 730.0, tr("play_offline"), self.t);
+        // a phone's wide, short screen: wider and lower
+        let (w, h) = if c.g.compact() { ((c.g.w - 80.0).clamp(1000.0, 1180.0), 592.0) } else { (1060.0, 730.0) };
+        let (r, close) = widgets::modal(c, "practice", w, h, tr("play_offline"), self.t);
         widgets::modal_begin(c, self.t);
         // tabs
         let labels = [tr("tab_match"), tr("cup"), tr("arena"), tr("tab_lan")];
@@ -118,20 +120,24 @@ impl PracticeSetup {
     /// A single match: opponents, table and points.
     fn single(&mut self, c: &mut Ctx, r: Rect) -> Option<Go> {
         let p = c.save.practice.clone();
+        let short = c.g.compact();
+        // tile height, avatar (centre, size), name, pips; the options; the button's height
+        let (th, av, ay, ny, py) = if short { (176.0, 88.0, 64.0, 132.0, 157.0) } else { (220.0, 112.0, 82.0, 166.0, 198.0) };
+        let (oy, note_y, bh) = if short { (r.y + 236.0, 104.0, 62.0) } else { (r.y + 292.0, 124.0, 72.0) };
         c.g.text(tr("practice_hint"), r.x + r.w * 0.5, r.y + 6.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Italic).center());
         // opponents by strength
         let gap = 18.0;
         let tw = (r.w - 3.0 * gap) / 4.0;
         for (i, l) in Level::ALL.iter().enumerate() {
-            let tile = Rect::new(r.x + i as f32 * (tw + gap), r.y + 36.0, tw, 220.0);
+            let tile = Rect::new(r.x + i as f32 * (tw + gap), r.y + if short { 34.0 } else { 36.0 }, tw, th);
             let sel = p.level as usize == i;
             let resp = widgets::pressable_begin(c, hid(&("lvl", i)), tile, true);
             let s = c.ui.smooth(hid(&("lvl-sel", i)), if sel { 1.0 } else { 0.0 }, 14.0);
             widgets::tile(&mut c.g, tile, mix(alpha(BRASS, 0.35), BRASS_HI, s), resp.hover_t.max(s * 0.6));
             let look = Look { avatar: LEVEL_AVATARS[i], frame: i as u16 * 2, card_back: 0, level: 0 };
-            widgets::avatar(c, tile.x + tile.w * 0.5, tile.y + 82.0, 112.0, &look, false);
-            c.g.text(level_name(*l), tile.x + tile.w * 0.5, tile.y + 166.0, TextOpts::title(26.0).color(mix(TEXT, BRASS_HI, s)));
-            pips(&mut c.g, tile.x + tile.w * 0.5, tile.y + 198.0, i + 1, 4);
+            widgets::avatar(c, tile.x + tile.w * 0.5, tile.y + ay, av, &look, false);
+            c.g.text(level_name(*l), tile.x + tile.w * 0.5, tile.y + ny, TextOpts::title(26.0).color(mix(TEXT, BRASS_HI, s)));
+            pips(&mut c.g, tile.x + tile.w * 0.5, tile.y + py, i + 1, 4);
             widgets::pressable_end(c);
             if resp.clicked {
                 c.save.practice.level = i as u8;
@@ -139,7 +145,6 @@ impl PracticeSetup {
             }
         }
         // table options
-        let oy = r.y + 292.0;
         let col = (r.w - 28.0) / 2.0;
         widgets::section(c, r.x, oy, tr("players"), col);
         let pl = [tr("mode_1v1"), tr("mode_1v1v1"), tr("mode_2v2")];
@@ -159,10 +164,10 @@ impl PracticeSetup {
         let note = tr("practice_rewards");
         let nw = c.g.measure(note, 19.0, Style::Regular) + 36.0;
         let nx = r.x + r.w * 0.5 - nw * 0.5;
-        c.art.draw_fit(&mut c.g, Art::Coin, nx + 12.0, oy + 124.0, 26.0, WHITE);
-        c.g.text(note, nx + 36.0, oy + 124.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular));
+        c.art.draw_fit(&mut c.g, Art::Coin, nx + 12.0, oy + note_y, 26.0, WHITE);
+        c.g.text(note, nx + 36.0, oy + note_y, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular));
         let play = tr("play");
-        let go = widgets::button(c, "pr-go", Rect::new(r.x + r.w * 0.5 - 170.0, r.y + r.h - 72.0, 340.0, 72.0), Btn::new(play).felt().icon(Icon::Play).size(24.0));
+        let go = widgets::button(c, "pr-go", Rect::new(r.x + r.w * 0.5 - 170.0, r.y + r.h - bh, 340.0, bh), Btn::new(play).felt().icon(Icon::Play).size(24.0));
         if go {
             let p = &c.save.practice;
             let level = Level::ALL[(p.level as usize).min(3)];
@@ -345,14 +350,21 @@ impl StageInfo {
         let st = &JOURNEY[self.i];
         let venue = (self.i / STAGES_PER_VENUE) as u8;
         let title = data::venue_name(venue);
-        let tall = if st.guest.is_empty() { 0.0 } else { 80.0 };
-        let (r, close) = widgets::modal(c, "stage", 900.0, 620.0 + tall, &title, self.t);
+        // a phone's short screen: the slimmer title bar keeps the same room inside, and the
+        // card runs down to the bottom (where the guest also fits)
+        let short = c.g.compact();
+        let tall = match (st.guest.is_empty(), short) {
+            (true, _) => 0.0,
+            (false, true) => 40.0,
+            (false, false) => 80.0,
+        };
+        let (r, close) = widgets::modal(c, "stage", 900.0, if short { 592.0 } else { 620.0 } + tall, &title, self.t);
         widgets::modal_begin(c, self.t);
         let unlocked = self.i <= c.save.journey.next_stage();
         let stars = c.save.journey.stars[self.i];
         let cleared = c.save.journey.cleared[self.i];
         // opponent on a paper card
-        let card = Rect::new(r.x, r.y + 6.0, 300.0, r.h - 100.0);
+        let card = Rect::new(r.x, r.y + 6.0, 300.0, r.h - if short { 12.0 } else { 100.0 });
         widgets::sheet(&mut c.g, card, 12.0);
         let cx = card.x + card.w * 0.5;
         c.art.draw(&mut c.g, Art::Venue(venue), cx, card.y + card.h * 0.5, card.w * 0.86, alpha(WHITE, 0.08));
@@ -422,7 +434,7 @@ impl StageInfo {
         let go = widgets::button(
             c,
             "stage-go",
-            Rect::new(ox + ow * 0.5 - 150.0, r.y + r.h - 76.0, 300.0, 76.0),
+            Rect::new(ox + ow * 0.5 - 150.0, r.y + r.h - widgets::on_phone(c, 76.0, 66.0), 300.0, widgets::on_phone(c, 76.0, 66.0)),
             Btn::new(label).felt().icon(if unlocked { Icon::Play } else { Icon::Lock }).enabled(unlocked).pulse(unlocked && !cleared).size(26.0),
         );
         widgets::modal_end(c);
@@ -459,10 +471,13 @@ impl VenueUnlock {
         c.g.push_alpha(a);
         c.g.backdrop(mix(def.rail, hex(0x2a1d14), 0.4), hex(0x0e0a08), hexa(0xffffff, 0.04));
         // a slice of the venue's felt behind the emblem
+        // a phone's short screen: a lower felt, so the name, the blurb and the button fit
+        let short = c.g.compact();
+        let (fk, my) = if short { (0.40, 0.35) } else { (0.44, 0.37) };
         let fw = w * 0.62;
-        let fh = h * 0.44;
+        let fh = h * fk;
         let fx = w * 0.5 - fw * 0.5;
-        let fy = h * 0.37 - fh * 0.5;
+        let fy = h * my - fh * 0.5;
         c.g.soft_rect(fx, fy + 16.0, fw, fh, 40.0, 40.0, hexa(0x000000, 0.55));
         c.g.rrect(fx - 14.0, fy - 14.0, fw + 28.0, fh + 28.0, 54.0, Fill::v(lighten(def.rail, 0.08), darken(def.rail, 0.25)));
         c.g.stroke(fx - 4.0, fy - 4.0, fw + 8.0, fh + 8.0, 44.0, 1.5, alpha(BRASS, 0.7));
@@ -470,32 +485,34 @@ impl VenueUnlock {
         c.g.pop();
         if self.t - dt < 0.55 && self.t >= 0.55 {
             c.sfx(Sfx::LevelUp);
-            c.fx.motes(w * 0.5, h * 0.36, 420.0, 26, hexa(0xffe7a0, 0.5));
+            c.fx.motes(w * 0.5, h * (my - 0.01), 420.0, 26, hexa(0xffe7a0, 0.5));
         }
         let k = out_cubic((self.t - 0.25) / 0.7);
         if k > 0.0 {
             c.g.push_alpha(k);
-            c.g.glow(w * 0.5, h * 0.36, 300.0, hexa(0xffe7a0, 0.22));
-            c.art.draw(&mut c.g, Art::Venue(self.venue), w * 0.5, h * 0.37 + (1.0 - k) * 30.0, 300.0 * (0.94 + 0.06 * k), WHITE);
+            c.g.glow(w * 0.5, h * (my - 0.01), 300.0, hexa(0xffe7a0, 0.22));
+            let size = if short { 236.0 } else { 300.0 };
+            c.art.draw(&mut c.g, Art::Venue(self.venue), w * 0.5, h * my + (1.0 - k) * 30.0, size * (0.94 + 0.06 * k), WHITE);
             c.g.pop();
         }
         let ta = out_cubic((self.t - 0.7) / 0.5);
         if ta > 0.0 {
             c.g.push_alpha(ta);
-            c.g.text(&up(tr("new_venue")), w * 0.5, 72.0, TextOpts::caps(18.0, BRASS).track(0.3));
-            widgets::ornament(&mut c.g, w * 0.5, 100.0, 260.0, alpha(BRASS, 0.8));
+            let (ly, oy, ny, ns, by) = if short { (38.0, 60.0, 56.0, 50.0, 100.0) } else { (72.0, 100.0, 74.0, 58.0, 128.0) };
+            c.g.text(&up(tr("new_venue")), w * 0.5, ly, TextOpts::caps(18.0, BRASS).track(0.3));
+            widgets::ornament(&mut c.g, w * 0.5, oy, 260.0, alpha(BRASS, 0.8));
             let name = data::venue_name(self.venue);
-            c.g.text(&name, w * 0.5, fy + fh + 74.0, TextOpts::title(58.0));
+            c.g.text(&name, w * 0.5, fy + fh + ny, TextOpts::title(ns));
             let blurb = data::venue_blurb(self.venue);
-            let lines = c.g.wrap(blurb, 22.0, Style::Italic, 760.0);
+            let lines = c.g.wrap(blurb, 22.0, Style::Italic, if short { 900.0 } else { 760.0 });
             for (i, l) in lines.iter().enumerate() {
-                c.g.text(l, w * 0.5, fy + fh + 128.0 + i as f32 * 30.0, TextOpts::body(22.0, TEXT_DIM).style(Style::Italic).center());
+                c.g.text(l, w * 0.5, fy + fh + by + i as f32 * 30.0, TextOpts::body(22.0, TEXT_DIM).style(Style::Italic).center());
             }
             c.g.pop();
         }
         if self.t > 1.2 {
             let ok = tr("continue");
-            if widgets::button(c, "venue-ok", Rect::new(w * 0.5 - 140.0, h - 112.0, 280.0, 70.0), Btn::new(ok).brass().size(24.0)) || c.ui.back_pressed() {
+            if widgets::button(c, "venue-ok", if short { Rect::new(w * 0.5 - 140.0, h - 80.0, 280.0, 62.0) } else { Rect::new(w * 0.5 - 140.0, h - 112.0, 280.0, 70.0) }, Btn::new(ok).brass().size(24.0)) || c.ui.back_pressed() {
                 return false;
             }
         }

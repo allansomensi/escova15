@@ -343,10 +343,14 @@ pub fn modal(c: &mut Ctx, id: &str, w: f32, h: f32, title: &str, t: f32) -> (Rec
     modal_begin(c, t);
     panel(&mut c.g, r);
     let mut close = false;
+    // a phone's short screen gets a slimmer title bar
+    let short = c.g.compact();
+    let (ty, ts, top) = if short { (36.0, 30.0, 72.0) } else { (46.0, 34.0, 96.0) };
     if !title.is_empty() {
-        heading(c, cx, r.y + 46.0, title, 34.0, w - 160.0);
+        heading(c, cx, r.y + ty, title, ts, w - 160.0);
     }
-    if icon_button(c, (id, "close"), r.x + r.w - 38.0, r.y + 38.0, 44.0, Icon::Close, BtnStyle::Ghost) {
+    let inset = if short { 34.0 } else { 38.0 };
+    if icon_button(c, (id, "close"), r.x + r.w - inset, r.y + inset, 44.0, Icon::Close, BtnStyle::Ghost) {
         close = true;
     }
     modal_end(c);
@@ -354,8 +358,15 @@ pub fn modal(c: &mut Ctx, id: &str, w: f32, h: f32, title: &str, t: f32) -> (Rec
         close = true;
         c.ui.sound(UiSound::Back);
     }
-    let top = if title.is_empty() { 30.0 } else { 96.0 };
-    (Rect::new(r.x + 32.0, r.y + top, w - 64.0, h - top - 28.0), close)
+    let top = if title.is_empty() { 30.0 } else { top };
+    let bottom = if short { 22.0 } else { 28.0 };
+    (Rect::new(r.x + 32.0, r.y + top, w - 64.0, h - top - bottom), close)
+}
+
+/// `desktop` on a computer (or a tablet), `phone` on a phone's short screen: a dialog's
+/// size or a place in it, so it fits the phone's height without shrinking.
+pub fn on_phone(c: &Ctx, desktop: f32, phone: f32) -> f32 {
+    if c.g.compact() { phone } else { desktop }
 }
 
 /// A dialog of `w × h` that draws its own panel: on a phone, the next [`modal_begin`] draws it
