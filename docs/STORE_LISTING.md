@@ -33,7 +33,7 @@ JORNADA
 Suba um mapa ilustrado pela história do jogo, em dez lugares: de um café de esquina em Nápoles nos anos 1880, passando pelo porto de Gênova, pelos vinhedos da Serra Gaúcha, pelo carnaval do Rio e pela Buenos Aires dos anos 20, até a Riviera, um refúgio na neve em Gramado, um trem noturno, a ópera de Milão e, no topo, o palácio real de Caserta. São 40 adversários, cada um com três estrelas para ganhar, e cada lugar conta um pedaço da história da escova.
 
 PARTIDA RÁPIDA
-Jogue contra o computador em quatro níveis (Fácil, Médio, Difícil e Mestre), 1 contra 1 ou 2 contra 2, sempre até 15 pontos.
+Jogue contra o computador em quatro níveis (Fácil, Médio, Difícil e Mestre), 1 contra 1 ou 2 contra 2, sempre até 15 pontos. Os adversários conversam na mesa, cada um com seu jeito: comentam as escovas, provocam quando você esquece um 15 e, no 2 contra 2, o parceiro comemora com você.
 
 ONLINE
 • Ranqueada 1 contra 1, com sete ligas com nomes do baralho: de Paus até o Sete Belo.
@@ -58,6 +58,7 @@ Jornada por dez lugares da história da escova, de Nápoles ao palácio real de 
 40 adversários, cada um com três estrelas para conquistar
 Partida rápida contra o computador em quatro níveis, de Fácil a Mestre
 1 contra 1 ou 2 contra 2, sempre até 15 pontos
+Adversários que conversam na mesa, cada um com sua personalidade
 Online ranqueado com sete ligas, de Paus ao Sete Belo
 2 contra 2 online com parceiros aleatórios
 Salas privadas com código para jogar com os amigos
@@ -113,7 +114,7 @@ JOURNEY
 Climb an illustrated map through the history of the game, in ten venues: from a corner café in 1880s Naples, through the harbour of Genoa, the vineyards of southern Brazil, Rio's carnival and Buenos Aires in the twenties, to the Riviera, a snowy mountain lodge, a night train, the opera in Milan and, at the summit, the royal palace of Caserta. Forty opponents, three stars to win against each, and a page of the game's history in every venue.
 
 QUICK MATCH
-Play the computer at four levels (Easy, Medium, Hard and Master), 1 vs 1 or 2 vs 2, always to 15 points.
+Play the computer at four levels (Easy, Medium, Hard and Master), 1 vs 1 or 2 vs 2, always to 15 points. Your opponents talk at the table, each in their own way: they react to every scopa, tease you when you miss a 15 and, in 2 vs 2, your partner celebrates with you.
 
 ONLINE
 • Ranked 1 vs 1, with seven leagues named after the deck: from Clubs to the Settebello.
@@ -138,6 +139,7 @@ A Journey through ten venues of the game's history, from Naples to the royal pal
 40 opponents, each with three stars to win
 Quick matches against the computer at four levels, from Easy to Master
 1 vs 1 or 2 vs 2, always to 15 points
+Opponents who talk at the table, each with their own personality
 Ranked online play with seven leagues, from Clubs to the Settebello
 Online 2 vs 2 with random partners
 Private rooms with a code to play with friends
@@ -193,7 +195,7 @@ TRAVESÍA
 Sube por un mapa ilustrado a través de la historia del juego, en diez lugares: desde un café de esquina en el Nápoles de 1880, pasando por el puerto de Génova, los viñedos del sur de Brasil, el carnaval de Río y el Buenos Aires de los años veinte, hasta la Riviera, un refugio nevado en la montaña, un tren nocturno, la ópera de Milán y, en la cima, el palacio real de Caserta. Cuarenta rivales, tres estrellas para ganar contra cada uno y una página de la historia del juego en cada lugar.
 
 PARTIDA RÁPIDA
-Juega contra la computadora en cuatro niveles (Fácil, Medio, Difícil y Maestro), 1 contra 1 o 2 contra 2, siempre a 15 puntos.
+Juega contra la computadora en cuatro niveles (Fácil, Medio, Difícil y Maestro), 1 contra 1 o 2 contra 2, siempre a 15 puntos. Los rivales hablan en la mesa, cada uno a su manera: comentan las escobas, te pinchan cuando se te escapa un 15 y, en 2 contra 2, tu compañero lo celebra contigo.
 
 EN LÍNEA
 • Clasificatoria 1 contra 1, con siete ligas con nombres de la baraja: de Bastos al Siete de Oros.
@@ -218,6 +220,7 @@ Una Travesía por diez lugares de la historia del juego, de Nápoles al palacio 
 40 rivales, cada uno con tres estrellas para conquistar
 Partidas rápidas contra la computadora en cuatro niveles, de Fácil a Maestro
 1 contra 1 o 2 contra 2, siempre a 15 puntos
+Rivales que hablan en la mesa, cada uno con su personalidad
 Juego clasificatorio en línea con siete ligas, de Bastos al Siete de Oros
 2 contra 2 en línea con compañeros al azar
 Salas privadas con código para jugar con amigos
@@ -273,7 +276,7 @@ VIAGGIO
 Risali una mappa illustrata lungo la storia del gioco, in dieci tappe: da un caffè all'angolo nella Napoli del 1880, passando per il porto di Genova, i vigneti del sud del Brasile, il carnevale di Rio e la Buenos Aires degli anni Venti, fino alla Riviera, un rifugio di montagna sotto la neve, un treno notturno, l'opera a Milano e, in vetta, la Reggia di Caserta. Quaranta avversari, tre stelle da conquistare contro ciascuno e una pagina della storia del gioco in ogni tappa.
 
 PARTITA RAPIDA
-Sfida il computer su quattro livelli (Facile, Medio, Difficile e Maestro), 1 contro 1 o 2 contro 2, sempre a 15 punti.
+Sfida il computer su quattro livelli (Facile, Medio, Difficile e Maestro), 1 contro 1 o 2 contro 2, sempre a 15 punti. Gli avversari parlano al tavolo, ognuno a modo suo: commentano le scope, ti punzecchiano quando ti sfugge un 15 e, nel 2 contro 2, il compagno festeggia con te.
 
 ONLINE
 • Classificata 1 contro 1, con sette leghe che prendono il nome dal mazzo: da Bastoni al Settebello.
@@ -298,6 +301,7 @@ Un Viaggio in dieci tappe nella storia del gioco, da Napoli alla Reggia di Caser
 40 avversari, ognuno con tre stelle da conquistare
 Partite rapide contro il computer su quattro livelli, da Facile a Maestro
 1 contro 1 o 2 contro 2, sempre a 15 punti
+Avversari che parlano al tavolo, ognuno con la sua personalità
 Online in classificata con sette leghe, da Bastoni al Settebello
 2 contro 2 online con compagni casuali
 Stanze private con codice per giocare con gli amici
@@ -353,7 +357,7 @@ VOYAGE
 Progressez sur une carte illustrée qui retrace l'histoire du jeu, en dix étapes : d'un café du coin dans la Naples des années 1880, en passant par le port de Gênes, les vignobles du sud du Brésil, le carnaval de Rio et le Buenos Aires des années 20, jusqu'à la Riviera, un chalet sous la neige, un train de nuit, l'opéra de Milan et, au sommet, le palais royal de Caserte. Quarante adversaires, trois étoiles à décrocher face à chacun et une page de l'histoire du jeu à chaque étape.
 
 PARTIE RAPIDE
-Affrontez l'ordinateur sur quatre niveaux (Facile, Moyen, Difficile et Maître), en 1 contre 1 ou en 2 contre 2, toujours en 15 points.
+Affrontez l'ordinateur sur quatre niveaux (Facile, Moyen, Difficile et Maître), en 1 contre 1 ou en 2 contre 2, toujours en 15 points. Vos adversaires parlent à table, chacun à sa manière : ils commentent les scopas, vous taquinent quand un 15 vous échappe et, en 2 contre 2, votre partenaire fête avec vous.
 
 EN LIGNE
 • Parties classées en 1 contre 1, avec sept ligues aux noms des cartes : des Bâtons au Settebello.
@@ -378,6 +382,7 @@ Un Voyage en dix étapes dans l'histoire du jeu, de Naples au palais royal de Ca
 40 adversaires, avec trois étoiles à décrocher face à chacun
 Parties rapides contre l'ordinateur sur quatre niveaux, de Facile à Maître
 1 contre 1 ou 2 contre 2, toujours en 15 points
+Des adversaires qui parlent à table, chacun avec sa personnalité
 Parties classées en ligne avec sept ligues, des Bâtons au Settebello
 2 contre 2 en ligne avec des partenaires aléatoires
 Salons privés avec code pour jouer entre amis

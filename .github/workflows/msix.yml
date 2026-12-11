@@ -109,7 +109,10 @@ jobs:
           name: Escova15-msix
           path: out
 
+      # Provenance is a bonus: when the public transparency log is down, still attach the
+      # packages, and the failure shows as a warning on the run.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        continue-on-error: true
         with:
           subject-path: out/*.msix
 
