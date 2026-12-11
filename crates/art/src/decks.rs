@@ -262,18 +262,26 @@ fn headwear(value: u8, ink: &str, paper: &str) -> String {
 }
 
 /// A court card: a framed panel with the letter under its headwear, mirrored so the card
-/// reads the same both ways.
-fn court(suit: usize, value: u8, t: &Theme, ink: &str) -> String {
+/// reads the same both ways (the corners carry the suit).
+fn court(value: u8, t: &Theme, ink: &str) -> String {
     let (cx, cy) = (W / 2.0, H / 2.0);
+    // The letter (Playfair Display, 112: cap height 80, tails 21) stands between the
+    // headwear (down to y = 222) and the middle rule, its cap 14 below the one and its tail 13
+    // above the other; centred by its ink.
+    let ink_x = match value {
+        8 => 0.0155,
+        9 => -0.025,
+        _ => 0.022,
+    };
     let half = format!(
-        r#"<g transform="translate({cx} 206)">{}</g><text x="{cx}" y="330" font-family="'Playfair Display'" font-weight="700" font-size="124" text-anchor="middle" fill="{ink}">{}</text>{}"#,
+        r#"<g transform="translate({cx} 206)">{}</g><text x="{}" y="316" font-family="'Playfair Display'" font-weight="700" font-size="112" text-anchor="middle" fill="{ink}">{}</text>"#,
         headwear(value, ink, t.paper),
+        f(cx - ink_x * 112.0),
         index(value),
-        pip(suit, 141.0, 150.0, 0.4, false, ink),
         cx = f(cx),
     );
     format!(
-        r#"<rect x="104" y="104" width="240" height="492" rx="14" fill="none" stroke="{line}" stroke-width="4"/><rect x="114" y="114" width="220" height="472" rx="8" fill="none" stroke="{line}" stroke-width="1.5" stroke-opacity="0.6"/><path d="M114 {cy}L334 {cy}" stroke="{line}" stroke-width="1.5" stroke-opacity="0.6"/>{half}<g transform="rotate(180 {cx} {cy})">{half}</g>"#,
+        r#"<rect x="104" y="104" width="240" height="492" rx="14" fill="none" stroke="{line}" stroke-width="4"/><rect x="114" y="114" width="220" height="472" rx="8" fill="none" stroke="{line}" stroke-width="1.5" stroke-opacity="0.6"/><path d="M114 {cy}H334" stroke="{line}" stroke-width="1.5" stroke-opacity="0.6"/>{half}<g transform="rotate(180 {cx} {cy})">{half}</g>"#,
         line = t.line,
         cx = f(cx),
         cy = f(cy),
@@ -293,7 +301,7 @@ fn french(suit: usize, value: u8, t: &Theme) -> String {
     );
     body.push_str(&corners(suit, index(value), ink));
     if value >= 8 {
-        body.push_str(&court(suit, value, t, ink));
+        body.push_str(&court(value, t, ink));
     } else if value == 1 {
         body.push_str(&pip(suit, W / 2.0, H / 2.0, 2.1, false, ink));
     } else {
