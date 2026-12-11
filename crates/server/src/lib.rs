@@ -155,6 +155,12 @@ pub async fn start(mut cfg: Config) -> Result<Server, String> {
         let graceful = async {
             let _ = stopped.await;
         };
+        // small messages (a move, a card) go out at once instead of waiting to be merged
+        // with the next one (Nagle's algorithm), which can hold them back for tens of ms
+        use axum::serve::ListenerExt;
+        let listener = listener.tap_io(|tcp| {
+            let _ = tcp.set_nodelay(true);
+        });
         if let Err(e) = axum::serve(listener, app)
             .with_graceful_shutdown(graceful)
             .await
@@ -170,7 +176,12 @@ pub async fn start(mut cfg: Config) -> Result<Server, String> {
             every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 every.tick().await;
-                shared.lock().tick(Instant::now());
+                // a bug in one match must not stop the clock of every other: the tick is
+                // caught, logged and the next one runs (the lock recovers from the panic)
+                let tick = std::panic::AssertUnwindSafe(|| shared.lock().tick(Instant::now()));
+                if std::panic::catch_unwind(tick).is_err() {
+                    tracing::error!("a server tick panicked; carrying on");
+                }
             }
         })
     };

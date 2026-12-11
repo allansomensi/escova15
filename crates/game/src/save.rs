@@ -347,7 +347,9 @@ impl Save {
             self.coins = self.coins * 3 / 2;
         }
         self.tour.fix(self.version);
-        self.version = SAVE_VERSION;
+        // (a save from a newer version keeps its number: its migrations must not run again
+        // when that version reads it back)
+        self.version = self.version.max(SAVE_VERSION);
         self.journey.fix();
         for it in Item::all() {
             if it.source() == crate::data::Source::Start {

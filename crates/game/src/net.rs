@@ -2,7 +2,7 @@
 
 use std::io::ErrorKind;
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -83,25 +83,36 @@ pub struct Net {
     tx: Sender<ClientMsg>,
     pub rx: Receiver<NetEvent>,
     stop: Arc<AtomicBool>,
+    /// How long the network thread waits for a message before it looks at what there is
+    /// to send (ms): what a move waits before it leaves.
+    wait: Arc<AtomicU32>,
 }
 
 impl Net {
+    /// Short while a match is played (a move leaves at once), longer otherwise, which
+    /// wakes the phone less often.
+    pub fn set_wait(&self, ms: u32) {
+        self.wait.store(ms.max(1), Ordering::Relaxed);
+    }
+
     pub fn connect(url: String) -> Net {
         let (out_tx, out_rx) = channel::<ClientMsg>();
         let (in_tx, in_rx) = channel::<NetEvent>();
         let stop = Arc::new(AtomicBool::new(false));
         let stop2 = stop.clone();
+        let wait = Arc::new(AtomicU32::new(30));
+        let wait2 = wait.clone();
         std::thread::Builder::new()
             .name("net".into())
             .spawn(move || {
-                let reason = match run(&url, &out_rx, &in_tx, &stop2) {
+                let reason = match run(&url, &out_rx, &in_tx, &stop2, &wait2) {
                     Ok(()) => "closed".to_string(),
                     Err(e) => e,
                 };
                 let _ = in_tx.send(NetEvent::Closed(reason));
             })
             .expect("net thread");
-        Net { tx: out_tx, rx: in_rx, stop }
+        Net { tx: out_tx, rx: in_rx, stop, wait }
     }
 
     pub fn send(&self, m: ClientMsg) {
@@ -127,7 +138,7 @@ fn set_timeout(ws: &WebSocket<MaybeTlsStream<TcpStream>>, d: Option<Duration>) {
     }
 }
 
-fn run(url: &str, out_rx: &Receiver<ClientMsg>, in_tx: &Sender<NetEvent>, stop: &AtomicBool) -> Result<(), String> {
+fn run(url: &str, out_rx: &Receiver<ClientMsg>, in_tx: &Sender<NetEvent>, stop: &AtomicBool, wait: &AtomicU32) -> Result<(), String> {
     let parsed: tungstenite::http::Uri = url.parse().map_err(|_| "bad url".to_string())?;
     let host = parsed.host().ok_or("bad url")?.to_string();
     let tls = parsed.scheme_str() == Some("wss");
@@ -152,9 +163,14 @@ fn run(url: &str, out_rx: &Receiver<ClientMsg>, in_tx: &Sender<NetEvent>, stop: 
     if in_tx.send(NetEvent::Connected).is_err() {
         return Ok(());
     }
-    set_timeout(&ws, Some(Duration::from_millis(30)));
+    let mut waits = 0;
     let mut last_rx = Instant::now();
     loop {
+        let w = wait.load(Ordering::Relaxed);
+        if w != waits {
+            waits = w;
+            set_timeout(&ws, Some(Duration::from_millis(w as u64)));
+        }
         if stop.load(Ordering::Relaxed) {
             let _ = ws.close(None);
             let _ = ws.flush();

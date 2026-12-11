@@ -158,7 +158,14 @@ impl Driver {
                         }
                     }
                 }
-                let lost = !c.online.is_online() && !c.online.in_match;
+                // the connection dropped while the match runs: the reconnecting screen (with
+                // its way out) until it is back; moves made meanwhile would go nowhere. The
+                // results stay on screen whatever the connection does.
+                if c.online.is_online() {
+                    // back: a later drop is announced again
+                    o.lost = false;
+                }
+                let lost = !c.online.is_online() && !o.over && !c.online.simulated;
                 if lost && !o.lost && c.online.status != crate::online::Status::Connecting {
                     o.lost = true;
                     v.push(In::Lost);

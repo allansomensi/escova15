@@ -223,7 +223,12 @@ impl Table {
             for (k, &i) in h.iter().enumerate() {
                 let face = if p == self.me && self.spr[i].card.is_some() { 1.0 } else { 0.0 };
                 let z = if p == self.me { 6.0 } else { 3.0 };
-                targets.push((i, self.hand_pose(w, p, k, h.len()), face, z + k as f32 * 0.01));
+                let mut pose = self.hand_pose(w, p, k, h.len());
+                // played online, the answer on its way: already part of the way out
+                if p == self.me && self.waiting_server > 0.0 && self.sent == Some(i) {
+                    pose = lerp_pose(pose, self.play_pose(w, self.me), 0.4);
+                }
+                targets.push((i, pose, face, z + k as f32 * 0.01));
             }
         }
         let tc = self.table.len();

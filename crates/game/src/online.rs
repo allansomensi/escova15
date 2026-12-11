@@ -83,6 +83,10 @@ pub struct Online {
     /// The phone's app is off the screen for a while: out of the server until it is back
     /// (unless a match or a search keeps it).
     pub asleep: bool,
+    /// The phone's app is off the screen (asleep or not yet).
+    pub hidden: bool,
+    /// A made-up match fed by the screenshot tools (`ESCOVA_GO=online`): no server to lose.
+    pub simulated: bool,
     /// This player's seat in the current match, and the seats that already agreed to a
     /// rematch (only someone else's new "yes" is worth a notification).
     seat: Option<usize>,
@@ -143,6 +147,8 @@ impl Online {
             replaced: false,
             version_mismatch: false,
             asleep: false,
+            hidden: false,
+            simulated: false,
             seat: None,
             rematch_yes: vec![],
             forfeit_later: false,
@@ -404,6 +410,13 @@ impl Online {
         }
         let mut events = vec![];
         if let Some(n) = &self.net {
+            n.set_wait(if self.hidden {
+                300
+            } else if kept {
+                5
+            } else {
+                40
+            });
             while let Ok(e) = n.rx.try_recv() {
                 events.push(e);
             }

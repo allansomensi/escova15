@@ -1556,7 +1556,7 @@ fn legend() -> String {
         radial("xc", O, 40.0, &[(pale, 0.0), (gold, 0.62), ("#86662a", 1.0)]),
         radial("xi", C, 230.0, &[("#fffaf0", 0.0), ("#f3e8cc", 0.55), ("#d6c294", 1.0)]),
         radial("xr", C, 330.0, &[(gold, 0.0), (gold, 0.55), ("#8a6a2c", 1.0)]),
-        format!(r#"<radialGradient id="xh" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="{pale}" stop-opacity=".35"/><stop offset=".6" stop-color="{gold}" stop-opacity=".12"/><stop offset="1" stop-color="{gold}" stop-opacity="0"/></radialGradient>"#),
+        format_args!(r#"<radialGradient id="xh" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="{pale}" stop-opacity=".35"/><stop offset=".6" stop-color="{gold}" stop-opacity=".12"/><stop offset="1" stop-color="{gold}" stop-opacity="0"/></radialGradient>"#),
         rr(56.0, 10.0, "")
     );
     s += &bg(black);

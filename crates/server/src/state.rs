@@ -156,6 +156,8 @@ pub struct State {
     /// Wrong passwords per IP and per user name: (window start, count).
     login_fails: HashMap<IpAddr, (Instant, u32)>,
     login_name_fails: HashMap<String, (Instant, u32)>,
+    /// What each account has used of its budgets: (window start, count). See [`Budget`].
+    budgets: HashMap<(Budget, String), (Instant, u32)>,
     /// Joins with a room code that names no room, per IP: (window start, count).
     pub(crate) room_fails: HashMap<IpAddr, (Instant, u32)>,
     /// The standings of an Arena event, best first (see `State::with_standings`).
@@ -193,7 +195,45 @@ pub(crate) fn count_fail<K: std::hash::Hash + Eq>(map: &mut HashMap<K, (Instant,
     e.1 += 1;
 }
 
+/// What an account may do only so many times in a while, however many connections it
+/// opens (each connection also keeps its own pace, see `ws`): a loop that reconnects to
+/// start afresh meets this.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Budget {
+    CloudGet,
+    CloudPut,
+    /// Passwords set or checked: each is a slow hash on the server.
+    Password,
+}
+
+impl Budget {
+    /// How many, in how long.
+    fn limit(self) -> (u32, Duration) {
+        match self {
+            Budget::CloudGet => (40, Duration::from_secs(600)),
+            Budget::CloudPut => (40, Duration::from_secs(600)),
+            Budget::Password => (12, Duration::from_secs(600)),
+        }
+    }
+}
+
 impl State {
+    /// Whether the account `token` has used up its `what` for now; when not, this one is
+    /// counted.
+    pub(crate) fn over_budget(&mut self, what: Budget, token: &str) -> bool {
+        let now = Instant::now();
+        let (max, window) = what.limit();
+        let e = self.budgets.entry((what, token.to_string())).or_insert((now, 0));
+        if now.duration_since(e.0) >= window {
+            *e = (now, 0);
+        }
+        if e.1 >= max {
+            return true;
+        }
+        e.1 += 1;
+        false
+    }
+
     pub fn new(cfg: Arc<Config>, rows: Vec<Row>) -> State {
         let now = Instant::now();
         let mut st = State {
@@ -228,6 +268,7 @@ impl State {
             link_fails: HashMap::new(),
             login_fails: HashMap::new(),
             login_name_fails: HashMap::new(),
+            budgets: HashMap::new(),
             room_fails: HashMap::new(),
             arena_cache: std::cell::RefCell::new(None),
             arena_closed: 0,
@@ -880,6 +921,7 @@ impl State {
                 .retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(3600));
             self.login_name_fails
                 .retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(3600));
+            self.budgets.retain(|(what, _), (start, _)| now.duration_since(*start) < what.limit().1);
             self.arena_award();
         }
         self.reap();

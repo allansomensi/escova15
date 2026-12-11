@@ -31,14 +31,15 @@ pub struct Pace {
     /// The rate the last frames agreed on, and for how many frames.
     rate: Option<usize>,
     run: u32,
-    /// Frames in a row that came too fast.
+    /// Frames in a row that came too fast, and that did not.
     fast: u32,
+    slow: u32,
     capped: bool,
 }
 
 impl Default for Pace {
     fn default() -> Pace {
-        Pace { last: Instant::now(), rate: None, run: 0, fast: 0, capped: false }
+        Pace { last: Instant::now(), rate: None, run: 0, fast: 0, slow: 0, capped: false }
     }
 }
 
@@ -51,6 +52,15 @@ impl Pace {
     /// Seconds to advance the game by this frame.
     pub fn tick(&mut self) -> f32 {
         let mut raw = self.last.elapsed().as_secs_f32();
+        // vertical sync is not holding the frames back: hold them here (and let go once it
+        // does again: a window minimized for a while, then shown on a fast display)
+        self.fast = if raw < UNSYNCED { self.fast + 1 } else { 0 };
+        self.slow = if raw >= UNSYNCED { self.slow + 1 } else { 0 };
+        if self.fast > 30 {
+            self.capped = true;
+        } else if self.slow > 30 && self.capped {
+            self.capped = false;
+        }
         // a frame limit: wait out the rest of the frame asleep, which is what saves the
         // power (a frame within 2 ms of it is let through, so a display already at the
         // limit is not pushed back a whole refresh)
@@ -61,11 +71,6 @@ impl Pace {
                 std::thread::sleep(Duration::from_secs_f32(want - raw - 0.001));
                 raw = self.last.elapsed().as_secs_f32();
             }
-        }
-        // vertical sync is not holding the frames back: hold them here
-        self.fast = if raw < UNSYNCED { self.fast + 1 } else { 0 };
-        if self.fast > 30 {
-            self.capped = true;
         }
         if self.capped && raw < CAP {
             std::thread::sleep(Duration::from_secs_f32((CAP - raw - 0.0015).max(0.0)));

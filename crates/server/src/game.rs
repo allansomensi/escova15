@@ -659,6 +659,7 @@ impl State {
                     trophies: acc.profile.trophies,
                     forfeit: true,
                     arena: None,
+                    early: false,
                 },
                 acc.profile.clone(),
             )
@@ -800,6 +801,7 @@ impl State {
                 trophies,
                 forfeit: forfeiter.is_some(),
                 arena,
+                early,
             };
             let Some(acc) = self.accounts.get(&token) else {
                 continue;

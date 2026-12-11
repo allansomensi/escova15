@@ -132,6 +132,7 @@ fn fake_online(c: &mut Ctx) -> Go {
     let me = SeatInfo { name: c.save.profile.name.clone(), country: c.save.profile.country.clone(), look: c.save.look(), trophies: c.save.online.trophies, bot: false, connected: true };
     let rival = SeatInfo { name: "Giulia".into(), country: "IT".into(), look: Look { avatar: 7, frame: 2, card_back: 3, level: 24 }, trophies: 1480, bot: false, connected: true };
     c.online.in_match = true;
+    c.online.simulated = true;
     c.online.inbox.clear();
     c.online.inbox.push_back(MatchMsg::Start { kind: MatchKind::Ranked, cfg, seat: 0, seats: vec![me, rival] });
     let mut m = Match::new(cfg, 1);
