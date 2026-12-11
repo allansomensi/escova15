@@ -483,7 +483,13 @@ impl Match {
         let p = self.turn;
         let unseen = self.unseen_for(p);
         let opp = (p + 1) % self.n();
-        let know = Knowledge { unseen: &unseen, opp_hand: self.hands[opp].len() };
+        // after the last card of a hand the next player is dealt a fresh one, unless the deck
+        // is done: they will have cards to sweep with all the same
+        let opp_hand = match self.hands[opp].len() {
+            0 if !self.deck.is_empty() => self.cfg.hand_size,
+            n => n,
+        };
+        let know = Knowledge { unseen: &unseen, opp_hand };
         let mv = ai::choose(&self.hands[p], &self.table, level, Some(&know), rng);
         let card = self.hands[p][mv.hand_idx];
         let take = mv.capture.map(|idx| idx.iter().map(|&i| self.table[i]).collect()).unwrap_or_default();

@@ -683,11 +683,13 @@ impl Online {
     fn apply_me(&mut self, me: PublicProfile, save: &mut Save) {
         // the server's own numbers (trophies, record, name) are not progress made on this
         // device: progress that matched the cloud still does after taking them
-        let clean = crate::cloud::fingerprint(save) == save.cloud.hash;
-        // the server took the new name: only now it is paid for
+        let mut clean = crate::cloud::fingerprint(save) == save.cloud.hash;
+        // the server took the new name: only now it is paid for. The coins paid are progress
+        // made here, to upload: the save is no longer the cloud's
         if self.renaming.is_some() && !me.name.is_empty() && me.name != save.online.name {
             self.renaming = None;
             self.renamed = Some(save.rename(me.name.clone()));
+            clean = false;
         }
         save.online.name = me.name.clone();
         save.online.trophies = me.trophies;

@@ -512,16 +512,17 @@ impl Table {
                 self.start_event(c, e);
             }
         }
-        // online result after a forfeit (no GameEnd event)
+        // an online result with no GameEnd event to show it: after a forfeit, or when the match
+        // ended while the connection was down (the server plays for an absent player, and on
+        // reconnecting there is no match left to resume, only its result)
         if self.result.is_none()
             && self.game_over.is_none()
             && self.summary.is_none()
             && self.idle()
             && self.queue.is_empty()
             && let Some(r) = self.server_result.clone()
-            && r.forfeit
         {
-            self.finish(c, self.my_team() == r.winner_team, self.duel(&r.scores), true);
+            self.finish(c, self.my_team() == r.winner_team, self.duel(&r.scores), r.forfeit);
         }
         // clocks
         if self.clock_pending.is_some() && self.idle() && self.queue.is_empty() {
@@ -653,7 +654,9 @@ impl Table {
             return;
         }
         let Some(l) = self.driver.as_local() else { return };
-        if l.m.phase != escova_core::engine::Phase::Playing || !l.started || l.moves == self.kept_moves {
+        // a move the scene has not shown yet is not in the tally (`out`) either: keeping the
+        // match now would lose its captures from the player's stats on resume
+        if l.m.phase != escova_core::engine::Phase::Playing || !l.started || l.moves == self.kept_moves || l.pending() {
             return;
         }
         self.kept_moves = l.moves;

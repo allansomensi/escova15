@@ -23,9 +23,11 @@ const PAUSE: f32 = 3.0;
 /// Seconds of quiet before a player thinks aloud on their turn.
 const SMALL_TALK_PAUSE: f32 = 16.0;
 
+/// The wordings not said yet of a persona's moment, and the last one said.
+type Deck = (Vec<usize>, Option<usize>);
+
 thread_local! {
-    /// The wordings not said yet, per persona and moment, and the last one said.
-    static DECKS: RefCell<HashMap<(Persona, Cue), (Vec<usize>, Option<usize>)>> = RefCell::new(HashMap::new());
+    static DECKS: RefCell<HashMap<(Persona, Cue), Deck>> = RefCell::new(HashMap::new());
 }
 
 /// Draws a wording for a persona and moment: all of them, in a shuffled order, before any
@@ -187,5 +189,29 @@ impl Table {
         let Some(p) = self.persona(seat) else { return };
         let text = draw(&mut c.fx.rng, p, if won { Cue::Lose } else { Cue::Win });
         self.parting = Some((seat, text)).filter(|p| !p.1.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every wording of a moment comes once before any comes back, and never twice in a row.
+    #[test]
+    fn wordings_are_dealt_like_a_deck() {
+        let mut rng = Rng::new(7);
+        for p in Persona::ALL {
+            for cue in [Cue::Hello, Cue::Escova, Cue::Think, Cue::Praise] {
+                let n = data::line_count(p, cue);
+                let mut last = "";
+                for _ in 0..3 {
+                    let round: Vec<&str> = (0..n).map(|_| draw(&mut rng, p, cue)).collect();
+                    let distinct: std::collections::HashSet<_> = round.iter().collect();
+                    assert_eq!(distinct.len(), n, "{p:?} {cue:?} repeated a wording within a round");
+                    assert_ne!(round[0], last, "{p:?} {cue:?} said the same wording twice in a row");
+                    last = round[n - 1];
+                }
+            }
+        }
     }
 }

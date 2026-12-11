@@ -38,9 +38,10 @@ pub enum Go {
 }
 
 impl Go {
-    /// Starts a new offline match (and so replaces the paused one).
+    /// Starts a new offline match (and so replaces the paused one). Not the tutorial: it is
+    /// never paused, so replaying it leaves the paused match waiting.
     pub fn new_offline(&self) -> bool {
-        matches!(self, Go::Tutorial | Go::Journey(_) | Go::Practice(..) | Go::Again(..) | Go::Cup | Go::Arena)
+        matches!(self, Go::Journey(_) | Go::Practice(..) | Go::Again(..) | Go::Cup | Go::Arena)
     }
 }
 

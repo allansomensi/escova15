@@ -55,6 +55,19 @@ fn progress(save: &Save) -> Option<Value> {
     Some(v)
 }
 
+/// The fingerprint of a progress. The day's challenges are left out: they roll over at the
+/// first start of each day, before the cloud is asked, and that alone must not count as a
+/// change (it would set this device against the progress another one uploaded meanwhile).
+/// Real progress on them always comes with something else that changed (a match played,
+/// coins claimed), and the challenges travel with the progress all the same.
+fn hash_of(v: &Value) -> u64 {
+    let mut v = v.clone();
+    if let Some(o) = v.as_object_mut() {
+        o.remove("daily");
+    }
+    serde_json::to_string(&v).map_or(0, |j| fnv(j.as_bytes()))
+}
+
 /// FNV-1a: a stable fingerprint (std's hasher may change between Rust versions).
 fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
@@ -65,7 +78,7 @@ fn fnv(bytes: &[u8]) -> u64 {
 pub fn pack(save: &Save) -> Option<(String, u64)> {
     let mut v = progress(save)?;
     let json = serde_json::to_string(&v).ok()?;
-    let hash = fnv(json.as_bytes());
+    let hash = hash_of(&v);
     let enc = |json: &str| B64.encode(miniz_oxide::deflate::compress_to_vec(json.as_bytes(), 9));
     let mut data = enc(&json);
     if data.len() > CLOUD_MAX {
@@ -77,7 +90,7 @@ pub fn pack(save: &Save) -> Option<(String, u64)> {
 
 /// The fingerprint of the progress as it is now.
 pub fn fingerprint(save: &Save) -> u64 {
-    progress(save).and_then(|v| serde_json::to_string(&v).ok()).map_or(0, |j| fnv(j.as_bytes()))
+    progress(save).map_or(0, |v| hash_of(&v))
 }
 
 /// Reads an uploaded progress.
@@ -104,7 +117,9 @@ pub fn merge(local: &Save, data: &str) -> Option<Save> {
     if let Some(online) = o.get_mut("online").and_then(Value::as_object_mut) {
         online.insert("token".into(), serde_json::to_value(&local.online.token).ok()?);
     }
-    let mut save: Save = serde_json::from_value(v).ok()?;
+    // uploaded by a newer version, it may hold values this one does not know: they cost only
+    // their own field, as when loading the save from disk
+    let mut save: Save = serde_json::from_value(v.clone()).unwrap_or_else(|_| crate::save::salvage(v));
     save.fix();
     Some(save)
 }
@@ -127,7 +142,9 @@ impl Summary {
 
 /// A save that holds nothing worth keeping (a fresh install).
 fn is_fresh(s: &Save) -> bool {
-    s.cloud.rev == 0 && s.stats.matches == 0 && s.journey.total_stars() == 0 && s.level <= 1
+    // the tutorial, which every new player goes through, counts as a match but is no progress
+    let tutorial = s.history.iter().filter(|h| h.mode == crate::progress::Mode::Tutorial.key()).count() as u32;
+    s.cloud.rev == 0 && s.stats.matches <= tutorial && s.journey.total_stars() == 0 && s.level <= 1
 }
 
 /// Where the sync stands, for the screens.

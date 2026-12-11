@@ -436,7 +436,7 @@ fn aside(p: &Path) -> PathBuf {
 /// that, every field one level down) that makes sense on its own. A value this version
 /// does not know (an achievement of a newer version, say) then costs only its own field,
 /// not the coins, the progress and the online account.
-fn salvage(v: serde_json::Value) -> Save {
+pub(crate) fn salvage(v: serde_json::Value) -> Save {
     use serde_json::{Map, Value};
     let Value::Object(top) = v else { return Save::default() };
     let fits = |k: &str, v: &Value| serde_json::from_value::<Save>(Value::Object(Map::from_iter([(k.to_string(), v.clone())]))).is_ok();
