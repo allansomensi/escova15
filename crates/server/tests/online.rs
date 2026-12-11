@@ -1381,7 +1381,7 @@ async fn rematch_offer(c: &mut Client) -> escova_core::protocol::RematchOffer {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn rematch_and_typed_chat() {
+async fn rematch_and_reactions() {
     let file = temp_file("rematch");
     let mut cfg = test_config(file.clone());
     cfg.rematch_limit = 1;
@@ -1390,7 +1390,7 @@ async fn rematch_and_typed_chat() {
     let mut a = Client::login(addr, None, "Rita", "BR").await;
     let mut b = Client::login(addr, None, "Sergio", "IT").await;
 
-    // first match: typed chat is cleaned, relayed with the seat and rate limited
+    // first match: reactions are relayed with the seat and rate limited; typed text is not
     for c in [&mut a, &mut b] {
         c.send(&ClientMsg::Queue {
             mode: QueueMode::Ranked,
@@ -1404,7 +1404,11 @@ async fn rematch_and_typed_chat() {
     })
     .await;
     a.send(&ClientMsg::Say {
-        text: "too soon".into(),
+        text: "\u{1f525}".into(),
+    })
+    .await;
+    a.send(&ClientMsg::Say {
+        text: "\u{1f602}".into(),
     })
     .await;
     a.send(&ClientMsg::Say {
@@ -1424,7 +1428,7 @@ async fn rematch_and_typed_chat() {
         said,
         vec![&ServerMsg::Said {
             seat: sa,
-            text: "bella *****".into()
+            text: "\u{1f525}".into()
         }]
     );
 

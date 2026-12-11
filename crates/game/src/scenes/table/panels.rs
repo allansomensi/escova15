@@ -211,16 +211,39 @@ impl Table {
         if self.chat_open > 0.0 {
             if self.result.is_some() || self.mode == Mode::Tutorial {
                 self.chat_open = 0.0;
-            } else if self.is_online() {
-                self.draw_chat_panel(c);
             } else {
-                self.draw_chat_picker(c);
+                self.draw_reactions(c);
             }
         }
     }
 
+    /// A reaction: the emoji pops out over the seat's portrait on a dark medallion (it is
+    /// never mistaken for the paper of a bubble), rises a little and fades.
+    fn draw_reaction(&mut self, c: &mut Ctx, b: &super::Bubble, r: char) {
+        let w = c.g.w;
+        let p = self.avatar_pos(w, b.seat);
+        let rad = self.avatar_size(b.seat) * 0.5;
+        let t = b.age;
+        let pop = if t < 0.4 { out_back(t / 0.4) } else { 1.0 };
+        let fout = 1.0 - smooth((t - (b.life - 0.5)) / 0.5);
+        let rise = smooth((t - (b.life - 0.7)) / 0.7) * 22.0;
+        let bob = (t * 3.2).sin() * 2.0 * smooth(t / 0.5);
+        let (cx, cy) = (p.x, p.y - rise + bob);
+        let d = rad * 0.86 * pop.max(0.0);
+        c.g.push_alpha(fout.clamp(0.0, 1.0));
+        c.g.glow(cx, cy, d * 2.6, hexa(0xffd890, 0.16));
+        c.g.circle(cx, cy + 3.0, d + 2.0, hexa(0x000000, 0.45));
+        c.g.circle(cx, cy, d, Fill::v(hex(0x2c231c), hex(0x120d0a)));
+        c.g.ring(cx, cy, d, 1.6, alpha(BRASS_HI, 0.85));
+        c.g.text(&r.to_string(), cx, cy, TextOpts::body(rad * 1.12 * pop.max(0.0), WHITE).center().no_shadow());
+        c.g.pop();
+    }
+
     /// Ivory speech bubble next to a seat's portrait; long texts wrap on a few lines.
     fn draw_bubble(&mut self, c: &mut Ctx, b: &super::Bubble) {
+        if let Some(r) = escova_core::protocol::reaction(&b.text) {
+            return self.draw_reaction(c, b, r);
+        }
         let (seat, t) = (b.seat, b.age);
         let w = c.g.w;
         let p = self.avatar_pos(w, seat);
@@ -259,55 +282,6 @@ impl Table {
         }
         c.g.pop();
         c.g.pop();
-    }
-
-    /// Small panel of paper slips with the quick chat phrases.
-    fn draw_chat_picker(&mut self, c: &mut Ctx) {
-        self.chat_open += c.g.dt;
-        let t = self.chat_open;
-        let w = c.g.w;
-        let b = self.chat_button_pos(w);
-        let cols = 2usize;
-        let rows = CHAT.len().div_ceil(cols);
-        let (sw, sh, gap, pad) = (196.0, 42.0, 8.0, 14.0);
-        let pw = cols as f32 * sw + (cols - 1) as f32 * gap + pad * 2.0;
-        let ph = rows as f32 * sh + (rows - 1) as f32 * gap + pad * 2.0;
-        let x0 = (b.x - 40.0).max(super::view::FELT_IN + 10.0);
-        let y0 = b.y - 32.0 - ph;
-        let area = Rect::new(x0, y0, pw, ph);
-        let enabled = self.chat_cool <= 0.0;
-        c.ui.push_layer();
-        c.g.push_alpha(out_cubic(t / 0.2));
-        c.g.push_offset(0.0, (1.0 - out_cubic(t / 0.25)) * 10.0);
-        widgets::panel(&mut c.g, area);
-        let mut chosen = None;
-        for (i, key) in CHAT.iter().enumerate() {
-            let r = Rect::new(x0 + pad + (i % cols) as f32 * (sw + gap), y0 + pad + (i / cols) as f32 * (sh + gap), sw, sh);
-            let resp = widgets::pressable_begin(c, hid(&("chat-pick", i)), r, enabled);
-            c.g.push_alpha(if enabled { 1.0 } else { 0.55 });
-            c.g.soft_rect(r.x, r.y + 2.0, r.w, r.h, 5.0, 4.0, hexa(0x000000, 0.35));
-            c.g.rrect(r.x, r.y, r.w, r.h, 5.0, Fill::v(lighten(PAPER_TOP, resp.hover_t * 0.4), mix(PAPER_BOTTOM, PAPER_TOP, resp.hover_t * 0.4)));
-            c.g.stroke(r.x, r.y, r.w, r.h, 5.0, 1.0, mix(PAPER_LINE, BRASS, resp.hover_t));
-            let s = tr(key);
-            let fs = c.g.fit(s, 17.0, Style::Bold, r.w - 20.0);
-            c.g.text(s, r.x + r.w * 0.5, r.y + r.h * 0.5, TextOpts::body(fs, TEXT_DARK).center());
-            c.g.pop();
-            widgets::pressable_end(c);
-            if resp.clicked {
-                chosen = Some(i as u16);
-            }
-        }
-        c.g.pop();
-        c.g.pop();
-        let outside = c.ui.inp.pressed && !area.contains(c.ui.inp.mouse);
-        let back = c.ui.back_pressed();
-        c.ui.pop_layer();
-        if let Some(id) = chosen {
-            self.chat_open = 0.0;
-            self.send_phrase(c, id);
-        } else if outside || back {
-            self.chat_open = 0.0;
-        }
     }
 
     // ───────────── round summary ─────────────

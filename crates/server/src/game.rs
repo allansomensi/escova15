@@ -537,10 +537,11 @@ impl State {
         self.relay_chat(token, ServerMsg::Chat { seat: 0, id });
     }
 
-    /// A typed message: cleaned, then relayed like a quick phrase.
+    /// A reaction (one of the picker's emoji), relayed like a quick phrase. Anything else
+    /// (the typed messages of older versions) goes nowhere: the table has no free chat.
     pub fn game_say(&mut self, token: &str, text: &str) {
-        if let Some(text) = escova_core::protocol::clean_chat(text) {
-            self.relay_chat(token, ServerMsg::Said { seat: 0, text });
+        if let Some(r) = escova_core::protocol::reaction(text) {
+            self.relay_chat(token, ServerMsg::Said { seat: 0, text: r.to_string() });
         }
     }
 

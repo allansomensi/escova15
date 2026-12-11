@@ -230,10 +230,9 @@ impl Online {
     // ───────────── actions ─────────────
 
     /// Sends a typed chat message (cleaned as the server will). Returns what the others see.
-    pub fn say(&mut self, text: &str) -> Option<String> {
-        let text = clean_chat(text)?;
-        self.send(ClientMsg::Say { text: text.clone() });
-        Some(text)
+    /// Sends a reaction (one of the picker's emoji) to the table.
+    pub fn react(&mut self, r: char) {
+        self.send(ClientMsg::Say { text: r.to_string() });
     }
 
     /// Gives up the match on the server (now, or as soon as the connection is back).

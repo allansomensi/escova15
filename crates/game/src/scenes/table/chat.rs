@@ -1,45 +1,30 @@
-//! Online chat (message log, quick phrases, typed messages with emoji, per-player mute) and
-//! the instant rematch offer shown with the results.
+//! Table talk: the reactions panel (emoji that pop over the portrait, and quick phrases
+//! in a speech bubble), muting a player online, and the instant rematch offer shown with the
+//! results. There is no typed chat.
 
 use macroquad::prelude::*;
 
-use escova_core::protocol::{CHAT_MAX, RematchOffer};
+use escova_core::protocol::{RematchOffer, REACTIONS};
 
 use super::Table;
 use crate::app::Ctx;
 use crate::data::CHAT;
 use crate::gfx::*;
 use crate::i18n::{tr, trf};
-use crate::ui::widgets::{self, BtnStyle};
 use crate::ui::anim::out_cubic;
 use crate::ui::hid;
+use crate::ui::widgets;
 use crate::assets::Art;
 use escova_art::Icon;
 
-/// Messages kept in the log.
-const LOG_MAX: usize = 60;
-/// Seconds between two messages sent (the server allows one every 1.5 s).
-const SEND_COOL: f32 = 1.6;
-const FIELD: &str = "chat-in";
+/// Seconds between two things said (the server allows one every 1.5 s).
+const SEND_COOL: f32 = 1.8;
 
-/// A line of the chat log.
-#[derive(Clone, Debug)]
-pub(crate) struct ChatLine {
-    pub seat: usize,
-    pub text: String,
-}
-
-/// Chat state of an online table.
+/// What the players of an online table chose not to see.
 #[derive(Default)]
 pub(crate) struct ChatState {
-    pub log: Vec<ChatLine>,
-    /// Messages from others received while the panel was closed.
-    pub unread: u32,
-    /// Seats whose messages are hidden.
+    /// Seats whose phrases and reactions are hidden.
     pub muted: Vec<usize>,
-    pub draft: String,
-    /// The emoji grid replaces the quick phrases.
-    pub emoji: bool,
 }
 
 /// The rematch offer as the results screen shows it.
@@ -67,210 +52,138 @@ impl RematchView {
 }
 
 impl Table {
-    // ───────────── chat log ─────────────
-
-    /// Adds a message to the online log (ignores muted seats and offline tables).
-    pub(super) fn log_chat(&mut self, seat: usize, text: String) {
-        if !self.is_online() || self.chat.muted.contains(&seat) || (self.mute_chat && seat != self.me) {
-            return;
-        }
-        if seat != self.me && self.chat_open <= 0.0 {
-            self.chat.unread += 1;
-        }
-        self.chat.log.push(ChatLine { seat, text });
-        if self.chat.log.len() > LOG_MAX {
-            self.chat.log.remove(0);
-        }
-    }
-
-    /// A seat's messages are hidden (pause-menu mute or muted from the panel).
+    /// A seat's phrases and reactions are hidden (pause-menu mute or muted from the panel).
     pub(super) fn is_muted(&self, seat: usize) -> bool {
         seat != self.me && (self.mute_chat || self.chat.muted.contains(&seat))
     }
 
-    /// Sends a quick phrase: bubble, log and server.
+    /// Says a quick phrase: bubble here, and to the others online.
     pub(super) fn send_phrase(&mut self, c: &mut Ctx, id: u16) {
-        self.chat_cool = 2.5;
+        self.chat_cool = SEND_COOL;
         self.show_chat(c, self.me, id);
-        self.log_chat(self.me, tr(CHAT[id as usize % CHAT.len()]).to_string());
         self.driver.chat(c, id);
     }
 
-    /// Sends the typed message. Returns false when it must wait (rate limit).
-    fn send_draft(&mut self, c: &mut Ctx) -> bool {
-        if self.chat_cool > 0.0 {
-            return false;
-        }
-        let draft = std::mem::take(&mut self.chat.draft);
-        if let Some(text) = self.driver.say(c, &draft) {
-            self.chat_cool = SEND_COOL;
-            self.say(c, self.me, text.clone());
-            self.log_chat(self.me, text);
-        }
-        true
+    /// Sends a reaction: over my portrait here, and over it on the others' tables online.
+    fn send_reaction(&mut self, c: &mut Ctx, r: char) {
+        self.chat_cool = SEND_COOL;
+        self.say(c, self.me, r.to_string());
+        self.driver.react(c, r);
     }
 
-    // ───────────── online chat panel ─────────────
+    // ───────────── the reactions panel ─────────────
 
-    /// The full chat of an online table, above the chat button.
-    pub(super) fn draw_chat_panel(&mut self, c: &mut Ctx) {
-        let first = self.chat_open <= 0.01;
+    /// The panel above the chat button: reactions on top, quick phrases below and, online,
+    /// a mute switch per player. A choice is said at once and closes the panel.
+    pub(super) fn draw_reactions(&mut self, c: &mut Ctx) {
         self.chat_open += c.g.dt;
-        self.chat.unread = 0;
         let t = self.chat_open;
         let w = c.g.w;
         let b = self.chat_button_pos(w);
+        let online = self.is_online();
         let pad = 14.0;
-        let pw = 452.0;
+        let cols = 8usize;
+        let cell = 54.0;
+        let pw = cols as f32 * cell + pad * 2.0;
         let inner = pw - pad * 2.0;
-        let (head_h, log_h, pick_h, in_h, gap) = (34.0, 156.0, 146.0, 46.0, 10.0);
-        let ph = pad + head_h + log_h + gap + pick_h + gap + in_h + pad;
+        let rows = REACTIONS.len().div_ceil(cols);
+        let (head_h, label_h, sh, sg) = (36.0, 26.0, 38.0, 6.0);
+        let prow = CHAT.len().div_ceil(2);
+        let phr_h = prow as f32 * sh + (prow - 1) as f32 * sg;
+        let ph = pad + head_h + rows as f32 * cell + 10.0 + label_h + phr_h + pad;
         let x0 = (b.x - 40.0).max(super::view::FELT_IN + 10.0);
         let y0 = (b.y - 32.0 - ph).max(8.0);
         let area = Rect::new(x0, y0, pw, ph);
-        if first {
-            widgets::refocus_field(c, FIELD);
-        }
+        let can_send = self.chat_cool <= 0.0;
 
         c.ui.push_layer();
         c.g.push_alpha(out_cubic(t / 0.2));
         c.g.push_offset(0.0, (1.0 - out_cubic(t / 0.25)) * 10.0);
         widgets::panel(&mut c.g, area);
 
-        // header: title and a mute toggle per player
-        let hy = y0 + pad + head_h * 0.5 - 2.0;
-        c.g.text(&upper(tr("chat_title")), x0 + pad + 2.0, hy, TextOpts::label(17.0).left().color(BRASS_HI));
-        let others: Vec<usize> = (0..self.n()).filter(|&s| s != self.me).collect();
-        let chip_gap = 6.0;
-        let room = inner - 76.0;
-        let chip_w = ((room - chip_gap * (others.len().max(1) - 1) as f32) / others.len().max(1) as f32).min(132.0);
-        let mut cx = x0 + pw - pad - (chip_w + chip_gap) * others.len() as f32 + chip_gap;
+        // header: the title and, online, a mute switch per player
+        let hy = y0 + pad + head_h * 0.5 - 4.0;
+        c.g.text(&crate::i18n::up(tr("reactions")), x0 + pad + 2.0, hy, TextOpts::label(17.0).left().color(BRASS_HI));
         let mut toggled = None;
-        for &s in &others {
-            let r = Rect::new(cx, hy - 14.0, chip_w, 28.0);
-            let muted = self.chat.muted.contains(&s);
-            let resp = widgets::pressable_begin(c, hid(&("chat-mute", s)), r, true);
-            let side = self.side(s) == self.my_team();
-            c.g.rrect(r.x, r.y, r.w, r.h, 14.0, hexa(0x000000, 0.28 + resp.hover_t * 0.12));
-            c.g.stroke(r.x, r.y, r.w, r.h, 14.0, 1.0, alpha(super::team_color(side), if muted { 0.35 } else { 0.8 }));
-            let icon = if muted { Icon::SoundOff } else { Icon::SoundOn };
-            c.art.draw_fit(&mut c.g, Art::Icon(icon), r.x + 16.0, r.y + r.h * 0.5, 14.0, if muted { TEXT_DIM } else { BRASS_HI });
-            let name = self.seats.get(s).map(|x| x.name.clone()).unwrap_or_default();
-            let fs = c.g.fit(&name, 14.0, Style::Bold, r.w - 36.0);
-            let col = if muted { TEXT_DIM } else { TEXT };
-            c.g.text(&name, r.x + 28.0, r.y + r.h * 0.5, TextOpts::body(fs, col).left());
-            if muted {
-                let nw = c.g.measure(&name, fs, Style::Bold);
-                c.g.rrect(r.x + 28.0, r.y + r.h * 0.5, nw, 1.2, 0.0, alpha(TEXT_DIM, 0.8));
+        if online {
+            let others: Vec<usize> = (0..self.n()).filter(|&s| s != self.me).collect();
+            let chip_gap = 6.0;
+            let room = inner - 130.0;
+            let chip_w = ((room - chip_gap * (others.len().max(1) - 1) as f32) / others.len().max(1) as f32).min(120.0);
+            let mut cx = x0 + pw - pad - (chip_w + chip_gap) * others.len() as f32 + chip_gap;
+            for &s in &others {
+                let r = Rect::new(cx, hy - 14.0, chip_w, 28.0);
+                let muted = self.chat.muted.contains(&s);
+                let resp = widgets::pressable_begin(c, hid(&("chat-mute", s)), r, true);
+                let side = self.side(s) == self.my_team();
+                c.g.rrect(r.x, r.y, r.w, r.h, 14.0, hexa(0x000000, 0.28 + resp.hover_t * 0.12));
+                c.g.stroke(r.x, r.y, r.w, r.h, 14.0, 1.0, alpha(super::team_color(side), if muted { 0.35 } else { 0.8 }));
+                let icon = if muted { Icon::SoundOff } else { Icon::SoundOn };
+                c.art.draw_fit(&mut c.g, Art::Icon(icon), r.x + 16.0, r.y + r.h * 0.5, 14.0, if muted { TEXT_DIM } else { BRASS_HI });
+                let name = self.seats.get(s).map(|x| x.name.clone()).unwrap_or_default();
+                let fs = c.g.fit(&name, 14.0, Style::Bold, r.w - 36.0);
+                let col = if muted { TEXT_DIM } else { TEXT };
+                c.g.text(&name, r.x + 28.0, r.y + r.h * 0.5, TextOpts::body(fs, col).left());
+                if muted {
+                    let nw = c.g.measure(&name, fs, Style::Bold);
+                    c.g.rrect(r.x + 28.0, r.y + r.h * 0.5, nw, 1.2, 0.0, alpha(TEXT_DIM, 0.8));
+                }
+                widgets::pressable_end(c);
+                if resp.clicked {
+                    toggled = Some(s);
+                }
+                cx += chip_w + chip_gap;
             }
+        }
+
+        // the reactions: large emoji on dark discs
+        let ey = y0 + pad + head_h;
+        let mut react = None;
+        c.g.push_alpha(if can_send { 1.0 } else { 0.5 });
+        for (i, &e) in REACTIONS.iter().enumerate() {
+            let r = Rect::new(x0 + pad + (i % cols) as f32 * cell, ey + (i / cols) as f32 * cell, cell, cell);
+            let resp = widgets::pressable_begin(c, hid(&("react", i)), Rect::new(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0), can_send);
+            let (cx, cy) = (r.x + r.w * 0.5, r.y + r.h * 0.5);
+            c.g.circle(cx, cy, r.w * 0.44, hexa(0x000000, 0.22 + 0.14 * resp.hover_t));
+            if resp.hover_t > 0.01 {
+                c.g.ring(cx, cy, r.w * 0.44, 1.2, alpha(BRASS_HI, 0.7 * resp.hover_t));
+            }
+            let size = 30.0 + resp.hover_t * 4.0 - resp.press_t * 3.0;
+            c.g.text(&e.to_string(), cx, cy, TextOpts::body(size, WHITE).center().no_shadow());
             widgets::pressable_end(c);
             if resp.clicked {
-                toggled = Some(s);
-            }
-            cx += chip_w + chip_gap;
-        }
-
-        // the log, newest at the bottom
-        let ly = y0 + pad + head_h;
-        let log = Rect::new(x0 + pad, ly, inner, log_h);
-        c.g.rrect(log.x, log.y, log.w, log.h, 6.0, hexa(0x000000, 0.3));
-        c.g.stroke(log.x, log.y, log.w, log.h, 6.0, 1.0, alpha(BRASS, 0.25));
-        let fs = 16.0;
-        let lh = 21.0;
-        if self.chat.log.is_empty() {
-            c.g.text(tr("chat_empty"), log.x + log.w * 0.5, log.y + log.h * 0.5, TextOpts::body(15.0, TEXT_DIM).style(Style::Italic).center());
-        } else {
-            let mut y = log.y + log.h - 10.0 - lh * 0.5;
-            let top = log.y + 8.0 + lh * 0.5;
-            'lines: for l in self.chat.log.iter().rev() {
-                let name = if l.seat == self.me { tr("you").to_string() } else { self.seats.get(l.seat).map(|x| x.name.clone()).unwrap_or_default() };
-                let name = format!("{name}: ");
-                let nw = c.g.measure(&name, fs, Style::Black).min(150.0);
-                let wrapped = c.g.wrap(&l.text, fs, Style::Bold, log.w - 20.0 - nw);
-                for (k, line) in wrapped.iter().enumerate().rev() {
-                    if y < top {
-                        break 'lines;
-                    }
-                    c.g.text(line, log.x + 10.0 + nw, y, TextOpts::body(fs, TEXT).left());
-                    if k == 0 {
-                        let col = if l.seat == self.me { BRASS_HI } else { super::team_color(self.side(l.seat) == self.my_team()) };
-                        let nfs = c.g.fit(&name, fs, Style::Black, 150.0);
-                        c.g.text(&name, log.x + 10.0, y, TextOpts::body(nfs, lighten(col, 0.25)).style(Style::Black).left());
-                    }
-                    y -= lh;
-                }
-                y -= 4.0;
+                react = Some(e);
             }
         }
+        c.g.pop();
 
-        // quick phrases, or the emoji grid
-        let py = ly + log_h + gap;
-        let can_send = self.chat_cool <= 0.0;
+        // the quick phrases, on paper slips
+        let ly = ey + rows as f32 * cell + 10.0;
+        c.g.rrect(x0 + pad, ly - 4.0, inner, 1.0, 0.0, alpha(BRASS, 0.22));
+        c.g.text(&crate::i18n::up(tr("quick_phrases")), x0 + pad + 2.0, ly + label_h * 0.5 - 2.0, TextOpts::caps(13.0, BRASS).left());
+        let py = ly + label_h;
+        let sw = (inner - sg) / 2.0;
         let mut phrase = None;
-        let mut emoji = None;
-        if self.chat.emoji {
-            let cols = 8usize;
-            let rows = crate::emoji::EMOJI.len().div_ceil(cols);
-            let (cw, ch) = (inner / cols as f32, pick_h / rows as f32);
-            for (i, (e, _)) in crate::emoji::EMOJI.iter().enumerate() {
-                let r = Rect::new(x0 + pad + (i % cols) as f32 * cw, py + (i / cols) as f32 * ch, cw, ch);
-                let resp = widgets::pressable_begin(c, hid(&("chat-emoji", i)), Rect::new(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 4.0), true);
-                if resp.hover_t > 0.01 {
-                    c.g.rrect(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 4.0, 6.0, hexa(0xf3dfa2, resp.hover_t * 0.12));
-                }
-                let s = e.to_string();
-                c.g.text(&s, r.x + r.w * 0.5, r.y + r.h * 0.5, TextOpts::body(26.0 + resp.hover_t * 3.0, WHITE).center().no_shadow());
-                widgets::pressable_end(c);
-                if resp.clicked {
-                    emoji = Some(*e);
-                }
-            }
-        } else {
-            let cols = 2usize;
-            let rows = CHAT.len().div_ceil(cols);
-            let sg = 6.0;
-            let (sw, sh) = ((inner - sg) / cols as f32, (pick_h - sg * (rows - 1) as f32) / rows as f32);
-            for (i, key) in CHAT.iter().enumerate() {
-                let r = Rect::new(x0 + pad + (i % cols) as f32 * (sw + sg), py + (i / cols) as f32 * (sh + sg), sw, sh);
-                let resp = widgets::pressable_begin(c, hid(&("chat-pick", i)), r, can_send);
-                c.g.push_alpha(if can_send { 1.0 } else { 0.55 });
-                c.g.soft_rect(r.x, r.y + 2.0, r.w, r.h, 5.0, 4.0, hexa(0x000000, 0.35));
-                c.g.rrect(r.x, r.y, r.w, r.h, 5.0, Fill::v(lighten(PAPER_TOP, resp.hover_t * 0.4), mix(PAPER_BOTTOM, PAPER_TOP, resp.hover_t * 0.4)));
-                c.g.stroke(r.x, r.y, r.w, r.h, 5.0, 1.0, mix(PAPER_LINE, BRASS, resp.hover_t));
-                let s = tr(key);
-                let fs = c.g.fit(s, 16.0, Style::Bold, r.w - 20.0);
-                c.g.text(s, r.x + r.w * 0.5, r.y + r.h * 0.5, TextOpts::body(fs, TEXT_DARK).center());
-                c.g.pop();
-                widgets::pressable_end(c);
-                if resp.clicked {
-                    phrase = Some(i as u16);
-                }
+        for (i, key) in CHAT.iter().enumerate() {
+            let r = Rect::new(x0 + pad + (i % 2) as f32 * (sw + sg), py + (i / 2) as f32 * (sh + sg), sw, sh);
+            let resp = widgets::pressable_begin(c, hid(&("chat-pick", i)), r, can_send);
+            c.g.push_alpha(if can_send { 1.0 } else { 0.55 });
+            c.g.soft_rect(r.x, r.y + 2.0, r.w, r.h, 5.0, 4.0, hexa(0x000000, 0.35));
+            c.g.rrect(r.x, r.y, r.w, r.h, 5.0, Fill::v(lighten(PAPER_TOP, resp.hover_t * 0.4), mix(PAPER_BOTTOM, PAPER_TOP, resp.hover_t * 0.4)));
+            c.g.stroke(r.x, r.y, r.w, r.h, 5.0, 1.0, mix(PAPER_LINE, BRASS, resp.hover_t));
+            let s = tr(key);
+            let fs = c.g.fit(s, 16.0, Style::Bold, r.w - 20.0);
+            c.g.text(s, r.x + r.w * 0.5, r.y + r.h * 0.5, TextOpts::body(fs, TEXT_DARK).center());
+            c.g.pop();
+            widgets::pressable_end(c);
+            if resp.clicked {
+                phrase = Some(i as u16);
             }
         }
-
-        // the input row: field, emoji toggle, send
-        let iy = py + pick_h + gap;
-        let bs = 40.0;
-        let fw = inner - (bs + 8.0) * 2.0;
-        let mut draft = std::mem::take(&mut self.chat.draft);
-        let submit = widgets::text_field(c, FIELD, Rect::new(x0 + pad, iy, fw, in_h), &mut draft, CHAT_MAX, tr("chat_placeholder"), widgets::Accept::Chat);
-        self.chat.draft = draft;
-        let ex = x0 + pad + fw + 8.0 + bs * 0.5;
-        let face = if self.chat.emoji { BtnStyle::Brass } else { BtnStyle::Dark };
-        let emoji_toggle = widgets::icon_button(c, "chat-emoji-btn", ex, iy + in_h * 0.5, bs, Icon::Star, face);
-        // the face drawn over the button's star
-        let r = bs * 0.5 - 2.0;
-        c.g.circle(ex, iy + in_h * 0.5, r, if self.chat.emoji { hex(0xc79a3e) } else { hex(0x2a2320) });
-        c.g.text("\u{1f600}", ex, iy + in_h * 0.5, TextOpts::body(22.0, WHITE).center().no_shadow());
-        let has_text = !self.chat.draft.trim().is_empty();
-        let sx = ex + bs + 8.0;
-        let send_style = if has_text && can_send { BtnStyle::Brass } else { BtnStyle::Dark };
-        let send = widgets::icon_button(c, "chat-send", sx, iy + in_h * 0.5, bs, Icon::ArrowRight, send_style);
-        if !can_send && has_text {
-            // a ring that fills while the rate limit runs out
+        if !can_send {
+            // a thin bar that fills while the pause between two runs out
             let k = 1.0 - self.chat_cool / SEND_COOL;
-            let a0 = -std::f32::consts::FRAC_PI_2;
-            c.g.arc(sx, iy + in_h * 0.5, bs * 0.5 + 3.0, 2.0, a0, a0 + k * std::f32::consts::TAU, alpha(BRASS_HI, 0.8));
+            c.g.rrect(x0 + pad, y0 + ph - 8.0, inner * k, 2.0, 1.0, alpha(BRASS_HI, 0.7));
         }
 
         c.g.pop();
@@ -290,31 +203,14 @@ impl Table {
                 c.toast(trf("player_muted", &[&name]), crate::ui::ToastKind::Info);
             }
         }
-        if emoji_toggle {
-            self.chat.emoji = !self.chat.emoji;
-            widgets::refocus_field(c, FIELD);
-        }
-        if let Some(e) = emoji {
-            if self.chat.draft.chars().count() < CHAT_MAX {
-                self.chat.draft.push(e);
-            }
-            widgets::refocus_field(c, FIELD);
-        }
-        if let Some(id) = phrase {
+        if let Some(r) = react {
+            self.chat_open = 0.0;
+            self.send_reaction(c, r);
+        } else if let Some(id) = phrase {
             self.chat_open = 0.0;
             self.send_phrase(c, id);
-        } else if (submit || send) && has_text {
-            self.send_draft(c);
-            widgets::refocus_field(c, FIELD);
-        } else if submit && t > 0.15 {
-            // Enter on an empty field closes the chat
-            self.chat_open = 0.0;
         } else if outside || back {
             self.chat_open = 0.0;
-        }
-        if self.chat_open <= 0.0 {
-            self.chat.emoji = false;
-            c.ui.focus(0);
         }
     }
 
@@ -361,15 +257,14 @@ impl Table {
         match what {
             "chat" => {
                 let rival = (self.me + 1) % self.n();
-                self.log_chat(rival, "Ciao! Buona fortuna \u{1f340}".into());
-                self.log_chat(self.me, tr("chat_luck").into());
-                self.log_chat(rival, "Che escova! \u{1f62e}\u{1f525}".into());
-                self.log_chat(self.me, tr("chat_thanks").into());
-                self.log_chat(rival, "Rivincita dopo? \u{1f609}".into());
-                self.say(c, rival, "Rivincita dopo? \u{1f609}".into());
-                self.chat.draft = "Claro! \u{1f44d}".into();
-                self.chat.unread = 0;
+                self.say(c, rival, '\u{1f525}'.to_string());
+                self.show_chat(c, self.me, 1);
                 self.chat_open = 0.001;
+            }
+            "react" => {
+                let rival = (self.me + 1) % self.n();
+                self.say(c, rival, '\u{1f602}'.to_string());
+                self.show_chat(c, self.me, 8);
             }
             "rematch" => {
                 self.finish(c, true, [16, 9], false);
@@ -378,8 +273,4 @@ impl Table {
             _ => {}
         }
     }
-}
-
-fn upper(s: &str) -> String {
-    crate::i18n::up(s)
 }

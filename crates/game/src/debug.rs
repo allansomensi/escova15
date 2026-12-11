@@ -331,7 +331,7 @@ impl Debug {
         // table extras for screenshots of an online match
         if let Scene::Table(t) = scene
             && let Some(o) = self.overlay.as_deref()
-            && matches!(o, "chat" | "rematch")
+            && matches!(o, "chat" | "react" | "rematch")
         {
             t.debug_show(c, o);
             self.overlay = None;

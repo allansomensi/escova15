@@ -868,6 +868,10 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     ("chat_wow", "Wow!", "Uau!", "¡Vaya!"),
     ("chat_think", "Let me think…", "Deixa eu pensar…", "Déjame pensar…"),
     ("chat_gg", "Good game!", "Bom jogo!", "¡Buena partida!"),
+    ("chat_escova", "What an escova!", "Que escova!", "¡Qué escoba!"),
+    ("chat_close", "So close!", "Quase!", "¡Casi!"),
+    ("chat_partner", "Nice one, partner!", "Boa, parceiro!", "¡Bien, compañero!"),
+    ("chat_again", "Rematch?", "Revanche?", "¿Revancha?"),
     // profile
     ("stat_best_rating", "Best rating", "Melhor pontuação", "Mejor puntuación"),
     ("stat_coins_earned", "Coins earned", "Moedas ganhas", "Monedas ganadas"),
@@ -895,9 +899,8 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     // match table
     ("mute_chat", "Mute chat", "Silenciar chat", "Silenciar chat"),
     ("unmute_chat", "Unmute chat", "Reativar chat", "Activar chat"),
-    ("chat_title", "Chat", "Chat", "Chat"),
-    ("chat_placeholder", "Say something…", "Diga algo…", "Di algo…"),
-    ("chat_empty", "No messages yet. Say hello!", "Nenhuma mensagem ainda. Diga olá!", "Aún no hay mensajes. ¡Saluda!"),
+    ("reactions", "Reactions", "Reações", "Reacciones"),
+    ("quick_phrases", "Quick phrases", "Frases rápidas", "Frases rápidas"),
     ("player_muted", "{0} is muted", "{0} foi silenciado", "{0} fue silenciado"),
     ("player_unmuted", "{0} is no longer muted", "{0} não está mais silenciado", "{0} ya no está silenciado"),
     ("rematch", "Rematch", "Revanche", "Revancha"),

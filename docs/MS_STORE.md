@@ -150,9 +150,9 @@ submitting, then upload the unsigned build.
 * **Age ratings (IARC questionnaire)**: answer truthfully. For the current game: no violence,
   sexual content, bad language or drugs; no real gambling and no real-money purchases;
   online multiplayer where other players see your nickname, country, cosmetics,
-  predefined quick-chat phrases and, since 0.1.3, typed chat messages (filtered,
-  rate-limited, not stored, and every player can be muted): answer **yes** to users
-  exchanging free-text messages; no location sharing (the country is chosen by the
+  predefined quick-chat phrases and emoji reactions (every player can be muted). Typed
+  chat existed from 0.1.3 to 0.2.2 and was removed after it: from then on answer **no** to
+  users exchanging free-text messages; no location sharing (the country is chosen by the
   player); no ads. Expect a "Users Interact" notice.
 * **Privacy policy**: required, because the game connects to the internet and the server
   stores a player nickname, an optional country, cosmetics and match statistics, plus a

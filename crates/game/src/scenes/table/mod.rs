@@ -222,7 +222,7 @@ pub struct Table {
     pub(super) greeted: bool,
     /// What the Journey character said when the match ended (shown with the result).
     pub(super) parting: Option<(usize, &'static str)>,
-    /// Online chat: log, unread count, muted seats and the message being typed.
+    /// Online table talk: the muted seats.
     pub(super) chat: chat::ChatState,
     /// The rematch offer after an online match.
     pub(super) rematch: Option<chat::RematchView>,
@@ -436,13 +436,12 @@ impl Table {
                     self.clock = None;
                     self.clock_tick = -1;
                 }
-                In::Chat(seat, id) => {
-                    self.log_chat(seat, tr(CHAT[id as usize % CHAT.len()]).to_string());
-                    self.show_chat(c, seat, id);
-                }
+                In::Chat(seat, id) => self.show_chat(c, seat, id),
+                // only reactions: the typed messages of older versions are not shown
                 In::Said(seat, text) => {
-                    self.log_chat(seat, text.clone());
-                    self.say(c, seat, text);
+                    if let Some(r) = escova_core::protocol::reaction(&text) {
+                        self.say(c, seat, r.to_string());
+                    }
                 }
                 In::Rematch(o) => self.rematch_offer(o),
                 In::RematchOff => {

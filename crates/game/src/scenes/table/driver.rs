@@ -227,12 +227,10 @@ impl Driver {
         }
     }
 
-    /// Sends a typed chat message (online only). Returns the text as the others will see
-    /// it, or None if nothing was left to send.
-    pub fn say(&mut self, c: &mut Ctx, text: &str) -> Option<String> {
-        match self {
-            Driver::Online(_) => c.online.say(text),
-            Driver::Local(_) => None,
+    /// Sends a reaction to the other players (online only).
+    pub fn react(&mut self, c: &mut Ctx, r: char) {
+        if let Driver::Online(_) = self {
+            c.online.react(r);
         }
     }
 

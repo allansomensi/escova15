@@ -104,8 +104,9 @@ path and the night express runs on its line.
   three get a podium on their profile.
 - **2 vs 2** with a partner, and **private rooms** with a five-letter code, where the
   computer can fill the empty seats.
-- A chat with quick phrases, typed messages and emoji (filtered, rate-limited, and every
-  player can be muted), and an instant rematch with the same players when a match ends.
+- Reactions at the table: emoji that pop over your portrait and quick phrases in a speech
+  bubble (no typed chat; every player can be muted), and an instant rematch with the same
+  players when a match ends.
 - **Account**: create one with a user name and a password (Settings, Account) and your
   progress is kept on the server; sign in on another computer or phone and it follows you.
   When both devices have progress of their own, the game asks which one to keep.

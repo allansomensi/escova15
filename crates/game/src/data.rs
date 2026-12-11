@@ -305,7 +305,7 @@ pub fn venue_blurb(v: u8) -> &'static str {
 // ───────────────────────── quick chat ─────────────────────────
 
 /// Quick chat phrases (sent by index online).
-pub const CHAT: [&str; 8] = ["chat_hello", "chat_luck", "chat_nice", "chat_thanks", "chat_oops", "chat_wow", "chat_think", "chat_gg"];
+pub const CHAT: [&str; 12] = ["chat_hello", "chat_luck", "chat_nice", "chat_thanks", "chat_oops", "chat_wow", "chat_think", "chat_gg", "chat_escova", "chat_close", "chat_partner", "chat_again"];
 
 // ───────────────────────── avatars ─────────────────────────
 

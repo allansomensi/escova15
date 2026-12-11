@@ -64,8 +64,6 @@ pub enum Accept {
     Password,
     /// A room code: ASCII letters and digits.
     Code,
-    /// A chat message: any text, and the emoji the chat can draw.
-    Chat,
     /// A network address: "192.168.0.12" or "192.168.0.12:7515".
     Address,
 }
@@ -81,7 +79,6 @@ impl Accept {
             Accept::Password => true,
             Accept::Code => ch.is_ascii_alphanumeric(),
             Accept::Address => ch.is_ascii_digit() || ".:".contains(ch),
-            Accept::Chat => !is_emoji(ch) || crate::emoji::EMOJI.iter().any(|(e, _)| *e == ch),
         }
     }
 }
@@ -92,11 +89,6 @@ impl Accept {
 fn typable(ch: char) -> bool {
     !ch.is_control()
         && !matches!(ch, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}' | '\u{e000}'..='\u{f8ff}' | '\u{fe00}'..='\u{fe0f}')
-}
-
-/// Pictographs and emoji: the game's fonts draw none of them (the chat draws its own few).
-fn is_emoji(ch: char) -> bool {
-    matches!(ch, '\u{1f000}'..='\u{1faff}' | '\u{2600}'..='\u{27bf}' | '\u{e0020}'..='\u{e007f}' | '\u{200d}')
 }
 
 fn len(s: &str) -> usize {
@@ -231,7 +223,7 @@ impl Edit {
         // pasted text: the line break copied with it at either end goes; one inside (or a tab)
         // is a space in a field of words
         let s = s.trim_matches(['\r', '\n']);
-        let words = matches!(accept, Accept::Name | Accept::Chat);
+        let words = matches!(accept, Accept::Name);
         let text: String = s.chars().map(|c| if words && c.is_whitespace() { ' ' } else { c }).filter(|&c| accept.allows(c)).take(room).collect();
         if text.is_empty() {
             return false;
@@ -369,10 +361,6 @@ mod tests {
         let (mut e, mut v) = field("");
         e.insert(&mut v, "ab-c 12", 8, Accept::Code, false);
         assert_eq!(v, "abc12");
-        // chat: punctuation, and the chat's own emoji but not others
-        let (mut e, mut v) = field("");
-        e.insert(&mut v, "Boa! \u{1f600}\u{1f97a}?", 64, Accept::Chat, false);
-        assert_eq!(v, "Boa! \u{1f600}?");
         // nothing invisible or out of a keyboard's private keys (macOS arrows) gets in
         let (mut e, mut v) = field("");
         assert!(!e.insert(&mut v, "\u{f702}\u{200b}\u{7}", 64, Accept::Password, true));

@@ -63,6 +63,10 @@ mod tests {
             assert_eq!((w, h), (24, 24));
             assert!(rgba.chunks(4).any(|p| p[3] > 0), "{ch} is empty");
         }
+        // every reaction of the table has its picture
+        for r in escova_core::protocol::REACTIONS {
+            assert!(svg(r).is_some(), "{r} has no picture");
+        }
         assert!(svg('a').is_none());
         assert_eq!(svg('\u{1f525}'), Some(EMOJI[22].1));
     }

@@ -498,6 +498,20 @@ pub fn is_offensive(s: &str) -> bool {
     has_profanity(&low) || RESERVED.iter().any(|b| low.contains(b)) || low.contains("pinto")
 }
 
+/// The reactions a player can send at the table (the emoji of the picker). Typed messages
+/// are not relayed any more: a `Say` goes through only when it is one of these.
+pub const REACTIONS: [char; 16] = [
+    '\u{1f602}', '\u{1f60d}', '\u{1f60e}', '\u{1f914}', '\u{1f62e}', '\u{1f62d}', '\u{1f621}', '\u{1f62c}',
+    '\u{1f973}', '\u{1f92f}', '\u{1f44d}', '\u{1f44f}', '\u{1f64f}', '\u{1f525}', '\u{1f340}', '\u{1f3c6}',
+];
+
+/// The reaction a message is, if it is exactly one of [`REACTIONS`].
+pub fn reaction(text: &str) -> Option<char> {
+    let mut it = text.trim().chars().filter(|&c| c != '\u{fe0f}');
+    let c = it.next()?;
+    (it.next().is_none() && REACTIONS.contains(&c)).then_some(c)
+}
+
 /// Cleans a chat message: no control characters, single spaces, at most [`CHAT_MAX`]
 /// characters, offensive words masked with asterisks. `None` when nothing is left.
 pub fn clean_chat(raw: &str) -> Option<String> {
@@ -605,6 +619,10 @@ mod tests {
         assert_eq!(clean_chat("bem\u{202e}vindo"), Some("bemvindo".into()));
         assert_eq!(clean_chat(" \t "), None);
         assert_eq!(clean_chat(&"a".repeat(500)).unwrap().chars().count(), CHAT_MAX);
+        assert_eq!(reaction(" \u{1f525} "), Some('\u{1f525}'));
+        assert_eq!(reaction("\u{1f525}\u{1f525}"), None);
+        assert_eq!(reaction("hi"), None);
+        assert_eq!(reaction(""), None);
         assert_eq!(clean_chat("😀 bravo 👏"), Some("😀 bravo 👏".into()));
         // a name may not say admin, a message may
         assert!(is_offensive("TheAdmin"));

@@ -71,9 +71,6 @@ impl Table {
             let p = self.chat_button_pos(w);
             let open = self.chat_open > 0.0;
             let mut toggle = widgets::icon_button(c, "chat-btn", p.x, p.y, 42.0 * k, Icon::Chat, if open { BtnStyle::Brass } else { BtnStyle::Dark });
-            if self.chat.unread > 0 && !open {
-                widgets::dot(&mut c.g, p.x + 16.0, p.y - 16.0, self.chat.unread);
-            }
             // online: Enter opens the chat when no card is selected (with the keyboard cursor on
             // a card, Enter picks the card instead)
             let cursor = c.ui.nav.on && self.kcur.is_some();
