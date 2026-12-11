@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use escova_core::engine::MatchConfig;
-use escova_core::protocol::{QUEUE_BOT_SECONDS, TURN_SECONDS};
+use escova_core::protocol::TURN_SECONDS;
 
 use crate::proxy::IpNet;
 
@@ -29,8 +29,10 @@ pub struct Config {
     /// Shown in the privacy policy.
     pub contact_email: String,
 
-    /// Time alone in a queue before bots fill the match.
-    pub queue_bot_delay: Duration,
+    /// Matchmaking only ever seats humans: a player waits in the queue as long as it takes.
+    /// `Some(t)` lets bots fill a match after `t` alone; it exists for the tests, which
+    /// need a match without a second client, and is never set by `from_env`.
+    pub queue_bots: Option<Duration>,
     /// Thinking time of a human per move (the animation grace is added on top).
     pub turn_time: Duration,
     /// After a round ends, how long to wait for every connected human to send `Ready`.
@@ -97,7 +99,7 @@ impl Default for Config {
             data_file: PathBuf::from(DEFAULT_DATA_FILE),
             store_url: None,
             contact_email: DEFAULT_CONTACT_EMAIL.to_string(),
-            queue_bot_delay: Duration::from_secs(QUEUE_BOT_SECONDS as u64),
+            queue_bots: None,
             turn_time: Duration::from_secs(TURN_SECONDS as u64),
             round_ready_timeout: Duration::from_secs(12),
             flush_interval: Duration::from_secs(15),

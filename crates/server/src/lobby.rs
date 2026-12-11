@@ -160,8 +160,8 @@ impl State {
     }
 
     /// Pairs ranked (or Arena) players whose trophy difference is at most 100 + 25 per
-    /// second waited (by the longer-waiting of the two); a player alone for
-    /// `queue_bot_delay` plays a bot.
+    /// second waited (by the longer-waiting of the two), so anyone is paired in the end. Only
+    /// humans meet: a player alone waits (bots only with the tests' `queue_bots`).
     fn match_pairs(&mut self, now: Instant, kind: MatchKind) {
         enum Action {
             Pair(usize, usize),
@@ -189,7 +189,7 @@ impl State {
                     action = Some(Action::Pair(i, j));
                     break;
                 }
-                if wait_i >= self.cfg.queue_bot_delay {
+                if self.cfg.queue_bots.is_some_and(|d| wait_i >= d) {
                     action = Some(Action::Bot(i));
                     break;
                 }
@@ -228,7 +228,8 @@ impl State {
         }
     }
 
-    /// Groups of four (duo) or three (trio) humans; after `queue_bot_delay` bots fill the missing seats.
+    /// Groups of four (duo) or three (trio) humans, started once the queue holds enough of them
+    /// (bots fill the missing seats only with the tests' `queue_bots`).
     /// Players queue alone, so their seats (and therefore teams 0+2 / 1+3) are random.
     fn match_duo(&mut self, now: Instant) {
         self.match_group(now, MatchKind::Duo);
@@ -237,14 +238,14 @@ impl State {
 
     fn match_group(&mut self, now: Instant, kind: MatchKind) {
         let n = if kind == MatchKind::Trio { 3 } else { 4 };
-        let delay = self.cfg.queue_bot_delay;
+        let delay = self.cfg.queue_bots;
         loop {
             let take = if self.queue_of(kind).len() >= n {
                 n
             } else if self
                 .queue_of(kind)
                 .first()
-                .is_some_and(|e| now.duration_since(e.since) >= delay)
+                .is_some_and(|e| delay.is_some_and(|d| now.duration_since(e.since) >= d))
             {
                 self.queue_of(kind).len()
             } else {

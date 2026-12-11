@@ -52,9 +52,10 @@ DATABASE_URL="postgres://$USER@localhost/escova?sslmode=disable" cargo run -p es
 | `TRUSTED_PROXIES` | – | Extra reverse-proxy addresses/ranges (`203.0.113.4, 2001:db8::/32`) whose `X-Forwarded-For` entries are skipped when looking for the client IP. Not needed on Render (see *Capacity* below). |
 | `RUST_LOG` | `info` | Log level, e.g. `info`, `debug`, `warn,escova_server=debug`. |
 
-Timings (turn clock, queue-to-bot delay, flush interval, …) are fields of
-`escova_server::Config`; production uses the protocol constants (`TURN_SECONDS` = 20,
-`QUEUE_BOT_SECONDS` = 15) and the tests shorten them.
+Timings (turn clock, flush interval, …) are fields of `escova_server::Config`; production
+uses the protocol constants (`TURN_SECONDS` = 20) and the tests shorten them.
+`Config.queue_bots` lets bots fill a queued match after a while; it is only for the tests
+(production leaves it `None`: the queues only ever seat humans).
 
 ### Postgres and TLS
 
@@ -206,15 +207,16 @@ for interpretation, the server behaves as follows.
 * `Queue{mode}` → `Queued{mode}` (again `Queued` if already in that queue; `Error{Busy}`
   when in another queue, a room or a match). `CancelQueue` always answers `QueueLeft`.
 * Ranked pairs two players whose trophy difference is at most 100 + 25 × seconds waited
-  (the longer wait of the two). After 15 s alone the opponent is a bot. Duo starts with 4
-  humans, or after 15 s with bots in the missing seats; seats (and so teams 0+2 / 1+3)
-  are random. Bots always have `SeatInfo.bot = true`.
+  (the longer wait of the two), so anyone is paired in the end. The queues never seat a
+  bot: a player waits as long as it takes for another human. Duo starts with 4 humans and
+  Trio with 3; seats (and so teams 0+2 / 1+3) are random. Bots (private rooms, a forfeited
+  seat) always have `SeatInfo.bot = true`.
 * Ranked and Duo use the default rules: 15 points, 3 cards per hand.
 
 **Arena events**
 * An event opens every 3 hours from 00:00 UTC and stays open for 90 minutes
   (`protocol::arena_event(now)` gives the current or next `(start, end)`). Arena matches
-  are 1v1, paired like Ranked (same trophy window, a bot after 15 s).
+  are 1v1, paired like Ranked (same trophy window, humans only).
 * `Arena` → `Arena{info}`: the event window, whether it is open, the top 10 and the
   requester's own row (with its place) when they have played in this event.
 * `Queue{Arena}` outside an event → `Error{ArenaClosed}`. When an event closes, everyone

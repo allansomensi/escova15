@@ -142,11 +142,58 @@ async fn ranked_two_humans_trophies_and_persistence() {
     let _ = std::fs::remove_file(file);
 }
 
+/// Waits `wait` and fails if a match starts meanwhile (other messages are skipped).
+async fn no_match_within(c: &mut Client, wait: Duration) {
+    let deadline = tokio::time::Instant::now() + wait;
+    while let Ok(m) = tokio::time::timeout_at(deadline, c.recv()).await {
+        assert!(!matches!(m, ServerMsg::MatchStart { .. }), "{}: a match started alone", c.me.name);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn queues_only_ever_seat_humans() {
+    let file = temp_file("humans");
+    let mut cfg = test_config(file.clone());
+    cfg.queue_bots = None;
+    let server = start(cfg).await.unwrap();
+    let addr = server.addr();
+    // alone in the ranked queue, and three in the duo queue: nobody is given a bot
+    let mut a = Client::login(addr, None, "Alma", "BR").await;
+    a.send(&ClientMsg::Queue { mode: QueueMode::Ranked }).await;
+    assert_eq!(a.recv().await, ServerMsg::Queued { mode: QueueMode::Ranked });
+    let mut duo = Vec::new();
+    for name in ["Duda", "Edu", "Fabi"] {
+        let mut d = Client::login(addr, None, name, "BR").await;
+        d.send(&ClientMsg::Queue { mode: QueueMode::Duo }).await;
+        assert_eq!(d.recv().await, ServerMsg::Queued { mode: QueueMode::Duo });
+        duo.push(d);
+    }
+    no_match_within(&mut a, Duration::from_millis(2500)).await;
+    for d in &mut duo {
+        no_match_within(d, Duration::from_millis(100)).await;
+    }
+    // a second human arrives: the two meet, no bot at the table
+    let mut b = Client::login(addr, None, "Bia", "PT").await;
+    b.send(&ClientMsg::Queue { mode: QueueMode::Ranked }).await;
+    let (_, _, _, seats) = a.match_start().await;
+    assert!(seats.iter().all(|s| !s.bot), "{seats:?}");
+    let (_, _, _, seats) = b.match_start().await;
+    assert!(seats.iter().all(|s| !s.bot));
+    // the fourth duo player completes the table
+    let mut g = Client::login(addr, None, "Gil", "BR").await;
+    g.send(&ClientMsg::Queue { mode: QueueMode::Duo }).await;
+    let (kind, _, _, seats) = g.match_start().await;
+    assert_eq!(kind, MatchKind::Duo);
+    assert!(seats.iter().all(|s| !s.bot), "{seats:?}");
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ranked_falls_back_to_a_bot() {
     let file = temp_file("bot");
     let mut cfg = test_config(file.clone());
-    cfg.queue_bot_delay = Duration::from_millis(200);
+    cfg.queue_bots = Some(Duration::from_millis(200));
     let server = start(cfg).await.unwrap();
     let mut c = Client::login(server.addr(), None, "Carla", "IT").await;
     c.send(&ClientMsg::Queue {
@@ -183,7 +230,7 @@ async fn ranked_falls_back_to_a_bot() {
 async fn duo_with_three_bots_finishes() {
     let file = temp_file("duo");
     let mut cfg = test_config(file.clone());
-    cfg.queue_bot_delay = Duration::from_millis(200);
+    cfg.queue_bots = Some(Duration::from_millis(200));
     let server = start(cfg).await.unwrap();
     let mut c = Client::login(server.addr(), None, "Dora", "ES").await;
     c.send(&ClientMsg::Queue {
@@ -586,7 +633,7 @@ async fn relogin_not_in_match(
 async fn ranked_abandoned_vs_bot_is_a_forfeit_and_timeouts_autoplay() {
     let file = temp_file("abandon");
     let mut cfg = test_config(file.clone());
-    cfg.queue_bot_delay = Duration::from_millis(100);
+    cfg.queue_bots = Some(Duration::from_millis(100));
     cfg.turn_time = Duration::from_millis(300);
     let tokens = seed(&cfg, &[("Ivo", 500)]).await;
     let server = start(cfg).await.unwrap();
@@ -816,7 +863,7 @@ async fn ranked_forfeit_and_quick_chat() {
 async fn leaderboard_profiles_and_names() {
     let file = temp_file("board");
     let mut cfg = test_config(file.clone());
-    cfg.queue_bot_delay = Duration::from_millis(100);
+    cfg.queue_bots = Some(Duration::from_millis(100));
     let server = start(cfg).await.unwrap();
     let addr = server.addr();
     let mut a = Client::login(addr, None, "Lia", "BR").await;
@@ -1245,7 +1292,7 @@ async fn postgres_store_end_to_end() {
     let sep = if url.contains('?') { '&' } else { '?' };
     let mut cfg = test_config(temp_file("pg-unused"));
     cfg.database_url = Some(format!("{url}{sep}options=-csearch_path%3D{schema}"));
-    cfg.queue_bot_delay = Duration::from_millis(100);
+    cfg.queue_bots = Some(Duration::from_millis(100));
 
     let result = tokio::spawn({
         let cfg = cfg.clone();
@@ -1446,7 +1493,7 @@ async fn rematch_and_typed_chat() {
 async fn rematch_against_a_bot_starts_at_once() {
     let file = temp_file("rematch-bot");
     let mut cfg = test_config(file.clone());
-    cfg.queue_bot_delay = Duration::from_millis(100);
+    cfg.queue_bots = Some(Duration::from_millis(100));
     let server = start(cfg).await.unwrap();
     let mut c = Client::login(server.addr(), None, "Ugo", "IT").await;
     c.send(&ClientMsg::Queue {
@@ -1636,7 +1683,7 @@ async fn cloud_save_and_device_link() {
 async fn arena_event_scores_and_standings() {
     let file = temp_file("arena");
     let mut cfg = test_config(file.clone());
-    cfg.queue_bot_delay = Duration::from_millis(100);
+    cfg.queue_bots = Some(Duration::from_millis(100));
     cfg.arena_offset = escova_server::arena::offset_for(true);
     let server = start(cfg).await.unwrap();
     let mut c = Client::login(server.addr(), None, "Vera", "PT").await;

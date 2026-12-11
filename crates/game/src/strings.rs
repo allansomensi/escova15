@@ -96,7 +96,7 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     ("presence_room", "In a private room", "Numa sala privada", "En una sala privada"),
     ("presence_playing", "Playing a match", "Jogando uma partida", "Jugando una partida"),
     ("online_alone", "Only you, for now", "Só você, por enquanto", "Solo tú, por ahora"),
-    ("online_alone_hint", "Nobody else is connected right now. Look for a ranked match (the computer steps in if nobody comes) or invite a friend to a private room.", "Ninguém mais está conectado agora. Procure uma partida ranqueada (o computador entra se ninguém aparecer) ou chame um amigo para uma sala privada.", "Nadie más está conectado ahora. Busca una partida clasificatoria (la computadora entra si no llega nadie) o invita a un amigo a una sala privada."),
+    ("online_alone_hint", "Nobody else is connected right now. Look for a ranked match and wait for another player to come, or invite a friend to a private room.", "Ninguém mais está conectado agora. Procure uma partida ranqueada e espere outro jogador chegar, ou chame um amigo para uma sala privada.", "Nadie más está conectado ahora. Busca una partida clasificatoria y espera a que llegue otro jugador, o invita a un amigo a una sala privada."),
     ("online_more", "and {0} more online", "e mais {0} online", "y {0} más en línea"),
     ("online_more_one", "and {0} more online", "e mais {0} online", "y {0} más en línea"),
     ("updated_now", "Updated just now", "Atualizado agora", "Actualizado ahora"),

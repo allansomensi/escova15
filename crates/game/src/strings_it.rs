@@ -96,7 +96,7 @@ pub const S: &[(&str, &str)] = &[
     ("presence_room", "In una stanza privata"),
     ("presence_playing", "In partita"),
     ("online_alone", "Solo tu, per ora"),
-    ("online_alone_hint", "Nessun altro è connesso adesso. Cerca una partita classificata (il computer subentra se non arriva nessuno) o invita un amico in una stanza privata."),
+    ("online_alone_hint", "Nessun altro è connesso adesso. Cerca una partita classificata e aspetta che arrivi un altro giocatore, o invita un amico in una stanza privata."),
     ("online_more", "e altri {0} online"),
     ("online_more_one", "e ancora {0} online"),
     ("updated_now", "Aggiornato ora"),

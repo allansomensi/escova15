@@ -16,8 +16,6 @@ use crate::engine::{Event, MatchConfig, Snapshot};
 pub const PROTOCOL_VERSION: u32 = 5;
 /// Seconds per move in online matches.
 pub const TURN_SECONDS: u32 = 20;
-/// Seconds in the ranked queue before the server offers a bot opponent.
-pub const QUEUE_BOT_SECONDS: u32 = 15;
 /// Largest accepted client frame, in bytes.
 pub const MAX_FRAME: usize = 4096;
 /// Longest chat message, in characters.

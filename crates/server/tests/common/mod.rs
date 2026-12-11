@@ -37,7 +37,7 @@ pub fn test_config(data_file: PathBuf) -> Config {
         bind: "127.0.0.1".parse().unwrap(),
         port: 0,
         data_file,
-        queue_bot_delay: Duration::from_millis(1500),
+        queue_bots: Some(Duration::from_millis(1500)),
         turn_time: Duration::from_secs(5),
         round_ready_timeout: Duration::from_secs(2),
         flush_interval: Duration::from_millis(300),
