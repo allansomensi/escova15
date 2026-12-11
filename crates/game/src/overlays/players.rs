@@ -31,7 +31,7 @@ impl PlayersView {
     pub fn update(&mut self, c: &mut Ctx) -> bool {
         self.t += c.g.dt;
         c.online.watch_players(&c.save, REFRESH);
-        let (r, close) = widgets::modal(c, "players", 940.0, 740.0, tr("who_online"), self.t);
+        let (r, close) = widgets::modal(c, "players", 940.0, widgets::on_phone(c, 740.0, 592.0), tr("who_online"), self.t);
         widgets::modal_begin(c, self.t);
 
         // the count, live, and a button to look again now

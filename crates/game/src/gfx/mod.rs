@@ -2,7 +2,9 @@
 //! textures, backgrounds and text.
 //!
 //! Design space: the screen is `w × h` design units with `h` ≈ 900 (`w` adapts to the
-//! window's aspect ratio, never below 1280). Everything is converted to macroquad points
+//! window's aspect ratio, never below 1280). A phone's screen is shorter: there `h` is
+//! [`PHONE_H`] to [`DESIGN_H`], by its size (see [`crate::touch::design_h`]), so that
+//! everything is drawn larger. Everything is converted to macroquad points
 //! when vertices are emitted, so text and shapes stay crisp at any size or DPI.
 
 pub mod color;
@@ -20,6 +22,8 @@ pub use text::{Align, Fonts, Style, TextOpts};
 pub const DESIGN_H: f32 = 900.0;
 /// Minimum design width (narrow windows are scaled down to keep this).
 pub const MIN_W: f32 = 1280.0;
+/// The design height of a phone's screen (landscape): every screen works down to it.
+pub const PHONE_H: f32 = 600.0;
 
 #[derive(Clone, Copy, Debug)]
 struct Xf {
@@ -112,6 +116,9 @@ pub struct Gfx {
     pub text_scale: f32,
     /// High contrast setting: dim text is drawn brighter, on paper darker.
     pub contrast: bool,
+    /// Graphics setting: 0 low, 1 medium, 2 high, 3 ultra. The lower ones shade the
+    /// backgrounds more simply and leave out the faintest, widest glows.
+    pub quality: u8,
     /// Word-wrapped lines by text and layout (see [`Gfx::wrap`]).
     wraps: std::cell::RefCell<std::collections::HashMap<WrapKey, Box<[String]>>>,
 }
@@ -160,6 +167,7 @@ impl Gfx {
             wraps: Default::default(),
             text_scale: 1.0,
             contrast: false,
+            quality: 3,
             s: 1.0,
             w: 1600.0,
             h: 900.0,
@@ -180,7 +188,7 @@ impl Gfx {
                     ("Top", UniformType::Float4),
                     ("Bottom", UniformType::Float4),
                     ("Accent", UniformType::Float4),
-                    ("Time", UniformType::Float1),
+                    ("Detail", UniformType::Float1),
                     ("Size", UniformType::Float2),
                 ],
             ),
@@ -195,6 +203,7 @@ impl Gfx {
                     ("Kind", UniformType::Float1),
                     ("Radius", UniformType::Float1),
                     ("Aa", UniformType::Float1),
+                    ("Detail", UniformType::Float1),
                 ],
             ),
             m_masked: load(shaders::MASKED, alpha_blend(), &[("Aa", UniformType::Float1), ("Round", UniformType::Float1)]),
@@ -209,17 +218,23 @@ impl Gfx {
         g
     }
 
+    /// A phone's short screen (design height under 800): the pages lay themselves out for it.
+    pub fn compact(&self) -> bool {
+        self.h < 800.0
+    }
+
     /// Call at the start of every frame.
     pub fn begin_frame(&mut self, dt: f32) {
         let (sw, sh) = (screen_width(), screen_height());
-        let mut s = sh / DESIGN_H;
-        if sw / s < MIN_W {
+        self.dpi = screen_dpi_scale();
+        let design_h = crate::touch::design_h(sh * self.dpi);
+        let mut s = sh / design_h;
+        if design_h >= DESIGN_H && sw / s < MIN_W {
             s = sw / MIN_W;
         }
         self.s = s.max(0.05);
         self.w = sw / self.s;
         self.h = sh / self.s;
-        self.dpi = screen_dpi_scale();
         self.dt = dt;
         self.t += self.dt;
         self.stack.clear();
@@ -439,8 +454,18 @@ impl Gfx {
         self.stroke(cx - r, cy - r, r * 2.0, r * 2.0, r, thick, c);
     }
 
+    /// How finely the backgrounds are shaded: 2 in full, 1 without the finest noise, 0 plain
+    /// (the light and the patterns stay).
+    fn detail(&self) -> f32 {
+        self.quality.min(2) as f32
+    }
+
     /// Additive soft glow disc.
     pub fn glow(&mut self, cx: f32, cy: f32, r: f32, c: Color) {
+        // low graphics: the wide, faint halos go (they cover much of the screen for little)
+        if self.quality == 0 && (r > 140.0 || c.a < 0.1) {
+            return;
+        }
         self.sdf_quad(Mat::Additive, cx, cy, r * 0.5, r * 0.5, 0.0, r * 0.5, r * 0.5, r * 0.5, Fill::solid(c));
     }
 
@@ -624,7 +649,7 @@ impl Gfx {
         self.m_backdrop.set_uniform("Top", vec4(top.r, top.g, top.b, 1.0));
         self.m_backdrop.set_uniform("Bottom", vec4(bottom.r, bottom.g, bottom.b, 1.0));
         self.m_backdrop.set_uniform("Accent", vec4(accent.r, accent.g, accent.b, accent.a));
-        self.m_backdrop.set_uniform("Time", self.t);
+        self.m_backdrop.set_uniform("Detail", self.detail());
         self.m_backdrop.set_uniform("Size", vec2(self.w, self.h));
         let (sw, sh) = (screen_width(), screen_height());
         let col = [255, 255, 255, 255];
@@ -652,6 +677,7 @@ impl Gfx {
         self.m_felt.set_uniform("Pattern", c4(st.pattern));
         self.m_felt.set_uniform("Size", vec2(w, h));
         self.m_felt.set_uniform("Kind", st.kind);
+        self.m_felt.set_uniform("Detail", self.detail());
         self.m_felt.set_uniform("Radius", r.min(w.min(h) * 0.5));
         self.m_felt.set_uniform("Aa", 0.75 / (self.len(1.0) * self.dpi).max(0.01));
         let (a, b) = (self.pt(x, y), self.pt(x + w, y + h));

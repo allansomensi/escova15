@@ -31,34 +31,42 @@ impl SettingsView {
 
     pub fn update(&mut self, c: &mut Ctx) -> bool {
         self.t += c.g.dt;
-        let (r, close) = widgets::modal(c, "settings", 1000.0, 744.0, tr("settings"), self.t);
+        // a phone's short screen: wider, lower and tighter
+        let short = c.g.compact();
+        let (w, h) = if short { ((c.g.w - 80.0).clamp(1000.0, 1180.0), 592.0) } else { (1000.0, 820.0) };
+        let (r, close) = widgets::modal(c, "settings", w, h, tr("settings"), self.t);
         widgets::modal_begin(c, self.t);
         let gap = 28.0;
         let col_w = (r.w - gap) * 0.5;
-        let left = Rect::new(r.x, r.y, col_w, r.h - 100.0);
-        let right = Rect::new(r.x + col_w + gap, r.y, col_w, r.h - 100.0);
+        let (foot, bh) = if short { (78.0, 58.0) } else { (100.0, 62.0) };
+        let left_h = r.h - foot;
+        let left = Rect::new(r.x, r.y, col_w, left_h);
+        let right = Rect::new(r.x + col_w + gap, r.y, col_w, r.h - foot);
+        // section, language buttons (top, height), sound, first slider, slider step, text size
+        let (sec, ly, lh, sy, vy, vstep, ty) =
+            if short { (26.0, 44.0, 72.0, 142.0, 180.0, 58.0, 344.0) } else { (30.0, 52.0, 88.0, 176.0, 226.0, 84.0, left_h - 100.0) };
         widgets::well(&mut c.g, left, 12.0);
         widgets::well(&mut c.g, right, 12.0);
 
         // ── language
         let ix = left.x + 26.0;
         let iw = left.w - 52.0;
-        widgets::section(c, ix, left.y + 30.0, tr("language"), iw);
+        widgets::section(c, ix, left.y + sec, tr("language"), iw);
         let cur = crate::i18n::lang();
         let n = Lang::ALL.len() as f32;
         let bw = (iw - 8.0 * (n - 1.0)) / n;
         // one size for every name, so the row reads evenly
         let fs = Lang::ALL.iter().map(|l| c.g.fit(l.native_name(), 17.0, Style::Bold, bw - 10.0)).fold(17.0, f32::min);
         for (i, l) in Lang::ALL.iter().enumerate() {
-            let br = Rect::new(ix + i as f32 * (bw + 8.0), left.y + 52.0, bw, 88.0);
+            let br = Rect::new(ix + i as f32 * (bw + 8.0), left.y + ly, bw, lh);
             let sel = *l == cur;
             let resp = widgets::pressable_begin(c, hid(&("lang", i)), br, true);
             let s = c.ui.smooth(hid(&("lang-sel", i)), if sel { 1.0 } else { 0.0 }, 14.0);
             c.g.rrect(br.x, br.y, br.w, br.h, 8.0, hexa(0x000000, 0.18 + 0.12 * s + resp.hover_t * 0.06));
             c.g.stroke(br.x, br.y, br.w, br.h, 8.0, if sel { 1.5 } else { 1.0 }, mix(alpha(BRASS, 0.2 + resp.hover_t * 0.3), BRASS, s));
-            widgets::flag(c, l.flag(), br.x + br.w * 0.5, br.y + 32.0, 24.0);
+            widgets::flag(c, l.flag(), br.x + br.w * 0.5, br.y + if short { 26.0 } else { 32.0 }, 24.0);
             let name = l.native_name();
-            c.g.text(name, br.x + br.w * 0.5, br.y + 66.0, TextOpts::body(fs, mix(TEXT_DIM, BRASS_HI, s)).style(Style::Bold).center());
+            c.g.text(name, br.x + br.w * 0.5, br.y + if short { 54.0 } else { 66.0 }, TextOpts::body(fs, mix(TEXT_DIM, BRASS_HI, s)).style(Style::Bold).center());
             widgets::pressable_end(c);
             if resp.clicked && !sel {
                 set_lang(*l);
@@ -69,9 +77,8 @@ impl SettingsView {
 
         // ── volumes: a slider each, and the icon mutes the row (a second press brings its
         // volume back)
-        let mut y = left.y + 172.0;
-        widgets::section(c, ix, y, tr("sound"), iw);
-        y += 46.0;
+        widgets::section(c, ix, left.y + sy, tr("sound"), iw);
+        let mut y = left.y + vy;
         let rows = [("music", Icon::MusicOn, Icon::MusicOff), ("sounds", Icon::SoundOn, Icon::SoundOff), ("ambience", Icon::Globe, Icon::Globe)];
         for (i, (key, icon_on, icon_off)) in rows.iter().enumerate() {
             let st = &c.save.settings;
@@ -106,29 +113,45 @@ impl SettingsView {
                 *[&mut st.music, &mut st.sfx, &mut st.ambience][i] = val;
                 c.mark();
             }
-            y += 70.0;
+            y += vstep;
         }
 
         // ── text size
-        let y = left.y + 430.0;
+        let y = left.y + ty;
         widgets::section(c, ix, y, tr("text_size"), iw);
         let labels = [tr("text_normal"), tr("text_large"), tr("text_larger")];
         let cur = c.save.settings.text_size.min(2) as usize;
-        if let Some(i) = widgets::segmented(c, "text-size", Rect::new(ix, y + 30.0, iw, 50.0), &labels, cur) {
+        if let Some(i) = widgets::segmented(c, "text-size", Rect::new(ix, y + if short { 20.0 } else { 30.0 }, iw, if short { 42.0 } else { 50.0 }), &labels, cur) {
             c.save.settings.text_size = i as u8;
             c.g.text_scale = crate::save::text_scale(i as u8);
             c.mark();
         }
 
-        // ── toggles
+        // ── graphics: how finely things are drawn and how many frames a second (see
+        // `save::graphics`)
         let jx = right.x + 26.0;
         let jw = right.w - 52.0;
-        widgets::section(c, jx, right.y + 30.0, tr("options"), jw);
+        widgets::section(c, jx, right.y + sec, tr("graphics"), jw);
+        let labels = [tr("gfx_low"), tr("gfx_medium"), tr("gfx_high"), tr("gfx_ultra")];
+        let cur = crate::save::graphics(&c.save.settings) as usize;
+        let gr = if short { Rect::new(jx, right.y + 46.0, jw, 42.0) } else { Rect::new(jx, right.y + 58.0, jw, 48.0) };
+        if let Some(i) = widgets::segmented(c, "graphics", gr, &labels, cur) {
+            c.save.settings.graphics = Some(i as u8);
+            c.mark();
+        }
+
+        // ── toggles (a phone's short screen leaves out their heading)
+        if !short {
+            widgets::section(c, jx, right.y + 140.0, tr("options"), jw);
+        }
         // a phone is always in full screen
         let first = usize::from(crate::touch::on());
-        let mut y = right.y + 92.0 + first as f32 * 41.0;
-        let toggles: [(&str, &str); 5] = [
+        let (y0, step) = if short { (130.0, 60.0) } else { (196.0, 72.0) };
+        // (a phone's short screen has no room to spare above them)
+        let mut y = right.y + y0 + if short { 0.0 } else { first as f32 * step * 0.5 };
+        let toggles: [(&str, &str); 6] = [
             ("fullscreen", "fullscreen_hint"),
+            ("antialias", "antialias_hint"),
             ("value_badges", "value_badges_hint"),
             ("high_contrast", "high_contrast_hint"),
             ("reduce_motion", "reduce_motion_hint"),
@@ -138,9 +161,10 @@ impl SettingsView {
         for (i, (key, hint)) in toggles.iter().enumerate().skip(first) {
             let mut v = match i {
                 0 => c.save.settings.fullscreen,
-                1 => c.save.settings.value_badges || c.save.settings.high_contrast,
-                2 => c.save.settings.high_contrast,
-                3 => c.save.settings.reduce_motion,
+                1 => c.save.settings.antialias,
+                2 => c.save.settings.value_badges || c.save.settings.high_contrast,
+                3 => c.save.settings.high_contrast,
+                4 => c.save.settings.reduce_motion,
                 _ => c.save.settings.offline_timer,
             };
             c.g.text(tr(key), jx, y - 12.0, TextOpts::body(19.0, TEXT).style(Style::Bold).left());
@@ -152,19 +176,21 @@ impl SettingsView {
                         c.save.settings.fullscreen = v;
                         crate::screen::set_fullscreen(v);
                     }
-                    1 => {
+                    // the window's multisampling is chosen when it opens: the next start
+                    1 => c.save.settings.antialias = v,
+                    2 => {
                         c.save.settings.value_badges = v;
                         // high contrast keeps the numbers
                         c.save.settings.high_contrast &= v;
                         c.g.contrast = c.save.settings.high_contrast;
                         c.cards.set_print(print(&c.save.settings));
                     }
-                    2 => {
+                    3 => {
                         c.save.settings.high_contrast = v;
                         c.g.contrast = v;
                         c.cards.set_print(print(&c.save.settings));
                     }
-                    3 => {
+                    4 => {
                         c.save.settings.reduce_motion = v;
                         c.fx.reduce_motion = v;
                     }
@@ -173,18 +199,18 @@ impl SettingsView {
                 c.mark();
             }
             if i < toggles.len() - 1 {
-                widgets::separator(&mut c.g, jx, y + 40.0, jw);
+                widgets::separator(&mut c.g, jx, y + if short { 30.0 } else { 36.0 }, jw);
             }
-            y += 82.0;
+            y += step;
         }
 
         // ── bottom row
-        let by = r.y + r.h - 66.0;
+        let by = r.y + r.h - bh - 4.0;
         let n = if self.home { 4 } else { 3 };
         let gap = 16.0;
         let bw = ((r.w - (n - 1) as f32 * gap) / n as f32).min(250.0);
         let x0 = r.x + r.w * 0.5 - (n as f32 * bw + (n - 1) as f32 * gap) * 0.5;
-        let at = |i: usize| Rect::new(x0 + i as f32 * (bw + gap), by, bw, 62.0);
+        let at = |i: usize| Rect::new(x0 + i as f32 * (bw + gap), by, bw, bh);
         if widgets::button(c, "set-how", at(0), Btn::new(tr("how_to_play")).icon(Icon::Book).size(17.0)) {
             c.push(Overlay::info(tr("how_to_play"), &crate::i18n::rules_text()));
         }

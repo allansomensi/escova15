@@ -129,15 +129,23 @@ impl TablePage {
         let still = c.fx.reduce_motion;
         self.lamp(c, Rect::new(tx + rail, ty + rail, tw - rail * 2.0, th - rail * 2.0), still);
         c.g.push_alpha(a);
-        // logo
-        let ly = TOP + 92.0 + (self.t * 0.9).sin() * 2.0;
+        // logo: over the felt, or on a phone's short screen in the top bar, between the
+        // profile and the coins
+        let compact = c.g.compact();
+        let (ly, lsize) = if compact { (TOP * 0.5, 70.0) } else { (TOP + 92.0 + (self.t * 0.9).sin() * 2.0, 112.0) };
         let lx = w * 0.5;
-        c.g.glow(lx, ly, 260.0, hexa(0xffe7a0, 0.07));
-        c.art.draw(&mut c.g, Art::Logo, lx, ly, 112.0, WHITE);
-        let nav = self.fan(c, w * 0.5, 470.0);
+        c.g.glow(lx, ly, lsize * 2.3, hexa(0xffe7a0, 0.07));
+        c.art.draw(&mut c.g, Art::Logo, lx, ly, lsize, WHITE);
+        let nav = self.fan(c, w * 0.5, if compact { TOP + 152.0 } else { 470.0 });
         // the slips take what the felt offers, so long challenges keep their words
-        let cw = (w - 400.0).clamp(1080.0, 1200.0);
-        self.challenges(c, Rect::new(w * 0.5 - cw * 0.5, h - 146.0, cw, 92.0));
+        let r = if compact {
+            let cw = (w - 80.0).min(1200.0);
+            Rect::new(w * 0.5 - cw * 0.5, h - 110.0, cw, 84.0)
+        } else {
+            let cw = (w - 400.0).clamp(1080.0, 1200.0);
+            Rect::new(w * 0.5 - cw * 0.5, h - 146.0, cw, 92.0)
+        };
+        self.challenges(c, r);
         c.g.pop();
         self.top_bar(c);
         // Escape on the main menu offers to close the game; Android's Back steps out to the
@@ -226,10 +234,18 @@ impl TablePage {
 
     /// The five menu cards held in a fan. Returns the page to open.
     fn fan(&mut self, c: &mut Ctx, cx: f32, cy: f32) -> Option<Page> {
-        let (cw, ch) = (214.0, 306.0);
-        // spread the cards so that every title stays readable, narrower on small windows
-        let radius = 1800.0;
-        let spacing = ((c.g.w - 400.0) / 4.4).clamp(176.0, 246.0);
+        // a phone's fan is a little smaller and flatter, to leave room for the challenges
+        let compact = c.g.compact();
+        // spread the cards so that every title stays readable, narrower on small windows (a
+        // phone's whole width holds the fan: the cards narrow down with it)
+        let spacing = if compact { ((c.g.w - 100.0) / 5.0).clamp(170.0, 246.0) } else { ((c.g.w - 400.0) / 4.4).clamp(176.0, 246.0) };
+        let (cw, ch) = if compact {
+            let cw = (spacing - 4.0).min(196.0);
+            (cw, cw / 0.7)
+        } else {
+            (214.0, 306.0)
+        };
+        let radius = if compact { 2600.0 } else { 1800.0 };
         let step = (spacing / radius).asin();
         let mouse = c.ui.inp.mouse;
         let enter = |i: usize, t: f32| out_cubic((t - 0.05 - i as f32 * 0.05) / 0.45);

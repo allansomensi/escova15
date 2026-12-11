@@ -30,6 +30,16 @@ fn timer_color(f: f32) -> Color {
 impl Table {
     /// Where a seat's portrait is drawn.
     pub(super) fn avatar_pos(&self, w: f32, seat: usize) -> Vec2 {
+        if self.compact() {
+            let h = self.screen_h;
+            // the side rivals sit above their hands, clear of the score panel
+            return match self.rel(seat) {
+                0 => vec2(74.0, h - 60.0),
+                2 => vec2(128.0, 52.0),
+                1 => vec2(w - 62.0, h * 0.55 - 134.0),
+                _ => vec2(62.0, h * 0.55 - 134.0),
+            };
+        }
         match self.rel(seat) {
             0 => vec2(100.0, 796.0),
             2 => vec2(150.0, 84.0),
@@ -40,12 +50,17 @@ impl Table {
 
     /// Portrait diameter of a seat.
     pub(super) fn avatar_size(&self, seat: usize) -> f32 {
-        if seat == self.me { 96.0 } else { 84.0 }
+        match (self.compact(), seat == self.me) {
+            (true, true) => 80.0,
+            (true, false) => 68.0,
+            (false, true) => 96.0,
+            (false, false) => 84.0,
+        }
     }
 
     /// The quick chat button, above the local player's portrait.
     pub(super) fn chat_button_pos(&self, w: f32) -> Vec2 {
-        self.avatar_pos(w, self.me) + vec2(0.0, -82.0)
+        self.avatar_pos(w, self.me) + vec2(0.0, if self.compact() { -76.0 } else { -82.0 })
     }
 
     pub(super) fn draw_hud(&mut self, c: &mut Ctx) {
@@ -59,7 +74,8 @@ impl Table {
         self.draw_score(c, w);
         // a thumb's size on a phone
         let k = if crate::touch::on() { 1.25 } else { 1.0 };
-        if widgets::icon_button(c, "table-menu", 70.0, 68.0, 46.0 * k, Icon::Gear, BtnStyle::Dark) && self.menu_open.is_none() {
+        let gear = if self.compact() { vec2(54.0, 50.0) } else { vec2(70.0, 68.0) };
+        if widgets::icon_button(c, "table-menu", gear.x, gear.y, 46.0 * k, Icon::Gear, BtnStyle::Dark) && self.menu_open.is_none() {
             self.menu_open = Some(0.0);
         }
         if c.ui.back_pressed() && self.menu_open.is_none() && self.result.is_none() && self.summary.is_none() && self.sel_hand.is_none() && self.sel_table.is_empty() && self.chat_open <= 0.0 {
@@ -214,6 +230,9 @@ impl Table {
     /// The score panel, top right.
     fn score_rect(&self, w: f32) -> Rect {
         let extra = (self.sides() - 2) as f32 * 34.0;
+        if self.compact() {
+            return Rect::new(w - 266.0, 16.0, 240.0, 114.0 + extra);
+        }
         Rect::new(w - 306.0, 48.0, 262.0, 114.0 + extra)
     }
 
@@ -304,7 +323,8 @@ impl Table {
             let sopro = self.sopro_attempt() || hinted;
             let capture = !self.sel_table.is_empty() || sopro;
             let label = if sopro { tr("sopro_take") } else if capture { tr("capture") } else { tr("lay_card") };
-            let r = Rect::new(w - 316.0, h - 132.0 + (1.0 - out_cubic(show)) * 40.0, 264.0, 72.0);
+            let drop = (1.0 - out_cubic(show)) * 40.0;
+            let r = if self.compact() { Rect::new(w - 290.0, h - 100.0 + drop, 250.0, 64.0) } else { Rect::new(w - 316.0, h - 132.0 + drop, 264.0, 72.0) };
             c.g.push_alpha(show);
             let btn = Btn::new(label)
                 .style(if capture { BtnStyle::Brass } else { BtnStyle::Dark })
@@ -336,8 +356,7 @@ impl Table {
             let a = c.ui.smooth(hid("turnlabel"), 1.0, 6.0);
             c.g.push_alpha(a);
             let tw = c.g.measure(&s, 18.0, Style::Bold) + 40.0;
-            let cx = w - 184.0;
-            let cy = h - 96.0;
+            let (cx, cy) = self.turn_label_pos(w, h);
             c.g.rrect(cx - tw * 0.5, cy - 19.0, tw, 38.0, 8.0, hexa(0x0b0806, 0.6));
             c.g.stroke(cx - tw * 0.5, cy - 19.0, tw, 38.0, 8.0, 1.0, alpha(BRASS, 0.4));
             c.g.text(&s, cx, cy, TextOpts::body(18.0, TEXT).center());
@@ -346,7 +365,13 @@ impl Table {
             c.ui.smooth(hid("turnlabel"), 0.0, 6.0);
         }
         if self.waiting_server > 0.4 {
-            crate::app::spinner(&mut c.g, w - 184.0, h - 96.0, 16.0, BRASS_HI);
+            let p = self.turn_label_pos(w, h);
+            crate::app::spinner(&mut c.g, p.0, p.1, 16.0, BRASS_HI);
         }
+    }
+
+    /// Where "X's turn" shows, in the action button's place.
+    fn turn_label_pos(&self, w: f32, h: f32) -> (f32, f32) {
+        if self.compact() { (w - 165.0, h - 68.0) } else { (w - 184.0, h - 96.0) }
     }
 }

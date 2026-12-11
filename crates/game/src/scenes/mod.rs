@@ -84,6 +84,16 @@ impl Scene {
         }
     }
 
+    /// Whether nothing is moving on its own that would look rough at a low frame rate (a
+    /// card in flight, the dealing). The menus' slow ambient life is fine at any rate.
+    pub fn calm(&self) -> bool {
+        match self {
+            Scene::Boot(_) => false,
+            Scene::Table(t) => t.calm(),
+            _ => true,
+        }
+    }
+
     /// Whether online features are on screen (keeps the connection alive).
     pub fn online_busy(&self) -> bool {
         match self {

@@ -102,7 +102,7 @@ varying highp vec4 v_prm;
 uniform vec4 Top;
 uniform vec4 Bottom;
 uniform vec4 Accent;
-uniform float Time;
+uniform float Detail;
 uniform vec2 Size;
 // arithmetic hash (no sin: GPUs compute sin of large arguments coarsely, which shows as
 // blocky squares in the noise)
@@ -120,14 +120,20 @@ void main() {
     vec2 uv = v_uv;
     vec2 px = uv * Size;
     vec3 c = mix(Top.rgb, Bottom.rgb, smoothstep(0.0, 1.0, uv.y));
-    // fine wood grain: noise stretched along the boards
-    float g1 = noise(vec2(px.x * 0.003, px.y * 0.08));
-    float g2 = noise(vec2(px.x * 0.018, px.y * 0.32));
-    float grain = (g1 - 0.5) * 0.55 + (g2 - 0.5) * 0.22;
-    c *= 1.0 + grain * Accent.a;
-    c = mix(c, Accent.rgb, smoothstep(0.62, 0.9, g1) * 0.08 * Accent.a);
+    // fine wood grain: noise stretched along the boards (Detail: 2 both layers, 1 the broad
+    // one, 0 none)
+    if (Detail > 0.5) {
+        float g1 = noise(vec2(px.x * 0.003, px.y * 0.08));
+        float grain = (g1 - 0.5) * 0.55;
+        if (Detail > 1.5) {
+            grain += (noise(vec2(px.x * 0.018, px.y * 0.32)) - 0.5) * 0.22;
+        }
+        c *= 1.0 + grain * Accent.a;
+        c = mix(c, Accent.rgb, smoothstep(0.62, 0.9, g1) * 0.08 * Accent.a);
+    }
     // warm lamp light from above
-    float lamp = exp(-pow(length((uv - vec2(0.5, -0.05)) * vec2(1.1, 1.5)), 2.0) * 1.6);
+    vec2 l = (uv - vec2(0.5, -0.05)) * vec2(1.1, 1.5);
+    float lamp = exp(-dot(l, l) * 1.6);
     c += vec3(1.0, 0.82, 0.55) * lamp * 0.09;
     // vignette
     float v = smoothstep(1.3, 0.3, length((uv - 0.5) * vec2(1.2, 1.1)));
@@ -150,6 +156,7 @@ uniform vec2 Size;
 uniform float Kind;
 uniform float Radius;
 uniform float Aa;
+uniform float Detail;
 // arithmetic hash (no sin: GPUs compute sin of large arguments coarsely, which shows as
 // blocky squares in the noise)
 float hash(vec2 p) {
@@ -167,12 +174,19 @@ void main() {
     vec2 px = uv * Size;
     vec3 c = Base.rgb;
     // light pool in the middle of the table
-    float pool = exp(-pow(length((uv - vec2(0.5, 0.46)) * vec2(1.05, 1.35)), 2.0) * 1.6);
+    vec2 l = (uv - vec2(0.5, 0.46)) * vec2(1.05, 1.35);
+    float pool = exp(-dot(l, l) * 1.6);
     c = mix(c, Light.rgb, pool * 0.85);
-    // cloth: fine weave + low frequency mottling
-    float weave = (noise(px * 0.9) - 0.5) * 0.05 + (sin(px.x * 1.7) * sin(px.y * 1.7)) * 0.012;
-    float mottle = (noise(px * 0.012) - 0.5) * 0.08;
-    c *= 1.0 + weave + mottle;
+    // cloth: fine weave + low frequency mottling (Detail: 2 all, 1 without the fine noise,
+    // 0 plain)
+    if (Detail > 0.5) {
+        float weave = (sin(px.x * 1.7) * sin(px.y * 1.7)) * 0.012;
+        if (Detail > 1.5) {
+            weave += (noise(px * 0.9) - 0.5) * 0.05;
+        }
+        float mottle = (noise(px * 0.012) - 0.5) * 0.08;
+        c *= 1.0 + weave + mottle;
+    }
     // decorative pattern
     vec2 p = px / 90.0;
     if (Kind > 0.5 && Kind < 1.5) {

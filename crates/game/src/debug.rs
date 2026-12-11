@@ -20,6 +20,7 @@
 //!   Use it with `ESCOVA_DATA_DIR` pointing to a scratch folder.
 //! * `ESCOVA_WINDOW=1920x1080` — window size at start (Store screenshots).
 //! * `ESCOVA_AUTOPLAY=1` — the computer plays the player's cards in local matches.
+//! * `ESCOVA_TARGET=n` — the points `practice` plays to (`1`: the match ends with the round).
 //! * `ESCOVA_SOPRO=1` — the computer rivals lay their capturing cards without capturing.
 //! * `ESCOVA_SEED=n` — the deal, the opponents and the dealer of local matches (the same
 //!   match every run).
@@ -207,7 +208,9 @@ impl Debug {
                         c.save.profile.deck = d.min(crate::data::DECKS.len() as u16 - 1);
                         c.cards.set_deck(c.save.profile.deck);
                     }
-                    Go::Practice(Level::Medium, MatchConfig::default())
+                    // ESCOVA_TARGET=n: a match to n points (a short one, to see its end)
+                    let target = var("ESCOVA_TARGET").and_then(|v| v.parse().ok()).unwrap_or(MatchConfig::default().target);
+                    Go::Practice(Level::Medium, MatchConfig { target, ..MatchConfig::default() })
                 }
                 "team" => Go::Practice(Level::Medium, MatchConfig { players: 4, hand_size: it.next().and_then(|n| n.parse().ok()).unwrap_or(3), ..MatchConfig::default() }),
                 "trio" => Go::Practice(Level::Medium, MatchConfig { players: 3, ..MatchConfig::default() }),

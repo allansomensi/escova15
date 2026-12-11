@@ -31,6 +31,17 @@ pub struct Settings {
     /// Text size: 0 normal, 1 large, 2 larger.
     pub text_size: u8,
     pub server: String,
+    /// Graphics: 0 low, 1 medium, 2 high, 3 ultra (`None`: the device's own, see
+    /// [`graphics`]).
+    pub graphics: Option<u8>,
+    /// Smoothed edges (multisampling): taken when the game starts.
+    pub antialias: bool,
+}
+
+/// The graphics level in use: the chosen one, or medium on a phone (cooler, and the battery
+/// lasts) and ultra on a computer.
+pub fn graphics(st: &Settings) -> u8 {
+    st.graphics.unwrap_or(if crate::touch::on() { 1 } else { 3 }).min(3)
 }
 
 /// The text size factor of a [`Settings::text_size`] choice.
@@ -40,7 +51,7 @@ pub fn text_scale(size: u8) -> f32 {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { lang: None, music: 0.55, sfx: 0.85, ambience: 0.85, fullscreen: false, value_badges: true, reduce_motion: false, offline_timer: false, high_contrast: false, text_size: 0, server: String::new() }
+        Settings { lang: None, music: 0.55, sfx: 0.85, ambience: 0.85, fullscreen: false, value_badges: true, reduce_motion: false, offline_timer: false, high_contrast: false, text_size: 0, server: String::new(), graphics: None, antialias: true }
     }
 }
 
@@ -453,6 +464,16 @@ pub(crate) fn salvage(v: serde_json::Value) -> Save {
         }
     }
     serde_json::from_value(Value::Object(keep)).unwrap_or_default()
+}
+
+/// Whether the window opens with smoothed edges: read before the game's window exists (the
+/// save itself is loaded later), and on by default.
+pub fn antialias_at_start() -> bool {
+    std::fs::read_to_string(save_path())
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("settings")?.get("antialias")?.as_bool())
+        .unwrap_or(true)
 }
 
 /// Loads the save. An unreadable `save.json` is never lost: it is moved aside (see

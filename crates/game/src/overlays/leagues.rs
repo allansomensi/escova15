@@ -170,7 +170,8 @@ impl LeagueRoad {
         let here = League::of(rating).tier.index();
         let pad = 20.0;
         let col = (area.w - pad * 2.0) / N as f32;
-        let emblem = (col * 0.68).min(140.0);
+        // a phone's short hall: smaller emblems, so the pin over the player's league shows
+        let emblem = if c.g.compact() { (col * 0.42).min(92.0) } else { (col * 0.68).min(140.0) };
         let floor = area.y + area.h - 30.0;
         let rise = ((floor - FACE - (area.y + 70.0 + emblem + 10.0)) / (N - 1) as f32).clamp(16.0, 70.0);
         // how far the gilding has spread: it runs up to the player when the road opens
@@ -179,7 +180,11 @@ impl LeagueRoad {
         let top = |t: usize| floor - FACE - t as f32 * rise;
         let cx = |t: usize| area.x + pad + col * (t as f32 + 0.5);
 
-        self.standing(c, Rect::new(area.x + 34.0, area.y + 30.0, (col * 2.0 - 30.0).min(420.0), 150.0), rating);
+        // a phone's short hall has no room over the first steps: the pin above the player's
+        // league tells the rating there
+        if !c.g.compact() {
+            self.standing(c, Rect::new(area.x + 34.0, area.y + 30.0, (col * 2.0 - 30.0).min(420.0), 150.0), rating);
+        }
 
         // light from the summit
         let (sx, sy) = (cx(N - 1), top(N - 1) - emblem * 0.5);
@@ -216,7 +221,8 @@ impl LeagueRoad {
             c.g.glow(px, py, 34.0 * mk, hexa(0xfff0c0, 0.35 + 0.2 * pulse));
             c.g.circle(px, py, 4.5 * mk, hex(0xfff6dc));
             let bob = (t_now * 1.6).sin() * 3.0;
-            let my = top(here) - emblem - 40.0 + bob;
+            // (kept inside the hall: on a phone's short one it may sit over the emblem's rim)
+            let my = (top(here) - emblem - 40.0).max(area.y + 28.0) + bob;
             self.marker(c, cx(here), my, rating, mk.min(1.0));
         }
         c.g.pop_clip();

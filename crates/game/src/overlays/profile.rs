@@ -69,7 +69,7 @@ impl ProfileView {
             None => tr("profile").to_string(),
             Some(n) => n.clone(),
         };
-        let (r, close) = widgets::modal(c, "profile", 1180.0, 740.0, &title, self.t);
+        let (r, close) = widgets::modal(c, "profile", 1180.0, widgets::on_phone(c, 740.0, 592.0), &title, self.t);
         widgets::modal_begin(c, self.t);
         let card = Rect::new(r.x, r.y, 380.0, r.h);
         let right = Rect::new(r.x + 410.0, r.y, r.w - 410.0, r.h);
@@ -130,10 +130,13 @@ impl ProfileView {
     fn header(&mut self, c: &mut Ctx, r: Rect, p: &PublicProfile, mine: bool) {
         widgets::well(&mut c.g, r, 12.0);
         let cx = r.x + r.w * 0.5;
-        c.g.glow(cx, r.y + 120.0, 180.0, hexa(0xffe0a0, 0.08));
-        widgets::avatar(c, cx, r.y + 122.0, 190.0, &p.look, true);
+        // a phone's short screen: the same card, tighter
+        let short = c.g.compact();
+        let (ay, asz, ny, fgap, sgap, lgap, lh) = if short { (92.0, 140.0, 188.0, 40.0, 32.0, 94.0, 50.0) } else { (122.0, 190.0, 250.0, 46.0, 40.0, 120.0, 60.0) };
+        c.g.glow(cx, r.y + ay - 2.0, 180.0 * asz / 190.0, hexa(0xffe0a0, 0.08));
+        widgets::avatar(c, cx, r.y + ay, asz, &p.look, true);
         // name
-        let ny = r.y + 250.0;
+        let ny = r.y + ny;
         if mine && self.editing {
             let fr = Rect::new(r.x + 24.0, ny - 26.0, r.w - 48.0, 54.0);
             let submit = widgets::text_field(c, "name-edit", fr, &mut self.name_buf, escova_core::protocol::NAME_MAX, tr("your_name"), widgets::Accept::Name);
@@ -197,7 +200,7 @@ impl ProfileView {
             c.ui.focus(hid(&("field", "name-edit")));
         }
         // country
-        let fy = ny + 46.0;
+        let fy = ny + fgap;
         if !p.country.is_empty() {
             widgets::flag(c, &p.country, cx - 26.0, fy, 24.0);
             c.g.text(&p.country, cx + 8.0, fy, TextOpts::body(20.0, TEXT).style(Style::Black).left());
@@ -208,15 +211,15 @@ impl ProfileView {
             self.picking_country = true;
             self.t = 0.0;
         }
-        widgets::separator(&mut c.g, r.x + 30.0, fy + 40.0, r.w - 60.0);
+        widgets::separator(&mut c.g, r.x + 30.0, fy + sgap, r.w - 60.0);
         // league
-        let ly = fy + 120.0;
+        let ly = fy + lgap;
         let league = League::of(p.trophies);
         let tier = league.tier.index() as u8;
         let played = p.best_trophies > 0 || p.wins + p.losses > 0 || !mine;
         if mine {
             // my league opens the league road
-            let area = Rect::new(r.x + 24.0, ly - 60.0, r.w - 48.0, 120.0);
+            let area = Rect::new(r.x + 24.0, ly - lh, r.w - 48.0, lh * 2.0);
             let resp = c.ui.interact(hid("profile-leagues"), area, true);
             c.g.rrect(area.x, area.y, area.w, area.h, 12.0, hexa(0xf3dfa2, resp.hover_t * 0.06));
             c.art.draw_fit(&mut c.g, Art::Icon(Icon::ArrowRight), area.x + area.w - 24.0, ly, 16.0, alpha(BRASS_HI, 0.35 + resp.hover_t * 0.65));
@@ -226,11 +229,11 @@ impl ProfileView {
             }
         }
         if played {
-            c.art.draw(&mut c.g, Art::League(tier), r.x + 92.0, ly, 112.0, WHITE);
+            c.art.draw(&mut c.g, Art::League(tier), r.x + 92.0, ly, if short { 96.0 } else { 112.0 }, WHITE);
             c.g.text(&data::league_label(league), r.x + 160.0, ly - 18.0, TextOpts::title(24.0).left());
             widgets::rating(c, r.x + 160.0, ly + 18.0, p.trophies, 22.0, false);
         } else {
-            c.art.draw(&mut c.g, Art::League(0), r.x + 92.0, ly, 112.0, alpha(WHITE, 0.4));
+            c.art.draw(&mut c.g, Art::League(0), r.x + 92.0, ly, if short { 96.0 } else { 112.0 }, alpha(WHITE, 0.4));
             let lines = c.g.wrap(tr("ranked_unplayed"), 18.0, Style::Regular, r.w - 216.0);
             let y0 = ly - (lines.len() as f32 - 1.0) * 12.0;
             for (i, l) in lines.iter().enumerate() {
@@ -239,14 +242,14 @@ impl ProfileView {
         }
         // a shortcut to the account (sign in, cloud save, password)
         if mine {
-            let br = Rect::new(r.x + 40.0, r.y + r.h - 124.0, r.w - 80.0, 58.0);
+            let br = if short { Rect::new(r.x + 40.0, r.y + r.h - 102.0, r.w - 80.0, 52.0) } else { Rect::new(r.x + 40.0, r.y + r.h - 124.0, r.w - 80.0, 58.0) };
             if widgets::button(c, "profile-account", br, Btn::new(tr("account")).icon(Icon::User).size(17.0)) {
                 c.push(Overlay::cloud());
             }
         }
         if p.since > 0 {
             let days = (c.now.saturating_sub(p.since) / 86400).max(1);
-            c.g.text(&trn("playing_for", days, &[&days]), cx, r.y + r.h - 28.0, TextOpts::body(17.0, TEXT_FAINT).style(Style::Italic).center());
+            c.g.text(&trn("playing_for", days, &[&days]), cx, r.y + r.h - if short { 24.0 } else { 28.0 }, TextOpts::body(17.0, TEXT_FAINT).style(Style::Italic).center());
         }
     }
 
@@ -278,6 +281,13 @@ impl ProfileView {
             let k = out_cubic((t - i as f32 * 0.06) / 0.35).clamp(0.0, 1.0);
             c.g.push_alpha(k);
         };
+        // a phone's short screen: the same cabinet, tighter
+        let short = c.g.compact();
+        let (my, ms, nmy, wy, by, ay_, am, amy, acy, s1, s2, og, hy) = if short {
+            (62.0, 66.0, 110.0, 134.0, 156.0, 182.0, 56.0, 54.0, 98.0, 20.0, 76.0, 140.0, 92.0)
+        } else {
+            (70.0, 78.0, 126.0, 152.0, 176.0, 210.0, 64.0, 62.0, 112.0, 26.0, 84.0, 168.0, 104.0)
+        };
         // Cups
         widgets::section(c, r.x, r.y + 6.0, tr("cups"), r.w);
         let cw = r.w / 4.0;
@@ -288,56 +298,56 @@ impl ProfileView {
             let won = tour.cups_won[i];
             let icon = if tier >= 3 { Icon::Crown } else { Icon::Trophy };
             if won > 0 {
-                c.g.glow(cx, r.y + 70.0, 66.0, hexa(0xffe7a0, 0.07));
+                c.g.glow(cx, r.y + my, 66.0, hexa(0xffe7a0, 0.07));
             }
-            medal(c, cx, r.y + 70.0, 78.0, icon, (won > 0).then_some(i.min(2)));
+            medal(c, cx, r.y + my, ms, icon, (won > 0).then_some(i.min(2)));
             let name = cup_name(tier);
             let fs = c.g.fit(name, 19.0, Style::Bold, cw - 12.0);
-            c.g.text(name, cx, r.y + 126.0, TextOpts::body(fs, if won > 0 { TEXT } else { TEXT_DIM }).center());
+            c.g.text(name, cx, r.y + nmy, TextOpts::body(fs, if won > 0 { TEXT } else { TEXT_DIM }).center());
             // how many times it was won, as the Arena medals count theirs
-            c.g.text(&format!("× {won}"), cx, r.y + 152.0, TextOpts::label(18.0).color(if won > 0 { BRASS_HI } else { TEXT_FAINT }));
+            c.g.text(&format!("× {won}"), cx, r.y + wy, TextOpts::label(18.0).color(if won > 0 { BRASS_HI } else { TEXT_FAINT }));
             let best = match tour.cup_best[i] {
                 0 => tr("cup_never").to_string(),
                 b => trf("cup_best", &[&tr(["cup_best_r16", "cup_best_0", "cup_best_1", "cup_best_2", "cup_best_3"][(b - 1).min(4) as usize])]),
             };
             let fs = c.g.fit(&best, 14.0, Style::Bold, cw - 12.0);
-            c.g.text(&best, cx, r.y + 176.0, TextOpts::body(fs, if won > 0 { BRASS } else { TEXT_FAINT }).center());
+            c.g.text(&best, cx, r.y + by, TextOpts::body(fs, if won > 0 { BRASS } else { TEXT_FAINT }).center());
             c.g.pop();
         }
         // offline Arena
-        let ay = r.y + 210.0;
+        let ay = r.y + ay_;
         widgets::section(c, r.x, ay, tr("arena"), r.w);
         let mw = r.w * 0.6 / 3.0;
         for m in 0..3usize {
             fade(c, 4 + m, self.t);
             let cx = r.x + mw * (m as f32 + 0.5);
             let n = tour.arena_medals[m];
-            medal(c, cx, ay + 62.0, 64.0, Icon::Medal, (n > 0).then_some(m));
-            c.g.text(&format!("× {n}"), cx, ay + 112.0, TextOpts::label(18.0).color(if n > 0 { BRASS_HI } else { TEXT_FAINT }));
+            medal(c, cx, ay + amy, am, Icon::Medal, (n > 0).then_some(m));
+            c.g.text(&format!("× {n}"), cx, ay + acy, TextOpts::label(18.0).color(if n > 0 { BRASS_HI } else { TEXT_FAINT }));
             c.g.pop();
         }
         let sx = r.x + r.w * 0.62;
         let sw = r.w - (sx - r.x);
         fade(c, 7, self.t);
         let best = if tour.arena_best_place > 0 { trf("arena_place", &[&tour.arena_best_place]) } else { "—".to_string() };
-        widgets::stat_row(c, Rect::new(sx, ay + 26.0, sw, 50.0), Icon::Star, tr("arena_best_place"), &best);
-        widgets::stat_row(c, Rect::new(sx, ay + 84.0, sw, 50.0), Icon::Hourglass, tr("arenas_played"), &tour.arenas.to_string());
+        widgets::stat_row(c, Rect::new(sx, ay + s1, sw, 50.0), Icon::Star, tr("arena_best_place"), &best);
+        widgets::stat_row(c, Rect::new(sx, ay + s2, sw, 50.0), Icon::Hourglass, tr("arenas_played"), &tour.arenas.to_string());
         c.g.pop();
         // online Arena
-        let oy = ay + 168.0;
+        let oy = ay + og;
         widgets::section(c, r.x, oy, tr("online_arena"), r.w);
         let places = [tr("place_1"), tr("place_2"), tr("place_3")];
         for (p, label) in places.iter().enumerate() {
             fade(c, 8 + p, self.t);
             let cx = r.x + mw * (p as f32 + 0.5);
             let n = tour.online_podiums[p];
-            medal(c, cx, oy + 62.0, 64.0, Icon::Laurel, (n > 0).then_some(2 - p));
-            c.g.text(&format!("{label} × {n}"), cx, oy + 112.0, TextOpts::body(16.0, if n > 0 { BRASS_HI } else { TEXT_FAINT }).center());
+            medal(c, cx, oy + amy, am, Icon::Laurel, (n > 0).then_some(2 - p));
+            c.g.text(&format!("{label} × {n}"), cx, oy + acy, TextOpts::body(16.0, if n > 0 { BRASS_HI } else { TEXT_FAINT }).center());
             c.g.pop();
         }
         fade(c, 11, self.t);
-        widgets::stat_row(c, Rect::new(sx, oy + 26.0, sw, 50.0), Icon::Star, tr("arena_best_score"), &tour.online_arena_best.to_string());
-        c.g.text(tr("online_arena_hint"), sx + sw * 0.5, oy + 104.0, TextOpts::body(15.0, TEXT_FAINT).style(Style::Italic).center());
+        widgets::stat_row(c, Rect::new(sx, oy + s1, sw, 50.0), Icon::Star, tr("arena_best_score"), &tour.online_arena_best.to_string());
+        c.g.text(tr("online_arena_hint"), sx + sw * 0.5, oy + hy, TextOpts::body(15.0, TEXT_FAINT).style(Style::Italic).center());
         c.g.pop();
     }
 
@@ -411,10 +421,10 @@ impl ProfileView {
         let cols = 2;
         let gap = 14.0;
         let cw = (r.w - gap) / cols as f32;
-        let ch = 74.0;
+        let (ch, vgap) = if c.g.compact() { (62.0, 8.0) } else { (74.0, 10.0) };
         for (i, (icon, label, value)) in rows.iter().enumerate() {
             let x = r.x + (i % cols) as f32 * (cw + gap);
-            let y = r.y + (i / cols) as f32 * (ch + 10.0);
+            let y = r.y + (i / cols) as f32 * (ch + vgap);
             let k = out_cubic((self.t - i as f32 * 0.025) / 0.3);
             c.g.push_alpha(k.clamp(0.0, 1.0));
             widgets::stat_row(c, Rect::new(x, y + (1.0 - k) * 8.0, cw, ch), *icon, label, value);
@@ -423,7 +433,7 @@ impl ProfileView {
     }
 
     fn country_picker(&mut self, c: &mut Ctx) -> bool {
-        let (r, close) = widgets::modal(c, "country", 1100.0, 720.0, tr("country"), self.t);
+        let (r, close) = widgets::modal(c, "country", 1100.0, widgets::on_phone(c, 720.0, 592.0), tr("country"), self.t);
         widgets::modal_begin(c, self.t);
         let view = Rect::new(r.x, r.y + 4.0, r.w, r.h - 4.0);
         let cols = 7;
@@ -496,10 +506,14 @@ pub fn medal(c: &mut Ctx, cx: f32, cy: f32, d: f32, icon: Icon, tier: Option<usi
 /// (or its claim button). What can be claimed comes first, then the closest to the next
 /// tier, and the finished ones last.
 pub fn achievements_grid(c: &mut Ctx, r: Rect, scroll: &mut Scroll, active: bool) {
-    let cols = if r.w >= 620.0 { 2 } else { 1 };
+    // a phone: one column of taller rows, in larger type (the list scrolls)
+    let big = c.g.compact();
+    let cols = if r.w >= 620.0 && !big { 2 } else { 1 };
     let gap = 8.0;
     let cw = (r.w - gap * (cols - 1) as f32) / cols as f32;
-    let ch = 60.0;
+    // row height, medal, text left, name (y, size), description (y, size), side, claim's text
+    let (ch, ms, tl, ny, ns, dy, ds_, right, cs) =
+        if big { (76.0, 56.0, 76.0, 21.0, 19.0, 45.0, 16.0, 136.0, 15.0) } else { (60.0, 46.0, 64.0, 17.0, 15.5, 35.0, 13.0, 96.0, 12.0) };
     // (group, -progress): claimable, in progress by how close, complete
     let mut order: Vec<(usize, u8, f32)> = (0..ACHIEVEMENTS.len())
         .map(|i| {
@@ -533,45 +547,45 @@ pub fn achievements_grid(c: &mut Ctx, r: Rect, scroll: &mut Scroll, active: bool
         }
         let cy = y + ch * 0.5;
         c.g.push_alpha(if group == 2 { 0.7 } else { 1.0 });
-        medal(c, x + 32.0, cy, 46.0, a.icon, claimed.checked_sub(1));
-        let right = 96.0;
-        let tx = x + 64.0;
-        let tw = cw - 64.0 - right - 8.0;
+        medal(c, x + tl * 0.5, cy, ms, a.icon, claimed.checked_sub(1));
+        let tx = x + tl;
+        let tw = cw - tl - right - 8.0;
         let name = tr(a.key);
-        let fs = c.g.fit(name, 15.5, Style::Bold, tw - 44.0);
-        c.g.text(name, tx, y + 17.0, TextOpts::body(fs, TEXT).style(Style::Bold).left());
+        let fs = c.g.fit(name, ns, Style::Bold, tw - 44.0);
+        c.g.text(name, tx, y + ny, TextOpts::body(fs, TEXT).style(Style::Bold).left());
         // the three tiers, after the name
         let nw = c.g.measure(name, fs, Style::Bold);
         for s in 0..3 {
             let sx = tx + nw + 14.0 + s as f32 * 11.0;
             if s < claimed {
-                c.g.rrect_rot(sx, y + 17.0, 6.0, 6.0, 1.0, std::f32::consts::FRAC_PI_4, BRASS);
+                c.g.rrect_rot(sx, y + ny, 6.0, 6.0, 1.0, std::f32::consts::FRAC_PI_4, BRASS);
             } else {
-                c.g.stroke_rot(sx, y + 17.0, 5.0, 5.0, 1.0, std::f32::consts::FRAC_PI_4, 1.0, alpha(BRASS, 0.45));
+                c.g.stroke_rot(sx, y + ny, 5.0, 5.0, 1.0, std::f32::consts::FRAC_PI_4, 1.0, alpha(BRASS, 0.45));
             }
         }
         let desc = trf(a.desc, &[&widgets::fmt_num(a.tiers[claimed.min(2)] as i64)]);
-        let ds = c.g.fit(&desc, 13.0, Style::Regular, tw).max(10.5);
-        c.g.text(&desc, tx, y + 35.0, TextOpts::body(ds, TEXT_DIM).style(Style::Regular).left());
+        let ds = c.g.fit(&desc, ds_, Style::Regular, tw).max(if big { 13.0 } else { 10.5 });
+        c.g.text(&desc, tx, y + dy, TextOpts::body(ds, TEXT_DIM).style(Style::Regular).left());
         widgets::bar_brass(&mut c.g, Rect::new(tx, y + ch - 13.0, tw, 5.0), if group == 2 { 1.0 } else { t });
         c.g.pop();
         let rx = x + cw - right * 0.5 - 6.0;
         if group == 0 {
             let br = Rect::new(x + cw - right - 4.0, y + 11.0, right - 6.0, ch - 22.0);
-            if widgets::button(c, ("ach-claim", i), br, Btn::new(tr("claim")).brass().cost(data::ach_reward(claimed)).size(12.0).pulse(true)) {
-                claim = Some((i, vec2(x + 32.0, cy)));
+            if widgets::button(c, ("ach-claim", i), br, Btn::new(tr("claim")).brass().cost(data::ach_reward(claimed)).size(cs).pulse(true)) {
+                claim = Some((i, vec2(x + tl * 0.5, cy)));
             }
         } else if group == 2 {
             c.art.draw_fit(&mut c.g, Art::Icon(Icon::Check), rx, cy, 22.0, alpha(BRASS, 0.8));
         } else {
             let next = a.tiers[claimed.min(2)];
             let label = format!("{} / {}", widgets::fmt_num(value.min(next) as i64), widgets::fmt_num(next as i64));
-            let ls = c.g.fit(&label, 14.0, Style::Bold, right - 10.0);
-            c.g.text(&label, rx, y + 22.0, TextOpts::body(ls, TEXT).style(Style::Bold).center());
+            let (ly, lsz, cy2, csz) = if big { (27.0, 18.0, 53.0, 16.0) } else { (22.0, 14.0, 42.0, 13.0) };
+            let ls = c.g.fit(&label, lsz, Style::Bold, right - 10.0);
+            c.g.text(&label, rx, y + ly, TextOpts::body(ls, TEXT).style(Style::Bold).center());
             let coins = widgets::fmt_num(data::ach_reward(claimed));
-            let w = c.g.measure(&coins, 13.0, Style::Bold);
-            c.art.draw_fit(&mut c.g, Art::Coin, rx - w * 0.5 - 4.0, y + 42.0, 15.0, WHITE);
-            c.g.text(&coins, rx + 9.0, y + 42.0, TextOpts::body(13.0, TEXT_DIM).style(Style::Bold).center());
+            let w = c.g.measure(&coins, csz, Style::Bold);
+            c.art.draw_fit(&mut c.g, Art::Coin, rx - w * 0.5 - 4.0, y + cy2, csz + 2.0, WHITE);
+            c.g.text(&coins, rx + 9.0, y + cy2, TextOpts::body(csz, TEXT_DIM).style(Style::Bold).center());
         }
     }
     c.g.pop_clip();
@@ -674,13 +688,16 @@ impl ItemView {
         self.t += c.g.dt;
         let it = self.item;
         let rar = it.rarity();
-        let (r, close) = widgets::modal(c, "item", 720.0, 640.0, &it.name(), self.t);
+        // a phone's short screen: a smaller preview
+        let short = c.g.compact();
+        let (r, close) = widgets::modal(c, "item", 720.0, if short { 592.0 } else { 640.0 }, &it.name(), self.t);
         widgets::modal_begin(c, self.t);
         let owned = c.save.owns(it);
         let cx = r.x + r.w * 0.5;
         // preview on the felt of a small table
         let deck = it.kind == Kind::Deck;
-        let pr = if deck { Rect::new(r.x, r.y + 4.0, r.w, 316.0) } else { Rect::new(cx - 180.0, r.y + 4.0, 360.0, 300.0) };
+        let (dh, ph) = if short { (290.0, 272.0) } else { (316.0, 300.0) };
+        let pr = if deck { Rect::new(r.x, r.y + 4.0, r.w, dh) } else { Rect::new(cx - 180.0, r.y + 4.0, 360.0, ph) };
         widgets::well(&mut c.g, pr, 12.0);
         c.g.glow(cx, pr.y + pr.h * 0.5, 200.0, alpha(rar.color(), 0.12));
         if deck {
@@ -689,13 +706,13 @@ impl ItemView {
             if !owned {
                 c.g.push_alpha(0.6);
             }
-            draw_item(c, it, cx, pr.y + pr.h * 0.5, 250.0);
+            draw_item(c, it, cx, pr.y + pr.h * 0.5, if short { 226.0 } else { 250.0 });
             if !owned {
                 c.g.pop();
             }
         }
         // rarity and kind
-        let y = pr.y + pr.h + 34.0;
+        let y = pr.y + pr.h + if short { 30.0 } else { 34.0 };
         let line = format!("{}  ·  {}", up(rar.name()), up(it.kind.name()));
         c.g.text(&line, cx, y, TextOpts::caps(15.0, lighten(rar.color(), 0.2)).track(0.14));
         let by = r.y + r.h - 70.0;

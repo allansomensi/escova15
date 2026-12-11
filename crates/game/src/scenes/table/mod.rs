@@ -234,6 +234,9 @@ pub struct Table {
     /// The sopro: the card the previous player laid although it made 15 with the table.
     /// Whoever plays next may collect that 15 before playing.
     pub(super) forgotten: Option<Card>,
+    /// The screen's design height, as of this frame: a phone's is short, and the table is
+    /// laid out for it (see [`Table::compact`]).
+    pub(super) screen_h: f32,
 }
 
 pub const HAND_W: f32 = 146.0;
@@ -308,6 +311,7 @@ impl Table {
             rematch: None,
             kcur: None,
             forgotten: None,
+            screen_h: c.g.h,
         };
         let opp: Vec<String> = (0..n).filter(|&p| t.side(p) != t.my_team()).map(|p| t.seats.get(p).map(|s| s.name.clone()).unwrap_or_default()).collect();
         t.out.opponent = opp.join(" & ");
@@ -389,6 +393,11 @@ impl Table {
         }
     }
 
+    /// Nothing in motion: no step of the timeline playing, no card on its way.
+    pub(crate) fn calm(&self) -> bool {
+        self.idle() && !self.spr.iter().any(Spr::moving)
+    }
+
     pub(super) fn idle(&self) -> bool {
         self.tl.is_empty() && self.tl_t >= self.tl_end
     }
@@ -418,6 +427,10 @@ impl Table {
 
     pub fn update(&mut self, c: &mut Ctx) {
         let dt = c.g.dt;
+        if (self.screen_h - c.g.h).abs() > 0.5 {
+            self.screen_h = c.g.h;
+            self.relayout(c.g.w);
+        }
         self.time += dt;
         self.intro += dt;
         if !self.greeted && self.intro > 1.4 {

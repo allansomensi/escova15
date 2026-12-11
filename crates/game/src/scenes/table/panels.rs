@@ -312,6 +312,8 @@ impl Table {
         let r = Rect::new(w * 0.5 - pw * 0.5, (h - ph) * 0.5 + 16.0, pw, ph);
         let cx = r.x + r.w * 0.5;
         widgets::zoom_for(c, pw, ph + 32.0);
+        // how wide the panel shows, zoomed (a phone's tutorial note goes beside it)
+        let shown_w = pw * c.ui.next_zoom;
         widgets::modal_begin(c, t);
         widgets::panel(&mut c.g, r);
         heading_digits(&mut c.g, cx, r.y + 44.0, &trf("round_n", &[&self.round]), 34.0, pw - 120.0);
@@ -456,7 +458,13 @@ impl Table {
         let clicked = widgets::button(c, "sum-next", br, Btn::new(label).brass().size(22.0).enabled(t > all_t * 0.5).pulse(t > all_t + 1.0));
         widgets::modal_end(c);
         if self.mode == Mode::Tutorial && t > all_t {
-            self.draw_tip(c, tr("tut_scoring"), vec2(w * 0.5, 16.0), None);
+            if self.compact() {
+                // the panel takes the short screen's height: the note goes on its right
+                let bw = ((w - shown_w) * 0.5 - 28.0).clamp(240.0, 380.0);
+                self.draw_tip_w(c, tr("tut_scoring"), vec2(w - 14.0 - bw * 0.5, 150.0), None, bw);
+            } else {
+                self.draw_tip(c, tr("tut_scoring"), vec2(w * 0.5, 16.0), None);
+            }
         }
         c.ui.pop_layer();
         if (clicked || auto || (c.ui.key(KeyCode::Enter) && t > all_t)) && self.summary.is_some() {
@@ -1159,7 +1167,13 @@ impl Table {
     /// Ivory note with a fine brass border, centered on `at.x` with its top at `at.y`.
     /// `point` adds a small pointer on the edge facing that spot. Returns the note's rect.
     pub(super) fn draw_tip(&mut self, c: &mut Ctx, text: &str, at: Vec2, point: Option<Vec2>) -> Rect {
-        let bw = 600.0;
+        // wider on a phone, so the note takes fewer lines of the short screen
+        let bw = if self.compact() { (c.g.w - 300.0).min(720.0) } else { 600.0 };
+        self.draw_tip_w(c, text, at, point, bw)
+    }
+
+    /// A tutorial note `bw` wide, its top centre at `at` (see [`Table::draw_tip`]).
+    pub(super) fn draw_tip_w(&mut self, c: &mut Ctx, text: &str, at: Vec2, point: Option<Vec2>, bw: f32) -> Rect {
         let fs = 21.0;
         let lh = 28.0;
         let lines = c.g.wrap(text, fs, Style::Bold, bw - 72.0);

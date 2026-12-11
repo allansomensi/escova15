@@ -50,7 +50,9 @@ fn conf() -> macroquad::conf::Conf {
             window_width: w,
             window_height: h,
             high_dpi: true,
-            sample_count: 4,
+            // smoothed edges, unless the player turned them off (a phone's GPU then shades
+            // a quarter of the samples)
+            sample_count: if save::antialias_at_start() { 4 } else { 1 },
             window_resizable: true,
             // a phone's screen, all of it (the system's bars hidden)
             fullscreen: cfg!(target_os = "android"),
@@ -133,6 +135,8 @@ async fn game() {
     let mut fade = Fade::new();
     let mut keyboard = touch::Keyboard::default();
     let mut off_screen_since: Option<std::time::Instant> = None;
+    // seconds since the player last touched, moved the pointer or pressed a key
+    let mut still = 0.0f32;
     loop {
         let dt = debug::frame_time().clamp(0.0, 0.05);
         // a phone's app off the screen: no sound, few frames, and out of the server after a
@@ -250,6 +254,24 @@ async fn game() {
             let v = overlays::RoomView::new(&mut c);
             c.push(overlays::Overlay::Room(Box::new(v)));
         }
+
+        // the graphics setting: how finely things are drawn, and how many frames a second.
+        // Medium (a phone's default) drops to 30 when nothing is moving and nobody touches
+        // the screen: most of a frame's cost is shading every pixel again, and a phone
+        // that redraws a still table at 120 Hz only gets warm
+        let q = save::graphics(&c.save.settings);
+        c.g.quality = q;
+        c.fx.detail = q;
+        let inp = &c.ui.inp;
+        let touched = inp.down || inp.pressed || inp.released || inp.wheel != 0.0 || !inp.keys.is_empty() || !inp.text.is_empty() || inp.mouse != inp.prev_mouse;
+        still = if touched { 0.0 } else { still + dt };
+        let calm = still > 3.0 && fade.t.is_none() && c.next.is_none() && c.fx.parts.is_empty() && c.fx.flyers.is_empty() && scene.calm();
+        pace::set_cap(match q {
+            0 => 30,
+            1 if calm => 30,
+            1 | 2 => 60,
+            _ => 0,
+        });
 
         ui::widgets::draw_focus(&mut c);
         c.g.shake = Vec2::ZERO;

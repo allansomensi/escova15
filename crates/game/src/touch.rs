@@ -38,6 +38,22 @@ pub fn px_per_mm() -> Option<f32> {
     dpi().map(|d| d / 25.4)
 }
 
+/// The design height of a screen `px` physical pixels tall ([`crate::gfx::DESIGN_H`] on a
+/// desktop): on a phone, about 0.11 mm a unit, as a phone's games are drawn (a 16-unit text
+/// about 1.8 mm, a 60-unit button 6.5 mm), between [`crate::gfx::PHONE_H`] and the desktop's
+/// design height (a tablet's screen is tall enough for the desktop's).
+pub fn design_h(px: f32) -> f32 {
+    use crate::gfx::{DESIGN_H, PHONE_H};
+    const UNIT_MM: f32 = 0.108;
+    if !on() {
+        return DESIGN_H;
+    }
+    if let Some(h) = crate::debug::var("ESCOVA_DESIGN_H").and_then(|v| v.parse::<f32>().ok()) {
+        return h.clamp(300.0, 2000.0);
+    }
+    px_per_mm().map_or(PHONE_H, |k| (px / k / UNIT_MM).clamp(PHONE_H, DESIGN_H))
+}
+
 /// Millimetres of the screen one design unit takes, where the density is known. `s` is
 /// [`crate::gfx::Gfx::s`] (design units → points) and `dpi_scale` the points → pixels.
 fn unit_mm(s: f32, dpi_scale: f32) -> Option<f32> {
@@ -61,9 +77,10 @@ pub fn dialog_zoom(s: f32, dpi_scale: f32, sw: f32, sh: f32, w: f32, h: f32) -> 
     if !on() {
         return 1.0;
     }
-    let want = unit_mm(s, dpi_scale).map_or(1.6, |u| (UNIT_MM / u).clamp(1.0, 1.6));
+    let want = unit_mm(s, dpi_scale).map_or(1.2, |u| (UNIT_MM / u).clamp(1.0, 1.6));
     let fits = ((sh - 16.0) / h).min((sw - 40.0) / w);
-    want.min(fits).max(1.0)
+    // a dialog drawn for the desktop's taller screen shrinks to fit a phone's
+    want.min(fits).max(0.5)
 }
 
 /// The game isn't on the screen: the phone's app is in the background (home, another app,
