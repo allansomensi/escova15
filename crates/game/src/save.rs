@@ -106,6 +106,15 @@ pub struct Stats {
     pub seconds_played: u64,
     pub coins_earned: i64,
     pub items_bought: u32,
+    /// Daily challenges claimed.
+    pub quests_done: u32,
+    /// Most scopas in one match.
+    pub best_match_escovas: u32,
+    /// Wins against Master without conceding a point.
+    pub master_perfect: u32,
+    /// Matches against Master won in a row (a loss against Master ends it), and the best run.
+    pub master_streak: u32,
+    pub best_master_streak: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]

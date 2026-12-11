@@ -127,7 +127,9 @@ There is one currency, coins. Nothing is random and nothing is sold for money.
   before buying), card backs, tables, avatars, avatar frames and escova effects, sold at
   fixed prices. One piece is featured each day at 25% off. Some can't be bought: they are
   earned by level, by Journey venue or by league.
-- Levels up to 60, sixteen achievements with three tiers each, and a profile with statistics.
+- Levels up to 60, thirty-four achievements with three tiers each (some take a long road:
+  Master beaten without conceding a point, ten Master wins in a row, the Masters Cup), and
+  a profile with statistics.
 
 <p align="center">
   <img src="docs/images/collection.jpg" alt="The collection of card backs" width="100%">

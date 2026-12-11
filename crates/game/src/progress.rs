@@ -340,6 +340,7 @@ impl Save {
             return vec![];
         }
         q.claimed = true;
+        self.stats.quests_done += 1;
         let (coins, xp) = k.reward(q.target);
         self.add_coins(coins);
         self.add_xp(xp);
@@ -369,6 +370,23 @@ impl Save {
             "ach_level" => self.level,
             "ach_globe" => self.countries_met.len() as u32,
             "ach_secrets" => self.journey.secrets.len() as u32,
+            "ach_primiera" => s.primiera,
+            "ach_sevens" => s.sevens,
+            "ach_cards" => s.cards,
+            "ach_hard" => s.hard_wins,
+            "ach_hours" => (s.seconds_played / 3600) as u32,
+            "ach_cups" => self.tour.cups_won.iter().sum(),
+            "ach_masters_cup" => self.tour.cups_won[3],
+            "ach_arena" => self.tour.arena_medals[2],
+            "ach_podiums" => self.tour.online_podiums.iter().sum(),
+            "ach_big_match" => s.best_match_escovas,
+            "ach_untouchable" => s.master_perfect,
+            "ach_master_streak" => s.best_master_streak,
+            "ach_quests" => s.quests_done,
+            "ach_regular" => s.online_matches,
+            "ach_lan" => s.lan_matches,
+            "ach_fortune" => s.coins_earned.clamp(0, u32::MAX as i64) as u32,
+            "ach_patron" => s.items_bought,
             _ => 0,
         }
     }
@@ -490,6 +508,7 @@ impl Save {
         s.cards += o.cards;
         s.primiera += o.primiera;
         s.best_round_escovas = s.best_round_escovas.max(o.best_round_escovas);
+        s.best_match_escovas = s.best_match_escovas.max(o.escovas);
         if o.won {
             s.wins += 1;
             s.streak += 1;
@@ -502,8 +521,17 @@ impl Save {
             s.streak = 0;
         }
         let level = mode.level();
-        if o.won && level == Some(Level::Master) {
-            s.master_wins += 1;
+        if level == Some(Level::Master) {
+            if o.won {
+                s.master_wins += 1;
+                s.master_streak += 1;
+                s.best_master_streak = s.best_master_streak.max(s.master_streak);
+                if o.scores[1] == 0 {
+                    s.master_perfect += 1;
+                }
+            } else {
+                s.master_streak = 0;
+            }
         }
         let hard_win = o.won && (level.is_some_and(|l| l >= Level::Hard) || matches!(mode, Mode::Ranked | Mode::Duo | Mode::Trio | Mode::ArenaOnline));
         if hard_win {
@@ -820,6 +848,48 @@ mod tests {
         let r = s.claim_milestone(0, 2);
         assert_eq!(r, vec![Reward::Coins(venue_star_reward(0, 2))]);
         assert!(s.claim_milestone(0, 2).is_empty());
+    }
+
+    #[test]
+    fn achievements_can_be_reached_and_move() {
+        let shop = Item::all().into_iter().filter(|i| i.source() == Source::Shop).count() as u32;
+        for a in ACHIEVEMENTS {
+            assert!(a.tiers[0] < a.tiers[1] && a.tiers[1] < a.tiers[2], "{}", a.key);
+            assert_ne!(crate::i18n::tr(a.key), a.key);
+            assert_ne!(crate::i18n::tr(a.desc), a.desc);
+            // the gold of what has an end is within reach
+            let most = match a.key {
+                "ach_collector" => Item::all().len() as u32,
+                "ach_stars" => JOURNEY.len() as u32 * 3,
+                "ach_level" => crate::data::MAX_LEVEL,
+                "ach_secrets" => SECRET_COUNT as u32,
+                "ach_patron" => shop,
+                "ach_trophies" => escova_core::ranking::LADDER[escova_core::ranking::LADDER.len() - 1].2 as u32,
+                _ => u32::MAX,
+            };
+            assert!(a.tiers[2] <= most, "{}: {} of {most}", a.key, a.tiers[2]);
+        }
+        let at = |key: &str| ACHIEVEMENTS.iter().position(|a| a.key == key).unwrap();
+        let mut s = Save::default();
+        s.fix();
+        let t = 1_750_000_000;
+        let win = Outcome { won: true, scores: [16, 0], escovas: 6, sevens: 3, cards: 25, primiera: 1, ..Default::default() };
+        for _ in 0..3 {
+            s.record_match(Mode::Practice(Level::Master), &win, t);
+        }
+        assert_eq!(s.ach_value(at("ach_untouchable")), 3);
+        assert_eq!(s.ach_value(at("ach_master_streak")), 3);
+        assert_eq!(s.ach_value(at("ach_big_match")), 6);
+        assert_eq!(s.ach_value(at("ach_sevens")), 9);
+        assert_eq!(s.ach_value(at("ach_hard")), 3);
+        // a loss to Master ends the run, not the record; other levels leave it alone
+        s.record_match(Mode::Practice(Level::Easy), &Outcome { won: false, ..win.clone() }, t);
+        assert_eq!(s.stats.master_streak, 3);
+        s.record_match(Mode::Practice(Level::Master), &Outcome { won: false, ..win.clone() }, t);
+        assert_eq!((s.stats.master_streak, s.ach_value(at("ach_master_streak"))), (0, 3));
+        s.record_match(Mode::Lan, &win, t);
+        assert_eq!(s.ach_value(at("ach_lan")), 1);
+        assert_eq!(s.ach_value(at("ach_regular")), 0, "the local network is not online");
     }
 
     #[test]
