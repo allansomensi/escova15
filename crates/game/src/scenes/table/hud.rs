@@ -161,36 +161,31 @@ impl Table {
             c.g.glow(p.x, p.y, size * 1.6, hexa(0xffd890, 0.10 * at));
         }
         let look = if me { c.save.look() } else { info.look.clone() };
-        widgets::avatar(c, p.x, p.y, size, &look, true);
+        // the level medallion goes on after the turn ring, which must not cross it
+        widgets::avatar(c, p.x, p.y, size, &look, false);
 
-        // turn ring: a fine brass line; with a clock it empties clockwise and warms up
+        // turn ring, only where the turn has a clock (online, and offline with the timer on):
+        // it empties clockwise and warms up
         if at > 0.01 {
             let r = rad + 5.0;
             let left = self.clock.filter(|(pl, _)| *pl == seat).map(|(_, l)| l).or_else(|| if me { self.driver.local_clock() } else { None });
-            match left {
-                Some(l) => {
-                    let total = escova_core::protocol::TURN_SECONDS as f32;
-                    let f = (l / total).clamp(0.0, 1.0);
-                    let col = timer_color(f);
-                    c.g.ring(p.x, p.y, r + 1.5, 4.0, alpha(INK, 0.55 * at));
-                    c.g.arc(p.x, p.y, r, 2.5, TOP, TOP + TAU * f, alpha(col, at));
-                    if l <= 5.0 && l > 0.0 {
-                        // small countdown in a dark medallion
-                        let pulse = 0.75 + 0.25 * (1.0 - l.fract());
-                        let (cx, cy) = (p.x + rad * 0.72, p.y - rad * 0.72);
-                        c.g.push_alpha(at);
-                        c.g.circle(cx, cy + 1.5, 15.0, hexa(0x000000, 0.4));
-                        c.g.circle(cx, cy, 14.0, Fill::v(PANEL_TOP, PANEL_BOTTOM));
-                        c.g.ring(cx, cy, 13.4, 1.2, alpha(col, pulse));
-                        c.g.text(&format!("{}", l.ceil() as i32), cx, cy, TextOpts::label(15.0).color(col).no_shadow());
-                        c.g.pop();
-                    }
-                }
-                None => {
-                    let breathe = 0.55 + 0.25 * (c.g.t * 2.2).sin();
-                    c.g.ring(p.x, p.y, r, 1.5, alpha(BRASS_HI, breathe * at));
-                    let t = c.g.t * 1.3;
-                    c.g.arc(p.x, p.y, r, 2.5, t, t + 0.9, alpha(BRASS_HI, 0.8 * at));
+            // no clock: the glow behind the portrait says whose turn it is
+            if let Some(l) = left {
+                let total = escova_core::protocol::TURN_SECONDS as f32;
+                let f = (l / total).clamp(0.0, 1.0);
+                let col = timer_color(f);
+                c.g.ring(p.x, p.y, r + 1.5, 4.0, alpha(INK, 0.55 * at));
+                c.g.arc(p.x, p.y, r, 2.5, TOP, TOP + TAU * f, alpha(col, at));
+                if l <= 5.0 && l > 0.0 {
+                    // small countdown in a dark medallion
+                    let pulse = 0.75 + 0.25 * (1.0 - l.fract());
+                    let (cx, cy) = (p.x + rad * 0.72, p.y - rad * 0.72);
+                    c.g.push_alpha(at);
+                    c.g.circle(cx, cy + 1.5, 15.0, hexa(0x000000, 0.4));
+                    c.g.circle(cx, cy, 14.0, Fill::v(PANEL_TOP, PANEL_BOTTOM));
+                    c.g.ring(cx, cy, 13.4, 1.2, alpha(col, pulse));
+                    c.g.text(&format!("{}", l.ceil() as i32), cx, cy, TextOpts::label(15.0).color(col).no_shadow());
+                    c.g.pop();
                 }
             }
             // thinking: three small brass dots under the portrait
@@ -203,6 +198,8 @@ impl Table {
                 c.g.pop();
             }
         }
+        let r = size * 0.5;
+        widgets::level_badge(c, p.x + r * 0.7, p.y + r * 0.66, size * 0.3, look.level as u32);
         if self.is_online() && !info.connected && !info.bot && !me {
             let (cx, cy) = (p.x - rad * 0.72, p.y - rad * 0.72);
             c.g.circle(cx, cy, 14.0, Fill::v(PANEL_TOP, PANEL_BOTTOM));
