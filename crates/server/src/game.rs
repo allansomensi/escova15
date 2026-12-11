@@ -425,11 +425,52 @@ impl State {
                     continue;
                 }
             }
+            // pairs, trios and rooms: a player gone for good while the others play on is
+            // replaced by a bot (and loses), instead of making everyone wait out every turn
+            if !matches!(g.kind, MatchKind::Ranked | MatchKind::Arena) && any_online {
+                let gone: Vec<String> = attached
+                    .iter()
+                    .filter(|(i, _)| {
+                        g.seats[*i]
+                            .gone_since
+                            .is_some_and(|t| now.duration_since(t) >= self.cfg.abandon_after * 3)
+                    })
+                    .map(|(_, t)| t.clone())
+                    .collect();
+                if !gone.is_empty() {
+                    tracing::info!(id, players = gone.len(), "gone for good, a bot takes over");
+                    self.games.insert(id, g);
+                    for token in gone {
+                        self.game_forfeit(&token);
+                    }
+                    continue;
+                }
+            }
             if any_online {
                 g.empty_since = None;
             } else {
                 let since = *g.empty_since.get_or_insert(now);
                 if now.duration_since(since) >= self.cfg.abandon_after {
+                    // ranked and Arena: whoever left first, well before the other, forfeits
+                    // (both leaving does not let a rage-quit go unrecorded)
+                    if matches!(g.kind, MatchKind::Ranked | MatchKind::Arena) {
+                        let mut left: Vec<(Instant, usize)> = attached
+                            .iter()
+                            .filter_map(|(i, _)| g.seats[*i].gone_since.map(|t| (t, *i)))
+                            .collect();
+                        left.sort();
+                        let first = match left.as_slice() {
+                            [(t0, s), (t1, _), ..] if t1.duration_since(*t0) >= Duration::from_secs(15) => Some(*s),
+                            _ => None,
+                        };
+                        if let Some(seat) = first.filter(|&s| {
+                            g.seats[s].gone_since.is_some_and(|t| now.duration_since(t) >= self.cfg.abandon_after)
+                        }) {
+                            tracing::info!(id, seat, "ranked match left by both, the first to go forfeits");
+                            self.finish_game(g, Some(seat));
+                            continue;
+                        }
+                    }
                     tracing::info!(id, "match abandoned by every human");
                     self.end_silently(g);
                     continue;
@@ -605,7 +646,14 @@ impl State {
             record(acc, false, escovas);
             (
                 MatchResult {
-                    winner_team: (side_of(seat, g.seats.len()) + 1) % sides(g.seats.len()),
+                    // the side ahead among the others (with three, not just the next seat)
+                    winner_team: {
+                        let (mine, n) = (side_of(seat, g.seats.len()), sides(g.seats.len()));
+                        (0..n)
+                            .filter(|&s| s != mine)
+                            .max_by_key(|&s| (g.m.scores[s], std::cmp::Reverse(s)))
+                            .unwrap_or((mine + 1) % n)
+                    },
                     scores: g.m.scores,
                     trophy_delta: 0,
                     trophies: acc.profile.trophies,
@@ -618,8 +666,13 @@ impl State {
         self.mark_dirty(token);
         self.activity.remove(token);
         if let Some((result, me)) = result {
-            self.send_to(token, &ServerMsg::MatchOver { result });
-            self.send_to(token, &ServerMsg::Me { me });
+            if self.is_online(token) {
+                self.send_to(token, &ServerMsg::MatchOver { result });
+                self.send_to(token, &ServerMsg::Me { me });
+            } else {
+                // replaced while away: they learn it when they come back
+                self.unseen_results.insert(token.to_string(), (Instant::now(), result));
+            }
         }
         if g.room.is_some() {
             self.send_to(token, &ServerMsg::RoomLeft);

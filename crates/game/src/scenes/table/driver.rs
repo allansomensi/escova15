@@ -58,6 +58,8 @@ pub struct Local {
 pub struct OnlineDrv {
     pub seat: usize,
     pub lost: bool,
+    /// The server sent the result: the match is over, nothing to reconnect to.
+    pub over: bool,
 }
 
 impl Driver {
@@ -114,7 +116,7 @@ impl Driver {
     }
 
     pub fn online(seat: usize) -> Driver {
-        Driver::Online(OnlineDrv { seat, lost: false })
+        Driver::Online(OnlineDrv { seat, lost: false, over: false })
     }
 
     pub fn is_online(&self) -> bool {
@@ -133,7 +135,10 @@ impl Driver {
                         MatchMsg::Clock(p, ms) => v.push(In::Clock(p, ms)),
                         MatchMsg::Chat(s, id) => v.push(In::Chat(s, id)),
                         MatchMsg::Seats(s) => v.push(In::Seats(s)),
-                        MatchMsg::Over(r) => v.push(In::Over(r)),
+                        MatchMsg::Over(r) => {
+                            o.over = true;
+                            v.push(In::Over(r));
+                        }
                         MatchMsg::Resume { seat, seats, snap, clock, .. } => {
                             o.seat = seat;
                             v.push(In::Resume(snap, seats));
@@ -158,8 +163,8 @@ impl Driver {
                     o.lost = true;
                     v.push(In::Lost);
                 }
-                // keep trying to reconnect while the match is running
-                if c.online.status == crate::online::Status::Failed {
+                // keep trying to reconnect while the match is running (not on its results)
+                if c.online.status == crate::online::Status::Failed && !o.over {
                     c.online.in_match = true;
                 }
                 v
@@ -257,6 +262,11 @@ impl Driver {
 }
 
 impl Local {
+    /// Events of a move already applied to the match that the scene has not seen yet.
+    pub fn pending(&self) -> bool {
+        !self.out.is_empty()
+    }
+
     fn push(&mut self, ev: Vec<Event>) {
         self.moves += 1;
         for e in ev {

@@ -367,6 +367,9 @@ impl Table {
                     } else {
                         c.g.text("–", vx, y, TextOpts::label(20.0).color(tc).no_shadow());
                     }
+                } else if v < 0 {
+                    // no primiera: the side lacks a suit
+                    c.g.text("–", vx, y, TextOpts::label(20.0).color(tc).no_shadow());
                 } else {
                     c.g.text(&v.to_string(), vx, y, TextOpts::label(20.0).color(tc).no_shadow());
                 }
