@@ -528,7 +528,7 @@ pub const JOURNEY: [Stage; 40] = [
 // ───────────────────────── characters ─────────────────────────
 
 /// How a Journey opponent talks at the table.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Persona {
     Warm,
     Proud,
@@ -541,7 +541,6 @@ pub enum Persona {
 }
 
 impl Persona {
-    #[cfg(test)]
     pub const ALL: [Persona; 8] = [Persona::Warm, Persona::Proud, Persona::Stern, Persona::Playful, Persona::Sly, Persona::Elegant, Persona::Gruff, Persona::Sage];
 
     pub fn key(self) -> &'static str {
@@ -557,14 +556,22 @@ impl Persona {
         }
     }
 
+    /// How a computer player who is not a Journey character talks: always the same for a
+    /// name, so a player met again keeps their temper.
+    pub fn of_name(name: &str) -> Persona {
+        // FNV-1a: stable across runs and platforms, unlike the std hasher
+        let h = name.to_lowercase().bytes().fold(0x811c_9dc5_u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
+        Persona::ALL[h as usize % Persona::ALL.len()]
+    }
+
     /// The trait shown in the album.
     pub fn name(self) -> &'static str {
         crate::i18n::tr_dyn(&format!("persona_{}", self.key()))
     }
 }
 
-/// Moments a Journey character comments on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Moments a computer player comments on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cue {
     /// The match starts.
     Hello,
@@ -582,11 +589,32 @@ pub enum Cue {
     Win,
     /// They lost the match.
     Lose,
+    /// Their turn, now and then: thinking aloud.
+    Think,
+    /// They collected the 15 the player forgot to take.
+    Sopro,
+    /// The player collected the 15 they forgot to take.
+    Caught,
+    /// The player's partner applauds the player's escova or settebello.
+    Praise,
 }
 
 impl Cue {
     #[cfg(test)]
-    pub const ALL: [Cue; 8] = [Cue::Hello, Cue::Escova, Cue::Hurt, Cue::Sette, Cue::Lead, Cue::Behind, Cue::Win, Cue::Lose];
+    pub const ALL: [Cue; 12] = [
+        Cue::Hello,
+        Cue::Escova,
+        Cue::Hurt,
+        Cue::Sette,
+        Cue::Lead,
+        Cue::Behind,
+        Cue::Win,
+        Cue::Lose,
+        Cue::Think,
+        Cue::Sopro,
+        Cue::Caught,
+        Cue::Praise,
+    ];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -598,17 +626,43 @@ impl Cue {
             Cue::Behind => "behind",
             Cue::Win => "win",
             Cue::Lose => "lose",
+            Cue::Think => "think",
+            Cue::Sopro => "sopro",
+            Cue::Caught => "caught",
+            Cue::Praise => "praise",
         }
     }
 }
 
-/// Variants written for every persona and cue.
-pub const LINE_VARIANTS: usize = 2;
+/// The way the opponent of Journey stage `stage` talks.
+pub fn stage_persona(stage: usize) -> Persona {
+    PERSONAS[stage.min(PERSONAS.len() - 1)]
+}
 
-/// What the opponent of Journey stage `stage` says at a moment (`variant` picks a wording).
-pub fn line(stage: usize, cue: Cue, variant: usize) -> &'static str {
-    let p = PERSONAS[stage.min(PERSONAS.len() - 1)];
-    crate::i18n::tr_dyn(&format!("line_{}_{}_{}", p.key(), cue.key(), variant % LINE_VARIANTS))
+/// How many wordings a persona has for a moment (`strings_talk.rs`, numbered from 0).
+pub fn line_count(p: Persona, cue: Cue) -> usize {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    static COUNTS: OnceLock<HashMap<(&'static str, &'static str), usize>> = OnceLock::new();
+    let counts = COUNTS.get_or_init(|| {
+        let mut m = HashMap::new();
+        for p in Persona::ALL {
+            for c in [Cue::Hello, Cue::Escova, Cue::Hurt, Cue::Sette, Cue::Lead, Cue::Behind, Cue::Win, Cue::Lose, Cue::Think, Cue::Sopro, Cue::Caught, Cue::Praise] {
+                let n = (0..).take_while(|v| crate::i18n::has(&format!("line_{}_{}_{v}", p.key(), c.key()))).count();
+                m.insert((p.key(), c.key()), n);
+            }
+        }
+        m
+    });
+    counts.get(&(p.key(), cue.key())).copied().unwrap_or(0)
+}
+
+/// What a persona says at a moment (`variant` picks a wording). Empty if nothing is written.
+pub fn line(p: Persona, cue: Cue, variant: usize) -> &'static str {
+    match line_count(p, cue) {
+        0 => "",
+        n => crate::i18n::tr_dyn(&format!("line_{}_{}_{}", p.key(), cue.key(), variant % n)),
+    }
 }
 
 /// The album page of the opponent of stage `stage`: a short story and a catchphrase.
@@ -725,11 +779,19 @@ mod character_tests {
         for p in Persona::ALL {
             assert!(crate::i18n::has(&format!("persona_{}", p.key())), "persona {p:?}");
             for c in Cue::ALL {
-                for v in 0..LINE_VARIANTS {
-                    assert!(crate::i18n::has(&format!("line_{}_{}_{v}", p.key(), c.key())), "line {p:?} {c:?} {v}");
-                }
+                // the moments that come up most have the most wordings, so they rarely repeat
+                let want = match c {
+                    Cue::Hello | Cue::Escova | Cue::Hurt | Cue::Think => 6,
+                    Cue::Sopro | Cue::Caught | Cue::Praise => 4,
+                    _ => 5,
+                };
+                assert!(line_count(p, c) >= want, "{p:?} {c:?}: {} lines, want {want}", line_count(p, c));
             }
         }
+        // a quick-match name always talks the same way, and every way of talking is used
+        assert_eq!(Persona::of_name("Luca"), Persona::of_name("luca"));
+        let used: std::collections::HashSet<_> = crate::scenes::BOT_NAMES.iter().map(|n| Persona::of_name(n)).collect();
+        assert!(used.len() >= 6, "bot names cover only {} personas", used.len());
     }
 }
 

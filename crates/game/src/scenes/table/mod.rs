@@ -6,6 +6,7 @@ mod coach;
 pub mod driver;
 mod hud;
 mod panels;
+mod talk;
 mod view;
 
 use std::collections::VecDeque;
@@ -218,9 +219,11 @@ pub struct Table {
     pub(super) clock_pending: Option<(usize, f32)>,
     /// `moves` of the local driver when the match was last kept for pause and resume.
     pub(super) kept_moves: u32,
-    /// The Journey character said hello.
+    /// The computer players said hello (or the match was resumed).
     pub(super) greeted: bool,
-    /// What the Journey character said when the match ended (shown with the result).
+    /// When a computer player last spoke (`time`), so they do not all talk at once.
+    pub(super) talk_last: f32,
+    /// What a rival said when the match ended (shown with the result).
     pub(super) parting: Option<(usize, &'static str)>,
     /// Online table talk: the muted seats.
     pub(super) chat: chat::ChatState,
@@ -299,6 +302,7 @@ impl Table {
             clock_pending: None,
             kept_moves: u32::MAX,
             greeted: false,
+            talk_last: -100.0,
             parting: None,
             chat: Default::default(),
             rematch: None,
@@ -418,7 +422,7 @@ impl Table {
         self.intro += dt;
         if !self.greeted && self.intro > 1.4 {
             self.greeted = true;
-            self.character_says(c, crate::data::Cue::Hello, 0.0, 1.0);
+            self.talk_hello(c);
         }
         // the app went to the background (Android): an offline match waits in its pause menu
         // instead of playing on, and timing out, without the player
@@ -755,6 +759,9 @@ impl Table {
             }
             Event::Turn { player } => {
                 self.push(0.0, Act::Turn(player));
+                if player != self.me {
+                    self.talk_turn(c, player);
+                }
                 dur = 0.0;
             }
             Event::Play { player, card, taken, escova, auto } => {
@@ -799,21 +806,7 @@ impl Table {
                     if player == self.me {
                         self.note_capture(&all, escova as u32);
                     }
-                    if self.journey_stage().is_some() {
-                        // Journey characters answer in their own words
-                        let theirs = self.character_seats().contains(&player);
-                        if escova && theirs {
-                            self.character_from(c, player, crate::data::Cue::Escova, d - 0.4, 0.8);
-                        } else if escova && self.side(player) == self.my_team() {
-                            self.character_says(c, crate::data::Cue::Hurt, d - 0.4, 0.7);
-                        } else if sb && theirs {
-                            self.character_from(c, player, crate::data::Cue::Sette, cap + 0.8, 0.85);
-                        }
-                    } else if escova {
-                        self.bot_reaction(c, player, Reaction::Escova);
-                    } else if sb && self.side(player) == self.my_team() {
-                        self.bot_reaction(c, player, Reaction::SetteBello);
-                    }
+                    self.talk_capture(c, player, escova, sb, if escova { d - 0.4 } else { cap + 0.8 });
                     dur = d;
                 }
             }
@@ -855,6 +848,7 @@ impl Table {
                 if player == self.me {
                     self.note_capture(&all, escova as u32);
                 }
+                self.talk_sopro(c, player, cap + 0.3);
                 dur = d;
             }
             Event::Leftovers { player, cards } => {
@@ -876,15 +870,11 @@ impl Table {
                     self.out.primiera += 1;
                 }
                 self.out.best_round_escovas = self.out.best_round_escovas.max(self.round_escovas);
-                // the character's mood after the round (unless the match is over)
-                if let Some(&seat) = self.character_seats().first() {
-                    let (theirs, mine) = (scores[self.side(seat)], scores[mt]);
-                    let top = *scores.iter().max().unwrap_or(&0);
-                    let over = top >= self.cfg.target && scores.iter().filter(|&&x| x == top).count() == 1;
-                    if !over && theirs != mine {
-                        let cue = if theirs > mine { crate::data::Cue::Lead } else { crate::data::Cue::Behind };
-                        self.character_says(c, cue, 0.0, 0.5);
-                    }
+                // a word on the score after the round (unless the match is over)
+                let top = *scores.iter().max().unwrap_or(&0);
+                let over = top >= self.cfg.target && scores.iter().filter(|&&x| x == top).count() == 1;
+                if !over && self.talks() {
+                    self.talk_round(c, &scores[..]);
                 }
                 dur = 0.5;
             }
@@ -1133,10 +1123,8 @@ impl Table {
         }
         self.clock = None;
         self.chat_open = 0.0;
-        if let (Some(stage), Some(&seat)) = (self.journey_stage(), self.character_seats().first()) {
-            let cue = if won { crate::data::Cue::Lose } else { crate::data::Cue::Win };
-            let v = c.fx.rng.below(crate::data::LINE_VARIANTS);
-            self.parting = Some((seat, crate::data::line(stage, cue, v))).filter(|p| !p.1.is_empty());
+        if self.talks() && !forfeit {
+            self.talk_parting(c, won);
         }
         self.result = Some(ResultView { won, scores, rewards, rating_delta: delta, rating, forfeit, t: 0.0 });
     }
@@ -1257,57 +1245,6 @@ impl Table {
             4 => vec![(self.me + 1) % 4, (self.me + 3) % 4],
             _ => vec![(self.me + 1) % self.n()],
         }
-    }
-
-    /// The character comments on a moment, with probability `chance`, after `delay` seconds.
-    fn character_says(&mut self, c: &mut Ctx, cue: crate::data::Cue, delay: f32, chance: f32) {
-        if let Some(&seat) = self.character_seats().first() {
-            self.character_from(c, seat, cue, delay, chance);
-        }
-    }
-
-    fn character_from(&mut self, c: &mut Ctx, seat: usize, cue: crate::data::Cue, delay: f32, chance: f32) {
-        let Some(stage) = self.journey_stage() else { return };
-        if c.fx.rng.unit() > chance {
-            return;
-        }
-        let v = c.fx.rng.below(crate::data::LINE_VARIANTS);
-        let text = crate::data::line(stage, cue, v);
-        if !text.is_empty() {
-            self.say_later(seat, text.to_string(), delay.max(0.0));
-        }
-    }
-
-    /// Computer players now and then react to the local side's escovas and sette bello
-    /// with a short phrase. Kept rare on purpose.
-    fn bot_reaction(&mut self, c: &mut Ctx, scorer: usize, what: Reaction) {
-        if self.is_online() || self.mode == Mode::Tutorial || self.side(scorer) != self.my_team() {
-            return;
-        }
-        let chance = match what {
-            Reaction::Escova => 0.35,
-            Reaction::SetteBello => 0.2,
-        };
-        if c.fx.rng.unit() > chance {
-            return;
-        }
-        let rivals: Vec<usize> = (0..self.n()).filter(|&p| self.side(p) != self.my_team()).collect();
-        let partner: Vec<usize> = (0..self.n()).filter(|&p| p != self.me && self.side(p) == self.my_team()).collect();
-        let pick = |c: &mut Ctx, v: &[u16]| v[c.fx.rng.below(v.len())];
-        // the partner compliments, rivals either compliment or regret their loss
-        let (who, id) = if !partner.is_empty() && scorer == self.me && c.fx.rng.unit() < 0.4 {
-            (partner[0], pick(c, &[CHAT_NICE, CHAT_WOW]))
-        } else if !rivals.is_empty() {
-            let who = rivals[c.fx.rng.below(rivals.len())];
-            let id = match what {
-                Reaction::Escova => pick(c, &[CHAT_NICE, CHAT_WOW, CHAT_OOPS, CHAT_THINK]),
-                Reaction::SetteBello => pick(c, &[CHAT_OOPS, CHAT_THINK]),
-            };
-            (who, id)
-        } else {
-            return;
-        };
-        self.say_later(who, tr(CHAT[id as usize % CHAT.len()]).to_string(), 1.4);
     }
 
     // ───────────── playing ─────────────
@@ -1452,17 +1389,4 @@ impl Bubble {
         let life = (CHAT_LIFE + text.chars().count().saturating_sub(18) as f32 * 0.06).min(6.0);
         Bubble { seat, text, age, life }
     }
-}
-
-// indices into `data::CHAT` used by the computer players
-const CHAT_NICE: u16 = 2;
-const CHAT_OOPS: u16 = 4;
-const CHAT_WOW: u16 = 5;
-const CHAT_THINK: u16 = 6;
-
-/// What a computer player reacts to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Reaction {
-    Escova,
-    SetteBello,
 }

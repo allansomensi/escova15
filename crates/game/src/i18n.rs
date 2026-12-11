@@ -2,7 +2,8 @@
 //!
 //! Every user-facing string goes through [`tr`] with a stable key. Keys and texts live in
 //! `strings.rs` as `(key, en, pt, es)` tuples, with Italian and French in `strings_it.rs`
-//! and `strings_fr.rs` as `(key, text)`; unit tests check that every key used in the
+//! and `strings_fr.rs` as `(key, text)`. What the computer players say at the table is kept
+//! apart, the same way, in `strings_talk.rs`, `strings_talk_it.rs` and `strings_talk_fr.rs`; unit tests check that every key used in the
 //! sources exists, that every language has every key and that no translation is empty.
 
 use std::collections::HashMap;
@@ -17,6 +18,25 @@ mod strings;
 mod strings_fr;
 #[path = "strings_it.rs"]
 mod strings_it;
+#[path = "strings_talk.rs"]
+mod strings_talk;
+#[path = "strings_talk_fr.rs"]
+mod strings_talk_fr;
+#[path = "strings_talk_it.rs"]
+mod strings_talk_it;
+
+/// Every text: (key, English, Portuguese, Spanish).
+fn main_texts() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str, &'static str)> {
+    strings::S.iter().chain(strings_talk::S)
+}
+
+fn italian() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    strings_it::S.iter().chain(strings_talk_it::S)
+}
+
+fn french() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    strings_fr::S.iter().chain(strings_talk_fr::S)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum Lang {
@@ -99,10 +119,10 @@ pub fn lang() -> Lang {
 fn table() -> &'static HashMap<&'static str, [&'static str; LANGS]> {
     static T: OnceLock<HashMap<&'static str, [&'static str; LANGS]>> = OnceLock::new();
     T.get_or_init(|| {
-        let it: HashMap<_, _> = strings_it::S.iter().copied().collect();
-        let fr: HashMap<_, _> = strings_fr::S.iter().copied().collect();
+        let it: HashMap<_, _> = italian().copied().collect();
+        let fr: HashMap<_, _> = french().copied().collect();
         // a text not translated yet falls back to English
-        strings::S.iter().map(|&(k, en, pt, es)| (k, [en, pt, es, it.get(k).copied().unwrap_or(en), fr.get(k).copied().unwrap_or(en)])).collect()
+        main_texts().map(|&(k, en, pt, es)| (k, [en, pt, es, it.get(k).copied().unwrap_or(en), fr.get(k).copied().unwrap_or(en)])).collect()
     })
 }
 
@@ -147,7 +167,6 @@ pub fn tr_dyn(key: &str) -> &'static str {
 }
 
 /// Whether a key has a text (for keys built at run time).
-#[cfg(test)]
 pub fn has(key: &str) -> bool {
     table().contains_key(key)
 }
@@ -180,7 +199,7 @@ mod tests {
     #[test]
     fn no_empty_or_duplicate_keys() {
         let mut seen = std::collections::HashSet::new();
-        for &(k, en, pt, es) in strings::S {
+        for &(k, en, pt, es) in main_texts() {
             assert!(seen.insert(k), "duplicate key {k}");
             assert!(!en.is_empty() && !pt.is_empty() && !es.is_empty(), "empty translation for {k}");
             for (l, s) in [("en", en), ("pt", pt), ("es", es)] {
@@ -192,16 +211,18 @@ mod tests {
 
     #[test]
     fn italian_and_french_are_complete() {
-        for (name, list) in [("it", strings_it::S), ("fr", strings_fr::S)] {
+        let it: Vec<_> = italian().collect();
+        let fr: Vec<_> = french().collect();
+        for (name, list) in [("it", it), ("fr", fr)] {
             let mut seen = std::collections::HashSet::new();
-            for &(k, s) in list {
+            for &&(k, s) in &list {
                 assert!(seen.insert(k), "duplicate {name} key {k}");
-                let Some(&(_, en, ..)) = strings::S.iter().find(|e| e.0 == k) else { panic!("{name} key {k} has no English") };
+                let Some(&(_, en, ..)) = main_texts().find(|e| e.0 == k) else { panic!("{name} key {k} has no English") };
                 assert!(!s.is_empty(), "empty {name} text for {k}");
                 assert_eq!(s.matches('{').count(), en.matches('{').count(), "placeholder mismatch in {k} ({name})");
                 assert_eq!(s.matches('\n').count() > 0, en.matches('\n').count() > 0, "line breaks differ in {k} ({name})");
             }
-            let missing: Vec<_> = strings::S.iter().filter(|e| !seen.contains(e.0)).map(|e| e.0).collect();
+            let missing: Vec<_> = main_texts().filter(|e| !seen.contains(e.0)).map(|e| e.0).collect();
             assert!(missing.is_empty(), "{name} lacks: {missing:?}");
         }
     }
