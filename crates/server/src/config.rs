@@ -67,9 +67,6 @@ pub struct Config {
     /// Rematches in a row the same players may play (keeps ranked from being farmed
     /// between friends).
     pub rematch_limit: u32,
-    /// Whether ranked and Arena may pair two players connected from the same address. Off:
-    /// a second account on the same network cannot feed the first its wins.
-    pub pair_same_address: bool,
 
     pub ranked_cfg: MatchConfig,
     pub duo_cfg: MatchConfig,
@@ -136,7 +133,6 @@ impl Default for Config {
             chat_interval: Duration::from_millis(1500),
             rematch_window: Duration::from_secs(escova_core::protocol::REMATCH_SECONDS as u64),
             rematch_limit: 3,
-            pair_same_address: false,
             ranked_cfg: MatchConfig {
                 players: 2,
                 target: escova_core::engine::TARGET,
