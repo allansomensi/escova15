@@ -418,51 +418,51 @@ jeu de cartes en ligne
 
 ## What's new in this version
 
-For version 0.2.4. The full notes are in `docs/releases/0.2.4.md`.
+For version 0.2.5. The full notes are in `docs/releases/0.2.5.md`.
 
 ### Português (Brasil)
 
 ```
-• Cartas no estilo clássico: uma moldura fina cujos cortes indicam o naipe, como no baralho espanhol (ouros inteira, copas um corte, espadas dois, paus três).
-• Números dentro da moldura, todos do mesmo tamanho e no mesmo lugar.
-• Cada figura centralizada na carta e os naipes alinhados numa grade exata.
-• Os baralhos francês, dourado e moderno com os mesmos números de canto.
+• Os jogadores do computador conversam como gente: cada um com seu jeito (acolhedor, orgulhoso, brincalhão, matreiro…), também nas partidas rápidas, copas e arena.
+• Quatro vezes mais falas, sem repetir a mesma frase toda hora.
+• Momentos novos: pensam alto na vez deles, comentam o 15 esquecido e o parceiro comemora as suas escovas.
+• Correções: estatísticas ao pausar, resumo da rodada, partidas online que acabam com a conexão caída e salvamento na nuvem.
 ```
 
 ### English (United States)
 
 ```
-• Cards printed the classic way: a fine frame whose breaks tell the suit, as on Spanish decks (whole for coins, one break for cups, two for swords, three for clubs).
-• Numbers inside the frame, all one size and in one place.
-• Every picture centred on its card, and the pips set on an exact grid.
-• The French, gold and modern decks share the same corner numbers.
+• The computer players talk like people: each with their own temper (warm, proud, playful, sly…), now in quick matches, cups and the arena too.
+• Four times as many lines, and no more of the same one over and over.
+• New moments: they think aloud on their turn, comment on a forgotten 15, and your partner cheers your escovas.
+• Fixes: statistics when pausing, the round summary, online matches that end while the connection is down, and the cloud save.
 ```
 
 ### Español (España)
 
 ```
-• Cartas al estilo clásico: un marco fino cuyas pintas indican el palo, como en la baraja española (oros sin cortes, copas uno, espadas dos, bastos tres).
-• Números dentro del marco, todos del mismo tamaño y en el mismo lugar.
-• Cada figura centrada en su carta y los palos alineados en una cuadrícula exacta.
-• Las barajas francesa, dorada y moderna con los mismos números de esquina.
+• Los jugadores del ordenador hablan como personas: cada uno con su carácter (afectuoso, orgulloso, bromista, astuto…), también en partidas rápidas, copas y arena.
+• Cuatro veces más frases, sin repetir la misma una y otra vez.
+• Momentos nuevos: piensan en voz alta en su turno, comentan el 15 olvidado y tu compañero celebra tus escobas.
+• Correcciones: estadísticas al pausar, resumen de la ronda, partidas en línea que terminan con la conexión caída y guardado en la nube.
 ```
 
 ### Italiano (Italia)
 
 ```
-• Carte stampate in stile classico: una cornice sottile le cui interruzioni indicano il seme, come nel mazzo spagnolo (denari intera, coppe un'interruzione, spade due, bastoni tre).
-• Numeri dentro la cornice, tutti della stessa misura e nello stesso punto.
-• Ogni figura centrata sulla carta e i semi allineati su una griglia esatta.
-• I mazzi francese, dorato e moderno con gli stessi numeri d'angolo.
+• I giocatori del computer parlano come persone: ognuno con il suo carattere (affettuoso, orgoglioso, burlone, furbo…), anche nelle partite rapide, nelle coppe e nell'arena.
+• Quattro volte più battute, senza ripetere sempre la stessa.
+• Momenti nuovi: pensano ad alta voce nel loro turno, commentano il 15 dimenticato e il tuo compagno festeggia le tue scope.
+• Correzioni: statistiche in pausa, riepilogo del giro, partite online che finiscono a connessione caduta e salvataggio nel cloud.
 ```
 
 ### Français (France)
 
 ```
-• Des cartes imprimées à l'ancienne : un cadre fin dont les coupures indiquent la couleur, comme sur le jeu espagnol (deniers sans coupure, coupes une, épées deux, bâtons trois).
-• Des numéros dans le cadre, tous de la même taille et au même endroit.
-• Chaque figure centrée sur sa carte et les enseignes alignées sur une grille exacte.
-• Les jeux français, doré et moderne avec les mêmes numéros de coin.
+• Les joueurs de l'ordinateur parlent comme des gens : chacun avec son caractère (chaleureux, fier, blagueur, rusé…), aussi en parties rapides, en coupe et dans l'arène.
+• Quatre fois plus de répliques, sans répéter sans cesse la même.
+• Nouveaux moments : ils pensent tout haut à leur tour, commentent le 15 oublié, et ton partenaire fête tes scopas.
+• Corrections : statistiques en pause, résumé de la manche, parties en ligne finies pendant une coupure et sauvegarde dans le cloud.
 ```
 
 ## Images
