@@ -104,7 +104,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           wix extension add -g WixToolset.UI.wixext/5.0.2
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          wix build packaging/windows/escova15.wxs -arch x64 -ext WixToolset.UI.wixext `
+          wix extension add -g WixToolset.Firewall.wixext/5.0.2
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          wix build packaging/windows/escova15.wxs -arch x64 -ext WixToolset.UI.wixext -ext WixToolset.Firewall.wixext `
             -d "Version=$env:VERSION" -d "Manufacturer=$manufacturer" -d "Root=$PWD" `
             -o "out/$base.msi"
           if ($LASTEXITCODE -ne 0) { exit 1 }

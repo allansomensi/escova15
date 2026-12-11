@@ -101,6 +101,8 @@ pub struct Stats {
     pub best_round_escovas: u32,
     pub primiera: u32,
     pub friendly_matches: u32,
+    /// Matches played at a table on the local network.
+    pub lan_matches: u32,
     pub seconds_played: u64,
     pub coins_earned: i64,
     pub items_bought: u32,

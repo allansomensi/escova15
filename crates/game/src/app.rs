@@ -44,6 +44,8 @@ pub struct Ctx {
     pub resume_offered: bool,
     /// The check for a new version.
     pub update: crate::update::Checker,
+    /// A session at a table on the local network (the online session waits inside it).
+    pub lan: Option<Box<crate::lan::Lan>>,
 }
 
 impl Ctx {
@@ -69,6 +71,7 @@ impl Ctx {
             suspend: None,
             resume_offered: false,
             update,
+            lan: None,
         }
     }
 

@@ -104,6 +104,11 @@ pub struct Online {
     players_asked: f64,
     /// A user name and password message waiting for the connection.
     pending_auth: Option<ClientMsg>,
+    /// A table on the local network (its address) instead of the online server: no account,
+    /// nothing of the save goes there and nothing it says changes the save.
+    lan: Option<String>,
+    /// The identity the table gave this player, for reconnecting to it (never saved).
+    lan_token: Option<String>,
 }
 
 /// Disconnect after this long without online activity (lets the free server sleep).
@@ -147,7 +152,25 @@ impl Online {
             players: None,
             players_asked: f64::NEG_INFINITY,
             pending_auth: None,
+            lan: None,
+            lan_token: None,
         }
+    }
+
+    /// A session with the table at `url` on the local network.
+    pub fn lan(url: String) -> Online {
+        Online { lan: Some(url), ..Online::new() }
+    }
+
+    /// A session with a table on the local network.
+    pub fn is_lan(&self) -> bool {
+        self.lan.is_some()
+    }
+
+    /// The table on the local network cannot be reached any more (it closed, or the network
+    /// went away): several attempts failed in a row.
+    pub fn lan_lost(&self) -> bool {
+        self.lan.is_some() && self.net.is_none() && self.status == Status::Failed && self.fails >= 3
     }
 
     pub fn is_online(&self) -> bool {
@@ -174,7 +197,7 @@ impl Online {
     }
 
     fn open(&mut self, save: &Save) {
-        let url = server_url(&save.settings.server);
+        let url = self.lan.clone().unwrap_or_else(|| server_url(&save.settings.server));
         self.net = Some(Net::connect(url));
         self.status = Status::Connecting;
         self.connecting_for = 0.0;
@@ -230,6 +253,10 @@ impl Online {
     }
 
     pub fn queue(&mut self, save: &Save, mode: QueueMode) {
+        // the account's business, never a table on the local network's
+        if self.lan.is_some() {
+            return;
+        }
         // a phone tells "match found" with a notification when the game is in the background:
         // Android 13 and later ask the player once, the first time it matters
         #[cfg(target_os = "android")]
@@ -284,6 +311,10 @@ impl Online {
     }
 
     pub fn request_board(&mut self, save: &Save, scope: Scope) {
+        // the account's business, never a table on the local network's
+        if self.lan.is_some() {
+            return;
+        }
         self.ensure(save);
         let fresh = self.boards.get(&scope).is_some_and(|b| self.time - b.3 < 30.0);
         if self.is_online() && !fresh {
@@ -309,6 +340,10 @@ impl Online {
 
     /// Asks the server for a new name. The coins are charged when it accepts (`renamed`).
     pub fn request_rename(&mut self, save: &Save, name: String) {
+        // the account's business, never a table on the local network's
+        if self.lan.is_some() {
+            return;
+        }
         self.send(ClientMsg::SetProfile { name: name.clone(), country: save.profile.country.clone(), look: save.look() });
         self.renaming = Some(name);
         self.renamed = None;
@@ -365,7 +400,7 @@ impl Online {
         }
         // progress to upload while offline: connect for it now and then (never to take the
         // account back from a device that replaced this one)
-        if self.net.is_none() && !self.replaced && !self.version_mismatch && self.cloud.wants_connection(dt, save) {
+        if self.lan.is_none() && self.net.is_none() && !self.replaced && !self.version_mismatch && self.cloud.wants_connection(dt, save) {
             self.open(save);
         }
         let mut events = vec![];
@@ -381,7 +416,7 @@ impl Online {
                     let p = &save.profile;
                     let hello = ClientMsg::Hello {
                         version: PROTOCOL_VERSION,
-                        token: save.online.token.clone(),
+                        token: if self.lan.is_some() { self.lan_token.clone() } else { save.online.token.clone() },
                         name: p.name.clone(),
                         country: p.country.clone(),
                         look: save.look(),
@@ -420,7 +455,9 @@ impl Online {
         }
         let mut out = vec![];
         let busy = self.in_match || self.queued.is_some() || self.room.is_some();
-        self.cloud.tick(dt, save, self.is_online(), busy, &mut out);
+        if self.lan.is_none() {
+            self.cloud.tick(dt, save, self.is_online(), busy, &mut out);
+        }
         for m in out {
             self.send(m);
         }
@@ -435,6 +472,9 @@ impl Online {
     }
 
     fn handle(&mut self, m: ServerMsg, save: &mut Save) {
+        if self.lan.is_some() && !self.lan_handle(&m) {
+            return;
+        }
         match m {
             ServerMsg::Welcome { token, me, online, login } => {
                 self.status = Status::Online;
@@ -607,6 +647,40 @@ impl Online {
         }
     }
 
+    /// At a table on the local network: takes what concerns the table only. Returns whether
+    /// the message goes on to the usual handling (the room and the match).
+    fn lan_handle(&mut self, m: &ServerMsg) -> bool {
+        match m {
+            ServerMsg::Welcome { token, me, online, .. } => {
+                self.status = Status::Online;
+                self.fails = 0;
+                self.players_online = *online;
+                self.lan_token = Some(token.clone());
+                self.me = Some(me.clone());
+                if self.forfeit_later {
+                    self.send(ClientMsg::Forfeit);
+                }
+                if let Some(p) = self.pending.take() {
+                    match p {
+                        Pending::Queue(_) => {}
+                        Pending::CreateRoom(cfg) => self.send(ClientMsg::CreateRoom { cfg }),
+                        Pending::JoinRoom(code) => self.send(ClientMsg::JoinRoom { code }),
+                    }
+                }
+                false
+            }
+            ServerMsg::Me { me } => {
+                self.me = Some(me.clone());
+                false
+            }
+            // nothing of the account at a table on the local network
+            ServerMsg::Cloud { .. } | ServerMsg::CloudSaved { .. } | ServerMsg::LoginSet { .. } | ServerMsg::Linked { .. } | ServerMsg::LinkCode { .. } => false,
+            ServerMsg::Leaderboard { .. } | ServerMsg::Arena { .. } | ServerMsg::ArenaPodium { .. } | ServerMsg::Profile { .. } | ServerMsg::Players { .. } => false,
+            ServerMsg::Error { code: ErrorCode::CloudUnavailable } => false,
+            _ => true,
+        }
+    }
+
     fn apply_me(&mut self, me: PublicProfile, save: &mut Save) {
         // the server's own numbers (trophies, record, name) are not progress made on this
         // device: progress that matched the cloud still does after taking them
@@ -635,6 +709,10 @@ impl Online {
 
     /// Asks for the Arena event and its standings (connecting if needed).
     pub fn request_arena(&mut self, save: &Save) {
+        // the account's business, never a table on the local network's
+        if self.lan.is_some() {
+            return;
+        }
         self.ensure(save);
         if self.is_online() {
             self.send(ClientMsg::Arena);
@@ -674,6 +752,10 @@ impl Online {
 
     /// Cloud save: asks the server for the account's save again (connecting if needed).
     pub fn cloud_refresh(&mut self, save: &Save) {
+        // the account's business, never a table on the local network's
+        if self.lan.is_some() {
+            return;
+        }
         self.ensure(save);
         if self.is_online() {
             let mut out = vec![];
@@ -686,6 +768,9 @@ impl Online {
 
     /// Cloud save: the player kept this device's progress over the cloud's revision `over`.
     pub fn cloud_keep_local(&mut self, over: u64, save: &mut Save) {
+        if self.lan.is_some() {
+            return;
+        }
         if !self.is_online() {
             // nothing would go out now: the choice waits for the connection
             self.cloud.keep_local_later(over);
@@ -714,6 +799,10 @@ impl Online {
     }
 
     fn send_auth(&mut self, save: &Save, m: ClientMsg) {
+        // the account's business, never a table on the local network's
+        if self.lan.is_some() {
+            return;
+        }
         self.ensure(save);
         if self.is_online() {
             self.send(m);

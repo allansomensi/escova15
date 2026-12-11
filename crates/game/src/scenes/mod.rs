@@ -217,6 +217,7 @@ pub fn build(c: &mut Ctx, go: Go) -> Scene {
                 escova_core::protocol::MatchKind::Ranked => Mode::Ranked,
                 escova_core::protocol::MatchKind::Duo => Mode::Duo,
                 escova_core::protocol::MatchKind::Trio => Mode::Trio,
+                escova_core::protocol::MatchKind::Friendly if c.online.is_lan() => Mode::Lan,
                 escova_core::protocol::MatchKind::Friendly => Mode::Friendly,
                 escova_core::protocol::MatchKind::Arena => Mode::ArenaOnline,
             };

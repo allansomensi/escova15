@@ -378,6 +378,7 @@ impl Debug {
                     Overlay::cloud_choice(remote, &c.save)
                 }
                 "offline" => Overlay::Practice(Box::new(crate::overlays::PracticeSetup::at(0))),
+                "lan" => Overlay::Practice(Box::new(crate::overlays::PracticeSetup::at(3))),
                 "cup_choice" => {
                     c.save.tour.cups_won[0] = 2;
                     c.save.tour.cups_won[1] = 1;

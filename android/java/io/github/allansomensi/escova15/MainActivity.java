@@ -14,6 +14,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.LocaleList;
@@ -339,6 +340,31 @@ public final class MainActivity extends Activity {
                 Log.w(TAG, "askNotificationPermission: " + e);
             }
         });
+    }
+
+    private WifiManager.MulticastLock lanLock;
+
+    /** "1" while this phone hosts a table on the local network: the Wi-Fi
+     * keeps the broadcast queries of the games looking for tables (many
+     * phones drop them to save battery). "0" lets them go again. */
+    public void lanLock(String on) {
+        try {
+            if ("1".equals(on)) {
+                if (lanLock == null) {
+                    WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                    if (wifi == null) {
+                        return;
+                    }
+                    lanLock = wifi.createMulticastLock("escova15-lan");
+                    lanLock.setReferenceCounted(false);
+                }
+                lanLock.acquire();
+            } else if (lanLock != null && lanLock.isHeld()) {
+                lanLock.release();
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "lanLock: " + e);
+        }
     }
 
     /** A light tap under the finger (a button pressed), when the player

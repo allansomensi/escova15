@@ -40,9 +40,14 @@ fn pips(g: &mut Gfx, cx: f32, cy: f32, n: usize, of: usize) {
 
 pub struct PracticeSetup {
     t: f32,
-    /// 0 a single match, 1 the Cup, 2 the Arena.
+    /// 0 a single match, 1 the Cup, 2 the Arena, 3 the local network.
     tab: usize,
     tabs: super::tour::TourTabs,
+    /// The local network tab: the tables found (while it is shown), and the table to open.
+    scan: Option<crate::lan::Scan>,
+    lan_players: usize,
+    lan_hand: usize,
+    lan_address: String,
 }
 
 impl PracticeSetup {
@@ -50,11 +55,11 @@ impl PracticeSetup {
         PracticeSetup::at(0)
     }
 
-    /// Opens on a tab: 0 a single match, 1 the Cup, 2 the Arena.
+    /// Opens on a tab: 0 a single match, 1 the Cup, 2 the Arena, 3 the local network.
     pub fn at(tab: usize) -> PracticeSetup {
         let mut tabs = super::tour::TourTabs::default();
         tabs.arena_level = 1;
-        PracticeSetup { t: 0.0, tab: tab.min(2), tabs }
+        PracticeSetup { t: 0.0, tab: tab.min(3), tabs, scan: None, lan_players: 2, lan_hand: 3, lan_address: String::new() }
     }
 
     pub fn update(&mut self, c: &mut Ctx) -> bool {
@@ -62,7 +67,7 @@ impl PracticeSetup {
         let (r, close) = widgets::modal(c, "practice", 1060.0, 730.0, tr("play_offline"), self.t);
         widgets::modal_begin(c, self.t);
         // tabs
-        let labels = [tr("tab_match"), tr("cup"), tr("arena")];
+        let labels = [tr("tab_match"), tr("cup"), tr("arena"), tr("tab_lan")];
         let tw = r.w / labels.len() as f32;
         for (i, l) in labels.iter().enumerate() {
             let busy = match i {
@@ -70,16 +75,27 @@ impl PracticeSetup {
                 2 => c.save.tour.arena.as_ref().is_some_and(|a| !a.over || !a.shown),
                 _ => false,
             };
-            let icon = [Icon::Cards, Icon::Trophy, Icon::Swords][i];
+            let icon = [Icon::Cards, Icon::Trophy, Icon::Swords, Icon::Wifi][i];
             if widgets::icon_tab(c, ("practice-tab", i), Rect::new(r.x + i as f32 * tw, r.y - 16.0, tw, 50.0), l, icon, self.tab == i, u32::from(busy)) && self.tab != i {
                 self.tab = i;
                 c.ui.sound(crate::ui::UiSound::Tab);
             }
         }
         let body = Rect::new(r.x, r.y + 46.0, r.w, r.h - 46.0);
+        // tables are looked for only while their list is shown
+        if self.tab != 3 {
+            self.scan = None;
+        }
         let go = match self.tab {
             0 => self.single(c, body),
             1 => self.tabs.cup(c, body, self.t),
+            3 => {
+                if self.lan(c, body) {
+                    widgets::modal_end(c);
+                    return false;
+                }
+                None
+            }
             _ => {
                 if let Some(a) = c.save.tour.arena.as_mut()
                     && a.over
@@ -154,6 +170,142 @@ impl PracticeSetup {
             return Some(Go::Practice(level, cfg));
         }
         None
+    }
+}
+
+impl PracticeSetup {
+    /// The local network: open a table here, or sit down at one found on the network (or
+    /// typed by its address). Returns true once at a table (the room shows it).
+    fn lan(&mut self, c: &mut Ctx, r: Rect) -> bool {
+        let scan = self.scan.get_or_insert_with(crate::lan::Scan::new);
+        scan.update(c.g.dt);
+        let found = scan.found.clone();
+        let works = scan.works();
+        let hint = tr("lan_hint");
+        let fs = c.g.fit(hint, 19.0, Style::Italic, r.w - 20.0);
+        c.g.text(hint, r.x + r.w * 0.5, r.y + 6.0, TextOpts::body(fs, TEXT_DIM).style(Style::Italic).center());
+        let gap = 28.0;
+        let half = (r.w - gap) * 0.5;
+        let a = Rect::new(r.x, r.y + 36.0, half, r.h - 36.0);
+        let b = Rect::new(r.x + half + gap, r.y + 36.0, half, r.h - 36.0);
+        widgets::well(&mut c.g, a, 12.0);
+        widgets::well(&mut c.g, b, 12.0);
+
+        // open a table
+        let cx = a.x + a.w * 0.5;
+        c.g.text(tr("lan_host_title"), cx, a.y + 38.0, TextOpts::title(28.0));
+        let lines = c.g.wrap(tr("lan_host_hint"), 18.0, Style::Regular, a.w - 60.0);
+        for (i, l) in lines.iter().enumerate() {
+            c.g.text(l, cx, a.y + 78.0 + i as f32 * 24.0, TextOpts::body(18.0, TEXT_DIM).style(Style::Regular).center());
+        }
+        let ix = a.x + 28.0;
+        let iw = a.w - 56.0;
+        let oy = a.y + 140.0;
+        widgets::section(c, ix, oy, tr("players"), iw);
+        let pl = [tr("mode_1v1"), tr("mode_1v1v1"), tr("mode_2v2")];
+        if let Some(i) = widgets::segmented(c, "lan-players", Rect::new(ix, oy + 20.0, iw, 50.0), &pl, self.lan_players.clamp(2, 4) - 2) {
+            self.lan_players = [2, 3, 4][i];
+            if self.lan_players != 4 {
+                self.lan_hand = 3;
+            }
+        }
+        widgets::section(c, ix, oy + 92.0, tr("cards_each"), iw);
+        if let Some(h) = hand_choice(c, "lan-hand", Rect::new(ix, oy + 112.0, iw, 50.0), self.lan_players, self.lan_hand) {
+            self.lan_hand = h;
+        }
+        if widgets::button(c, "lan-host", Rect::new(cx - 140.0, a.y + a.h - 84.0, 280.0, 64.0), Btn::new(tr("lan_open")).brass().icon(Icon::Plus).size(20.0)) {
+            let cfg = MatchConfig { players: self.lan_players, target: escova_core::engine::TARGET, sevens: false, hand_size: self.lan_hand }.sanitized();
+            match crate::lan::host(c, cfg) {
+                Ok(()) => {
+                    let v = super::RoomView::lan(c);
+                    c.push(super::Overlay::Room(Box::new(v)));
+                    return true;
+                }
+                Err(e) => {
+                    eprintln!("local network table: {e}");
+                    c.toast(tr("lan_failed"), crate::ui::ToastKind::Bad);
+                }
+            }
+        }
+
+        // tables on the network
+        let cx = b.x + b.w * 0.5;
+        c.g.text(tr("lan_found"), cx, b.y + 38.0, TextOpts::title(28.0));
+        let list = Rect::new(b.x + 20.0, b.y + 70.0, b.w - 40.0, b.h - 230.0);
+        let row_h = 74.0;
+        let fit = ((list.h + 8.0) / (row_h + 8.0)).floor().max(1.0) as usize;
+        let mut join: Option<(std::net::Ipv4Addr, u16)> = None;
+        if found.is_empty() {
+            let my = list.y + list.h * 0.42;
+            if works && crate::lan::local_ip().is_some() {
+                // a radar sweeping for tables
+                let t = self.t;
+                for k in 0..3 {
+                    let p = ((t * 0.55 + k as f32 / 3.0) % 1.0).max(0.0);
+                    c.g.ring(cx, my - 20.0, 16.0 + p * 46.0, 1.4, alpha(BRASS, 0.5 * (1.0 - p)));
+                }
+                c.art.draw_fit(&mut c.g, Art::Icon(Icon::Wifi), cx, my - 20.0, 30.0, BRASS);
+                c.g.text(tr("lan_searching"), cx, my + 52.0, TextOpts::body(20.0, TEXT).style(Style::Bold).center());
+                let lines = c.g.wrap(tr("lan_none_hint"), 17.0, Style::Regular, list.w - 30.0);
+                for (i, l) in lines.iter().enumerate() {
+                    c.g.text(l, cx, my + 82.0 + i as f32 * 23.0, TextOpts::body(17.0, TEXT_DIM).style(Style::Regular).center());
+                }
+            } else {
+                c.art.draw_fit(&mut c.g, Art::Icon(Icon::WifiOff), cx, my - 10.0, 44.0, TEXT_DIM);
+                c.g.text(tr("lan_no_network"), cx, my + 44.0, TextOpts::body(19.0, TEXT_DIM).center());
+            }
+        }
+        for (i, f) in found.iter().take(fit).enumerate() {
+            let row = Rect::new(list.x, list.y + i as f32 * (row_h + 8.0), list.w, row_h);
+            c.g.rrect(row.x, row.y, row.w, row.h, 10.0, hexa(0x000000, 0.24));
+            c.g.stroke(row.x, row.y, row.w, row.h, 10.0, 1.0, alpha(BRASS, 0.22));
+            let mid = row.y + row.h * 0.5;
+            c.art.draw_fit(&mut c.g, Art::Icon(Icon::Users), row.x + 34.0, mid, 30.0, BRASS);
+            let bw = 128.0;
+            let tx = row.x + 64.0;
+            let tw = row.w - 64.0 - bw - 24.0;
+            let fs = c.g.fit(&f.beacon.name, 21.0, Style::Bold, tw);
+            c.g.text(&f.beacon.name, tx, mid - 12.0, TextOpts::body(fs, TEXT).style(Style::Bold));
+            let seats = f.beacon.seats as usize;
+            let mut sub = format!("{}  ·  {}/{}", crate::data::players_label(seats), f.beacon.taken, f.beacon.seats);
+            if f.beacon.hand != 3 {
+                sub = format!("{sub}  ·  {}", trf("cards_each_n", &[&f.beacon.hand]));
+            }
+            let fs = c.g.fit(&sub, 16.0, Style::Regular, tw);
+            c.g.text(&sub, tx, mid + 14.0, TextOpts::body(fs, TEXT_DIM).style(Style::Regular));
+            let br = Rect::new(row.x + row.w - bw - 12.0, mid - 23.0, bw, 46.0);
+            if f.joinable() {
+                if widgets::button(c, ("lan-join", i), br, Btn::new(tr("join")).felt().size(17.0)) {
+                    join = Some((f.ip, f.beacon.port));
+                }
+            } else {
+                let why = if f.beacon.v != escova_core::protocol::PROTOCOL_VERSION {
+                    tr("lan_other_version")
+                } else if f.beacon.playing {
+                    tr("lan_playing")
+                } else {
+                    tr("lan_full")
+                };
+                widgets::tag(&mut c.g, br.x + br.w * 0.5, mid, why, hex(0x4a4238), 0.0);
+            }
+        }
+        // or by the address the host's room shows
+        let fy = b.y + b.h - 150.0;
+        widgets::section(c, b.x + 28.0, fy, tr("lan_by_address"), b.w - 56.0);
+        let fr = Rect::new(b.x + 28.0, fy + 22.0, b.w - 56.0 - 84.0, 64.0);
+        let submit = widgets::text_field(c, "lan-address", fr, &mut self.lan_address, 21, "192.168.0.12", widgets::Accept::Address);
+        let parsed = crate::lan::parse_address(&self.lan_address);
+        let go = widgets::button(c, "lan-address-go", Rect::new(fr.x + fr.w + 12.0, fr.y, 72.0, 64.0), Btn::new("").felt().icon(Icon::ArrowRight).enabled(parsed.is_some()));
+        if (go || submit) && parsed.is_some() {
+            join = parsed;
+        }
+        if let Some((ip, port)) = join {
+            crate::lan::join(c, ip, port);
+            let v = super::RoomView::lan(c);
+            c.push(super::Overlay::Room(Box::new(v)));
+            return true;
+        }
+        false
     }
 }
 

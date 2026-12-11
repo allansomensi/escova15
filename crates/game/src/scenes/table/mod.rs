@@ -1100,7 +1100,7 @@ impl Table {
         }
         let mut delta = 0;
         let mut rating = c.save.online.trophies;
-        if let Some(r) = &self.server_result {
+        if let Some(r) = self.server_result.as_ref().filter(|_| self.mode.account()) {
             delta = r.trophy_delta;
             rating = r.trophies;
         }
@@ -1119,7 +1119,7 @@ impl Table {
             if self.mode == Mode::Tutorial {
                 c.save.tutorial_done = true;
             }
-            if self.mode.online() {
+            if self.mode.account() {
                 c.save.online.trophies = rating;
             }
             c.mark();

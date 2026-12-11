@@ -107,6 +107,8 @@ pub enum Mode {
     Arena(Level),
     /// A match of the online Arena event.
     ArenaOnline,
+    /// A table on the local network (no account: nothing of it reaches the online record).
+    Lan,
 }
 
 impl Mode {
@@ -122,10 +124,19 @@ impl Mode {
             Mode::Cup(_) => "cup",
             Mode::Arena(_) => "arena",
             Mode::ArenaOnline => "arena_online",
+            Mode::Lan => "lan",
         }
     }
 
+    /// Played over the network, against people (the online server or a table on the local
+    /// network).
     pub fn online(self) -> bool {
+        self.account() || self == Mode::Lan
+    }
+
+    /// Played on the online server, with the player's account: its numbers (trophies,
+    /// online wins) belong to the account.
+    pub fn account(self) -> bool {
         matches!(self, Mode::Ranked | Mode::Duo | Mode::Trio | Mode::Friendly | Mode::ArenaOnline)
     }
 
@@ -498,7 +509,10 @@ impl Save {
         if hard_win {
             s.hard_wins += 1;
         }
-        if mode.online() {
+        if mode == Mode::Lan {
+            s.lan_matches += 1;
+        }
+        if mode.account() {
             s.online_matches += 1;
             if o.won && mode != Mode::Friendly {
                 s.online_wins += 1;
@@ -521,7 +535,7 @@ impl Save {
             q.extend(self.quest_add(QuestKind::Play, 1));
             if o.won {
                 q.extend(self.quest_add(QuestKind::Win, 1));
-                if mode.online() && mode != Mode::Friendly {
+                if mode.account() && mode != Mode::Friendly {
                     q.extend(self.quest_add(QuestKind::WinOnline, 1));
                 }
                 if hard_win {
@@ -554,7 +568,7 @@ impl Save {
             Mode::Duo | Mode::Trio | Mode::ArenaOnline => {
                 if o.won { (7, 18) } else { (2, 8) }
             }
-            Mode::Friendly => (2, 10),
+            Mode::Friendly | Mode::Lan => (2, 10),
         };
         r.coins = coins + if o.won { o.escovas.min(3) as i64 / 2 } else { 0 };
         r.xp = xp + if o.won { o.escovas.min(5) * 2 } else { 0 };

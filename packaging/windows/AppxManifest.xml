@@ -72,6 +72,8 @@
   <Capabilities>
     <!-- Online play: WebSocket (wss://) connection to the game server. -->
     <Capability Name="internetClient" />
+    <!-- hosting and joining tables on the local network -->
+    <Capability Name="privateNetworkClientServer" />
     <rescap:Capability Name="runFullTrust" />
   </Capabilities>
 </Package>

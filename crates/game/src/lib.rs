@@ -22,6 +22,7 @@ mod i18n;
 #[cfg(not(target_os = "android"))]
 mod instance;
 mod net;
+mod lan;
 mod online;
 mod overlays;
 mod pace;
@@ -184,6 +185,9 @@ async fn game() {
         // progress from the cloud waits for the end of a match, of loading, of a transition
         c.online.cloud.hold = matches!(scene, Scene::Table(_) | Scene::Boot(_)) || fade.t.is_some();
         c.online.update(dt, &mut c.save, busy);
+        if let Some(lost) = lan::update(&mut c, dt, matches!(scene, Scene::Table(_))) {
+            c.toast(i18n::tr(lost), ui::ToastKind::Bad);
+        }
         if c.update.poll(&mut c.save.updates, c.now) {
             c.mark();
         }
@@ -234,6 +238,18 @@ async fn game() {
         }
         keep.append(&mut c.overlays);
         c.overlays = keep;
+        // back from a match at a private table (online or on the local network): the
+        // players still seated are in the room again
+        if c.online.room.is_some()
+            && !c.online.in_match
+            && matches!(scene, Scene::Home(_))
+            && fade.t.is_none()
+            && c.next.is_none()
+            && !c.overlays.iter().any(|o| matches!(o, overlays::Overlay::Room(_)))
+        {
+            let v = overlays::RoomView::new(&mut c);
+            c.push(overlays::Overlay::Room(Box::new(v)));
+        }
 
         ui::widgets::draw_focus(&mut c);
         c.g.shake = Vec2::ZERO;

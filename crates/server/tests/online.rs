@@ -1800,3 +1800,30 @@ async fn who_is_online() {
     server.shutdown().await.unwrap();
     let _ = std::fs::remove_file(file);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_table_on_the_local_network() {
+    let mut cfg = test_config(temp_file("lan"));
+    cfg.lan = true;
+    let server = start(cfg).await.unwrap();
+    let addr = server.addr();
+    let mut host = Client::login(addr, None, "Ana", "BR").await;
+    // a guest arriving before the table exists finds nothing
+    let mut guest = Client::login(addr, None, "Ana", "PT").await;
+    assert_ne!(guest.me.name, host.me.name, "names stay unique at the table");
+    guest.send(&ClientMsg::JoinRoom { code: String::new() }).await;
+    guest.expect_error(ErrorCode::RoomNotFound).await;
+    let cfg = MatchConfig { players: 4, target: 15, sevens: false, hand_size: 10 };
+    host.send(&ClientMsg::CreateRoom { cfg }).await;
+    let room = host.room().await;
+    assert_eq!(room.cfg.hand_size, 10);
+    // no code needed for the one table there is
+    guest.send(&ClientMsg::JoinRoom { code: String::new() }).await;
+    let joined = guest.room().await;
+    assert_eq!(joined.code, room.code);
+    assert_eq!(joined.seats.iter().flatten().count(), 2);
+    // nothing of the players' progress is kept on the host's machine
+    guest.send(&ClientMsg::CloudGet).await;
+    guest.expect_error(ErrorCode::CloudUnavailable).await;
+    server.shutdown().await.unwrap();
+}

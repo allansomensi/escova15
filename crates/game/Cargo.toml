@@ -20,6 +20,8 @@ path = "src/main.rs"
 escova-core = { path = "../core" }
 escova-art = { path = "../art" }
 escova-sound = { path = "../sound" }
+# a table on the local network: the server, run by the game of the player who hosts it
+escova-server = { path = "../server", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 macroquad = { version = "0.4", default-features = false, features = ["audio"] }

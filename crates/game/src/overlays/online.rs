@@ -335,13 +335,21 @@ pub struct RoomView {
     /// Waiting for the server to create / join.
     waiting: bool,
     found: Option<(f32, usize, Vec<SeatInfo>)>,
+    /// A table on the local network: closing the room ends the session with it.
+    lan: bool,
 }
 
 
 impl RoomView {
     pub fn new(c: &mut Ctx) -> RoomView {
         c.online.ensure(&c.save);
-        RoomView { t: 0.0, code: String::new(), players: 2, hand: 3, waiting: false, found: None }
+        let lan = c.online.is_lan();
+        RoomView { t: 0.0, code: String::new(), players: 2, hand: 3, waiting: false, found: None, lan }
+    }
+
+    /// The room of a table on the local network, just asked for (opened or joined).
+    pub fn lan(c: &mut Ctx) -> RoomView {
+        RoomView { waiting: true, ..RoomView::new(c) }
     }
 
     pub fn update(&mut self, c: &mut Ctx) -> bool {
@@ -368,13 +376,19 @@ impl RoomView {
         if c.online.room.is_some() {
             self.waiting = false;
         }
-        let (r, close) = widgets::modal(c, "room", 1060.0, 660.0, tr("private_room"), self.t);
+        // the table on the local network was left (or lost): nothing more to show
+        if self.lan && (!c.online.is_lan() || (c.online.room.is_none() && !self.waiting && !c.online.has_pending() && c.online.is_online())) {
+            crate::lan::leave(c);
+            return false;
+        }
+        let title = if self.lan { tr("lan_table") } else { tr("private_room") };
+        let (r, close) = widgets::modal(c, "room", 1060.0, 660.0, title, self.t);
         widgets::modal_begin(c, self.t);
         let mut leave = close;
         if c.online.room.is_some() {
             if self.room(c, r) {
                 c.online.leave_room();
-                leave = false;
+                leave = self.lan;
             }
         } else if self.waiting || c.online.has_pending() || c.online.status != Status::Online {
             if !connection_status(c, r.x + r.w * 0.5, r.y + r.h * 0.34) {
@@ -392,6 +406,9 @@ impl RoomView {
         if leave {
             c.online.leave_room();
             c.online.cancel_pending();
+            if self.lan {
+                crate::lan::leave(c);
+            }
             return false;
         }
         true
@@ -450,14 +467,20 @@ impl RoomView {
         let Some(room) = c.online.room.clone() else { return false };
         let cx = r.x + r.w * 0.5;
         let host = room.host == room.you;
-        // the code to share
-        c.g.text(&up(tr("room_code")), cx, r.y + 14.0, TextOpts::caps(14.0, BRASS));
+        // what the others need to sit down: the code, or on the local network the address
+        // of the table (found on its own by the games on the same network)
+        let (label, share) = if self.lan {
+            (tr("lan_address"), c.lan.as_ref().and_then(|l| l.address()).unwrap_or_else(|| "—".into()))
+        } else {
+            (tr("room_code"), room.code.chars().map(|ch| format!("{ch} ")).collect::<String>().trim_end().to_string())
+        };
+        c.g.text(&up(label), cx, r.y + 14.0, TextOpts::caps(14.0, BRASS));
         let cw = 340.0;
         widgets::sheet(&mut c.g, Rect::new(cx - cw * 0.5, r.y + 32.0, cw, 76.0), 8.0);
-        let spaced: String = room.code.chars().map(|ch| format!("{ch} ")).collect();
-        c.g.text(spaced.trim_end(), cx - 22.0, r.y + 70.0, TextOpts::body(42.0, TEXT_DARK).style(Style::Display).center());
+        let fs = c.g.fit(&share, 42.0, Style::Display, cw - 110.0);
+        c.g.text(&share, cx - 22.0, r.y + 70.0, TextOpts::body(fs, TEXT_DARK).style(Style::Display).center());
         if widgets::icon_button(c, "room-copy", cx + cw * 0.5 - 36.0, r.y + 70.0, 46.0, Icon::Copy, BtnStyle::Dark) {
-            crate::clipboard::set(&room.code);
+            crate::clipboard::set(if self.lan { share.as_str() } else { room.code.as_str() });
             c.toast(tr("copied"), ToastKind::Good);
         }
         let cfg = room.cfg;
@@ -482,7 +505,8 @@ impl RoomView {
             match s {
                 Some(si) => {
                     widgets::avatar(c, tcx, tile.y + 88.0, 124.0, &si.look, true);
-                    if !si.bot {
+                    // no leagues on the local network
+                    if !si.bot && !self.lan {
                         c.art.draw(&mut c.g, Art::League(League::of(si.trophies).tier.index() as u8), tile.x + tile.w - 30.0, tile.y + 32.0, 44.0, WHITE);
                     }
                     let fs = c.g.fit(&si.name, 22.0, Style::Bold, tile.w - 20.0);

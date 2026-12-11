@@ -22,6 +22,12 @@ online match.
   stops mid-match, that match is simply gone (no trophies change).
 * Storage is Postgres when `DATABASE_URL` is set (table `accounts`, created at startup),
   otherwise a JSON file written atomically (temp file + rename).
+* The game carries this crate for its local network tables (`escova_server::lan`, with
+  `default-features = false`, which leaves Postgres out): `Config::lan` listens on all
+  addresses from port 7515 (the next free one up to 7525), keeps nothing on disk, has no
+  cloud saves and lets `JoinRoom` with an empty code take the one room there is. The game
+  answers the UDP query `ESCOVA15?` on port 7516 with what the table is, so the other games
+  on the network can list it.
 
 ## Running locally
 

@@ -9,6 +9,9 @@
     android:installLocation="auto">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- finding and hosting tables on the local network (Wi-Fi broadcast) -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- "Match found" and rematch offers while the game is in the background. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 

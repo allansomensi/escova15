@@ -11,6 +11,7 @@ pub mod auth;
 pub mod bots;
 pub mod config;
 pub mod game;
+pub mod lan;
 pub mod leaderboard;
 pub mod lobby;
 pub mod proxy;

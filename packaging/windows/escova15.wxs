@@ -2,6 +2,7 @@
   Windows installer (MSI) for Escova 15, built by .github/workflows/builds.yml with WiX 5:
 
     wix build packaging/windows/escova15.wxs -arch x64 -ext WixToolset.UI.wixext
+      -ext WixToolset.Firewall.wixext
       -d Version=0.2.2 -d Manufacturer="..." -d Root=<repository folder>
       -o Escova15-0.2.2-windows-x64.msi
 
@@ -10,7 +11,8 @@
   %APPDATA%\Escova15 and is never touched by installing or removing.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall">
   <Package Name="Escova 15"
            Manufacturer="$(var.Manufacturer)"
            Version="$(var.Version)"
@@ -33,6 +35,10 @@
             <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Escova 15"
                       Description="The card game of fifteen" WorkingDirectory="INSTALLFOLDER"
                       Icon="AppIcon.exe" Advertise="yes" />
+            <!-- a table hosted on the local network: the other players' games reach this one
+                 (game and discovery ports) from the same network only, without a firewall
+                 prompt -->
+            <fw:FirewallException Id="LanTable" Name="Escova 15 (local network)" Scope="localSubnet" />
           </File>
         </Component>
       </Directory>

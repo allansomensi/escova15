@@ -418,7 +418,12 @@ impl State {
     }
 
     pub fn room_join(&mut self, token: &str, raw: &str) {
-        let code = clean_room_code(raw);
+        // on the local network the one table there is needs no code
+        let code = if self.cfg.lan && raw.trim().is_empty() {
+            (self.rooms.len() == 1).then(|| self.rooms.keys().next().cloned()).flatten()
+        } else {
+            clean_room_code(raw)
+        };
         match self.activity.get(token) {
             Some(Activity::Room(c)) if Some(c) == code.as_ref() => {
                 let c = c.clone();

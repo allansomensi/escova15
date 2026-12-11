@@ -13,6 +13,11 @@ path = "src/lib.rs"
 name = "escova-server"
 path = "src/main.rs"
 
+[features]
+default = ["postgres"]
+# The online server's store. The game's own table on the local network does without it.
+postgres = ["dep:tokio-postgres", "dep:tokio-postgres-rustls", "dep:rustls", "dep:webpki-roots"]
+
 [dependencies]
 escova-core = { path = "../core" }
 serde.workspace = true
@@ -24,10 +29,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 getrandom = "0.3"
 argon2 = { version = "0.5", default-features = false, features = ["alloc", "password-hash"] }
-tokio-postgres = "0.7"
-tokio-postgres-rustls = { version = "0.14", features = ["ring"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-webpki-roots = "1"
+tokio-postgres = { version = "0.7", optional = true }
+tokio-postgres-rustls = { version = "0.14", features = ["ring"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"], optional = true }
+webpki-roots = { version = "1", optional = true }
 
 [dev-dependencies]
 tokio-tungstenite = "0.29"

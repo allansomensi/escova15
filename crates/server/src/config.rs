@@ -88,6 +88,24 @@ pub struct Config {
     pub arena_cfg: MatchConfig,
     /// Seconds added to the clock the Arena events follow (tests open or close an event).
     pub arena_offset: i64,
+    /// A table on the local network, run by the game itself (see [`crate::lan`]): accounts
+    /// only in memory, no cloud saves, and joining with an empty room code takes the one
+    /// room there is.
+    pub lan: bool,
+}
+
+impl Config {
+    /// The server of a table on the local network, listening on every interface.
+    pub fn lan(port: u16) -> Config {
+        Config {
+            bind: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            port,
+            lan: true,
+            // the count of players at the table moves quickly
+            online_interval: Duration::from_secs(3),
+            ..Config::default()
+        }
+    }
 }
 
 impl Default for Config {
@@ -147,6 +165,7 @@ impl Default for Config {
                 hand_size: 3,
             },
             arena_offset: 0,
+            lan: false,
         }
     }
 }

@@ -12,13 +12,9 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
 
 use escova_core::protocol::{CloudSave, PublicProfile};
 use serde::{Deserialize, Serialize};
-use tokio_postgres::config::{Host, SslMode};
-use tokio_postgres::{Client, NoTls};
 
 use crate::config::Config;
 
@@ -51,14 +47,24 @@ pub type Row = (String, Account);
 
 pub enum Store {
     File(FileStore),
+    /// Nothing written anywhere: the accounts live as long as the server (a table on the
+    /// local network).
+    Memory,
+    #[cfg(feature = "postgres")]
     Pg(Box<PgStore>),
 }
 
 impl Store {
     /// Opens the store selected by the configuration (Postgres when `database_url` is set).
     pub async fn open(cfg: &Config) -> Result<Store, String> {
+        if cfg.lan {
+            return Ok(Store::Memory);
+        }
         match &cfg.database_url {
+            #[cfg(feature = "postgres")]
             Some(url) => Ok(Store::Pg(Box::new(PgStore::connect(url, None).await?))),
+            #[cfg(not(feature = "postgres"))]
+            Some(_) => Err("this build has no Postgres support (the `postgres` feature)".into()),
             None => Ok(Store::File(FileStore::new(cfg.data_file.clone()))),
         }
     }
@@ -66,6 +72,8 @@ impl Store {
     pub fn describe(&self) -> String {
         match self {
             Store::File(f) => format!("JSON file {}", f.path.display()),
+            Store::Memory => "memory".to_string(),
+            #[cfg(feature = "postgres")]
             Store::Pg(_) => "Postgres".to_string(),
         }
     }
@@ -73,6 +81,8 @@ impl Store {
     pub async fn load(&self) -> Result<Vec<Row>, String> {
         match self {
             Store::File(f) => f.load().await,
+            Store::Memory => Ok(Vec::new()),
+            #[cfg(feature = "postgres")]
             Store::Pg(p) => p.load().await,
         }
     }
@@ -85,6 +95,8 @@ impl Store {
     pub async fn save(&self, rows: Vec<Row>) -> Result<(), String> {
         match self {
             Store::File(f) => f.save(rows).await,
+            Store::Memory => Ok(()),
+            #[cfg(feature = "postgres")]
             Store::Pg(p) => p.save(rows).await,
         }
     }
@@ -93,6 +105,8 @@ impl Store {
     pub async fn cloud_get(&self, token: &str) -> Result<Option<CloudSave>, String> {
         match self {
             Store::File(f) => f.cloud_get(token).await,
+            Store::Memory => Err("no cloud saves here".into()),
+            #[cfg(feature = "postgres")]
             Store::Pg(p) => p.cloud_get(token).await,
         }
     }
@@ -103,6 +117,8 @@ impl Store {
     pub async fn cloud_put(&self, token: &str, base: u64, data: String, at: u64) -> Result<Result<CloudSave, Option<CloudSave>>, String> {
         match self {
             Store::File(f) => f.cloud_put(token, base, data, at).await,
+            Store::Memory => Err("no cloud saves here".into()),
+            #[cfg(feature = "postgres")]
             Store::Pg(p) => p.cloud_put(token, base, data, at).await,
         }
     }
@@ -226,6 +242,23 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 // ───────────────────────── Postgres ─────────────────────────
 
+#[cfg(feature = "postgres")]
+pub use pg::PgStore;
+
+/// Postgres (the online server's store): left out of a build without the `postgres` feature,
+/// such as the game's own table for the local network.
+#[cfg(feature = "postgres")]
+mod pg {
+use std::sync::Arc;
+use std::time::Duration;
+
+use escova_core::protocol::CloudSave;
+use tokio_postgres::config::{Host, SslMode};
+use tokio_postgres::{Client, NoTls};
+
+use super::{Account, Row, name_key};
+
+
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS accounts (
     token TEXT PRIMARY KEY,
     name_key TEXT UNIQUE NOT NULL,
@@ -249,7 +282,7 @@ pub struct PgStore {
     tls: bool,
     /// Tests run inside a private schema.
     schema: Option<String>,
-    client: tokio::sync::Mutex<Option<Client>>,
+    pub(super) client: tokio::sync::Mutex<Option<Client>>,
 }
 
 impl PgStore {
@@ -316,7 +349,7 @@ impl PgStore {
 
     /// Runs `f` with a live client, reconnecting once if the connection was lost
     /// (hosted databases close idle connections).
-    async fn with_client<T, F>(&self, f: F) -> Result<T, String>
+    pub(super) async fn with_client<T, F>(&self, f: F) -> Result<T, String>
     where
         F: for<'c> Fn(
             &'c mut Client,
@@ -342,7 +375,7 @@ impl PgStore {
         Err("Postgres unavailable".into())
     }
 
-    async fn load(&self) -> Result<Vec<Row>, String> {
+    pub(super) async fn load(&self) -> Result<Vec<Row>, String> {
         let rows = self
             .with_client(|c| {
                 Box::pin(
@@ -362,7 +395,7 @@ impl PgStore {
         Ok(out)
     }
 
-    async fn save(&self, rows: Vec<Row>) -> Result<(), String> {
+    pub(super) async fn save(&self, rows: Vec<Row>) -> Result<(), String> {
         if rows.is_empty() {
             return Ok(());
         }
@@ -418,7 +451,7 @@ impl PgStore {
         .await
     }
 
-    async fn cloud_get(&self, token: &str) -> Result<Option<CloudSave>, String> {
+    pub(super) async fn cloud_get(&self, token: &str) -> Result<Option<CloudSave>, String> {
         let token = Arc::new(token.to_string());
         let row = self
             .with_client(move |c| {
@@ -429,7 +462,7 @@ impl PgStore {
         Ok(row.map(|r| CloudSave { rev: r.get::<_, i64>(0) as u64, at: r.get::<_, i64>(1) as u64, data: r.get(2) }))
     }
 
-    async fn cloud_put(&self, token: &str, base: u64, data: String, at: u64) -> Result<Result<CloudSave, Option<CloudSave>>, String> {
+    pub(super) async fn cloud_put(&self, token: &str, base: u64, data: String, at: u64) -> Result<Result<CloudSave, Option<CloudSave>>, String> {
         let args = Arc::new((token.to_string(), base as i64, data.clone(), at as i64));
         // insert the first revision, or move rev `base` to `base + 1`; nothing when another
         // device wrote in between
@@ -463,7 +496,7 @@ impl PgStore {
 
     /// Drops the private schema of a test run.
     #[cfg(test)]
-    async fn drop_schema(&self) -> Result<(), String> {
+    pub(super) async fn drop_schema(&self) -> Result<(), String> {
         let Some(schema) = self.schema.clone() else {
             return Ok(());
         };
@@ -497,7 +530,7 @@ fn chain(e: &dyn std::error::Error) -> String {
 /// (localhost, a loopback address, a Unix socket, or a single-label host name such as
 /// Render's internal `dpg-…-a` hosts). `sslmode=verify-ca` / `verify-full` are accepted
 /// and treated as `require` (rustls always verifies the certificate).
-fn parse_url(url: &str) -> Result<(tokio_postgres::Config, bool), String> {
+pub(super) fn parse_url(url: &str) -> Result<(tokio_postgres::Config, bool), String> {
     let mut url = url.trim().to_string();
     for strict in ["sslmode=verify-full", "sslmode=verify-ca"] {
         url = url.replace(strict, "sslmode=require");
@@ -550,6 +583,8 @@ fn make_tls() -> Result<tokio_postgres_rustls::MakeRustlsConnect, String> {
     Ok(tokio_postgres_rustls::MakeRustlsConnect::new(config))
 }
 
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,9 +605,10 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "postgres")]
     #[test]
     fn tls_decision() {
-        let tls = |u: &str| parse_url(u).unwrap().1;
+        let tls = |u: &str| pg::parse_url(u).unwrap().1;
         assert!(!tls("postgres://u:p@localhost/db"));
         assert!(!tls("postgres://u:p@127.0.0.1:5432/db"));
         assert!(!tls("postgres://u:p@dpg-abc123-a/db"));
@@ -587,7 +623,7 @@ mod tests {
         assert!(tls(
             "postgres://u:p@dpg-x.oregon-postgres.render.com/db?sslmode=verify-full"
         ));
-        assert!(parse_url("not a url").is_err());
+        assert!(pg::parse_url("not a url").is_err());
     }
 
     #[tokio::test]
@@ -624,6 +660,7 @@ mod tests {
 
     /// Runs against a real database when `TEST_DATABASE_URL` is set, inside a private
     /// schema that is dropped at the end.
+    #[cfg(feature = "postgres")]
     #[tokio::test]
     async fn postgres_roundtrip() {
         let Ok(url) = std::env::var("TEST_DATABASE_URL") else {

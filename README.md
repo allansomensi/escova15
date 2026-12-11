@@ -82,6 +82,11 @@ path and the night express runs on its line.
   standings table. A win is worth 3 points and the points difference breaks ties; the top
   three take gold, silver and bronze. A paused Cup or Arena match waits for you; leaving it
   counts as a loss.
+- **Local network**: play with whoever is on the same Wi-Fi, with no internet and no
+  account. One player opens a table from the game itself (the game carries its own server),
+  the others see it listed on their own or type the address the host's room shows, on PC
+  and Android alike. 1 vs 1, three players or 2 vs 2 (with 3, 9 or 10 cards), and the
+  computer can fill the empty seats; it does not count for the ranking.
 - Cups, medals and Arena podiums fill a trophy cabinet on the profile.
 
 <p align="center">

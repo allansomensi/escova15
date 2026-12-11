@@ -66,6 +66,8 @@ pub enum Accept {
     Code,
     /// A chat message: any text, and the emoji the chat can draw.
     Chat,
+    /// A network address: "192.168.0.12" or "192.168.0.12:7515".
+    Address,
 }
 
 impl Accept {
@@ -78,6 +80,7 @@ impl Accept {
             Accept::Login => ch.is_ascii_alphanumeric() || "._-".contains(ch),
             Accept::Password => true,
             Accept::Code => ch.is_ascii_alphanumeric(),
+            Accept::Address => ch.is_ascii_digit() || ".:".contains(ch),
             Accept::Chat => !is_emoji(ch) || crate::emoji::EMOJI.iter().any(|(e, _)| *e == ch),
         }
     }

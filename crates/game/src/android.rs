@@ -82,6 +82,12 @@ pub(crate) fn haptic() {
     call_with_strings("haptic", &[]);
 }
 
+/// Keeps (or lets go of) the Wi-Fi's broadcast reception while this phone hosts a table on
+/// the local network.
+pub(crate) fn lan_lock(on: bool) {
+    call_with_strings("lanLock", &[if on { "1" } else { "0" }]);
+}
+
 /// Calls `void method(String…)` on the activity with up to two strings.
 fn call_with_strings(method: &str, args: &[&str]) {
     let Ok(strings) = args.iter().map(|s| CString::new(*s)).collect::<Result<Vec<_>, _>>() else {
