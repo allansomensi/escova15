@@ -73,10 +73,12 @@ conta, as telas e as traduções são os mesmos do desktop (`crates/game`). O qu
 - **Idioma**: o do celular (ou o escolhido para o app no Android 13+), até o jogador
   escolher outro nas configurações.
 
-**Identidade na Play:** `io.github.allansomensi.escova15` (`APPLICATION_ID` em
-`tools/android.py`, o mesmo identificador do app do macOS). Depois do primeiro envio à Play
-ela **nunca mais muda**. Android 8.0 (API 26) ou mais novo; o app mira a API 36, o que a Play
-exige de apps novos. Três processadores: `arm64-v8a` (quase todos os celulares),
+**Identidade na Play:** `app.escova15` (`APPLICATION_ID` em `tools/android.py` e
+`packageName` em `.github/workflows/android.yml`). Depois do primeiro envio à Play ela
+**nunca mais muda**. O código Java continua no pacote `io.github.allansomensi.escova15`
+(`JAVA_PACKAGE`, o mesmo das funções JNI em `crates/android`): o `aapt2` troca só a
+identidade do app, e nada mais precisa mudar. Android 8.0 (API 26) ou mais novo; o app mira
+a API 36, o que a Play exige de apps novos. Três processadores: `arm64-v8a` (quase todos os celulares),
 `armeabi-v7a` (celulares antigos e Android Go) e `x86_64` (Chromebooks e emuladores); a Play
 entrega a cada aparelho só o seu. As bibliotecas de 64 bits saem alinhadas para páginas de
 16 KB, que a Play exige.
@@ -162,8 +164,8 @@ cargo run -p escova-art --example android_icons --release
    única de US$ 25). Uma conta **pessoal** nova precisa de um **teste fechado com pelo
    menos 12 testadores por 14 dias seguidos** antes de publicar em produção (veja o passo
    5). Uma conta de **organização** (com CNPJ e número D-U-N-S) não precisa.
-2. **Criar app**: nome "Escova 15", idioma padrão Português (Brasil), **Jogo**,
-   **Gratuito**. Marque as declarações.
+2. **Criar app**: nome "Escova 15", nome do pacote `app.escova15`, idioma padrão Português
+   (Brasil), **Jogo**, **Gratuito**. Marque as declarações.
 
 ### 2. A chave de upload e o Play App Signing
 

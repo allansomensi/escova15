@@ -402,9 +402,13 @@ public final class MainActivity extends Activity {
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent tap = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            int icon = getResources().getIdentifier("ic_notification", "drawable", getPackageName());
+            // The resources keep the Java package's name (tools/android.py renames only the
+            // app's identity), so they are looked up under the package of a known one.
+            int launcher = getApplicationInfo().icon;
+            int icon = getResources().getIdentifier("ic_notification", "drawable",
+                getResources().getResourcePackageName(launcher));
             Notification n = new Notification.Builder(this, NOTIFICATION_CHANNEL)
-                .setSmallIcon(icon != 0 ? icon : getApplicationInfo().icon)
+                .setSmallIcon(icon != 0 ? icon : launcher)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))

@@ -55,7 +55,10 @@ ROOT = Path(__file__).resolve().parent.parent
 ANDROID = ROOT / "android"
 
 # The app's identity on Google Play: never changes once the app is published.
-APPLICATION_ID = "io.github.allansomensi.escova15"
+APPLICATION_ID = "app.escova15"
+# The Java package of the activity (android/java/, the JNI names in crates/android): the
+# manifest's own package, which aapt2 renames to APPLICATION_ID when they differ.
+JAVA_PACKAGE = "io.github.allansomensi.escova15"
 # Android 8.0: adaptive icons, and every phone sold since 2017.
 MIN_SDK = 26
 # What Google Play asks of new apps and updates (from 31 August 2026).
@@ -295,7 +298,7 @@ def link_resources(work: Path, platform: Path, build_tools: Path, version: str,
         "--version-code", version_code(version), "--version-name", version,
         compiled,
     ]
-    if APPLICATION_ID != "io.github.allansomensi.escova15":
+    if APPLICATION_ID != JAVA_PACKAGE:
         cmd[3:3] = ["--rename-manifest-package", APPLICATION_ID]
     run(cmd)
     return linked
