@@ -169,23 +169,15 @@ impl State {
         }
         loop {
             let q = if kind == MatchKind::Arena { &self.arena_queue } else { &self.ranked_queue };
-            // where each queued player connects from (see `Config::pair_same_address`)
-            let addr: Vec<Option<std::net::IpAddr>> = q
-                .iter()
-                .map(|e| {
-                    self.conns
-                        .values()
-                        .find(|c| c.token.as_deref() == Some(e.token.as_str()))
-                        .map(|c| crate::proxy::ip_key(c.ip))
-                })
-                .collect();
             let mut action = None;
             for i in 0..q.len() {
                 let wait_i = now.duration_since(q[i].since);
                 let ti = self.trophies(&q[i].token);
                 let mut best: Option<(usize, i32)> = None;
                 for (j, other) in q.iter().enumerate() {
-                    if j == i || (!self.cfg.pair_same_address && addr[i].is_some() && addr[i] == addr[j]) {
+                    // (players on one address are paired like any others: a home's Wi-Fi, or a
+                    // mobile carrier's shared address, holds many people who are not the same)
+                    if j == i {
                         continue;
                     }
                     let wait = wait_i.max(now.duration_since(other.since));
