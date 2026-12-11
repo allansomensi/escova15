@@ -418,61 +418,51 @@ jeu de cartes en ligne
 
 ## What's new in this version
 
-For version 0.2.3. The full notes are in `docs/releases/0.2.3.md`.
+For version 0.2.4. The full notes are in `docs/releases/0.2.4.md`.
 
 ### Português (Brasil)
 
 ```
-• Rede local: abra uma mesa no seu aparelho e jogue com quem está no mesmo Wi-Fi, sem internet e sem conta.
-• Online só contra pessoas: a fila espera o tempo que for, sem bots.
-• Reações com emoji que aparecem sobre o retrato, e frases rápidas novas. O chat livre saiu.
-• 34 conquistas, 17 delas novas, e as antigas mais difíceis.
-• Ligas sobem de I para III: Paus I, Paus II, Paus III.
-• O anel do turno só aparece com tempo de jogada e não cobre mais o nível.
+• Cartas no estilo clássico: uma moldura fina cujos cortes indicam o naipe, como no baralho espanhol (ouros inteira, copas um corte, espadas dois, paus três).
+• Números dentro da moldura, todos do mesmo tamanho e no mesmo lugar.
+• Cada figura centralizada na carta e os naipes alinhados numa grade exata.
+• Os baralhos francês, dourado e moderno com os mesmos números de canto.
 ```
 
 ### English (United States)
 
 ```
-• Local network: open a table on your device and play with whoever is on the same Wi-Fi, with no internet and no account.
-• Online is people only: the queue waits as long as it takes, no bots.
-• Emoji reactions that pop over the portrait, and new quick phrases. Free-text chat is gone.
-• 34 achievements, 17 of them new, and the old ones harder.
-• Leagues climb from I to III: Clubs I, Clubs II, Clubs III.
-• The turn ring shows only when the turn has a clock, and no longer covers the level.
+• Cards printed the classic way: a fine frame whose breaks tell the suit, as on Spanish decks (whole for coins, one break for cups, two for swords, three for clubs).
+• Numbers inside the frame, all one size and in one place.
+• Every picture centred on its card, and the pips set on an exact grid.
+• The French, gold and modern decks share the same corner numbers.
 ```
 
 ### Español (España)
 
 ```
-• Red local: abre una mesa en tu dispositivo y juega con quien esté en la misma red Wi-Fi, sin internet y sin cuenta.
-• En línea solo contra personas: la cola espera lo que haga falta, sin bots.
-• Reacciones con emoji que aparecen sobre el retrato, y frases rápidas nuevas. El chat libre se fue.
-• 34 logros, 17 de ellos nuevos, y los antiguos más difíciles.
-• Las ligas suben de I a III: Bastos I, Bastos II, Bastos III.
-• El anillo del turno solo aparece cuando la jugada tiene tiempo y ya no tapa el nivel.
+• Cartas al estilo clásico: un marco fino cuyas pintas indican el palo, como en la baraja española (oros sin cortes, copas uno, espadas dos, bastos tres).
+• Números dentro del marco, todos del mismo tamaño y en el mismo lugar.
+• Cada figura centrada en su carta y los palos alineados en una cuadrícula exacta.
+• Las barajas francesa, dorada y moderna con los mismos números de esquina.
 ```
 
 ### Italiano (Italia)
 
 ```
-• Rete locale: apri un tavolo sul tuo dispositivo e gioca con chi è sulla stessa rete Wi-Fi, senza internet e senza account.
-• Online solo contro persone: la coda aspetta quanto serve, niente bot.
-• Reazioni con emoji che compaiono sul ritratto, e nuove frasi rapide. La chat libera non c'è più.
-• 34 obiettivi, 17 dei quali nuovi, e quelli vecchi più difficili.
-• Le leghe salgono da I a III: Bastoni I, Bastoni II, Bastoni III.
-• L'anello del turno compare solo quando la mossa ha un tempo e non copre più il livello.
+• Carte stampate in stile classico: una cornice sottile le cui interruzioni indicano il seme, come nel mazzo spagnolo (denari intera, coppe un'interruzione, spade due, bastoni tre).
+• Numeri dentro la cornice, tutti della stessa misura e nello stesso punto.
+• Ogni figura centrata sulla carta e i semi allineati su una griglia esatta.
+• I mazzi francese, dorato e moderno con gli stessi numeri d'angolo.
 ```
 
 ### Français (France)
 
 ```
-• Réseau local : ouvrez une table sur votre appareil et jouez avec ceux qui sont sur le même Wi-Fi, sans internet ni compte.
-• En ligne, uniquement contre des personnes : la file attend le temps qu'il faut, sans bots.
-• Des réactions en emoji qui apparaissent sur le portrait, et de nouvelles phrases rapides. Le chat libre disparaît.
-• 34 succès, dont 17 nouveaux, et les anciens plus difficiles.
-• Les ligues montent de I à III : Bâtons I, Bâtons II, Bâtons III.
-• L'anneau du tour n'apparaît que lorsque le coup a un temps limité et ne cache plus le niveau.
+• Des cartes imprimées à l'ancienne : un cadre fin dont les coupures indiquent la couleur, comme sur le jeu espagnol (deniers sans coupure, coupes une, épées deux, bâtons trois).
+• Des numéros dans le cadre, tous de la même taille et au même endroit.
+• Chaque figure centrée sur sa carte et les enseignes alignées sur une grille exacte.
+• Les jeux français, doré et moderne avec les mêmes numéros de coin.
 ```
 
 ## Images
