@@ -3,8 +3,8 @@
 
     wix build packaging/windows/escova15.wxs -arch x64 -ext WixToolset.UI.wixext
       -ext WixToolset.Firewall.wixext
-      -d Version=0.2.4 -d Manufacturer="..." -d Root=<repository folder>
-      -o Escova15-0.2.4-windows-x64.msi
+      -d Version=0.2.5 -d Manufacturer="..." -d Root=<repository folder>
+      -o Escova15-0.2.5-windows-x64.msi
 
   Installs for all users under Program Files with a Start menu shortcut. A newer version
   replaces the installed one (MajorUpgrade, same UpgradeCode); the save file lives in
