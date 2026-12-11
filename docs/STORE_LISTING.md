@@ -423,51 +423,51 @@ jeu de cartes en ligne
 
 ## What's new in this version
 
-For version 0.2.5. The full notes are in `docs/releases/0.2.5.md`.
+For version 0.2.6. The full notes are in `docs/releases/0.2.6.md`.
 
 ### Português (Brasil)
 
 ```
-• Os jogadores do computador conversam como gente: cada um com seu jeito (acolhedor, orgulhoso, brincalhão, matreiro…), também nas partidas rápidas, copas e arena.
-• Quatro vezes mais falas, sem repetir a mesma frase toda hora.
-• Momentos novos: pensam alto na vez deles, comentam o 15 esquecido e o parceiro comemora as suas escovas.
-• Correções: estatísticas ao pausar, resumo da rodada, partidas online que acabam com a conexão caída e salvamento na nuvem.
+• Feito para celular: botões, cartas e textos no tamanho certo para o dedo, em todas as telas.
+• Opções de gráficos: Baixo, Médio, Alto e Ultra, e antisserrilhado. No celular, o Médio deixa o aparelho bem mais frio e a bateria dura mais.
+• Online mais fluido: a carta que você joga sai na hora, e as jogadas chegam mais rápido.
+• Correções: o botão direito do mouse não volta mais, a reconexão no meio da partida e o jogo em rede local na versão da Loja.
 ```
 
 ### English (United States)
 
 ```
-• The computer players talk like people: each with their own temper (warm, proud, playful, sly…), now in quick matches, cups and the arena too.
-• Four times as many lines, and no more of the same one over and over.
-• New moments: they think aloud on their turn, comment on a forgotten 15, and your partner cheers your escovas.
-• Fixes: statistics when pausing, the round summary, online matches that end while the connection is down, and the cloud save.
+• Made for phones: buttons, cards and text sized for a finger, on every screen.
+• Graphics settings: Low, Medium, High and Ultra, and anti-aliasing. On a phone, Medium keeps it much cooler and the battery lasts longer.
+• Smoother online play: the card you play leaves at once, and moves arrive sooner.
+• Fixes: the right mouse button no longer goes back, reconnecting in the middle of a match, and local network play in the Store version.
 ```
 
 ### Español (España)
 
 ```
-• Los jugadores del ordenador hablan como personas: cada uno con su carácter (afectuoso, orgulloso, bromista, astuto…), también en partidas rápidas, copas y arena.
-• Cuatro veces más frases, sin repetir la misma una y otra vez.
-• Momentos nuevos: piensan en voz alta en su turno, comentan el 15 olvidado y tu compañero celebra tus escobas.
-• Correcciones: estadísticas al pausar, resumen de la ronda, partidas en línea que terminan con la conexión caída y guardado en la nube.
+• Hecho para móviles: botones, cartas y textos del tamaño justo para el dedo, en todas las pantallas.
+• Opciones gráficas: Bajo, Medio, Alto y Ultra, y antialiasing. En el móvil, Medio lo mantiene mucho más frío y la batería dura más.
+• Juego en línea más fluido: la carta que juegas sale al instante y las jugadas llegan antes.
+• Correcciones: el botón derecho del ratón ya no vuelve atrás, la reconexión en mitad de la partida y el juego en red local en la versión de la Tienda.
 ```
 
 ### Italiano (Italia)
 
 ```
-• I giocatori del computer parlano come persone: ognuno con il suo carattere (affettuoso, orgoglioso, burlone, furbo…), anche nelle partite rapide, nelle coppe e nell'arena.
-• Quattro volte più battute, senza ripetere sempre la stessa.
-• Momenti nuovi: pensano ad alta voce nel loro turno, commentano il 15 dimenticato e il tuo compagno festeggia le tue scope.
-• Correzioni: statistiche in pausa, riepilogo del giro, partite online che finiscono a connessione caduta e salvataggio nel cloud.
+• Pensato per il telefono: pulsanti, carte e testi della misura giusta per il dito, in ogni schermata.
+• Impostazioni grafiche: Bassa, Media, Alta e Ultra, e antialiasing. Sul telefono, Media lo tiene molto più fresco e la batteria dura di più.
+• Online più fluido: la carta che giochi parte subito e le mosse arrivano prima.
+• Correzioni: il tasto destro del mouse non torna più indietro, la riconnessione a metà partita e il gioco in rete locale nella versione dello Store.
 ```
 
 ### Français (France)
 
 ```
-• Les joueurs de l'ordinateur parlent comme des gens : chacun avec son caractère (chaleureux, fier, blagueur, rusé…), aussi en parties rapides, en coupe et dans l'arène.
-• Quatre fois plus de répliques, sans répéter sans cesse la même.
-• Nouveaux moments : ils pensent tout haut à leur tour, commentent le 15 oublié, et ton partenaire fête tes scopas.
-• Corrections : statistiques en pause, résumé de la manche, parties en ligne finies pendant une coupure et sauvegarde dans le cloud.
+• Pensé pour le téléphone : boutons, cartes et textes à la bonne taille pour le doigt, sur chaque écran.
+• Réglages graphiques : Bas, Moyen, Élevé et Ultra, et anticrénelage. Sur téléphone, Moyen le garde bien plus frais et la batterie tient plus longtemps.
+• En ligne plus fluide : la carte que tu joues part aussitôt et les coups arrivent plus vite.
+• Corrections : le clic droit ne fait plus revenir en arrière, la reconnexion en pleine partie et le jeu en réseau local dans la version du Store.
 ```
 
 ## Images
