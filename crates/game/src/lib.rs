@@ -137,11 +137,15 @@ async fn game() {
     let mut off_screen_since: Option<std::time::Instant> = None;
     // seconds since the player last touched, moved the pointer or pressed a key
     let mut still = 0.0f32;
+    // whether the phone's screen is kept on (it is when the game starts)
+    #[cfg(target_os = "android")]
+    let mut screen_kept = true;
     loop {
         let dt = debug::frame_time().clamp(0.0, 0.05);
         // a phone's app off the screen: no sound, few frames, and out of the server after a
         // while (the game seems online no longer than it is played)
         let hidden = touch::off_screen();
+        c.online.hidden = hidden;
         if hidden {
             if off_screen_since.is_none() {
                 // the system may end a background app at any moment: what was just won is
@@ -150,7 +154,8 @@ async fn game() {
             }
             let since = *off_screen_since.get_or_insert_with(std::time::Instant::now);
             c.online.asleep = since.elapsed().as_secs_f64() > ASLEEP_AFTER;
-            std::thread::sleep(std::time::Duration::from_millis(60));
+            // few frames: fewer still once the game has been away a while
+            std::thread::sleep(std::time::Duration::from_millis(if c.online.asleep { 400 } else { 60 }));
         } else {
             off_screen_since = None;
             c.online.asleep = false;
@@ -266,6 +271,16 @@ async fn game() {
         let touched = inp.down || inp.pressed || inp.released || inp.wheel != 0.0 || !inp.keys.is_empty() || !inp.text.is_empty() || inp.mouse != inp.prev_mouse;
         still = if touched { 0.0 } else { still + dt };
         let calm = still > 3.0 && fade.t.is_none() && c.next.is_none() && c.fx.parts.is_empty() && c.fx.flyers.is_empty() && scene.calm();
+        // the screen stays on while someone plays (a rival's turn is no reason to dim it),
+        // and goes dark as usual on a phone left alone for minutes
+        #[cfg(target_os = "android")]
+        {
+            let keep = still < 180.0 || c.online.in_match;
+            if keep != screen_kept {
+                screen_kept = keep;
+                android::keep_screen_on(keep);
+            }
+        }
         pace::set_cap(match q {
             0 => 30,
             1 if calm => 30,

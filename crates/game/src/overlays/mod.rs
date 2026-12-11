@@ -365,9 +365,13 @@ pub struct Confirm {
 impl Confirm {
     fn update(&mut self, c: &mut Ctx) -> bool {
         self.t += c.g.dt;
-        let (r, close) = widgets::modal(c, "confirm", 600.0, 340.0, &self.title, self.t);
+        // as tall as its text: a short question is not lost in an empty box
+        let w = 600.0;
+        let lines = c.g.wrap(&self.text, 21.0, Style::Regular, w - 64.0 - 40.0);
+        let chrome = if c.g.compact() { 72.0 + 22.0 } else { 96.0 + 28.0 };
+        let h = (chrome + 30.0 + lines.len() as f32 * 30.0 + 36.0 + 66.0).clamp(260.0, 340.0);
+        let (r, close) = widgets::modal(c, "confirm", w, h, &self.title, self.t);
         widgets::modal_begin(c, self.t);
-        let lines = c.g.wrap(&self.text, 21.0, Style::Regular, r.w - 40.0);
         for (i, l) in lines.iter().enumerate() {
             c.g.text(l, r.x + r.w * 0.5, r.y + 30.0 + i as f32 * 30.0, TextOpts::body(21.0, TEXT).style(Style::Regular).center());
         }

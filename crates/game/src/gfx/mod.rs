@@ -24,6 +24,8 @@ pub const DESIGN_H: f32 = 900.0;
 pub const MIN_W: f32 = 1280.0;
 /// The design height of a phone's screen (landscape): every screen works down to it.
 pub const PHONE_H: f32 = 600.0;
+/// The narrowest design width on a phone (a phone held sideways is wider still).
+pub const PHONE_MIN_W: f32 = 960.0;
 
 #[derive(Clone, Copy, Debug)]
 struct Xf {
@@ -231,6 +233,10 @@ impl Gfx {
         let mut s = sh / design_h;
         if design_h >= DESIGN_H && sw / s < MIN_W {
             s = sw / MIN_W;
+        } else if sw / s < PHONE_MIN_W {
+            // a phone's window made narrow (split screen, a folding phone's cover): the
+            // layout keeps the width it needs, and grows taller instead
+            s = sw / PHONE_MIN_W;
         }
         self.s = s.max(0.05);
         self.w = sw / self.s;

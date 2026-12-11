@@ -13,6 +13,9 @@ use tokio::sync::Semaphore;
 
 /// Hashes computed at the same time.
 static SLOTS: Semaphore = Semaphore::const_new(2);
+/// Hashes waiting or under way: past them a password is turned away at once (a flood of
+/// them must not queue up memory and starve the real sign-ins for minutes).
+static QUEUE: Semaphore = Semaphore::const_new(12);
 
 fn hash_now(pass: &str) -> Option<String> {
     let mut salt = [0u8; 16];
@@ -39,15 +42,18 @@ fn decoy() -> &'static str {
 
 /// The PHC string to store for `pass` (None when the system's random source failed).
 pub async fn hash(pass: String) -> Option<String> {
+    let _queued = QUEUE.try_acquire().ok()?;
     let _slot = SLOTS.acquire().await.ok()?;
     tokio::task::spawn_blocking(move || hash_now(&pass)).await.ok().flatten()
 }
 
 /// Whether `pass` is the password stored as `phc`. With no stored hash (unknown user name)
-/// the work is done all the same and the answer is no.
-pub async fn verify(pass: String, phc: Option<String>) -> bool {
+/// the work is done all the same and the answer is no. None: too many passwords are being
+/// checked right now, try again.
+pub async fn verify(pass: String, phc: Option<String>) -> Option<bool> {
+    let _queued = QUEUE.try_acquire().ok()?;
     let Ok(_slot) = SLOTS.acquire().await else {
-        return false;
+        return Some(false);
     };
     tokio::task::spawn_blocking(move || match phc {
         Some(phc) => verify_now(&pass, &phc),
@@ -57,7 +63,8 @@ pub async fn verify(pass: String, phc: Option<String>) -> bool {
         }
     })
     .await
-    .unwrap_or(false)
+    .ok()
+    .or(Some(false))
 }
 
 #[cfg(test)]

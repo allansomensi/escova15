@@ -19,7 +19,8 @@
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap rescap">
+  xmlns:desktop2="http://schemas.microsoft.com/appx/manifest/desktop/windows10/2"
+  IgnorableNamespaces="uap rescap desktop2">
 
   <Identity
     Name="__IDENTITY_NAME__"
@@ -66,6 +67,17 @@
         </uap:DefaultTile>
         <uap:SplashScreen Image="Assets\SplashScreen.png" />
       </uap:VisualElements>
+      <Extensions>
+        <!-- A table hosted on the local network takes players in (TCP 7515) and answers the
+             games looking for tables (UDP 7516): without these rules Windows asks an
+             administrator first, and other players can neither find nor join it. -->
+        <desktop2:Extension Category="windows.firewallRules">
+          <desktop2:FirewallRules Executable="escova15.exe">
+            <desktop2:Rule Direction="in" IPProtocol="TCP" LocalPortMin="7515" LocalPortMax="7515" Profile="domainAndPrivate" />
+            <desktop2:Rule Direction="in" IPProtocol="UDP" LocalPortMin="7516" LocalPortMax="7516" Profile="domainAndPrivate" />
+          </desktop2:FirewallRules>
+        </desktop2:Extension>
+      </Extensions>
     </Application>
   </Applications>
 

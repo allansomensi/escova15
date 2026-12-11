@@ -78,9 +78,24 @@ thread_local! {
 
 fn send_message(message: Message) {
     MESSAGES_TX.with(|tx| {
-        let mut tx = tx.borrow_mut();
-        tx.as_mut().unwrap().send(message).unwrap();
+        // Escova 15 patch: a message the render thread can no longer take is
+        // dropped (a panic here, inside a JNI call, would abort the process)
+        if let Some(tx) = tx.borrow_mut().as_mut() {
+            let _ = tx.send(message);
+        }
     })
+}
+
+/// Escova 15 patch: set once the render thread let go of the window that was
+/// destroyed. Android wants it released before `surfaceDestroyed` returns:
+/// drawing to it afterwards fails, and on some devices crashes.
+static SURFACE_RELEASED: (std::sync::Mutex<bool>, std::sync::Condvar) =
+    (std::sync::Mutex::new(true), std::sync::Condvar::new());
+
+fn surface_released() {
+    let (lock, cv) = &SURFACE_RELEASED;
+    *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    cv.notify_all();
 }
 
 pub static mut ACTIVITY: ndk_sys::jobject = std::ptr::null_mut();
@@ -213,7 +228,14 @@ impl MainThreadState {
             std::ptr::null_mut(),
         );
 
-        assert!(!self.surface.is_null());
+        // Escova 15 patch: a window already gone by the time it is used (quick
+        // switches between apps, split screen, folding) gives no surface: the
+        // game goes on without drawing until the next window, instead of ending
+        if self.surface.is_null() {
+            console_warn(b"no EGL surface for the new window: waiting for the next one\0".as_ptr() as _);
+            self.make_idle_current();
+            return;
+        }
 
         let res = (self.libegl.eglMakeCurrent)(
             self.egl_display,
@@ -222,7 +244,10 @@ impl MainThreadState {
             self.egl_context,
         );
 
-        assert!(res != 0);
+        if res == 0 {
+            console_warn(b"eglMakeCurrent failed on the new window: waiting for the next one\0".as_ptr() as _);
+            self.destroy_surface();
+        }
     }
 
     fn process_message(&mut self, msg: Message) {
@@ -231,7 +256,10 @@ impl MainThreadState {
                 self.update_surface(window);
             },
             Message::SurfaceDestroyed => unsafe {
-                self.destroy_surface();
+                if !self.surface.is_null() {
+                    self.destroy_surface();
+                }
+                surface_released();
             },
             Message::SurfaceChanged { width, height } => {
                 {
@@ -501,22 +529,36 @@ where
         //
         // sometimes before launching an app android will show a permission dialog
         // it is important to create GL context only after a first SurfaceChanged
-        let window = 'a: loop {
-            match rx.try_recv() {
-                Ok(Message::SurfaceCreated { window }) => {
-                    break 'a window;
+        //
+        // Escova 15 patch: waits blocked (the loop that polled here kept a core
+        // busy if the player left before the window came), ends with the
+        // activity, and starts over if the window goes before it is sized
+        let wait_window = |rx: &mpsc::Receiver<Message>| -> (*mut ndk_sys::ANativeWindow, f32, f32) {
+            let mut window: *mut ndk_sys::ANativeWindow = std::ptr::null_mut();
+            loop {
+                match rx.recv() {
+                    Ok(Message::SurfaceCreated { window: w }) => {
+                        if !window.is_null() {
+                            unsafe { ndk_sys::ANativeWindow_release(window) };
+                        }
+                        window = w;
+                    }
+                    Ok(Message::SurfaceChanged { width, height }) if !window.is_null() => {
+                        return (window, width as f32, height as f32);
+                    }
+                    Ok(Message::SurfaceDestroyed) => {
+                        surface_released();
+                        if !window.is_null() {
+                            unsafe { ndk_sys::ANativeWindow_release(window) };
+                        }
+                        window = std::ptr::null_mut();
+                    }
+                    Ok(Message::Destroy) | Err(_) => std::process::exit(0),
+                    Ok(_) => {}
                 }
-                _ => {}
             }
         };
-        let (screen_width, screen_height) = 'a: loop {
-            match rx.try_recv() {
-                Ok(Message::SurfaceChanged { width, height }) => {
-                    break 'a (width as f32, height as f32);
-                }
-                _ => {}
-            }
-        };
+        let (mut window, mut screen_width, mut screen_height) = wait_window(&rx);
 
         let (egl_context, egl_config, egl_display) = crate::native::egl::create_egl_context(
             &mut libegl,
@@ -534,16 +576,27 @@ where
             (libegl.eglGetProcAddress)(name.as_ptr() as _)
         });
 
-        let surface = (libegl.eglCreateWindowSurface)(
-            egl_display,
-            egl_config,
-            window as _,
-            std::ptr::null_mut(),
-        );
-
-        if (libegl.eglMakeCurrent)(egl_display, surface, surface, egl_context) == 0 {
-            panic!();
-        }
+        // Escova 15 patch: a window that cannot be drawn to (gone already) is
+        // let go, and the next one tried
+        let surface = loop {
+            let surface = (libegl.eglCreateWindowSurface)(
+                egl_display,
+                egl_config,
+                window as _,
+                std::ptr::null_mut(),
+            );
+            if !surface.is_null()
+                && (libegl.eglMakeCurrent)(egl_display, surface, surface, egl_context) != 0
+            {
+                break surface;
+            }
+            console_warn(b"the first window could not be drawn to: waiting for the next one\0".as_ptr() as _);
+            if !surface.is_null() {
+                (libegl.eglDestroySurface)(egl_display, surface);
+            }
+            ndk_sys::ANativeWindow_release(window);
+            (window, screen_width, screen_height) = wait_window(&rx);
+        };
 
         let clipboard = Box::new(AndroidClipboard::new());
         let tx_fn = Box::new(move |req| tx.send(Message::Request(req)).unwrap());
@@ -717,7 +770,13 @@ extern "C" fn Java_quad_1native_QuadNative_surfaceOnSurfaceDestroyed(
     _: *mut ndk_sys::JNIEnv,
     _: ndk_sys::jobject,
 ) {
+    let (lock, cv) = &SURFACE_RELEASED;
+    *lock.lock().unwrap_or_else(|e| e.into_inner()) = false;
     send_message(Message::SurfaceDestroyed);
+    // wait (a little: never long enough for the system to think the app hangs)
+    // for the render thread to stop drawing to it
+    let released = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = cv.wait_timeout_while(released, std::time::Duration::from_millis(1000), |r| !*r);
 }
 
 #[no_mangle]

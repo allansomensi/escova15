@@ -56,6 +56,8 @@ pub fn test_config(data_file: PathBuf) -> Config {
         msg_burst: 1000.0,
         max_conns_per_ip: 32,
         new_accounts_per_ip_hour: 10_000,
+        // every test player connects from this machine
+        pair_same_address: true,
         ..Config::default()
     }
 }

@@ -88,6 +88,11 @@ pub(crate) fn lan_lock(on: bool) {
     call_with_strings("lanLock", &[if on { "1" } else { "0" }]);
 }
 
+/// Keeps the screen on, or lets it go dark after the system's usual wait.
+pub(crate) fn keep_screen_on(on: bool) {
+    call_with_strings("keepScreenOn", &[if on { "1" } else { "0" }]);
+}
+
 /// Calls `void method(String…)` on the activity with up to two strings.
 fn call_with_strings(method: &str, args: &[&str]) {
     let Ok(strings) = args.iter().map(|s| CString::new(*s)).collect::<Result<Vec<_>, _>>() else {

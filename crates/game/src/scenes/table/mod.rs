@@ -184,6 +184,9 @@ pub struct Table {
     pub(super) sel_table: Vec<usize>,
     pub(super) drag: Option<Drag>,
     pub(super) waiting_server: f32,
+    /// The hand card just played online: it sets off toward the middle at once, without
+    /// waiting for the server's answer (which then carries it on from where it is).
+    pub(super) sent: Option<usize>,
     /// Ranked: the player forfeited and the server's result is awaited (play stays locked).
     pub(super) forfeited: bool,
     pub(super) clock: Option<(usize, f32)>,
@@ -275,6 +278,7 @@ impl Table {
             sel_table: vec![],
             drag: None,
             waiting_server: 0.0,
+            sent: None,
             forfeited: false,
             clock: None,
             clock_tick: -1,
@@ -1118,9 +1122,16 @@ impl Table {
         if self.pausable() {
             c.drop_suspended();
         }
+        // the rival gave up before the first round was over: no match to count (the server
+        // pays it nothing either)
+        let early = won && self.server_result.as_ref().is_some_and(|r| r.early);
         let rewards = if !self.recorded {
             self.recorded = true;
-            let r = c.save.record_match(self.mode, &self.out, c.now);
+            let r = if early {
+                MatchRewards { level_before: c.save.level, xp_before: c.save.xp_progress(), ..Default::default() }
+            } else {
+                c.save.record_match(self.mode, &self.out, c.now)
+            };
             if self.mode == Mode::Tutorial {
                 c.save.tutorial_done = true;
             }
@@ -1339,6 +1350,7 @@ impl Table {
                 if self.driver.play(c, card, take.clone()).is_ok() {
                     if self.is_online() {
                         self.waiting_server = 0.001;
+                        self.sent = Some(h);
                     }
                     if !take.is_empty() {
                         c.sfx(Sfx::CardPlace);

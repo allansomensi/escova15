@@ -28,6 +28,7 @@ enum Hair {
 }
 
 #[derive(Clone, Copy, PartialEq)]
+#[allow(clippy::enum_variant_names)] // TopHat is the hat's name, not a repeat of the enum's
 enum Hat {
     None,
     FlatCap,

@@ -367,6 +367,19 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /** "1" keeps the screen on (a match runs a while without a touch: the
+     * rivals' turns), "0" lets it go dark as usual (the player left the
+     * phone on a menu). */
+    public void keepScreenOn(final String on) {
+        runOnUiThread(() -> {
+            if ("1".equals(on)) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+        });
+    }
+
     /** A light tap under the finger (a button pressed), when the player
      * keeps the system's touch feedback on. */
     public void haptic() {

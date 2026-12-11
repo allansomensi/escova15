@@ -53,6 +53,9 @@ jobs:
       UPLOAD_KEY_SET: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # the build runs the code of every dependency: no token left in .git for it
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
@@ -66,11 +69,13 @@ jobs:
             "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       - name: Build
+        # the upload key only for a release: the checks of pushes and pull requests build
+        # without it
         env:
-          ESCOVA_ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ESCOVA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ESCOVA_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ESCOVA_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ESCOVA_ANDROID_KEYSTORE_BASE64: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.release == true) && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          ESCOVA_ANDROID_KEYSTORE_PASSWORD: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.release == true) && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ESCOVA_ANDROID_KEY_ALIAS: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.release == true) && secrets.ANDROID_KEY_ALIAS || '' }}
+          ESCOVA_ANDROID_KEY_PASSWORD: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.release == true) && secrets.ANDROID_KEY_PASSWORD || '' }}
           # A version's tag, not a run by hand asking for a release.
           ON_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && inputs.release != true }}
         run: |

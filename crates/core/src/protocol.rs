@@ -206,6 +206,10 @@ pub struct MatchResult {
     /// What an Arena match scored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arena: Option<ArenaGain>,
+    /// Given up before the first round was over: the winner is paid nothing for it (two
+    /// accounts cannot farm each other by quitting at once).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub early: bool,
 }
 
 /// Arena points won by a match and the player's standing after it.

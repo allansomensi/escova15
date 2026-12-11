@@ -20,7 +20,7 @@ use tokio::sync::{Notify, mpsc};
 
 use crate::Shared;
 use crate::proxy::{client_ip, ip_key};
-use crate::state::{Flow, encode, error};
+use crate::state::{Budget, Flow, encode, error};
 
 /// Messages above this size make the WebSocket layer drop the connection; frames between
 /// `MAX_FRAME` and this are read and ignored (they count as abuse).
@@ -256,7 +256,9 @@ fn cloud(app: &Arc<Shared>, cid: u64, msg: ClientMsg, times: &mut CloudTimes) ->
         ClientMsg::CloudGet => (&mut times.get, CLOUD_GET_EVERY),
         _ => (&mut times.put, CLOUD_PUT_EVERY),
     };
-    if last.is_some_and(|t| t.elapsed() < every) {
+    // and the account's own budget, which a new connection does not reset
+    let budget = if matches!(msg, ClientMsg::CloudGet) { Budget::CloudGet } else { Budget::CloudPut };
+    if last.is_some_and(|t| t.elapsed() < every) || app.lock().over_budget(budget, &token) {
         reply(&error(ErrorCode::RateLimited));
         return true;
     }
@@ -308,7 +310,7 @@ fn login(app: &Arc<Shared>, cid: u64, msg: ClientMsg, times: &mut CloudTimes) {
         reply(&error(ErrorCode::NotLogged));
         return;
     };
-    if times.login.is_some_and(|t| t.elapsed() < LOGIN_EVERY) {
+    if times.login.is_some_and(|t| t.elapsed() < LOGIN_EVERY) || app.lock().over_budget(Budget::Password, &token) {
         reply(&error(ErrorCode::RateLimited));
         return;
     }
@@ -348,7 +350,10 @@ fn login(app: &Arc<Shared>, cid: u64, msg: ClientMsg, times: &mut CloudTimes) {
             tokio::spawn(async move {
                 let (account, phc) = found.unzip();
                 // with no such user name the work is done all the same (see `auth::verify`)
-                let right = crate::auth::verify(pass, phc).await;
+                let Some(right) = crate::auth::verify(pass, phc).await else {
+                    reply(&error(ErrorCode::RateLimited));
+                    return;
+                };
                 match account.filter(|_| right) {
                     Some(account) => {
                         app.lock().login_ok(&user, ip);
