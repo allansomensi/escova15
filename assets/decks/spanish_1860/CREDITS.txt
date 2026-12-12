@@ -12,8 +12,7 @@ brought back; the printed frame and the corner numbers were taken away (the game
 its own) and the maker's signature was removed from the 4 of cups. The pips of the number
 cards whose pips stand apart (all but the 3 and the 4 of clubs) were set on an exact grid:
 one x per column, one y per row, mirrored about the middle; the ornament of the 4 of cups
-was moved to the middle of the card, and the 4 of coins was turned the other way up, the
-foot of the quiver between its coins upwards. The forty pictures are at one scale, each centred on
+was moved to the middle of the card. The forty pictures are at one scale, each centred on
 a 640x1000 canvas, clear of the numbers the game prints whether it numbers the courts
 8, 9, 10 or 10, 11, 12. tools/decks makes them again from the scans.
 

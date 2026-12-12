@@ -63,9 +63,6 @@ def pictures(deck, work):
             art[y0:y1, x0:x1] = 255
         for x0, y0, x1, y1, what in deck.get("mend", {}).get(name, []):
             art = restore.mend(art, x0, y0, x1, y1, what)
-        if name in deck.get("turn", []):
-            # scanned the other way up
-            art = art[::-1, ::-1].copy()
         if 2 <= value <= 7:
             art, moved = grid.align(art, value, frame[2] - frame[0], frame[3] - frame[1])
             far = max((max(abs(dx), abs(dy)) for *_, dx, dy in moved), default=None)

@@ -214,8 +214,9 @@ def pale_wash(a, paper_rgb, depth, cell=4, least=60):
     red = np.maximum(soft(rel[..., 0], 2), 0.05)
     green, blue = soft(rel[..., 1], 2) / red, soft(rel[..., 2], 2) / red
     pale = soft(np.abs(rel - rel.mean(2, keepdims=True)).max(2), 2) < 0.2
-    # yellow: a little of the green gone and more of the blue; skin takes less
-    hue = (green > 0.89) & (green < 1.0) & (blue > 0.68) & pale
+    # yellow: a little of the green gone and over twice as much of the blue (a tan takes
+    # nearly as much of both, and is left alone); skin takes less
+    hue = (green > 0.89) & (green < 1.0) & (blue > 0.68) & (1 - blue > 2.0 * (1 - green)) & pale
     sure, maybe = hue & (blue < 0.90), hue & (blue < 0.94)
     h, w = sure.shape
     hh, ww = h // cell, w // cell

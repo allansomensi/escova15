@@ -12,9 +12,7 @@ dirt; `patch` lists
 what is painted out of a restored scan, as boxes (x0, y0, x1, y1) in its pixels: the maker's
 name and marks, and what the automatic cleaning leaves behind; `mend` lists boxes with a
 kind of mark to take out of each and heal over, or a box of plain ground to lay over each
-(restore.mend); `turn` names the faces
-to turn the other way up, cards that read the same from either end but for a picture in
-their middle; `own` names the faces whose
+(restore.mend); `own` names the faces whose
 picture fills its frame, each set at its own scale when the deck's is too large for it.
 look.py shows a restored scan under a ruled grid, to find the boxes.
 """
@@ -56,8 +54,6 @@ DECKS = {
             # what was left of the corner number, where it touched the robe
             "clubs_10": [(792, 1335, 823, 1417), (770, 1370, 793, 1417)],
         },
-        # the trophy between the coins, with the foot of its quiver upwards
-        turn=["coins_04"],
     ),
     # Spanish pattern of the first Fournier pack, with one head to each court
     "spanish_1878": dict(
@@ -101,6 +97,8 @@ DECKS = {
         source="https://commons.wikimedia.org/wiki/Category:Jeu_de_cartes_à_enseignes_italiennes_-_estampe_-_btv1b10509186h",
         titles=numbered("File:Jeu de cartes à enseignes italiennes - estampe - btv1b10509186h ({n:02d} of 81).jpg", [21, 61, 1, 41]),
         frame=dict(side=(0.02, 0.09), end=(0.018, 0.06)),
+        # its yellow, on the coins and the cups above all, is hardly darker than its paper
+        tone=dict(wash=0.36),
         specks=40,
         patch={
             # the left rule of the frame, too worn to be found
