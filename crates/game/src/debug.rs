@@ -5,7 +5,8 @@
 //!   frames before that, as `path_<frame>.png`. Time then advances 1/20 s every frame, however
 //!   long the frame takes, so a frame number shows the same moment at any window size.
 //! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team[:9|:10]|trio|resume|online` — screen to open
-//!   after loading (`online`: a made-up ranked match, with `ESCOVA_OVERLAY=chat|rematch`).
+//!   after loading (`online`: a made-up ranked match, with `ESCOVA_OVERLAY=chat|rematch`; any
+//!   match with `ESCOVA_OVERLAY=result` ends at once, won, on its results).
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
 //! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit|cloud|cloud_choice|players`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
@@ -343,7 +344,7 @@ impl Debug {
         // table extras for screenshots of an online match
         if let Scene::Table(t) = scene
             && let Some(o) = self.overlay.as_deref()
-            && matches!(o, "chat" | "react" | "rematch")
+            && matches!(o, "chat" | "react" | "rematch" | "result")
         {
             t.debug_show(c, o);
             self.overlay = None;

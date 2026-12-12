@@ -1342,7 +1342,8 @@ impl Table {
         if let Some(co) = &self.coach
             && !co.allows(card, &take)
         {
-            c.sfx(Sfx::UiError);
+            // the tutorial's lesson is another move: what it still waits for shakes
+            self.coach_refuse(c, None);
             return;
         }
         match self.driver.validate(card, &take) {

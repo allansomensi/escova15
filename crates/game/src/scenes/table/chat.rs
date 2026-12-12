@@ -266,6 +266,17 @@ impl Table {
                 self.say(c, rival, '\u{1f602}'.to_string());
                 self.show_chat(c, self.me, 8);
             }
+            "result" => {
+                // a rich win: as many lines as the results take
+                self.out.escovas = 5;
+                self.out.best_round_escovas = 3;
+                self.out.settebello = 2;
+                self.out.sevens = 5;
+                self.out.cards = 48;
+                self.out.coins = 12;
+                self.out.primiera = 2;
+                self.finish(c, true, [17, 4], false);
+            }
             "rematch" => {
                 self.finish(c, true, [16, 9], false);
                 self.rematch_offer(RematchOffer { accepted: vec![(self.me + 1) % self.n()], ms: 24_000 });

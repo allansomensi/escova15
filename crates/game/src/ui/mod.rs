@@ -153,6 +153,8 @@ pub struct Ui {
     /// Touch screen: a finger came down last frame and its press is delivered this frame,
     /// once every widget saw where it is (so the nearest one takes it).
     held_press: Option<(bool, bool)>,
+    /// That press waits a frame more: the one it came down in went to the tap before it.
+    held_wait: bool,
     /// Dialog zoom for the next [`crate::ui::widgets::modal_begin`] (set by
     /// [`crate::ui::widgets::modal`]; 1 for a dialog that draws its own panel).
     pub next_zoom: f32,
@@ -229,6 +231,7 @@ impl Ui {
             inject_text: vec![],
             finger: 0.0,
             held_press: None,
+            held_wait: false,
             next_hot_d: f32::INFINITY,
             next_zoom: 1.0,
             zooms: vec![],
@@ -271,11 +274,40 @@ impl Ui {
         // one the pointer left would still be the one under it
         let jumped = i.pressed && (i.mouse - i.prev_mouse).length_squared() > 4.0;
         if crate::touch::on() || jumped || self.held_press.is_some() {
+            // a finger lifted and another came down within this frame (quick taps, a slow
+            // frame), and is still down
+            let relay = i.pressed && i.released && i.down;
             if let Some((down, released)) = self.held_press.take() {
-                // the press that came down last frame, now that every widget saw the finger
-                i.pressed = true;
-                i.down = down || i.down;
-                i.released = released || i.released;
+                if self.held_wait {
+                    // the finger that came down as the last one lifted: this frame the
+                    // widgets see where it is, and its press comes with the next
+                    self.held_wait = false;
+                    self.held_press = Some((i.down, released || i.released));
+                    i.pressed = false;
+                    i.down = false;
+                    i.released = false;
+                } else if i.pressed {
+                    // another finger came down before the held press was told: the held tap
+                    // is whole, where it was, and the new one waits its turn (told together,
+                    // the first tap would land under the second finger, which would be lost)
+                    self.held_press = Some((i.down, !i.down));
+                    self.held_wait = true;
+                    i.mouse = i.prev_mouse;
+                    i.down = false;
+                    i.released = true;
+                } else {
+                    // the press that came down last frame, now that every widget saw the finger
+                    i.pressed = true;
+                    i.down = down || i.down;
+                    i.released = released || i.released;
+                }
+            } else if relay {
+                // the tap before ends now, where it was; the new one starts afterwards
+                self.held_press = Some((true, false));
+                self.held_wait = true;
+                i.mouse = i.prev_mouse;
+                i.pressed = false;
+                i.down = false;
             } else if i.pressed {
                 // a finger came down: widgets see where it is this frame, and the press comes
                 // next frame (the nearest one takes it, not the first drawn under the finger)

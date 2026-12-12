@@ -563,12 +563,17 @@ impl Table {
         let rm_h = if can_rematch { 34.0 } else { 0.0 };
         let pw = 620.0;
         let ph = 232.0 + say_h + body + rm_h + 104.0;
-        let r = Rect::new(w * 0.5 - pw * 0.5, ((h - ph) * 0.5).max(12.0), pw, ph);
+        // in the middle of the screen, where the dialog's zoom keeps it: a ledger taller than
+        // a phone's screen is drawn smaller around that middle, and a panel set anywhere else
+        // would be pushed off the bottom, its buttons with it
+        let r = Rect::new(w * 0.5 - pw * 0.5, (h - ph) * 0.5, pw, ph);
         let cx = r.x + r.w * 0.5;
 
         c.ui.push_layer();
         widgets::dim(&mut c.g, out_cubic(t / 0.4));
         widgets::zoom_for(c, pw, ph + 24.0);
+        // (on any screen: never taller than it)
+        c.ui.next_zoom = c.ui.next_zoom.min((h - 16.0) / (ph + 24.0));
         widgets::modal_begin(c, t);
         widgets::panel(&mut c.g, r);
         // title
