@@ -7,7 +7,8 @@
 Each scan is restored (restore.py) to the picture alone on white paper, and the pips of the
 number cards are set on an exact grid (grid.py); the forty are then set at one scale, the
 largest at which every one keeps clear of the frame and of the numbers the game prints
-(game_print.py redoes its test), each centred on its 640x1000 face. Writes
+(game_print.py redoes its test), each centred on its 640x1000 face (a face the catalogue
+lists under `own` is set smaller if it must be, alone). Writes
 <work dir>/faces/<suit>_<rank>.jpg, ready for assets/decks/<deck>/, and <work dir>/sheet.jpg:
 the forty as the game prints them (with the numbers of `indexed` unless told otherwise). A
 deck is fitted to both ways the game numbers its courts, 8, 9, 10 and 10, 11, 12, and gets
@@ -123,12 +124,17 @@ def main(deck, work, look):
     # the printed frame, as tall as the face
     scale = 1000.0 / float(np.median([h for _, h in arts.values()]))
     room = {name: largest(arts[name][0], scale, value) for name, _, value in faces_of()}
-    tightest = min(room, key=room.get)
+    # a picture that fills its frame is set as large as it goes, and the others do not wait for it
+    own = set(deck.get("own", []))
+    tightest = min((name for name in room if name not in own), key=room.get)
     q = math.floor(room[tightest] * 100) / 100
     print(f"set at {q:.2f} of the frame's height: {tightest} allows {room[tightest]:.3f}")
     os.makedirs(os.path.join(work, "faces"), exist_ok=True)
     for name, _, value in faces_of():
-        face = restore.lay_out(arts[name][0].astype(np.float32) / 255, scale * q)
+        at = min(q, math.floor(room[name] * 100) / 100) if name in own else q
+        if at != q:
+            print(f"{name}: set at {at:.2f}")
+        face = restore.lay_out(arts[name][0].astype(np.float32) / 255, scale * at)
         for label, lk in game.LOOKS.items():
             for n in numbers(value):
                 bad = game.clean(face, n, lk)
