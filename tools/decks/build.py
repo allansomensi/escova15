@@ -39,7 +39,7 @@ def restored(deck, work, name):
     if os.path.exists(kept + ".npy"):
         return np.load(kept + ".npy"), json.load(open(kept + ".json"))
     scan = glob.glob(os.path.join(work, "scans", name + ".*"))[0]
-    n, frame, lean = restore.restore(scan, deck.get("tone"))
+    n, frame, lean = restore.restore(scan, deck.get("tone"), deck.get("frame"))
     art = (restore.art_only(n, frame, specks=deck.get("specks", 0)) * 255 + 0.5).astype(np.uint8)
     os.makedirs(os.path.dirname(kept), exist_ok=True)
     np.save(kept + ".npy", art)

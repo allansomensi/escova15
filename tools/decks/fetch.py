@@ -8,6 +8,11 @@ writes <work dir>/scans/<suit>_<rank>.jpg (or .png, as the deck's files are), 96
 wide, named as the game's faces are. Commons limits how fast it serves files, so the forty
 take a quarter of an hour, and longer when it asks to wait; a file already there is not
 asked for again.
+
+Commons only serves scripts that say who runs them (its robot policy, https://w.wiki/4wJS):
+put a name for the script and a way to reach you in DECKS_AGENT, for instance
+
+    DECKS_AGENT="deck-restoring/1.0 (https://example.org/me; me@example.org)"
 """
 import hashlib
 import os
@@ -19,7 +24,7 @@ import urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from catalogue import DECKS  # noqa: E402
 
-AGENT = "card-art-research/0.1 (generic script client)"
+AGENT = os.environ.get("DECKS_AGENT", "").strip()
 FILES = "https://upload.wikimedia.org/wikipedia/commons/thumb"
 
 
@@ -47,6 +52,8 @@ def download(url, dest):
 
 
 def main(deck, work):
+    if not AGENT:
+        raise SystemExit("Commons asks who is downloading: set DECKS_AGENT (see the top of this file)")
     scans = os.path.join(work, "scans")
     os.makedirs(scans, exist_ok=True)
     for face, title in DECKS[deck]["titles"].items():

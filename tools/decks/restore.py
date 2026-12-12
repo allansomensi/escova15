@@ -68,46 +68,64 @@ def thin_lines(profile, lo, hi, level, clear=9):
     return found
 
 
-def strongest(profile, lo, hi):
-    """The centre of the darkest thin line of a profile between lo and hi."""
+def strongest(profile, lo, hi, least=0.25):
+    """The centre of the darkest thin line of a profile between lo and hi, if it is dark over
+    `least` of its length."""
     lo, hi = max(int(lo), 0), min(int(hi), len(profile))
     if hi <= lo:
         return None
     i = lo + int(np.argmax(profile[lo:hi]))
-    if profile[i] < 0.25:
+    if profile[i] < least:
         return None
     a, b = max(i - 7, 0), min(i + 8, len(profile))
     w = np.clip(profile[a:b] - profile[i] * 0.3, 0, None)
     return float((np.arange(a, b) * w).sum() / w.sum())
 
 
-def frame_of(lum, paper):
+# Where a deck prints its frame: how far from the scan's sides its upright rules may be, and
+# how far from its ends the level ones, as shares of the width and of the height.
+FRAME = dict(side=(0.05, 0.15), end=(0.04, 0.095))
+
+
+def frame_of(lum, paper, where=None):
     """The printed frame: (left, top, right, bottom), or None. Each rule is looked for where
-    these decks print it, as a thin dark line first and, failing that, as the darkest one."""
+    the deck prints it (`where`, as FRAME), as a thin dark line first and, failing that, as
+    the darkest one."""
+    (s0, s1), (e0, e1) = (where or FRAME)["side"], (where or FRAME)["end"]
     h, w = lum.shape
     dark = (lum < 0.68 * paper).astype(np.float32)
     cols = dark[int(h * 0.2) : int(h * 0.8)].mean(0)
-    xs = thin_lines(cols, int(w * 0.05), int(w * 0.95), 0.45)
-    left = [x for x in xs if w * 0.05 < x < w * 0.15]
-    right = [x for x in xs if w * 0.85 < x < w * 0.95]
-    l = left[0] if left else strongest(cols, w * 0.05, w * 0.15)
-    r = right[-1] if right else strongest(cols, w * 0.85, w * 0.95)
+    xs = thin_lines(cols, int(w * s0), int(w * (1 - s0)), 0.45)
+    left = [x for x in xs if w * s0 < x < w * s1]
+    right = [x for x in xs if w * (1 - s1) < x < w * (1 - s0)]
+    l = left[0] if left else strongest(cols, w * s0, w * s1)
+    r = right[-1] if right else strongest(cols, w * (1 - s1), w * (1 - s0))
+    if l is None or r is None:
+        # worn rules, or leaning ones: paler ink counts, over a shorter run, which a lean
+        # smears less
+        mid = (lum < 0.78 * paper)[int(h * 0.4) : int(h * 0.6)].astype(np.float32).mean(0)
+        l = strongest(mid, w * s0, w * s1, 0.15) if l is None else l
+        r = strongest(mid, w * (1 - s1), w * (1 - s0), 0.15) if r is None else r
+    # a rule too worn to find stands as far from its side as the one across
+    l, r = (w - r if l is None and r else l), (w - l if r is None and l else r)
     if l is None or r is None:
         return None
     rows = dark[:, int(l + 12) : int(r - 12)].mean(1)
-    ys = thin_lines(rows, int(h * 0.03), int(h * 0.97), 0.3)
-    top = [y for y in ys if h * 0.04 < y < h * 0.095]
-    bottom = [y for y in ys if h * 0.905 < y < h * 0.96]
-    t = top[0] if top else strongest(rows, h * 0.04, h * 0.095)
-    b = bottom[-1] if bottom else strongest(rows, h * 0.905, h * 0.96)
+    ys = thin_lines(rows, int(h * (e0 - 0.01)), int(h * (1.01 - e0)), 0.3)
+    top = [y for y in ys if h * e0 < y < h * e1]
+    bottom = [y for y in ys if h * (1 - e1) < y < h * (1 - e0)]
+    t = top[0] if top else strongest(rows, h * e0, h * e1)
+    b = bottom[-1] if bottom else strongest(rows, h * (1 - e1), h * (1 - e0))
+    t, b = (h - b if t is None and b else t), (h - t if b is None and t else b)
     if t is None or b is None:
         return None
     return l, t, r, b
 
 
-def restore(src, tone=None):
+def restore(src, tone=None, where=None):
     """The scan `src` straightened and cleaned, as floats (0 to 1) on white paper, with its
-    printed frame (left, top, right, bottom) and how far it leaned, in degrees."""
+    printed frame (left, top, right, bottom) and how far it leaned, in degrees. `tone`
+    changes TONE, and `where` says where the frame is looked for (FRAME)."""
     img = Image.open(src)
     if img.mode != "RGB":
         # a scan cut out of its background: what is cut away is paper
@@ -123,7 +141,7 @@ def restore(src, tone=None):
     bright = lum > 0.7
     paper_rgb = np.median(a[bright], axis=0)
     paper = float(paper_rgb.mean())
-    frame = frame_of(lum, paper)
+    frame = frame_of(lum, paper, where)
     if frame is None:
         raise SystemExit(f"no frame found in {src}")
     lean = 0.0
@@ -139,7 +157,7 @@ def restore(src, tone=None):
         img = src_img.rotate(-lean, resample=Image.BICUBIC, fillcolor=tuple(int(v * 255) for v in paper_rgb))
         a = np.asarray(img).astype(np.float32) / 255
         lum = a.mean(2)
-        frame = frame_of(lum, paper) or frame
+        frame = frame_of(lum, paper, where) or frame
     l, t, r, b = frame
 
     # ── the paper: its tone at every point, from the paper around ──
@@ -207,7 +225,7 @@ def frame_lines(n, frame, reach=14):
         for y0 in np.linspace(t + 20, b - 20, 16)[:-1]:
             y0 = int(y0)
             y1 = int(y0 + (b - t - 40) / 16)
-            a0, a1 = int(x - reach), int(x + reach + 1)
+            a0, a1 = max(int(x - reach), 0), min(int(x + reach + 1), w)
             prof = ink[y0:y1, a0:a1].mean(0)
             if prof.max() > 0.45:
                 pos.append((y0 + y1) / 2)
@@ -218,7 +236,7 @@ def frame_lines(n, frame, reach=14):
         for x0 in np.linspace(l + 20, r - 20, 24)[:-1]:
             x0 = int(x0)
             x1 = int(x0 + (r - l - 40) / 24)
-            a0, a1 = int(y - reach), int(y + reach + 1)
+            a0, a1 = max(int(y - reach), 0), min(int(y + reach + 1), h)
             prof = ink[a0:a1, x0:x1].mean(1)
             if prof.max() > 0.45:
                 pos.append((x0 + x1) / 2)
@@ -350,10 +368,22 @@ def heal(art, hole):
     return out
 
 
+def stamp_ink(part, pale=False):
+    """Where a picture (floats) is the vermilion of a library's stamp: a red brighter and
+    purer than the reds a card is printed or painted with. `pale` takes its faint edges too,
+    which are the pink of nothing else low on a card."""
+    r, g, b = part[..., 0], part[..., 1], part[..., 2]
+    ink = (r > 0.62) & (r - g > 0.3) & (r - b > 0.3) & (np.abs(g - b) < 0.2)
+    if pale:
+        ink |= (r > 0.72) & (r - np.maximum(g, b) > 0.035) & (np.abs(g - b) < 0.1)
+    return ink
+
+
 def mend(art, x0, y0, x1, y1, what):
     """The picture (8-bit) with one kind of mark taken out of a box and the place healed
     from around it. `what`: "grey" for dark ink with no colour (a number over a coloured
-    ground), "red" for pale red ink, "white" for bare paper (a flake in a colour), "odd" for
+    ground), "red" for pale red ink, "stamp" for the bright red ink of a library's stamp,
+    "white" for bare paper (a flake in a colour), "odd" for
     whatever is not the colour of most of the box (lettering on a plain ground). Or a box
     (x0, y0, x1, y1) of plain ground, to lay over the whole of the first as a pattern: for a
     large flake."""
@@ -374,6 +404,8 @@ def mend(art, x0, y0, x1, y1, what):
         pick = (hi - lo < 0.2) & (hi < 0.8)
     elif what == "red":
         pick = (part[..., 0] - np.maximum(part[..., 1], part[..., 2]) > 0.06) & (np.abs(part[..., 1] - part[..., 2]) < 0.18)
+    elif what == "stamp":
+        pick = stamp_ink(part, pale=True)
     elif what == "white":
         pick = lo > 0.86
     elif what == "odd":
