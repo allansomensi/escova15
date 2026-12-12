@@ -110,6 +110,8 @@ fn ink_centre(label: &str) -> f32 {
         "7" | "8" => 0.001,
         "9" => -0.004,
         "10" => 0.0165,
+        "11" => 0.008,
+        "12" => 0.013,
         "A" => -0.0005,
         "Q" => 0.017,
         "J" => -0.028,
@@ -219,8 +221,9 @@ pub fn scan_frame(suit: usize) -> String {
     format!(r#"<path d="{d}" fill="none" stroke="{FRAME_INK}" stroke-width="{}" stroke-linejoin="miter"/>"#, f(FRAME_RULE))
 }
 
-/// The value of a scanned card in the top-left corner and, turned half a turn, in the
-/// bottom-right one, in face units.
+/// The number of a scanned card (its value, or what its deck calls it: a Spanish king is a
+/// 12) in the top-left corner and, turned half a turn, in the bottom-right one, in face
+/// units.
 pub fn scan_numbers(value: u8, print: ScanPrint) -> String {
     if print.size <= 0.0 {
         return String::new();
