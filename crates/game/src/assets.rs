@@ -1,7 +1,7 @@
 //! Textures: card faces (decoded in background threads, mipmapped) and the vector art cache
 //! (SVG rasterized on worker threads at the exact pixel size needed).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
@@ -40,24 +40,17 @@ macro_rules! scans {
 /// The forty scans a deck is printed from, by suit and rank.
 type Scans = [[&'static [u8]; 10]; 4];
 
-/// Every scanned deck: its name, its scans, and whether a deck numbers its courts the Spanish
-/// way (see [`number_of`]). The Neapolitan pattern, and the Spanish one as printed in 1860
-/// (the CREDITS.txt beside each says where they come from).
-const SCANS: [(&str, Scans, bool); 2] = [("neapolitan", scans!("cards"), false), ("spanish 1860", scans!("decks/spanish_1860"), true)];
+/// Every scanned deck, by name: the Neapolitan pattern, and the Spanish one as printed in
+/// 1860 (the CREDITS.txt beside each says where they come from).
+const SCANS: [(&str, Scans); 2] = [("neapolitan", scans!("cards")), ("spanish 1860", scans!("decks/spanish_1860"))];
 
 /// The scans `deck` is printed from (see [`crate::data::DECKS`]); the drawn decks have none
 /// and never ask.
 fn scans_of(deck: u16) -> &'static Scans {
     match deck {
-        5 | 6 => &SCANS[1].1,
+        5 => &SCANS[1].1,
         _ => &SCANS[0].1,
     }
-}
-
-/// The number printed on a card worth `value`: the value itself or, where the courts are
-/// numbered the Spanish way, 10, 11 and 12 on the page, the knight and the king.
-fn number_of(spanish: bool, value: u8) -> u8 {
-    if spanish && value >= 8 { value + 2 } else { value }
 }
 
 /// Textures the game is done with, shrunk to one texel and kept for reuse: no texture is ever
@@ -142,11 +135,26 @@ pub struct CardTextures {
     print: Print,
     /// The deck in play (see [`crate::data::DECKS`]).
     deck: u16,
-    /// Small faces of any deck, for the collection: made when first asked for.
+    /// The decks whose courts are numbered 10, 11 and 12 (see
+    /// [`crate::save::Profile::spanish_decks`]).
+    spanish: BTreeSet<u16>,
+    /// Small faces of any deck, for the collection, printed as the deck would be in play:
+    /// made when first asked for, and again when the print or the deck's numbering changes
+    /// (the ones on screen stay until then).
     previews: HashMap<(u16, u8), Texture2D>,
     asked: HashSet<(u16, u8)>,
-    preview_tx: Sender<(u16, u8)>,
-    preview_rx: Receiver<(u16, Decoded)>,
+    preview_tx: Sender<Small>,
+    preview_rx: Receiver<(Small, Decoded)>,
+}
+
+/// A small face to make: of which deck and card, printed how, its courts numbered the
+/// Spanish way or not.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Small {
+    deck: u16,
+    slot: u8,
+    print: Print,
+    spanish: bool,
 }
 
 /// Height of the collection's small faces.
@@ -187,21 +195,22 @@ impl Print {
 type Ink = escova_art::decks::ScanPrint;
 
 impl CardTextures {
-    /// Starts making every card of `deck`, printed as `print` says.
-    pub fn start(print: Print, deck: u16) -> CardTextures {
+    /// Starts making every card of `deck`, printed as `print` says; the decks in `spanish`
+    /// number their courts 10, 11 and 12.
+    pub fn start(print: Print, deck: u16, spanish: BTreeSet<u16>) -> CardTextures {
         let (_, rx) = channel();
-        let (preview_tx, jobs) = channel::<(u16, u8)>();
+        let (preview_tx, jobs) = channel::<Small>();
         let (done, preview_rx) = channel();
         std::thread::spawn(move || {
             let opt = svg_options();
-            while let Ok((deck, slot)) = jobs.recv() {
-                let Some(img) = make_face(deck, slot as usize, &opt, Print::Plain, PREVIEW_H) else { continue };
-                if done.send((deck, Decoded { slot: slot as usize, w: img.width(), h: img.height(), rgba: img.into_raw() })).is_err() {
+            while let Ok(job) = jobs.recv() {
+                let Some(img) = make_face(job.deck, job.slot as usize, &opt, job.print, job.spanish, PREVIEW_H) else { continue };
+                if done.send((job, Decoded { slot: job.slot as usize, w: img.width(), h: img.height(), rgba: img.into_raw() })).is_err() {
                     break;
                 }
             }
         });
-        let mut t = CardTextures { faces: vec![None; 40], rx, loaded: 0, print, deck, previews: HashMap::new(), asked: HashSet::new(), preview_tx, preview_rx };
+        let mut t = CardTextures { faces: vec![None; 40], rx, loaded: 0, print, deck, spanish, previews: HashMap::new(), asked: HashSet::new(), preview_tx, preview_rx };
         t.spawn();
         t
     }
@@ -211,7 +220,20 @@ impl CardTextures {
     pub fn set_print(&mut self, print: Print) {
         if print != self.print {
             self.print = print;
+            self.asked.clear();
             self.spawn();
+        }
+    }
+
+    /// Numbers the courts of `deck` the Spanish way, 10, 11 and 12, or by what they are
+    /// worth. Its faces stay until the new ones are ready.
+    pub fn set_spanish(&mut self, deck: u16, spanish: bool) {
+        let changed = if spanish { self.spanish.insert(deck) } else { self.spanish.remove(&deck) };
+        if changed {
+            self.asked.retain(|&(d, _)| d != deck);
+            if deck == self.deck {
+                self.spawn();
+            }
         }
     }
 
@@ -228,6 +250,7 @@ impl CardTextures {
         self.rx = rx;
         self.loaded = 0;
         let (print, deck) = (self.print, self.deck);
+        let spanish = self.spanish.contains(&deck);
         let jobs: Vec<usize> = (0..40).collect();
         let jobs = Arc::new(Mutex::new(jobs));
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 4);
@@ -239,7 +262,7 @@ impl CardTextures {
                 loop {
                     let job = jobs.lock().ok().and_then(|mut j| j.pop());
                     let Some(slot) = job else { break };
-                    let Some(img) = make_face(deck, slot, &opt, print, FACE_H) else { continue };
+                    let Some(img) = make_face(deck, slot, &opt, print, spanish, FACE_H) else { continue };
                     if tx.send(Decoded { slot, w: img.width(), h: img.height(), rgba: img.into_raw() }).is_err() {
                         break;
                     }
@@ -258,20 +281,28 @@ impl CardTextures {
             self.loaded += 1;
         }
         for _ in 0..budget * 2 {
-            let Ok((deck, d)) = self.preview_rx.try_recv() else { break };
-            self.previews.insert((deck, d.slot as u8), texture_rgba(d.w, d.h, &d.rgba));
+            let Ok((job, d)) = self.preview_rx.try_recv() else { break };
+            // (one asked for before the print or the numbering changed is out of date)
+            if job != self.small(job.deck, job.slot) {
+                continue;
+            }
+            if let Some(old) = self.previews.insert((job.deck, job.slot), texture_rgba(d.w, d.h, &d.rgba)) {
+                pool::give(old);
+            }
         }
+    }
+
+    /// The small face of `deck` to show now.
+    fn small(&self, deck: u16, slot: u8) -> Small {
+        Small { deck, slot, print: self.print, spanish: self.spanish.contains(&deck) }
     }
 
     /// A small face of any deck, once it is made (asking starts it).
     pub fn preview(&mut self, deck: u16, slot: u8) -> Option<Texture2D> {
-        if let Some(t) = self.previews.get(&(deck, slot)) {
-            return Some(t.clone());
-        }
         if slot < 40 && self.asked.insert((deck, slot)) {
-            let _ = self.preview_tx.send((deck, slot));
+            let _ = self.preview_tx.send(self.small(deck, slot));
         }
-        None
+        self.previews.get(&(deck, slot)).cloned()
     }
 
     pub fn done(&self) -> bool {
@@ -279,8 +310,9 @@ impl CardTextures {
     }
 }
 
-/// Face `slot` of `deck`, `height` pixels tall: a scan (as it is, or aged) or a drawn face.
-fn make_face(deck: u16, slot: usize, opt: &usvg::Options, print: Print, height: u32) -> Option<image::RgbaImage> {
+/// Face `slot` of `deck`, `height` pixels tall: a scan (as it is, or aged) or a drawn face,
+/// its courts numbered the `spanish` way (10, 11 and 12) or by what they are worth.
+fn make_face(deck: u16, slot: usize, opt: &usvg::Options, print: Print, spanish: bool, height: u32) -> Option<image::RgbaImage> {
     use escova_art::decks::Drawn;
     let card = escova_core::card::Card::from_id(slot as u8)?;
     let drawn = match deck {
@@ -291,15 +323,14 @@ fn make_face(deck: u16, slot: usize, opt: &usvg::Options, print: Print, height: 
     };
     if let Some(d) = drawn {
         // drawn decks carry their own indices
-        let svg = escova_art::decks::face(d, slot / 10, card.value());
+        let svg = escova_art::decks::face(d, slot / 10, card.value(), spanish);
         let (w, h, rgba) = rasterize(&svg, opt, height)?;
         return image::RgbaImage::from_raw(w, h, rgba);
     }
     let img = decode_face(scans_of(deck).get(slot / 10)?.get(slot % 10)?, height)?;
-    let spanish = crate::data::spanish_numbers(deck);
-    // a deck with numbers of its own always shows them
+    // 10, 11 and 12 are told by their numbers alone: those are always printed
     let ink = if spanish && print == Print::Plain { Ink::INDEXED } else { print.ink() };
-    let img = print_classic(&img, slot / 10, number_of(spanish, card.value()), opt, ink);
+    let img = print_classic(&img, slot / 10, escova_art::decks::number(card.value(), spanish), opt, ink);
     // the old deck ages as a whole: paper, frame and numbers alike
     Some(if deck == 1 { aged(img, slot as u32) } else { img })
 }
@@ -350,7 +381,8 @@ fn decode_face(bytes: &[u8], height: u32) -> Option<image::RgbaImage> {
 }
 
 /// Prints a scan the classic way (see [`Ink`]): the picture a little smaller on the white
-/// card, the frame with its suit breaks, and the card's `number` (see [`number_of`]).
+/// card, the frame with its suit breaks, and the card's `number` (see
+/// [`escova_art::decks::number`]).
 fn print_classic(img: &image::RgbaImage, suit: usize, number: u8, opt: &usvg::Options, look: Ink) -> image::RgbaImage {
     let (w, h) = img.dimensions();
     let mut out = classic_art(img, look);
@@ -641,15 +673,15 @@ mod tests {
     }
 
     /// Every scanned face of every deck printed the classic way, in every print and with
-    /// every numbering it is given: the numbers render, all at one size and place, clear of
-    /// the frame; the picture stays clear of the numbers and of the frame.
+    /// either numbering of the courts: the numbers render, all at one size and place, clear
+    /// of the frame; the picture stays clear of the numbers and of the frame.
     #[test]
     fn classic_print_is_clean() {
         let opt = svg_options();
-        for (deck, scans, spanish) in &SCANS {
+        for (deck, scans) in &SCANS {
             for (name, look) in [("plain", Ink::PLAIN), ("indexed", Ink::INDEXED), ("bold", Ink::BOLD)] {
                 check_print(&opt, scans, false, &format!("{deck}, {name}"), look);
-                if *spanish && look.size > 0.0 {
+                if look.size > 0.0 {
                     check_print(&opt, scans, true, &format!("{deck}, {name}, 10 to 12"), look);
                 }
             }
@@ -668,7 +700,7 @@ mod tests {
         let inner = ((FRAME_AT + FRAME_RULE / 2.0) * px) as i32;
         let mut boxes = Vec::new();
         for (slot, bytes) in scans.iter().flatten().enumerate() {
-            let number = number_of(spanish, escova_core::card::Card::from_id(slot as u8).unwrap().value());
+            let number = escova_art::decks::number(escova_core::card::Card::from_id(slot as u8).unwrap().value(), spanish);
             let img = decode_face(bytes, FACE_H).unwrap();
             let (w, h) = img.dimensions();
             assert_eq!((w, h), (FACE_W as u32, FACE_HU as u32), "card {slot}: the scan is not 640×1000");
@@ -756,21 +788,22 @@ mod deck_dump {
     use super::*;
 
     /// `ESCOVA_DECK_DUMP=dir cargo test -p escova15 deck_dump -- --ignored` writes a sheet of
-    /// each deck's faces, to look at them.
+    /// each deck's faces, to look at them: as they are, and with the courts numbered 10, 11
+    /// and 12.
     #[test]
     #[ignore]
     fn deck_dump() {
         let Ok(dir) = std::env::var("ESCOVA_DECK_DUMP") else { return };
         let opt = svg_options();
-        for deck in 0..crate::data::DECKS.len() as u16 {
+        for (deck, spanish) in (0..crate::data::DECKS.len() as u16).flat_map(|d| [(d, false), (d, true)]) {
             let slots = [0usize, 6, 7, 8, 9, 14, 17, 22, 28, 30, 36, 39];
             let (w, h) = (224u32, 350u32);
             let mut sheet = image::RgbaImage::from_pixel(w * 6 + 70, h * 2 + 30, image::Rgba([40, 90, 70, 255]));
             for (k, &s) in slots.iter().enumerate() {
-                let img = make_face(deck, s, &opt, Print::Plain, h).expect("face");
+                let img = make_face(deck, s, &opt, Print::Plain, spanish, h).expect("face");
                 image::imageops::overlay(&mut sheet, &img, (10 + (k as u32 % 6) * (w + 10)) as i64, (10 + (k as u32 / 6) * (h + 10)) as i64);
             }
-            sheet.save(format!("{dir}/deck_{deck}.png")).unwrap();
+            sheet.save(format!("{dir}/deck_{deck}{}.png", if spanish { "_10_11_12" } else { "" })).unwrap();
         }
     }
 }

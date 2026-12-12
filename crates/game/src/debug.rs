@@ -13,6 +13,7 @@
 //!   Enter, Space, Tab, Escape, 1, 2, 3).
 //! * `ESCOVA_TYPE=40:vera;70:a password` — text typed at those frames into the focused field.
 //! * `ESCOVA_TEXT=0|1|2`, `ESCOVA_CONTRAST=1` — text size and high contrast.
+//! * `ESCOVA_SPANISH=1` — the decks number their courts 10, 11 and 12.
 //! * `ESCOVA_UPDATE=0.2.0` — pretend a newer version was released.
 //! * `ESCOVA_DEMO=1` — a progressed profile (levels, coins, items, stars) for screenshots.
 //!   `ESCOVA_CLEARED=n` sets how many Journey stages it has won, `ESCOVA_SEEN=n` the stage
@@ -248,6 +249,13 @@ impl Debug {
         if var("ESCOVA_CONTRAST").is_some() {
             c.g.contrast = true;
             c.cards.set_print(crate::assets::Print::Bold);
+        }
+        // ESCOVA_SPANISH=1: every deck that numbers its courts numbers them 10, 11 and 12
+        if var("ESCOVA_SPANISH").is_some() {
+            for deck in (0..crate::data::DECKS.len() as u16).filter(|&d| crate::data::numbers_courts(d)) {
+                c.save.profile.spanish_decks.insert(deck);
+                c.cards.set_spanish(deck, true);
+            }
         }
         // ESCOVA_UPDATE=0.2.0 pretends that version was released (the notice and the link)
         if let Some(v) = var("ESCOVA_UPDATE") {

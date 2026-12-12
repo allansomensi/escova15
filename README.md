@@ -123,11 +123,12 @@ There is one currency, coins. Nothing is random and nothing is sold for money.
 - Coins come from matches, three daily challenges, Journey star milestones, achievements and
   the leagues.
 - The collection has decks (the Neapolitan deck, the same deck aged, the French-suited
-  French deck, a modern deck of numerals, a black and gold one, and a Spanish deck of 1860,
-  also with its courts numbered 10, 11 and 12 as Spanish decks are; every card can be seen
-  before buying), card backs, tables, avatars, avatar frames and escova effects, sold at
-  fixed prices. One piece is featured each day at 25% off. Some can't be bought: they are
-  earned by level, by Journey venue or by league.
+  French deck, a modern deck of numerals, a black and gold one, and a Spanish deck of 1860;
+  every card can be seen before buying), card backs, tables, avatars, avatar frames and
+  escova effects, sold at fixed prices. One piece is featured each day at 25% off. Some
+  can't be bought: they are earned by level, by Journey venue or by league.
+- Each deck numbers its page, knight and king as the player likes: 8, 9 and 10, what they
+  are worth, or 10, 11 and 12, as Spanish decks do (the French courts keep their letters).
 - Levels up to 60, thirty-four achievements with three tiers each (some take a long road:
   Master beaten without conceding a point, ten Master wins in a row, the Masters Cup), and
   a profile with statistics.

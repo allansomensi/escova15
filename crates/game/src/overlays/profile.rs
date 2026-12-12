@@ -635,12 +635,30 @@ pub fn equip(c: &mut Ctx, it: Item) {
 }
 
 /// The word a deck needs on what its court cards are worth, as a string key: the decks with
-/// French suits, and the Spanish one numbered 10, 11 and 12.
-fn court_note(id: u16) -> Option<&'static str> {
-    match id {
-        2 | 4 => Some("deck_french_note"),
-        _ if crate::data::spanish_numbers(id) => Some("deck_spanish_note"),
-        _ => None,
+/// French suits, and one whose courts the player has numbered 10, 11 and 12 (the modern
+/// deck has numerals for courts).
+fn court_note(c: &Ctx, id: u16) -> Option<&'static str> {
+    if !data::numbers_courts(id) {
+        Some("deck_french_note")
+    } else if c.save.profile.spanish_decks.contains(&id) {
+        Some(if id == 3 { "deck_modern_note" } else { "deck_spanish_note" })
+    } else {
+        None
+    }
+}
+
+/// The choice of how `deck` numbers its courts: 8, 9 and 10, what they are worth, or 10, 11
+/// and 12, the Spanish way. The deck's faces follow it at once, here and on the table.
+fn court_numbers(c: &mut Ctx, deck: u16, r: Rect) {
+    let spanish = c.save.profile.spanish_decks.contains(&deck);
+    if let Some(i) = widgets::segmented(c, "deck-courts", r, &["8 · 9 · 10", "10 · 11 · 12"], spanish as usize) {
+        if i == 1 {
+            c.save.profile.spanish_decks.insert(deck);
+        } else {
+            c.save.profile.spanish_decks.remove(&deck);
+        }
+        c.cards.set_spanish(deck, i == 1);
+        c.mark();
     }
 }
 
@@ -695,12 +713,20 @@ impl ItemView {
         let rar = it.rarity();
         // a phone's short screen: a smaller preview
         let short = c.g.compact();
-        let (r, close) = widgets::modal(c, "item", 720.0, if short { 592.0 } else { 640.0 }, &it.name(), self.t);
-        widgets::modal_begin(c, self.t);
+        let deck = it.kind == Kind::Deck;
         let owned = c.save.owns(it);
+        // a deck that numbers its courts has a row more, for the choice of their numbers: what
+        // is under it comes down by `row`, and the dialog grows by `grow`
+        let courts = deck && data::numbers_courts(it.id) && (owned || c.save.price_of(it, c.now).is_some());
+        let (row, grow) = match (courts, short) {
+            (false, _) => (0.0, 0.0),
+            (true, true) => (34.0, 24.0),
+            (true, false) => (40.0, 40.0),
+        };
+        let (r, close) = widgets::modal(c, "item", 720.0, if short { 592.0 } else { 640.0 } + grow, &it.name(), self.t);
+        widgets::modal_begin(c, self.t);
         let cx = r.x + r.w * 0.5;
         // preview on the felt of a small table
-        let deck = it.kind == Kind::Deck;
         let (dh, ph) = if short { (290.0, 272.0) } else { (316.0, 300.0) };
         let pr = if deck { Rect::new(r.x, r.y + 4.0, r.w, dh) } else { Rect::new(cx - 180.0, r.y + 4.0, 360.0, ph) };
         widgets::well(&mut c.g, pr, 12.0);
@@ -720,6 +746,12 @@ impl ItemView {
         let y = pr.y + pr.h + if short { 30.0 } else { 34.0 };
         let line = format!("{}  ·  {}", up(rar.name()), up(it.kind.name()));
         c.g.text(&line, cx, y, TextOpts::caps(15.0, lighten(rar.color(), 0.2)).track(0.14));
+        if courts {
+            let h = if short { 34.0 } else { 38.0 };
+            court_numbers(c, it.id, Rect::new(cx - 150.0, y + row - h * 0.5, 300.0, h));
+        }
+        // what is said under them
+        let y = y + row;
         let by = r.y + r.h - 70.0;
         if owned {
             let on = equipped(c, it);
@@ -728,7 +760,7 @@ impl ItemView {
             if widgets::button(c, "item-equip", Rect::new(cx - 140.0, by, 280.0, 66.0), btn) {
                 equip(c, it);
             }
-            let note = match (it.kind, court_note(it.id)) {
+            let note = match (it.kind, court_note(c, it.id)) {
                 (Kind::Table, _) if !on => tr("table_hint").to_string(),
                 (Kind::Table, _) => tr("table_unequip_hint").to_string(),
                 (Kind::Deck, Some(key)) => tr(key).to_string(),
@@ -747,7 +779,7 @@ impl ItemView {
                 let tw = c.g.measure(&s, 18.0, Style::Italic);
                 c.g.rrect(cx + tw * 0.5 - sw, y + 44.0, sw, 1.2, 0.6, BRASS);
             } else {
-                let note = tr(court_note(it.id).filter(|_| deck).unwrap_or("unlock_shop"));
+                let note = tr(court_note(c, it.id).filter(|_| deck).unwrap_or("unlock_shop"));
                 let fs = c.g.fit(note, 18.0, Style::Italic, r.w - 40.0);
                 c.g.text(note, cx, y + 44.0, TextOpts::body(fs, TEXT_DIM).style(Style::Italic).center());
             }

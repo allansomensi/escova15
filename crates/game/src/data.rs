@@ -208,9 +208,8 @@ impl Item {
 
 /// The decks (card faces), by the ids `assets::CardTextures` makes them from: the
 /// Neapolitan scans, the same scans aged, the French deck, a modern deck of numerals, the
-/// French deck in gold on black, the scans of a Spanish deck printed in 1860, and the same
-/// numbered the Spanish way (see [`spanish_numbers`]). Saves keep the id: a new deck goes at
-/// the end.
+/// French deck in gold on black, and the scans of a Spanish deck printed in 1860. Saves keep
+/// the id: a new deck goes at the end.
 pub const DECKS: &[(&str, Rarity)] = &[
     ("deck_0", Rarity::Common),
     ("deck_1", Rarity::Common),
@@ -218,13 +217,14 @@ pub const DECKS: &[(&str, Rarity)] = &[
     ("deck_3", Rarity::Rare),
     ("deck_4", Rarity::Legendary),
     ("deck_5", Rarity::Rare),
-    ("deck_6", Rarity::Rare),
 ];
 
-/// Whether `deck` numbers its courts as Spanish decks do: 10, 11 and 12 on the page, the
-/// knight and the king, which are worth 8, 9 and 10 all the same.
-pub fn spanish_numbers(deck: u16) -> bool {
-    deck == 6
+/// Whether the courts of `deck` carry numbers, which the player has either way: 8, 9 and 10,
+/// what the page, the knight and the king are worth, or 10, 11 and 12, as Spanish decks
+/// number them (see [`crate::save::Profile::spanish_decks`]). Every deck but the French
+/// ones, whose courts carry letters.
+pub fn numbers_courts(deck: u16) -> bool {
+    !matches!(deck, 2 | 4)
 }
 
 // ───────────────────────── card backs ─────────────────────────
