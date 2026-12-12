@@ -8,11 +8,15 @@ says where its printed frame is looked for (restore.FRAME); `dry` lists, for a d
 pale washes are laid again (the `wash` of its tone), the boxes of a face where none is;
 `specks`
 is the size, in cells of four pixels square, up to which marks standing alone are taken for
-dirt; `patch` lists
+dirt, and `bits` the size up to which a mark that touches nothing is, however near the
+picture; `unnumbered` names the faces with no number in their corners, where what lies
+there is picture; `patch` lists
 what is painted out of a restored scan, as boxes (x0, y0, x1, y1) in its pixels: the maker's
 name and marks, and what the automatic cleaning leaves behind; `mend` lists boxes with a
 kind of mark to take out of each and heal over, or a box of plain ground to lay over each
-(restore.mend); `own` names the faces whose
+(restore.mend); `graft` lists boxes to take from another face of the pack, as (x0, y0, x1,
+y1, face, x, y, fade): where the piece begins on that face, and over how many of its last
+rows it passes into what was there (restore.graft); `own` names the faces whose
 picture fills its frame, each set at its own scale when the deck's is too large for it.
 look.py shows a restored scan under a ruled grid, to find the boxes.
 """
@@ -100,15 +104,49 @@ DECKS = {
         # its yellow, on the coins and the cups above all, is hardly darker than its paper
         tone=dict(wash=0.36),
         specks=40,
+        bits=16,
+        # the king's sword reaches the corner, where a tear cuts its point off the blade
+        unnumbered=["swords_10"],
         patch={
-            # the left rule of the frame, too worn to be found
-            "clubs_01": [(40, 0, 56, 1444)],
+            # the left rule of the frame, too worn to be found; and, here as on the faces
+            # below, dirt beside the picture, each mark looked at
+            "clubs_01": [(40, 0, 56, 1444), (546, 174, 566, 194), (26, 858, 46, 878), (22, 1126, 38, 1142), (50, 1298, 66, 1314), (502, 1314, 522, 1334)],
+            "clubs_02": [(482, 1358, 498, 1374)],
+            "clubs_04": [(438, 1338, 454, 1354)],
+            "clubs_05": [(462, 1358, 482, 1378), (486, 1314, 502, 1330)],
+            "clubs_06": [(558, 1322, 578, 1338)],
+            "clubs_07": [(466, 1354, 482, 1370)],
+            "coins_02": [(450, 1362, 466, 1378)],
+            "coins_03": [(634, 1310, 654, 1326), (650, 1390, 670, 1410), (662, 1338, 682, 1354)],
+            "coins_06": [(538, 1358, 562, 1386)],
+            "coins_07": [(534, 1298, 558, 1326), (518, 1362, 534, 1378), (526, 1330, 542, 1346)],
+            "cups_04": [(336, 734, 349, 752), (490, 1298, 506, 1314), (446, 1342, 462, 1362)],
+            "swords_01": [(266, 790, 282, 806), (318, 890, 334, 906), (526, 1350, 542, 1366), (554, 1350, 570, 1374)],
+            "swords_02": [(426, 1330, 442, 1346), (482, 1302, 498, 1318)],
+            "swords_03": [
+                (378, 346, 414, 378), (330, 402, 346, 418), (202, 750, 218, 770), (546, 1294, 566, 1314), (494, 1338, 510, 1358),
+                (522, 1366, 542, 1386), (530, 1334, 546, 1350), (578, 1338, 594, 1354),
+            ],
+            "swords_04": [(810, 370, 898, 430), (498, 1286, 514, 1302), (502, 1306, 526, 1330), (546, 1342, 562, 1358)],
+            "swords_05": [(578, 1186, 658, 1230), (526, 1342, 542, 1358)],
+            "swords_06": [(330, 426, 394, 482), (554, 1298, 574, 1314), (566, 1318, 582, 1334)],
+            "swords_07": [(470, 1354, 502, 1382), (502, 1334, 518, 1350)],
             # what of the stamp lies on bare paper
             "clubs_08": [(440, 1354, 560, 1432)],
             "clubs_09": [(448, 1362, 540, 1448)],
-            "coins_01": [(430, 1368, 610, 1442)],
-            "swords_08": [(546, 1385, 700, 1449), (530, 1400, 546, 1449)],
-            "swords_09": [(484, 1200, 566, 1268)],
+            "coins_01": [(430, 1368, 610, 1442), (326, 1382, 354, 1402)],
+            # and the foxing that stands clear of the cloak
+            "swords_08": [(546, 1385, 700, 1449), (530, 1400, 546, 1449), (745, 540, 900, 760), (716, 760, 900, 960)],
+            # a stain the yellow was laid on again, and dirt
+            "swords_09": [(484, 1200, 562, 1270), (330, 45, 430, 120), (880, 470, 920, 530)],
+            # the line of the tear across the corner, and the dirt beside the blade
+            "swords_10": [
+                (0, 30, 193, 74), (193, 30, 370, 128), (0, 74, 140, 124), (0, 124, 157, 142), (0, 142, 156, 158), (0, 158, 152, 176),
+                (0, 176, 149, 200), (0, 200, 146, 224), (0, 224, 142, 256), (0, 256, 138, 285), (0, 285, 131, 320), (0, 320, 127, 362),
+                (0, 362, 121, 400), (0, 400, 115, 440), (198, 128, 355, 262), (184, 262, 355, 300),
+                # what of the stamp lies on bare paper, and dirt
+                (455, 1368, 562, 1412), (830, 1330, 930, 1410),
+            ],
         },
         mend={
             # the library's stamp: on bare paper its ink is taken out; over a picture, the
@@ -124,14 +162,35 @@ DECKS = {
             "clubs_09": [(448, 1336, 534, 1362, (540, 1336, 626, 1362))],
             "clubs_10": [(460, 1320, 580, 1431, "stamp")],
             "coins_01": [(440, 1262, 562, 1300, (566, 1262, 640, 1300)), (444, 1300, 550, 1367, (556, 1300, 636, 1367))],
+            # on the rim of the lower coin: the top of that rim, upside down
+            "coins_02": [(432, 1282, 520, 1328, (432, 779, 520, 825, "v")), (416, 1328, 528, 1404, "stamp")],
+            "coins_03": [(576, 1252, 688, 1396, "stamp")],
+            "coins_06": [(432, 1276, 544, 1408, "stamp")],
+            "coins_07": [(436, 1260, 544, 1408, "stamp")],
+            "cups_04": [(444, 1296, 556, 1404, "stamp")],
             "swords_01": [(456, 1270, 588, 1449, "stamp")],
             "swords_02": [(408, 1268, 536, 1449, "stamp")],
             "swords_03": [(476, 1264, 612, 1443, "stamp")],
             "swords_04": [(444, 1268, 580, 1428, "stamp")],
             "swords_05": [(416, 1280, 552, 1444, "stamp")],
+            "swords_06": [(468, 1272, 584, 1376, "stamp")],
             "swords_07": [(424, 1290, 560, 1448, "stamp")],
-            "swords_08": [(538, 1348, 612, 1385, (456, 1348, 530, 1385))],
-            "swords_09": [(490, 1270, 562, 1300, (408, 1270, 488, 1300)), (490, 1300, 576, 1340, (404, 1300, 488, 1340))],
+            # and the foxing beside the cloak
+            "swords_08": [
+                (538, 1348, 612, 1385, (456, 1348, 530, 1385)), (722, 540, 900, 700, "rust"), (700, 700, 900, 800, "rust"),
+                (688, 800, 900, 870, "rust"), (672, 870, 900, 960, "rust"),
+            ],
+            "swords_09": [
+                (490, 1270, 566, 1300, (408, 1270, 488, 1300)), (490, 1300, 576, 1340, (404, 1300, 488, 1340)),
+                (492, 1340, 552, 1352, (424, 1340, 484, 1352)), (556, 1236, 584, 1270, "stamp"),
+                (566, 1270, 584, 1300, (584, 1270, 602, 1300, "h")),
+            ],
+            "swords_10": [(462, 1336, 512, 1368, "stamp")],
+        },
+        graft={
+            # the point of the king's sword, torn off and out of place: the knight's, whose
+            # blade is as wide and leans as much
+            "swords_10": [(140, 74, 193, 138, "swords_09", 202, 61, 12)],
         },
     ),
 }
