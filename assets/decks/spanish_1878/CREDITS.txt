@@ -1,0 +1,22 @@
+Spanish playing cards of the Spanish pattern, printed in Vitoria in 1878 by Heraclio
+Fournier after drawings by Emilio Soubrier and Ignacio Díaz Olano. Public domain.
+The pack is kept by the Fournier Museum of Playing Cards, in Álava (ref. 44470); its scans
+are on Wikimedia Commons:
+  https://commons.wikimedia.org/wiki/Category:Heraclio_Fournier’s_1878_card_deck
+  Faces: files "Fournier 1878 - bateko urrea (ref. 44470).png" ... "- errege bastoia
+  (ref. 44470).png"
+The game's forty cards are the ace to the seven, the page, the knight and the king of
+each suit.
+
+Each scan was straightened on its printed frame, the paper cleaned to white and the inks
+brought back; the printed frame and the corner numbers were taken away (the game prints
+its own). The maker's name was removed from the 4 of coins and the 4 of cups, and the
+lettering of the prize won at the Paris exhibition from the ace of coins; a few blots and
+flakes were mended (tools/decks/catalogue.py lists them). The pips of the number cards
+whose pips stand apart were set on an exact grid: one x per column, one y per row, mirrored
+about the middle. The forty pictures are at one scale, each centred on a 640x1000 canvas,
+clear of the numbers the game prints whether it numbers the courts 8, 9, 10 or 10, 11, 12.
+tools/decks makes them again from the scans.
+
+File names: <suit>_<rank>.jpg with suit in coins (oros), cups (copas), swords (espadas),
+clubs (bastos) and rank 01..10 (08 Page/Sota, 09 Knight/Caballo, 10 King/Rey).
