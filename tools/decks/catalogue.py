@@ -10,8 +10,9 @@ dirt; `patch` lists
 what is painted out of a restored scan, as boxes (x0, y0, x1, y1) in its pixels: the maker's
 name and marks, and what the automatic cleaning leaves behind; `mend` lists boxes with a
 kind of mark to take out of each and heal over, or a box of plain ground to lay over each
-(restore.mend). look.py shows a restored scan
-under a ruled grid, to find the boxes.
+(restore.mend); `own` names the faces whose
+picture fills its frame, each set at its own scale when the deck's is too large for it.
+look.py shows a restored scan under a ruled grid, to find the boxes.
 """
 
 SUITS = ["coins", "cups", "swords", "clubs"]

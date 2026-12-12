@@ -10,9 +10,13 @@ take a quarter of an hour, and longer when it asks to wait; a file already there
 asked for again.
 
 Commons only serves scripts that say who runs them (its robot policy, https://w.wiki/4wJS):
-put a name for the script and a way to reach you in DECKS_AGENT, for instance
+put a name for the script, with "bot" in it, and a way to reach you in DECKS_AGENT, for
+instance
 
-    DECKS_AGENT="deck-restoring/1.0 (https://example.org/me; me@example.org)"
+    DECKS_AGENT="deck-restoring-bot/1.0 (https://example.org/me; me@example.org) curl/8"
+
+It asks for one file at a time, at one of the sizes Commons keeps, and waits as long as
+Commons says when it answers 429.
 """
 import hashlib
 import os
