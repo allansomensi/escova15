@@ -40,9 +40,15 @@ macro_rules! scans {
 /// The forty scans a deck is printed from, by suit and rank.
 type Scans = [[&'static [u8]; 10]; 4];
 
-/// Every scanned deck, by name: the Neapolitan pattern, and the Spanish one as printed in
-/// 1860 and in 1878 (the CREDITS.txt beside each says where they come from).
-const SCANS: [(&str, Scans); 3] = [("neapolitan", scans!("cards")), ("spanish 1860", scans!("decks/spanish_1860")), ("spanish 1878", scans!("decks/spanish_1878"))];
+/// Every scanned deck, by name: the Neapolitan pattern, the Spanish one as printed in 1860
+/// and in 1878, and an Italian pack of 1827 (the CREDITS.txt beside each says where they
+/// come from).
+const SCANS: [(&str, Scans); 4] = [
+    ("neapolitan", scans!("cards")),
+    ("spanish 1860", scans!("decks/spanish_1860")),
+    ("spanish 1878", scans!("decks/spanish_1878")),
+    ("italian 1827", scans!("decks/italian_1827")),
+];
 
 /// The scans `deck` is printed from (see [`crate::data::DECKS`]); the drawn decks have none
 /// and never ask.
@@ -50,6 +56,7 @@ fn scans_of(deck: u16) -> &'static Scans {
     match deck {
         5 => &SCANS[1].1,
         6 => &SCANS[2].1,
+        7 => &SCANS[3].1,
         _ => &SCANS[0].1,
     }
 }

@@ -1,0 +1,24 @@
+Italian-suited playing cards engraved and coloured by hand in Naples in 1827, forty cards.
+Public domain.
+The pack is kept by the Bibliothèque nationale de France, from the collection of Georges
+Marteau (Gallica, ark:/12148/btv1b10509186h); its scans are on Wikimedia Commons:
+  https://commons.wikimedia.org/wiki/Category:Jeu_de_cartes_à_enseignes_italiennes_-_estampe_-_btv1b10509186h
+  Faces: files "Jeu de cartes à enseignes italiennes - estampe - btv1b10509186h (01 of 81).jpg"
+  ... "(79 of 81).jpg", the odd numbers (the even ones are the backs)
+The game's forty cards are the ace to the seven, the page, the knight and the king of
+each suit.
+
+Each scan was straightened on its printed frame, the paper cleaned to white and the inks
+brought back; its pale yellow wash, hardly darker than the paper, was laid again where it
+was painted. The printed frame was taken away (the game prints its own), and so were the
+library's red stamp on every card, the tax office's stamp on the 4 of coins, foxing, stains
+and dirt (tools/decks/catalogue.py lists them). Where a stamp lay over the picture, the
+ground beside it or the matching half of the same piece was laid over it. The point of the
+king of swords' blade, torn off in the scan, is the knight's. The pips of the number cards
+whose pips stand apart were set on an exact grid: one x per column, one y per row, mirrored
+about the middle. The forty pictures are at one scale, each centred on a 640x1000 canvas,
+clear of the numbers the game prints whether it numbers the courts 8, 9, 10 or 10, 11, 12.
+tools/decks makes them again from the scans.
+
+File names: <suit>_<rank>.jpg with suit in coins (denari), cups (coppe), swords (spade),
+clubs (bastoni) and rank 01..10 (08 Page/Fante, 09 Knight/Cavallo, 10 King/Re).

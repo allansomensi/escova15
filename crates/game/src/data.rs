@@ -208,8 +208,8 @@ impl Item {
 
 /// The decks (card faces), by the ids `assets::CardTextures` makes them from: the
 /// Neapolitan scans, the same scans aged, the French deck, a modern deck of numerals, the
-/// French deck in gold on black, and the scans of two Spanish decks, printed in 1860 and in
-/// 1878. Saves keep the id: a new deck goes at the end.
+/// French deck in gold on black, the scans of two Spanish decks, printed in 1860 and in
+/// 1878, and those of an Italian one of 1827. Saves keep the id: a new deck goes at the end.
 pub const DECKS: &[(&str, Rarity)] = &[
     ("deck_0", Rarity::Common),
     ("deck_1", Rarity::Common),
@@ -218,6 +218,7 @@ pub const DECKS: &[(&str, Rarity)] = &[
     ("deck_4", Rarity::Legendary),
     ("deck_5", Rarity::Rare),
     ("deck_6", Rarity::Rare),
+    ("deck_7", Rarity::Rare),
 ];
 
 /// Whether the courts of `deck` carry numbers, which the player has either way: 8, 9 and 10,

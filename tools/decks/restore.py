@@ -510,7 +510,10 @@ def stamp_ink(part, pale=False):
 def mend(art, x0, y0, x1, y1, what):
     """The picture (8-bit) with one kind of mark taken out of a box and the place healed
     from around it. `what`: "grey" for dark ink with no colour (a number over a coloured
-    ground), "red" for pale red ink, "stamp" for the bright red ink of a library's stamp,
+    ground), "red" for pale red ink,
+    "stamp" for the bright red ink of a library's stamp ("bleach" takes
+    that ink out of a box with no other red in it without healing: what shows through it
+    is kept, for a stamp over fine lines),
     "rust" for the light brown of foxing (beside a picture that has none
     of it), "white" for bare paper (a flake in a colour), "odd" for
     whatever is not the colour of most of the box (lettering on a plain ground). Or a box
@@ -533,6 +536,15 @@ def mend(art, x0, y0, x1, y1, what):
         return out
     part = art[y0:y1, x0:x1].astype(np.float32) / 255
     hi, lo = part.max(2), part.min(2)
+    if what == "bleach":
+        # the ink lets the red of what it lies on through: light for paper, dark for a line
+        r, g, b = part[..., 0], part[..., 1], part[..., 2]
+        ink = stamp_ink(part, pale=True) | ((r > 0.4) & (r - g > 0.2) & (r - b > 0.2))
+        light = np.clip((r - 0.62) / 0.2, 0, 1)[..., None]
+        under = np.array([0.3, 0.24, 0.18], np.float32) * (1 - light) + light
+        out = art.copy()
+        out[y0:y1, x0:x1][ink] = (under[ink] * 255 + 0.5).astype(np.uint8)
+        return out
     if what == "grey":
         pick = (hi - lo < 0.2) & (hi < 0.8)
     elif what == "red":
