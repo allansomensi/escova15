@@ -3,8 +3,7 @@
 Every deck is a public-domain pack published on Wikimedia Commons, one file per card. For
 each: `about` and `source` say what it is and where it comes from; `titles` gives, for every
 face of the game (<suit>_<rank>, ranks 01 to 07 then 08 page, 09 knight, 10 king), the title
-of its file on Commons; `spanish` marks a deck whose courts the game may also number 10, 11
-and 12; `tone` changes how the inks are brought back (restore.TONE); `specks`
+of its file on Commons; `tone` changes how the inks are brought back (restore.TONE); `specks`
 is the size, in cells of four pixels square, up to which marks standing alone are taken for
 dirt; `patch` lists
 what is painted out of a restored scan, as boxes (x0, y0, x1, y1) in its pixels: the maker's
@@ -27,12 +26,19 @@ def named(pattern, suits, ranks):
     return {f"{SUITS[s]}_{r + 1:02d}": pattern.format(rank=ranks[r], suit=suits[s]) for s in range(4) for r in range(10)}
 
 
+def numbered(pattern, kings):
+    """Titles of a pack scanned card by card, each front followed by its back, a suit after
+    the other, each from its king down to its page and then from its ace up: `kings` gives
+    the number of each suit's king, and `pattern` takes the number as `n`."""
+    order = [10, 9, 8, 1, 2, 3, 4, 5, 6, 7]
+    return {f"{SUITS[s]}_{rank:02d}": pattern.format(n=kings[s] + 2 * k) for s in range(4) for k, rank in enumerate(order)}
+
+
 DECKS = {
     # Spanish Catalan pattern, as sold in the west of France for the game of aluette
     "spanish_1860": dict(
         about="Spanish Catalan pattern printed by B. P. Grimaud, Paris, 1860; Bibliothèque nationale de France (Gallica, ark:/12148/btv1b10513825g)",
         source="https://commons.wikimedia.org/wiki/Category:Modern_Spanish_Catalan_deck_-_Grimaud_-_1860",
-        spanish=True,
         titles=named(
             "File:Jeu d'Aluette - Grimaud - 1860 - {rank} of {suit}.jpg",
             ["Coins", "Cups", "Swords", "Clubs"],
@@ -49,7 +55,6 @@ DECKS = {
     "spanish_1878": dict(
         about="Spanish pattern printed by Heraclio Fournier, Vitoria, 1878, drawn by Emilio Soubrier and Ignacio Díaz Olano; Fournier Museum of Playing Cards, Álava",
         source="https://commons.wikimedia.org/wiki/Category:Heraclio_Fournier’s_1878_card_deck",
-        spanish=True,
         titles=named(
             "File:Fournier 1878 - {rank} {suit} (ref. 44470).png",
             ["urrea", "kopa", "ezpata", "bastoia"],
@@ -77,5 +82,11 @@ DECKS = {
             # a flake off a blade
             "swords_06": [(186, 1052, 224, 1108, "white")],
         },
+    ),
+    # Italian suits engraved and coloured by hand, forty cards
+    "italian_1827": dict(
+        about="Italian-suited pack engraved in 1827, from the collection of Georges Marteau; Bibliothèque nationale de France (Gallica, ark:/12148/btv1b10509186h)",
+        source="https://commons.wikimedia.org/wiki/Category:Jeu_de_cartes_à_enseignes_italiennes_-_estampe_-_btv1b10509186h",
+        titles=numbered("File:Jeu de cartes à enseignes italiennes - estampe - btv1b10509186h ({n:02d} of 81).jpg", [21, 61, 1, 41]),
     ),
 }

@@ -317,11 +317,12 @@ fn french(suit: usize, value: u8, t: &Theme) -> String {
     crate::doc(W as u32, H as u32, &body)
 }
 
-/// The modern deck: one large numeral and its suit, a colour for each suit.
-fn modern(suit: usize, value: u8) -> String {
+/// The modern deck: one large numeral (the card's `number`) and its suit, a colour for each
+/// suit.
+fn modern(suit: usize, number: u8) -> String {
     let ink = ["#c98a1b", "#b3262f", "#22365f", "#1f6a4a"][suit.min(3)];
     let paper = "#f6f1e6";
-    let value_s = value.to_string();
+    let value_s = number.to_string();
     let big = index_text(W / 2.0, 548.0, 236.0, &value_s, ink);
     let body = format!(
         r#"<rect width="{w}" height="{h}" fill="{paper}"/><rect x="20" y="20" width="{iw}" height="{ih}" rx="24" fill="none" stroke="{ink}" stroke-width="3" stroke-opacity="0.35"/>{}{}{big}"#,
@@ -336,13 +337,21 @@ fn modern(suit: usize, value: u8) -> String {
     crate::doc(W as u32, H as u32, &body)
 }
 
-/// The face of the card of `suit` (0 coins, 1 cups, 2 swords, 3 clubs) and `value` (1..=10).
-pub fn face(deck: Drawn, suit: usize, value: u8) -> String {
+/// The number a card worth `value` carries: the value itself or, numbered the Spanish way,
+/// 10, 11 and 12 for the page, the knight and the king (worth 8, 9 and 10 all the same).
+pub fn number(value: u8, spanish: bool) -> u8 {
+    if spanish && value >= 8 { value + 2 } else { value }
+}
+
+/// The face of the card of `suit` (0 coins, 1 cups, 2 swords, 3 clubs) and `value` (1..=10),
+/// its courts numbered the `spanish` way or by what they are worth (see [`number`]; the
+/// French courts carry letters either way).
+pub fn face(deck: Drawn, suit: usize, value: u8, spanish: bool) -> String {
     let (suit, value) = (suit.min(3), value.clamp(1, 10));
     match deck {
         Drawn::French => french(suit, value, &FRENCH),
         Drawn::Gold => french(suit, value, &GOLD),
-        Drawn::Modern => modern(suit, value),
+        Drawn::Modern => modern(suit, number(value, spanish)),
     }
 }
 
@@ -354,15 +363,23 @@ mod tests {
     fn every_face_renders() {
         for deck in [Drawn::French, Drawn::Gold, Drawn::Modern] {
             for suit in 0..4 {
-                for value in 1..=10 {
-                    let svg = face(deck, suit, value);
-                    let name = format!("{deck:?} {suit} {value}");
+                for (value, spanish) in (1..=10).flat_map(|v| [(v, false), (v, true)]) {
+                    let svg = face(deck, suit, value, spanish);
+                    let name = format!("{deck:?} {suit} {value} {spanish}");
                     assert!(svg.len() < 6000, "{name} is {} bytes", svg.len());
                     let tree = resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default()).unwrap_or_else(|e| panic!("{name}: {e}"));
                     assert_eq!((tree.size().width(), tree.size().height()), (W, H));
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_modern_courts_take_either_numbering() {
+        for (value, spanish, shown) in [(7, true, ">7<"), (8, false, ">8<"), (8, true, ">10<"), (9, true, ">11<"), (10, false, ">10<"), (10, true, ">12<")] {
+            assert!(face(Drawn::Modern, 0, value, spanish).contains(shown), "{value} {spanish}");
+        }
+        assert_eq!(face(Drawn::French, 0, 10, false), face(Drawn::French, 0, 10, true));
     }
 
     #[test]

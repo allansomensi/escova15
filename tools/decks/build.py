@@ -10,8 +10,8 @@ largest at which every one keeps clear of the frame and of the numbers the game 
 (game_print.py redoes its test), each centred on its 640x1000 face. Writes
 <work dir>/faces/<suit>_<rank>.jpg, ready for assets/decks/<deck>/, and <work dir>/sheet.jpg:
 the forty as the game prints them (with the numbers of `indexed` unless told otherwise). A
-Spanish deck is fitted to both ways of numbering its courts, 8, 9, 10 and 10, 11, 12, and
-gets a second sheet with the latter.
+deck is fitted to both ways the game numbers its courts, 8, 9, 10 and 10, 11, 12, and gets
+a second sheet, sheet_10_11_12.jpg, with the latter.
 The restored scans are kept in <work dir>/restored: delete it to restore them again.
 Needs Pillow and numpy.
 """
@@ -67,25 +67,25 @@ def pictures(deck, work):
     return out
 
 
-def numbers(deck, value):
-    """What may be printed on a card worth `value`: its value and, on a Spanish deck, the
-    10, 11 and 12 of its page, knight and king."""
-    return [value, value + 2] if deck.get("spanish") and value >= 8 else [value]
+def numbers(value):
+    """What may be printed on a card worth `value`: its value or, as the player has it, the
+    10, 11 and 12 of the page, the knight and the king."""
+    return [value, value + 2] if value >= 8 else [value]
 
 
-def fits(deck, art, scale, value):
+def fits(art, scale, value):
     face = restore.lay_out(art.astype(np.float32) / 255, scale)
-    return all(game.clean(face, n, look) is None for look in game.LOOKS.values() for n in numbers(deck, value))
+    return all(game.clean(face, n, look) is None for look in game.LOOKS.values() for n in numbers(value))
 
 
-def largest(deck, art, scale, value):
+def largest(art, scale, value):
     """How much larger or smaller than `scale` the picture can be set and still print clean."""
     lo, hi = 0.6, 1.12
-    if fits(deck, art, scale * hi, value):
+    if fits(art, scale * hi, value):
         return hi
     for _ in range(9):
         mid = (lo + hi) / 2
-        if fits(deck, art, scale * mid, value):
+        if fits(art, scale * mid, value):
             lo = mid
         else:
             hi = mid
@@ -122,7 +122,7 @@ def main(deck, work, look):
     arts = pictures(deck, work)
     # the printed frame, as tall as the face
     scale = 1000.0 / float(np.median([h for _, h in arts.values()]))
-    room = {name: largest(deck, arts[name][0], scale, value) for name, _, value in faces_of()}
+    room = {name: largest(arts[name][0], scale, value) for name, _, value in faces_of()}
     tightest = min(room, key=room.get)
     q = math.floor(room[tightest] * 100) / 100
     print(f"set at {q:.2f} of the frame's height: {tightest} allows {room[tightest]:.3f}")
@@ -130,13 +130,12 @@ def main(deck, work, look):
     for name, _, value in faces_of():
         face = restore.lay_out(arts[name][0].astype(np.float32) / 255, scale * q)
         for label, lk in game.LOOKS.items():
-            for n in numbers(deck, value):
+            for n in numbers(value):
                 bad = game.clean(face, n, lk)
                 assert bad is None, f"{name}: the picture touches the {bad} in the {label} print"
         face.save(os.path.join(work, "faces", name + ".jpg"), quality=86, optimize=True)
     sheet(work, game.LOOKS[look])
-    if deck.get("spanish"):
-        sheet(work, game.LOOKS[look], spanish=True)
+    sheet(work, game.LOOKS[look], spanish=True)
 
 
 if __name__ == "__main__":

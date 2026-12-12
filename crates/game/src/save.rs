@@ -65,6 +65,9 @@ pub struct Profile {
     pub back: u16,
     /// The deck (card faces) in play.
     pub deck: u16,
+    /// The decks whose courts the player has numbered the Spanish way, 10, 11 and 12 (see
+    /// [`crate::data::numbers_courts`]).
+    pub spanish_decks: BTreeSet<u16>,
     /// Table theme (None = the venue's own table).
     pub table: Option<u16>,
     pub fx: u16,
@@ -375,6 +378,7 @@ impl Save {
             && !self.owned.contains(&Item::new(Kind::Table, t)) {
                 self.profile.table = None;
             }
+        self.profile.spanish_decks.retain(|&d| d < Kind::Deck.count() && crate::data::numbers_courts(d));
         while self.history.len() > 30 {
             self.history.pop_back();
         }
@@ -563,6 +567,21 @@ mod tests {
         assert_eq!(back.settings.lang, None);
         assert_eq!(back.online.token, s.online.token, "the online account survives");
         assert_eq!(back.owned, Save::default().owned, "the unknown piece is dropped");
+    }
+
+    #[test]
+    fn the_numbering_of_the_courts_is_kept_by_deck() {
+        let mut s = Save::default();
+        // the Spanish deck and the Neapolitan, the French one (letters, no numbers) and a
+        // deck that does not exist
+        s.profile.spanish_decks.extend([5, 0, 2, 999]);
+        let mut back: Save = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        back.fix();
+        assert_eq!(back.profile.spanish_decks.into_iter().collect::<Vec<_>>(), [0, 5]);
+        // a save from before the choice numbers every deck by its values
+        let mut v = serde_json::to_value(&s).unwrap();
+        v["profile"].as_object_mut().unwrap().remove("spanish_decks");
+        assert!(serde_json::from_value::<Save>(v).unwrap().profile.spanish_decks.is_empty());
     }
 
     #[test]

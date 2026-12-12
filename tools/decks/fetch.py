@@ -6,56 +6,69 @@ listed in catalogue.py.
 
 writes <work dir>/scans/<suit>_<rank>.jpg (or .png, as the deck's files are), 960 pixels
 wide, named as the game's faces are. Commons limits how fast it serves files, so the forty
-take some ten minutes; a file already there is not asked for again.
+take a quarter of an hour, and longer when it asks to wait; a file already there is not
+asked for again.
 """
-import json
+import hashlib
 import os
 import subprocess
 import sys
 import time
+import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from catalogue import DECKS  # noqa: E402
 
 AGENT = "card-art-research/0.1 (generic script client)"
-API = "https://commons.wikimedia.org/w/api.php"
+FILES = "https://upload.wikimedia.org/wikipedia/commons/thumb"
 
 
-def curl(*args):
-    return subprocess.run(["curl", "-s", "--max-time", "180", "-A", AGENT, *args], capture_output=True, text=True).stdout
+def rendition(title):
+    """The address of the 960 pixel rendition of a file, which Commons keeps in a folder
+    named after the MD5 of the file's name."""
+    name = title.removeprefix("File:").replace(" ", "_")
+    md5 = hashlib.md5(name.encode()).hexdigest()
+    name = urllib.parse.quote(name)
+    return f"{FILES}/{md5[0]}/{md5[:2]}/{name}/960px-{name}"
 
 
-def renditions(names):
-    """File title -> the address of its 960 pixel rendition, in one request."""
-    for wait in (0, 60, 90, 120, 180):
-        time.sleep(wait)
-        reply = curl("-G", API, "--data-urlencode", "action=query", "--data-urlencode", "titles=" + "|".join(names), "--data-urlencode", "prop=imageinfo", "--data-urlencode", "iiprop=url", "--data-urlencode", "iiurlwidth=960", "--data-urlencode", "format=json")
-        try:
-            pages = json.loads(reply)["query"]["pages"].values()
-            return {p["title"]: p["imageinfo"][0]["thumburl"].split("?")[0] for p in pages}
-        except (ValueError, KeyError):
-            print("Commons is busy, waiting", flush=True)
-    raise SystemExit("Commons did not answer")
+def download(url, dest):
+    """Fetches `url` into `dest`; returns the reply's status and how long Commons asks to
+    wait before the next request, if it says."""
+    head = dest + ".head"
+    code = subprocess.run(["curl", "-s", "--max-time", "180", "-A", AGENT, "-D", head, "-o", dest, "-w", "%{http_code}", url], capture_output=True, text=True).stdout.strip()
+    wait = 0
+    if os.path.exists(head):
+        for line in open(head, errors="replace"):
+            if line.lower().startswith("retry-after:") and line.split(":", 1)[1].strip().isdigit():
+                wait = int(line.split(":", 1)[1])
+        os.remove(head)
+    return code, wait
 
 
 def main(deck, work):
     scans = os.path.join(work, "scans")
     os.makedirs(scans, exist_ok=True)
-    wanted = DECKS[deck]["titles"]
-    urls = renditions(list(wanted.values()))
-    for face, title in wanted.items():
+    for face, title in DECKS[deck]["titles"].items():
         dest = os.path.join(scans, face + os.path.splitext(title)[1].lower())
         if os.path.exists(dest) and os.path.getsize(dest) > 20000:
             continue
-        for wait in (0, 30, 60, 120):
-            time.sleep(wait)
-            code = curl("-o", dest, "-w", "%{http_code}", urls[title])
-            if code.strip() == "200" and os.path.getsize(dest) > 20000:
+        for attempt in range(6):
+            code, wait = download(rendition(title), dest)
+            if code == "200" and os.path.getsize(dest) > 20000:
                 break
+            if os.path.exists(dest):
+                os.remove(dest)
+            if code == "404":
+                raise SystemExit(f"no such file: {title}")
+            # Commons is busy: as long as it asks, or longer each time
+            wait = max(wait + 15, 60 * (attempt + 1))
+            print(f"Commons is busy ({code}), waiting {wait} s", flush=True)
+            time.sleep(wait)
         else:
             raise SystemExit(f"could not download {title}")
         print(face, flush=True)
-        time.sleep(8)
+        time.sleep(15)
 
 
 if __name__ == "__main__":
