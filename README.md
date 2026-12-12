@@ -123,7 +123,8 @@ There is one currency, coins. Nothing is random and nothing is sold for money.
 - Coins come from matches, three daily challenges, Journey star milestones, achievements and
   the leagues.
 - The collection has decks (the Neapolitan deck, the same deck aged, the French-suited
-  French deck, a modern deck of numerals and a black and gold one; every card can be seen
+  French deck, a modern deck of numerals, a black and gold one, and a Spanish deck of 1860,
+  also with its courts numbered 10, 11 and 12 as Spanish decks are; every card can be seen
   before buying), card backs, tables, avatars, avatar frames and escova effects, sold at
   fixed prices. One piece is featured each day at 25% off. Some can't be bought: they are
   earned by level, by Journey venue or by league.
@@ -243,6 +244,9 @@ Store images and the package build script.
 - Neapolitan playing cards by Trocche100, public domain (Wikimedia Commons). The game prints
   them the classic way: inside a fine frame whose breaks tell the suit, as on Spanish decks,
   with the value in the corners (the numbers can be turned off in the settings).
+- Spanish playing cards printed in 1860, public domain: scans of a pack kept by the
+  Bibliothèque nationale de France, from Wikimedia Commons, restored by
+  [`tools/decks`](tools/decks) ([`assets/decks`](assets/decks) says what was done to them).
 - Playfair Display and Source Sans 3, SIL Open Font License 1.1 ([`assets/fonts`](assets/fonts)).
 - Some interface icons are adapted from Lucide, ISC License
   ([`crates/art/LICENSE-lucide.txt`](crates/art/LICENSE-lucide.txt)).
