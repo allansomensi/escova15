@@ -5,7 +5,7 @@ and to see what they do.
     tools/decks/look.py <deck> <work dir> <face> <out.png> [x0 y0 x1 y1]
 
 Writes the restored picture of <face> (or the part of it given, in its own pixels) as it is
-and, beside it, patched and mended as the catalogue says, both enlarged, with a line every
+and, beside it, patched, mended and grafted as the catalogue says, both enlarged, with a line every
 50 pixels (every 10 on a small part) and its place written on it.
 Needs Pillow and numpy; build.py must have restored the deck first.
 """
@@ -44,6 +44,8 @@ def main(deck, work, face, out, part):
         done[y0:y1, x0:x1] = 255
     for x0, y0, x1, y1, what in deck.get("mend", {}).get(face, []):
         done = restore.mend(done, x0, y0, x1, y1, what)
+    for x0, y0, x1, y1, other, *where in deck.get("graft", {}).get(face, []):
+        done = restore.graft(done, x0, y0, x1, y1, np.load(os.path.join(work, "restored", other + ".npy")), *where)
     a, b = ruled(art, *part), ruled(done, *part)
     both = Image.new("RGB", (a.width + b.width + 8, a.height), (0, 0, 0))
     both.paste(a, (0, 0))

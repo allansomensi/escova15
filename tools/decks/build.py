@@ -38,12 +38,13 @@ def restored(deck, work, name):
     """A face's picture alone on white, and its printed frame; kept from one run to the next."""
     kept = os.path.join(work, "restored", name)
     # what the restoration was made with: another recipe, and it is made again
-    how = json.loads(json.dumps([deck.get("tone"), deck.get("frame"), deck.get("specks", 0), deck.get("dry", {}).get(name, [])]))
+    numbered = name not in deck.get("unnumbered", [])
+    how = json.loads(json.dumps([deck.get("tone"), deck.get("frame"), deck.get("specks", 0), deck.get("bits", 0), deck.get("dry", {}).get(name, []), numbered]))
     if os.path.exists(kept + ".npy") and (not os.path.exists(kept + ".how") or json.load(open(kept + ".how")) == how):
         return np.load(kept + ".npy"), json.load(open(kept + ".json"))
     scan = glob.glob(os.path.join(work, "scans", name + ".*"))[0]
     n, frame, lean = restore.restore(scan, deck.get("tone"), deck.get("frame"), deck.get("dry", {}).get(name, []))
-    art = (restore.art_only(n, frame, specks=deck.get("specks", 0)) * 255 + 0.5).astype(np.uint8)
+    art = (restore.art_only(n, frame, specks=deck.get("specks", 0), numbered=numbered, bits=deck.get("bits", 0)) * 255 + 0.5).astype(np.uint8)
     os.makedirs(os.path.dirname(kept), exist_ok=True)
     np.save(kept + ".npy", art)
     json.dump([float(v) for v in frame], open(kept + ".json", "w"))
@@ -63,6 +64,8 @@ def pictures(deck, work):
             art[y0:y1, x0:x1] = 255
         for x0, y0, x1, y1, what in deck.get("mend", {}).get(name, []):
             art = restore.mend(art, x0, y0, x1, y1, what)
+        for x0, y0, x1, y1, other, *where in deck.get("graft", {}).get(name, []):
+            art = restore.graft(art, x0, y0, x1, y1, restored(deck, work, other)[0], *where)
         if 2 <= value <= 7:
             art, moved = grid.align(art, value, frame[2] - frame[0], frame[3] - frame[1])
             far = max((max(abs(dx), abs(dy)) for *_, dx, dy in moved), default=None)

@@ -203,6 +203,41 @@ def restore(src, tone=None, where=None, dry=()):
     return n, (l, t, r, b), lean
 
 
+def reached(free):
+    """The cells of the 2D mask `free` that can be reached from its edge through free cells
+    (4 neighbours)."""
+    out = np.zeros_like(free)
+    out[0], out[-1], out[:, 0], out[:, -1] = free[0], free[-1], free[:, 0], free[:, -1]
+    while True:
+        more = out.copy()
+        more[1:] |= out[:-1]
+        more[:-1] |= out[1:]
+        more[:, 1:] |= out[:, :-1]
+        more[:, :-1] |= out[:, 1:]
+        more &= free
+        # runs along rows and columns at once, so a few passes go a long way
+        more = sweep(more, free)
+        if (more == out).all():
+            return out
+        out = more
+
+
+def sweep(seed, free):
+    """`seed` spread along the rows and the columns of `free`, as far as free cells go."""
+    out = seed
+    for axis in (0, 1):
+        for back in (False, True):
+            s, f = (out, free) if not back else (np.flip(out, axis), np.flip(free, axis))
+            s, f = np.moveaxis(s, axis, 0), np.moveaxis(f, axis, 0)
+            # the last blocked row before each one: reached if a seed lies after it
+            idx = np.arange(s.shape[0])[:, None]
+            wall = np.maximum.accumulate(np.where(~f, idx, -1), axis=0)
+            last = np.maximum.accumulate(np.where(s, idx, -1), axis=0)
+            got = np.moveaxis(f & (last > wall), 0, axis)
+            out = out | (np.flip(got, axis) if back else got)
+    return out
+
+
 def pale_wash(a, paper_rgb, depth, cell=4, least=60):
     """Where a wash hardly darker than the paper lies on the scan `a`, and the tone to lay
     over each point of it: the gold put by hand on the coins of an old pack, the yellow of a
@@ -230,6 +265,7 @@ def pale_wash(a, paper_rgb, depth, cell=4, least=60):
         return full
 
     cells = cells_of(sure) > 0.5
+    line = box((rel.mean(2) < 0.75).astype(np.float32), 1) > 0.2
     # the pieces: without the threads that join them to what is not wash
     core = box(cells.astype(np.float32), 1) > 0.99
     where_, tone = np.zeros((h, w), bool), np.ones((h, w, 3), np.float32)
@@ -256,6 +292,12 @@ def pale_wash(a, paper_rgb, depth, cell=4, least=60):
         # whole inside, and to the edge of the wash itself around
         grown = box(piece.astype(np.float32), 1)
         here = spread(grown > 0.99) | (spread(grown > 0.01) & maybe)
+        # a piece drawn inside a closed line, as a coin is, fills it and stops at it
+        ys, xs = np.nonzero(here)
+        y0, y1, x0, x1 = max(ys.min() - 8, 0), min(ys.max() + 9, h), max(xs.min() - 8, 0), min(xs.max() + 9, w)
+        within = ~reached(~line[y0:y1, x0:x1])
+        if (here[y0:y1, x0:x1] & within).sum() > 0.9 * here.sum() and here.sum() > 0.8 * within.sum():
+            here[y0:y1, x0:x1] = within
         light = here & sure
         if light.sum() < 50:
             continue
@@ -339,10 +381,13 @@ def components(mask):
     return out
 
 
-def art_only(n, frame, zone=(0.19, 0.085), specks=0):
-    """The picture alone: the frame and the corner numbers taken away, and the specks: ink
-    with next to nothing around it and, where `specks` is given, any marks standing together
-    away from the rest that cover no more than that many cells (grid.CELL pixels square)."""
+def art_only(n, frame, zone=(0.19, 0.085), specks=0, numbered=True, bits=0):
+    """The picture alone: the frame and the corner numbers taken away (unless the face is not
+    `numbered`: what lies in its corners is picture), and the specks: ink with next to
+    nothing around it and, where `specks` is given, any marks standing together away from
+    the rest that cover no more than that many cells (grid.CELL pixels square); where `bits`
+    is given, also any mark of no more than that many cells that touches nothing, however
+    near the picture it lies."""
     n = n.copy()
     l, t, r, b = frame
     h, w = n.shape[:2]
@@ -374,7 +419,7 @@ def art_only(n, frame, zone=(0.19, 0.085), specks=0):
     zw, zh = int((r - l) * zone[0]), int((b - t) * zone[1])
     low = n.min(2)
     chroma = n.max(2) - low
-    for corner in ("tl", "br"):
+    for corner in ("tl", "br") if numbered else ():
         if corner == "tl":
             x0, y0 = int(l + ml), int(t + mt)
             x1, y1 = x0 + zw, y0 + zh
@@ -410,6 +455,17 @@ def art_only(n, frame, zone=(0.19, 0.085), specks=0):
         groups, count = grid.label(grid.grown(cells, 5))
         total = np.bincount(groups[cells], minlength=count + 1)
         dirt = grid.grown(cells & (total[groups] <= specks), 1)
+        n[np.repeat(np.repeat(dirt, grid.CELL, 0), grid.CELL, 1)[:h, :w]] = 1.0
+    if bits:
+        # stains beside the picture: paler than its lines, and joined to none of them
+        low = n.min(2) < 0.92
+        hh, ww = -(-h // grid.CELL), -(-w // grid.CELL)
+        pad = np.zeros((hh * grid.CELL, ww * grid.CELL), bool)
+        pad[:h, :w] = low
+        cells = pad.reshape(hh, grid.CELL, ww, grid.CELL).any((1, 3))
+        groups, count = grid.label(grid.grown(cells, 1))
+        total = np.bincount(groups[cells], minlength=count + 1)
+        dirt = grid.grown(cells & (total[groups] <= bits), 1)
         n[np.repeat(np.repeat(dirt, grid.CELL, 0), grid.CELL, 1)[:h, :w]] = 1.0
     return n
 
@@ -455,16 +511,21 @@ def mend(art, x0, y0, x1, y1, what):
     """The picture (8-bit) with one kind of mark taken out of a box and the place healed
     from around it. `what`: "grey" for dark ink with no colour (a number over a coloured
     ground), "red" for pale red ink, "stamp" for the bright red ink of a library's stamp,
-    "white" for bare paper (a flake in a colour), "odd" for
+    "rust" for the light brown of foxing (beside a picture that has none
+    of it), "white" for bare paper (a flake in a colour), "odd" for
     whatever is not the colour of most of the box (lettering on a plain ground). Or a box
     (x0, y0, x1, y1) of plain ground, to lay over the whole of the first as a pattern: for a
-    large flake."""
+    large flake. Or such a box and "v" or "h", to lay it upside down or left to right: the
+    other end of a piece that is the same both ways, as the rim of a coin."""
     if not isinstance(what, str):
-        sx0, sy0, sx1, sy1 = what
+        sx0, sy0, sx1, sy1 = what[:4]
         ground = art[sy0:sy1, sx0:sx1]
-        # mirrored at its edges, so it repeats without a seam
-        ground = np.concatenate([ground, ground[::-1]], 0)
-        ground = np.concatenate([ground, ground[:, ::-1]], 1)
+        if len(what) > 4:
+            ground = ground[::-1] if what[4] == "v" else ground[:, ::-1]
+        else:
+            # mirrored at its edges, so it repeats without a seam
+            ground = np.concatenate([ground, ground[::-1]], 0)
+            ground = np.concatenate([ground, ground[:, ::-1]], 1)
         ys = np.arange(y1 - y0) % ground.shape[0]
         xs = np.arange(x1 - x0) % ground.shape[1]
         out = art.copy()
@@ -478,6 +539,8 @@ def mend(art, x0, y0, x1, y1, what):
         pick = (part[..., 0] - np.maximum(part[..., 1], part[..., 2]) > 0.06) & (np.abs(part[..., 1] - part[..., 2]) < 0.18)
     elif what == "stamp":
         pick = stamp_ink(part, pale=True)
+    elif what == "rust":
+        pick = (part[..., 0] - part[..., 2] > 0.08) & (part[..., 0] >= part[..., 1]) & (lo > 0.45)
     elif what == "white":
         pick = lo > 0.86
     elif what == "odd":
@@ -489,6 +552,21 @@ def mend(art, x0, y0, x1, y1, what):
     hole = np.zeros(art.shape[:2], bool)
     hole[y0:y1, x0:x1] = wide
     return heal(art, hole)
+
+
+def graft(art, x0, y0, x1, y1, other, sx0, sy0, fade=0):
+    """The picture (8-bit) with a box of it taken from `other`, the picture of another face
+    of the pack, where that begins at (sx0, sy0): for a piece torn off or lost that another
+    card has whole. Over the last `fade` rows of the box it passes little by little into
+    what was there, so that a blade or a staff runs on without a step."""
+    piece = other[sy0 : sy0 + y1 - y0, sx0 : sx0 + x1 - x0].astype(np.float32)
+    keep = np.ones(y1 - y0, np.float32)
+    if fade:
+        keep[-fade:] = 1 - np.arange(1, fade + 1, dtype=np.float32) / (fade + 1)
+    keep = keep[:, None, None]
+    out = art.copy()
+    out[y0:y1, x0:x1] = (piece * keep + art[y0:y1, x0:x1] * (1 - keep) + 0.5).astype(np.uint8)
+    return out
 
 
 def ink_box(rgb8):
