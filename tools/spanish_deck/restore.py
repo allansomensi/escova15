@@ -1,0 +1,324 @@
+"""Restores the scan of an antique playing card for the game: straightens it on its printed
+frame, cleans the paper to white, brings the inks back, takes the frame and the corner
+numbers away (the game prints its own) and lays the picture out on a 640x1000 face.
+
+Used by build.py. Needs Pillow and numpy.
+"""
+import math
+
+import numpy as np
+from PIL import Image
+
+OUT_W, OUT_H = 640, 1000
+
+
+# How the inks are brought back (stencilled colours on smooth cream paper): the least white
+# channel at which paper begins and ends turning white, how lonely a speck is, and the gain
+# in colour and in depth.
+TONE = dict(white0=0.80, white1=0.93, speck=0.10, sat=1.30, black=0.10, gamma=1.10)
+
+
+def box(a, r):
+    """Box blur of a 2D array, radius r, edges repeated."""
+    if r <= 0:
+        return a
+    for axis in (0, 1):
+        pad = [(0, 0), (0, 0)]
+        pad[axis] = (r + 1, r)
+        c = np.cumsum(np.pad(a, pad, mode="edge"), axis=axis, dtype=np.float64)
+        n = a.shape[axis]
+        if axis == 0:
+            a = (c[2 * r + 1 : 2 * r + 1 + n] - c[:n]) / (2 * r + 1)
+        else:
+            a = (c[:, 2 * r + 1 : 2 * r + 1 + n] - c[:, :n]) / (2 * r + 1)
+    return a.astype(np.float32)
+
+
+def soft(a, r):
+    """Close to a Gaussian blur: three box blurs."""
+    for _ in range(3):
+        a = box(a, r)
+    return a
+
+
+def clusters(idx, gap=3):
+    """Runs of neighbouring indices, as (first, last)."""
+    out = []
+    for i in idx:
+        if out and i - out[-1][1] <= gap:
+            out[-1][1] = i
+        else:
+            out.append([i, i])
+    return out
+
+
+def thin_lines(profile, lo, hi, level, clear=9):
+    """Centres of thin dark lines in a 1D profile of dark shares, between lo and hi."""
+    n = len(profile)
+    idx = [i for i in range(max(lo, clear), min(hi, n - clear)) if profile[i] > level]
+    found = []
+    for a, b in clusters(idx):
+        if b - a > 14:
+            continue
+        if profile[max(a - clear, 0)] < level * 0.45 and profile[min(b + clear, n - 1)] < level * 0.45:
+            w = profile[a : b + 1]
+            found.append(float((np.arange(a, b + 1) * w).sum() / w.sum()))
+    return found
+
+
+def strongest(profile, lo, hi):
+    """The centre of the darkest thin line of a profile between lo and hi."""
+    lo, hi = max(int(lo), 0), min(int(hi), len(profile))
+    if hi <= lo:
+        return None
+    i = lo + int(np.argmax(profile[lo:hi]))
+    if profile[i] < 0.25:
+        return None
+    a, b = max(i - 7, 0), min(i + 8, len(profile))
+    w = np.clip(profile[a:b] - profile[i] * 0.3, 0, None)
+    return float((np.arange(a, b) * w).sum() / w.sum())
+
+
+def frame_of(lum, paper):
+    """The printed frame: (left, top, right, bottom), or None. Each rule is looked for where
+    these decks print it, as a thin dark line first and, failing that, as the darkest one."""
+    h, w = lum.shape
+    dark = (lum < 0.68 * paper).astype(np.float32)
+    cols = dark[int(h * 0.2) : int(h * 0.8)].mean(0)
+    xs = thin_lines(cols, int(w * 0.05), int(w * 0.95), 0.45)
+    left = [x for x in xs if w * 0.05 < x < w * 0.15]
+    right = [x for x in xs if w * 0.85 < x < w * 0.95]
+    l = left[0] if left else strongest(cols, w * 0.05, w * 0.15)
+    r = right[-1] if right else strongest(cols, w * 0.85, w * 0.95)
+    if l is None or r is None:
+        return None
+    rows = dark[:, int(l + 12) : int(r - 12)].mean(1)
+    ys = thin_lines(rows, int(h * 0.03), int(h * 0.97), 0.3)
+    top = [y for y in ys if h * 0.04 < y < h * 0.095]
+    bottom = [y for y in ys if h * 0.905 < y < h * 0.96]
+    t = top[0] if top else strongest(rows, h * 0.04, h * 0.095)
+    b = bottom[-1] if bottom else strongest(rows, h * 0.905, h * 0.96)
+    if t is None or b is None:
+        return None
+    return l, t, r, b
+
+
+def restore(src):
+    """The scan `src` straightened and cleaned, as floats (0 to 1) on white paper, with its
+    printed frame (left, top, right, bottom) and how far it leaned, in degrees."""
+    img = Image.open(src).convert("RGB")
+    a = np.asarray(img).astype(np.float32) / 255
+    lum = a.mean(2)
+    bright = lum > 0.7
+    paper_rgb = np.median(a[bright], axis=0)
+    paper = float(paper_rgb.mean())
+    frame = frame_of(lum, paper)
+    if frame is None:
+        raise SystemExit(f"no frame found in {src}")
+    lean = 0.0
+    src_img = img
+    for _ in range(3):
+        q = np.clip(a / paper_rgb, 0, 1)
+        ln = frame_lines(q, frame, reach=22)
+        # the sides say how the card leans: x grows down a side that leans left at the top
+        more = math.degrees(math.atan((ln["l"][1] + ln["r"][1]) / 2))
+        if abs(more) < 0.04:
+            break
+        lean += more
+        img = src_img.rotate(-lean, resample=Image.BICUBIC, fillcolor=tuple(int(v * 255) for v in paper_rgb))
+        a = np.asarray(img).astype(np.float32) / 255
+        lum = a.mean(2)
+        frame = frame_of(lum, paper) or frame
+    l, t, r, b = frame
+
+    # ── the paper: its tone at every point, from the paper around ──
+    chroma = np.abs(a - a.mean(2, keepdims=True)).max(2)
+    paper_chroma = float(np.abs(paper_rgb - paper_rgb.mean()).max())
+    is_paper = ((lum > 0.82 * paper) & (np.abs(chroma - paper_chroma) < 0.06)).astype(np.float32)
+    near = soft(is_paper, 12)
+    wide = soft(is_paper, 45)
+    field = np.empty_like(a)
+    for c in range(3):
+        n = soft(a[..., c] * is_paper, 12)
+        wd = soft(a[..., c] * is_paper, 45)
+        local = np.where(near > 0.08, n / np.maximum(near, 1e-4), np.where(wide > 0.02, wd / np.maximum(wide, 1e-4), paper_rgb[c]))
+        field[..., c] = local
+    n = np.clip(a / np.maximum(field, 0.2), 0, 1.2)
+
+    # ── the inks ──
+    k = TONE
+    n = np.clip(n, 0, 1)
+    # paper to white: by its least white channel, so pale tints stay
+    low = n.min(2)
+    whiten = np.clip((low - k["white0"]) / (k["white1"] - k["white0"]), 0, 1)
+    whiten = whiten * whiten * (3 - 2 * whiten)
+    # specks: marks with almost nothing around them
+    mark = (low < k["white1"]).astype(np.float32)
+    strong = (low < k["white0"] - 0.1).astype(np.float32)
+    lonely = (box(mark, 5) < k["speck"]) & (box(strong, 9) < 0.012)
+    whiten = np.where(lonely, 1.0, whiten)
+    # depth and colour
+    g = n.mean(2, keepdims=True)
+    n = g + (n - g) * k["sat"]
+    n = np.clip((n - k["black"]) / (1 - k["black"]), 0, 1) ** k["gamma"]
+    n = n + (1 - n) * whiten[..., None]
+    n = np.clip(n, 0, 1)
+    return n, (l, t, r, b), lean
+
+
+def fit_line(pos, val):
+    """A line through (pos, val), val = a + k * pos, that ignores the points that stray."""
+    pos, val = np.array(pos, dtype=np.float64), np.array(val, dtype=np.float64)
+    if len(pos) < 3:
+        return (float(np.median(val)) if len(val) else 0.0), 0.0
+    keep = np.abs(val - np.median(val)) < 12
+    for _ in range(3):
+        if keep.sum() < 3:
+            return float(np.median(val)), 0.0
+        k, a = np.polyfit(pos[keep], val[keep], 1)
+        keep = np.abs(val - (a + k * pos)) < 2.5
+    if abs(k) > 0.03:
+        return float(np.median(val)), 0.0
+    return float(a), float(k)
+
+
+def frame_lines(n, frame, reach=14):
+    """The four rules of the frame as lines: x = a + k*y for the sides, y = a + k*x for the
+    top and bottom, each fitted to the rule where it shows."""
+    l, t, r, b = frame
+    low = n.min(2)
+    chroma = n.max(2) - low
+    ink = ((low < 0.62) & (chroma < 0.35)).astype(np.float32)
+    h, w = low.shape
+    lines = {}
+    for name, x in (("l", l), ("r", r)):
+        pos, val = [], []
+        for y0 in np.linspace(t + 20, b - 20, 16)[:-1]:
+            y0 = int(y0)
+            y1 = int(y0 + (b - t - 40) / 16)
+            a0, a1 = int(x - reach), int(x + reach + 1)
+            prof = ink[y0:y1, a0:a1].mean(0)
+            if prof.max() > 0.45:
+                pos.append((y0 + y1) / 2)
+                val.append(float((np.arange(a0, a1) * prof).sum() / prof.sum()))
+        lines[name] = fit_line(pos, val) if pos else (x, 0.0)
+    for name, y in (("t", t), ("b", b)):
+        pos, val = [], []
+        for x0 in np.linspace(l + 20, r - 20, 24)[:-1]:
+            x0 = int(x0)
+            x1 = int(x0 + (r - l - 40) / 24)
+            a0, a1 = int(y - reach), int(y + reach + 1)
+            prof = ink[a0:a1, x0:x1].mean(1)
+            if prof.max() > 0.45:
+                pos.append((x0 + x1) / 2)
+                val.append(float((np.arange(a0, a1) * prof).sum() / prof.sum()))
+        lines[name] = fit_line(pos, val) if pos else (y, 0.0)
+    return lines
+
+
+def components(mask):
+    """Connected groups of True cells (8 neighbours) of a small 2D mask: lists of (y, x)."""
+    h, w = mask.shape
+    seen = np.zeros_like(mask, dtype=bool)
+    out = []
+    for y in range(h):
+        for x in range(w):
+            if mask[y, x] and not seen[y, x]:
+                stack, group = [(y, x)], []
+                seen[y, x] = True
+                while stack:
+                    cy, cx = stack.pop()
+                    group.append((cy, cx))
+                    for ny in (cy - 1, cy, cy + 1):
+                        for nx in (cx - 1, cx, cx + 1):
+                            if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
+                                seen[ny, nx] = True
+                                stack.append((ny, nx))
+                out.append(group)
+    return out
+
+
+def art_only(n, frame, zone=(0.19, 0.085)):
+    """The picture alone: the frame and the corner numbers taken away."""
+    n = n.copy()
+    l, t, r, b = frame
+    h, w = n.shape[:2]
+    ln = frame_lines(n, frame)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    xl = ln["l"][0] + ln["l"][1] * yy
+    xr = ln["r"][0] + ln["r"][1] * yy
+    yt = ln["t"][0] + ln["t"][1] * xx
+    yb = ln["b"][0] + ln["b"][1] * xx
+    inked = n.min(2) < 0.8
+
+    def reach_of(dist, along):
+        """How far a rule's ink reaches inwards from its middle (dist: pixels inwards)."""
+        m = 4.0
+        for d in range(2, 13):
+            band = (dist >= d - 0.5) & (dist < d + 0.5) & along
+            if band.sum() == 0 or inked[band].mean() < 0.06:
+                break
+            m = d + 1.0
+        return m + 2.0
+
+    rows_mid = (yy > t + 40) & (yy < b - 40)
+    cols_mid = (xx > l + 40) & (xx < r - 40)
+    ml, mr = reach_of(xx - xl, rows_mid), reach_of(xr - xx, rows_mid)
+    mt, mb = reach_of(yy - yt, cols_mid), reach_of(yb - yy, cols_mid)
+    n[(xx < xl + ml) | (xx > xr - mr) | (yy < yt + mt) | (yy > yb - mb)] = 1.0
+    n[(xx < l - 8) | (xx > r + 8) | (yy < t - 8) | (yy > b + 8)] = 1.0
+    # the numbers: black marks that lie wholly in a corner
+    zw, zh = int((r - l) * zone[0]), int((b - t) * zone[1])
+    low = n.min(2)
+    chroma = n.max(2) - low
+    for corner in ("tl", "br"):
+        if corner == "tl":
+            x0, y0 = int(l + ml), int(t + mt)
+            x1, y1 = x0 + zw, y0 + zh
+        else:
+            x1, y1 = int(r - mr) + 1, int(b - mb) + 1
+            x0, y0 = x1 - zw, y1 - zh
+        sub = low[y0:y1, x0:x1] < 0.7
+        hh, ww = sub.shape
+        for group in components(sub):
+            ys = np.array([g[0] for g in group])
+            xs = np.array([g[1] for g in group])
+            # a mark that reaches the open sides of the corner belongs to the picture
+            if corner == "tl" and (xs.max() >= ww - 1 or ys.max() >= hh - 1):
+                continue
+            if corner == "br" and (xs.min() <= 0 or ys.min() <= 0):
+                continue
+            # and so does one that is coloured: the numbers are black
+            if len(group) > 12 and float(np.median(chroma[y0 + ys, x0 + xs])) > 0.22:
+                continue
+            ya, yb_, xa, xb = max(ys.min() - 3, 0), min(ys.max() + 4, hh), max(xs.min() - 3, 0), min(xs.max() + 4, ww)
+            n[y0 + ya : y0 + yb_, x0 + xa : x0 + xb] = 1.0
+    # specks: ink with next to nothing around it
+    ink = (n.min(2) < 0.8).astype(np.float32)
+    lonely = (ink > 0) & ((box(ink, 20) < 0.014) | (box(ink, 30) < 0.02))
+    n[lonely] = 1.0
+    return n
+
+
+def ink_box(rgb8):
+    """The box of the picture, as the game finds it: rows and columns with three inked
+    pixels or more. (x0, y0, x1, y1), inclusive."""
+    inked = rgb8.min(2) < 215
+    cols, rows = inked.sum(0), inked.sum(1)
+    xs, ys = np.nonzero(cols >= 3)[0], np.nonzero(rows >= 3)[0]
+    if len(xs) == 0 or len(ys) == 0:
+        return None
+    return int(xs[0]), int(ys[0]), int(xs[-1]), int(ys[-1])
+
+
+def lay_out(n, scale):
+    """The picture at `scale` (face pixels per scan pixel) in the middle of a 640x1000 face."""
+    rgb8 = (np.clip(n, 0, 1) * 255 + 0.5).astype(np.uint8)
+    box_ = ink_box(rgb8)
+    x0, y0, x1, y1 = box_
+    cx, cy = (x0 + x1 + 1) / 2, (y0 + y1 + 1) / 2
+    w, h = OUT_W / scale, OUT_H / scale
+    left, top = int(round(cx - w / 2)), int(round(cy - h / 2))
+    canvas = Image.new("RGB", (int(round(w)), int(round(h))), (255, 255, 255))
+    canvas.paste(Image.fromarray(rgb8), (-left, -top))
+    return canvas.resize((OUT_W, OUT_H), Image.LANCZOS)
