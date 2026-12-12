@@ -1,0 +1,7 @@
+*
+!.gitignore
+!README.txt
+!*/
+!*/scans/
+!*/scans/*.jpg
+!*/scans/*.png
