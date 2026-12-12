@@ -9,7 +9,9 @@ number cards are set on an exact grid (grid.py); the forty are then set at one s
 largest at which every one keeps clear of the frame and of the numbers the game prints
 (game_print.py redoes its test), each centred on its 640x1000 face. Writes
 <work dir>/faces/<suit>_<rank>.jpg, ready for assets/decks/<deck>/, and <work dir>/sheet.jpg:
-the forty as the game prints them (with the numbers of `indexed` unless told otherwise).
+the forty as the game prints them (with the numbers of `indexed` unless told otherwise). A
+Spanish deck is fitted to both ways of numbering its courts, 8, 9, 10 and 10, 11, 12, and
+gets a second sheet with the latter.
 The restored scans are kept in <work dir>/restored: delete it to restore them again.
 Needs Pillow and numpy.
 """
@@ -65,34 +67,42 @@ def pictures(deck, work):
     return out
 
 
-def fits(art, scale, value):
+def numbers(deck, value):
+    """What may be printed on a card worth `value`: its value and, on a Spanish deck, the
+    10, 11 and 12 of its page, knight and king."""
+    return [value, value + 2] if deck.get("spanish") and value >= 8 else [value]
+
+
+def fits(deck, art, scale, value):
     face = restore.lay_out(art.astype(np.float32) / 255, scale)
-    return all(game.clean(face, value, look) is None for look in game.LOOKS.values())
+    return all(game.clean(face, n, look) is None for look in game.LOOKS.values() for n in numbers(deck, value))
 
 
-def largest(art, scale, value):
+def largest(deck, art, scale, value):
     """How much larger or smaller than `scale` the picture can be set and still print clean."""
     lo, hi = 0.6, 1.12
-    if fits(art, scale * hi, value):
+    if fits(deck, art, scale * hi, value):
         return hi
     for _ in range(9):
         mid = (lo + hi) / 2
-        if fits(art, scale * mid, value):
+        if fits(deck, art, scale * mid, value):
             lo = mid
         else:
             hi = mid
     return lo
 
 
-def sheet(work, look, width=3600):
-    """The forty faces as the game prints them, on felt."""
+def sheet(work, look, spanish=False, width=3600):
+    """The forty faces as the game prints them, on felt; `spanish` for the page, the knight
+    and the king numbered 10, 11 and 12."""
     cw, ch, gap = game.W, game.H, 22
     img = Image.new("RGB", (10 * (cw + gap) + gap, 4 * (ch + gap) + gap), FELT)
     shadow = Image.new("L", img.size, 0)
     rad = round(cw * 0.05)
     cards = []
     for name, suit, value in faces_of():
-        face = game.print_classic(Image.open(os.path.join(work, "faces", name + ".jpg")).convert("RGB"), suit, value, look)
+        number = value + 2 if spanish and value >= 8 else value
+        face = game.print_classic(Image.open(os.path.join(work, "faces", name + ".jpg")).convert("RGB"), suit, number, look)
         x, y = gap + (value - 1) * (cw + gap), gap + suit * (ch + gap)
         ImageDraw.Draw(shadow).rounded_rectangle([x + 2, y + 5, x + cw + 2, y + ch + 5], rad, fill=150)
         cards.append((face, x, y))
@@ -104,14 +114,15 @@ def sheet(work, look, width=3600):
     for face, x, y in cards:
         img.paste(face, (x, y), corner)
     img = img.resize((width, round(img.height * width / img.width)), Image.LANCZOS)
-    img.save(os.path.join(work, "sheet.jpg"), quality=92)
+    img.save(os.path.join(work, "sheet_10_11_12.jpg" if spanish else "sheet.jpg"), quality=92)
 
 
 def main(deck, work, look):
-    arts = pictures(DECKS[deck], work)
+    deck = DECKS[deck]
+    arts = pictures(deck, work)
     # the printed frame, as tall as the face
     scale = 1000.0 / float(np.median([h for _, h in arts.values()]))
-    room = {name: largest(arts[name][0], scale, value) for name, _, value in faces_of()}
+    room = {name: largest(deck, arts[name][0], scale, value) for name, _, value in faces_of()}
     tightest = min(room, key=room.get)
     q = math.floor(room[tightest] * 100) / 100
     print(f"set at {q:.2f} of the frame's height: {tightest} allows {room[tightest]:.3f}")
@@ -119,10 +130,13 @@ def main(deck, work, look):
     for name, _, value in faces_of():
         face = restore.lay_out(arts[name][0].astype(np.float32) / 255, scale * q)
         for label, lk in game.LOOKS.items():
-            bad = game.clean(face, value, lk)
-            assert bad is None, f"{name}: the picture touches the {bad} in the {label} print"
+            for n in numbers(deck, value):
+                bad = game.clean(face, n, lk)
+                assert bad is None, f"{name}: the picture touches the {bad} in the {label} print"
         face.save(os.path.join(work, "faces", name + ".jpg"), quality=86, optimize=True)
     sheet(work, game.LOOKS[look])
+    if deck.get("spanish"):
+        sheet(work, game.LOOKS[look], spanish=True)
 
 
 if __name__ == "__main__":

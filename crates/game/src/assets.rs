@@ -40,17 +40,24 @@ macro_rules! scans {
 /// The forty scans a deck is printed from, by suit and rank.
 type Scans = [[&'static [u8]; 10]; 4];
 
-/// Every scanned deck, by name: the Neapolitan pattern, and the Spanish one as printed in
-/// 1860 (see the CREDITS.txt beside each for where they come from).
-const SCANS: [(&str, Scans); 2] = [("neapolitan", scans!("cards")), ("spanish 1860", scans!("decks/spanish_1860"))];
+/// Every scanned deck: its name, its scans, and whether a deck numbers its courts the Spanish
+/// way (see [`number_of`]). The Neapolitan pattern, and the Spanish one as printed in 1860
+/// (the CREDITS.txt beside each says where they come from).
+const SCANS: [(&str, Scans, bool); 2] = [("neapolitan", scans!("cards"), false), ("spanish 1860", scans!("decks/spanish_1860"), true)];
 
 /// The scans `deck` is printed from (see [`crate::data::DECKS`]); the drawn decks have none
 /// and never ask.
 fn scans_of(deck: u16) -> &'static Scans {
     match deck {
-        5 => &SCANS[1].1,
+        5 | 6 => &SCANS[1].1,
         _ => &SCANS[0].1,
     }
+}
+
+/// The number printed on a card worth `value`: the value itself or, where the courts are
+/// numbered the Spanish way, 10, 11 and 12 on the page, the knight and the king.
+fn number_of(spanish: bool, value: u8) -> u8 {
+    if spanish && value >= 8 { value + 2 } else { value }
 }
 
 /// Textures the game is done with, shrunk to one texel and kept for reuse: no texture is ever
@@ -289,7 +296,10 @@ fn make_face(deck: u16, slot: usize, opt: &usvg::Options, print: Print, height: 
         return image::RgbaImage::from_raw(w, h, rgba);
     }
     let img = decode_face(scans_of(deck).get(slot / 10)?.get(slot % 10)?, height)?;
-    let img = print_classic(&img, slot / 10, card.value(), opt, print.ink());
+    let spanish = crate::data::spanish_numbers(deck);
+    // a deck with numbers of its own always shows them
+    let ink = if spanish && print == Print::Plain { Ink::INDEXED } else { print.ink() };
+    let img = print_classic(&img, slot / 10, number_of(spanish, card.value()), opt, ink);
     // the old deck ages as a whole: paper, frame and numbers alike
     Some(if deck == 1 { aged(img, slot as u32) } else { img })
 }
@@ -340,11 +350,11 @@ fn decode_face(bytes: &[u8], height: u32) -> Option<image::RgbaImage> {
 }
 
 /// Prints a scan the classic way (see [`Ink`]): the picture a little smaller on the white
-/// card, the frame with its suit breaks, and the numbers.
-fn print_classic(img: &image::RgbaImage, suit: usize, value: u8, opt: &usvg::Options, look: Ink) -> image::RgbaImage {
+/// card, the frame with its suit breaks, and the card's `number` (see [`number_of`]).
+fn print_classic(img: &image::RgbaImage, suit: usize, number: u8, opt: &usvg::Options, look: Ink) -> image::RgbaImage {
     let (w, h) = img.dimensions();
     let mut out = classic_art(img, look);
-    let svg = escova_art::decks::scan_overlay(w, h, suit, value, look);
+    let svg = escova_art::decks::scan_overlay(w, h, suit, number, look);
     if let Some((iw, ih, ink)) = rasterize(&svg, opt, w.max(h))
         && (iw, ih) == (w, h)
     {
@@ -630,15 +640,18 @@ mod tests {
         format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {FACE_W} {FACE_HU}" preserveAspectRatio="none">{body}</svg>"#)
     }
 
-    /// Every scanned face of every deck printed the classic way, in every print: the numbers
-    /// render, all at one size and place, clear of the frame; the picture stays clear of the
-    /// numbers and of the frame.
+    /// Every scanned face of every deck printed the classic way, in every print and with
+    /// every numbering it is given: the numbers render, all at one size and place, clear of
+    /// the frame; the picture stays clear of the numbers and of the frame.
     #[test]
     fn classic_print_is_clean() {
         let opt = svg_options();
-        for (deck, scans) in &SCANS {
+        for (deck, scans, spanish) in &SCANS {
             for (name, look) in [("plain", Ink::PLAIN), ("indexed", Ink::INDEXED), ("bold", Ink::BOLD)] {
-                check_print(&opt, scans, &format!("{deck}, {name}"), look);
+                check_print(&opt, scans, false, &format!("{deck}, {name}"), look);
+                if *spanish && look.size > 0.0 {
+                    check_print(&opt, scans, true, &format!("{deck}, {name}, 10 to 12"), look);
+                }
             }
         }
     }
@@ -648,14 +661,14 @@ mod tests {
         rgba.chunks_exact(4).enumerate().filter(|(_, p)| p[3] > min).map(|(i, _)| ((i as u32 % w) as i32, (i as u32 / w) as i32)).collect()
     }
 
-    fn check_print(opt: &usvg::Options, scans: &Scans, name: &str, look: Ink) {
+    fn check_print(opt: &usvg::Options, scans: &Scans, spanish: bool, name: &str, look: Ink) {
         let mut sheet = std::env::var("ESCOVA_CARD_SHEET").ok().map(|_| image::RgbaImage::from_pixel(10 * 256 + 110, 4 * 400 + 50, image::Rgba([26, 92, 67, 255])));
         let px = FACE_H as f32 / FACE_HU;
         // the inside of the frame, in pixels
         let inner = ((FRAME_AT + FRAME_RULE / 2.0) * px) as i32;
         let mut boxes = Vec::new();
         for (slot, bytes) in scans.iter().flatten().enumerate() {
-            let card = escova_core::card::Card::from_id(slot as u8).unwrap();
+            let number = number_of(spanish, escova_core::card::Card::from_id(slot as u8).unwrap().value());
             let img = decode_face(bytes, FACE_H).unwrap();
             let (w, h) = img.dimensions();
             assert_eq!((w, h), (FACE_W as u32, FACE_HU as u32), "card {slot}: the scan is not 640×1000");
@@ -678,7 +691,7 @@ mod tests {
                 }
             }
             if look.size > 0.0 {
-                let (_, _, ink) = rasterize(&face_doc(w, h, &scan_numbers(card.value(), look)), opt, h).expect("numbers");
+                let (_, _, ink) = rasterize(&face_doc(w, h, &scan_numbers(number, look)), opt, h).expect("numbers");
                 let all = inked(&ink, w, 40);
                 assert!(all.len() > 400, "{name}: card {slot}: the numbers did not render ({} px)", all.len());
                 // the top-left number: its box, clear of the frame
@@ -687,10 +700,10 @@ mod tests {
                 let (y0, y1) = (top.iter().map(|p| p.1).min().unwrap(), top.iter().map(|p| p.1).max().unwrap());
                 assert!(x0 >= inner + 7 && y0 >= inner + 7, "{name}: card {slot}: the number comes within {} px of the frame", (x0 - inner).min(y0 - inner));
                 // "10", the widest, has as much paper to its left as above it
-                if card.value() == 10 {
+                if number == 10 {
                     assert!(((x0 - inner) - (y0 - inner)).abs() <= 2, "{name}: \"10\" stands {} px from the left rule and {} px from the top one", x0 - inner, y0 - inner);
                 }
-                boxes.push((card.value(), x0, x1, y0, y1));
+                boxes.push((number, x0, x1, y0, y1));
                 // and clear of the picture
                 let pad = 6;
                 for &(x, y) in &all {
@@ -700,7 +713,7 @@ mod tests {
                 }
             }
             if let Some(sheet) = sheet.as_mut() {
-                let face = image::imageops::resize(&print_classic(&img, slot / 10, card.value(), opt, look), 256, 400, image::imageops::FilterType::Triangle);
+                let face = image::imageops::resize(&print_classic(&img, slot / 10, number, opt, look), 256, 400, image::imageops::FilterType::Triangle);
                 image::imageops::overlay(sheet, &face, 10 + (slot % 10) as i64 * 266, 10 + (slot / 10) as i64 * 410);
             }
         }

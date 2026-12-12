@@ -3,7 +3,8 @@
 Every deck is a public-domain pack published on Wikimedia Commons, one file per card. For
 each: `about` and `source` say what it is and where it comes from; `titles` gives, for every
 face of the game (<suit>_<rank>, ranks 01 to 07 then 08 page, 09 knight, 10 king), the title
-of its file on Commons; `tone` changes how the inks are brought back (restore.TONE); `specks`
+of its file on Commons; `spanish` marks a deck whose courts the game may also number 10, 11
+and 12; `tone` changes how the inks are brought back (restore.TONE); `specks`
 is the size, in pixels, up to which a mark standing alone is taken for dirt; `patch` lists
 what is painted out of a restored scan, as boxes (x0, y0, x1, y1) in its pixels: the maker's
 name and marks, and what the automatic cleaning leaves behind; `mend` lists boxes with a
@@ -29,6 +30,7 @@ DECKS = {
     "spanish_1860": dict(
         about="Spanish Catalan pattern printed by B. P. Grimaud, Paris, 1860; Bibliothèque nationale de France (Gallica, ark:/12148/btv1b10513825g)",
         source="https://commons.wikimedia.org/wiki/Category:Modern_Spanish_Catalan_deck_-_Grimaud_-_1860",
+        spanish=True,
         titles=named(
             "File:Jeu d'Aluette - Grimaud - 1860 - {rank} of {suit}.jpg",
             ["Coins", "Cups", "Swords", "Clubs"],
@@ -45,6 +47,7 @@ DECKS = {
     "spanish_1878": dict(
         about="Spanish pattern printed by Heraclio Fournier, Vitoria, 1878, drawn by Emilio Soubrier and Ignacio Díaz Olano; Fournier Museum of Playing Cards, Álava",
         source="https://commons.wikimedia.org/wiki/Category:Heraclio_Fournier’s_1878_card_deck",
+        spanish=True,
         titles=named(
             "File:Fournier 1878 - {rank} {suit} (ref. 44470).png",
             ["urrea", "kopa", "ezpata", "bastoia"],

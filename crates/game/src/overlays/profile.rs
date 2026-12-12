@@ -634,9 +634,14 @@ pub fn equip(c: &mut Ctx, it: Item) {
     c.mark();
 }
 
-/// Decks with French suits, where the court cards need a word on what they are worth.
-fn french_deck(id: u16) -> bool {
-    matches!(id, 2 | 4)
+/// The word a deck needs on what its court cards are worth, as a string key: the decks with
+/// French suits, and the Spanish one numbered 10, 11 and 12.
+fn court_note(id: u16) -> Option<&'static str> {
+    match id {
+        2 | 4 => Some("deck_french_note"),
+        _ if crate::data::spanish_numbers(id) => Some("deck_spanish_note"),
+        _ => None,
+    }
 }
 
 /// Every card of a deck, a suit per row; the card under the pointer is shown large.
@@ -723,10 +728,10 @@ impl ItemView {
             if widgets::button(c, "item-equip", Rect::new(cx - 140.0, by, 280.0, 66.0), btn) {
                 equip(c, it);
             }
-            let note = match it.kind {
-                Kind::Table if !on => tr("table_hint").to_string(),
-                Kind::Table => tr("table_unequip_hint").to_string(),
-                Kind::Deck if french_deck(it.id) => tr("deck_french_note").to_string(),
+            let note = match (it.kind, court_note(it.id)) {
+                (Kind::Table, _) if !on => tr("table_hint").to_string(),
+                (Kind::Table, _) => tr("table_unequip_hint").to_string(),
+                (Kind::Deck, Some(key)) => tr(key).to_string(),
                 _ => it.source().describe(),
             };
             let lines = c.g.wrap(&note, 18.0, Style::Italic, r.w - 120.0);
@@ -742,7 +747,7 @@ impl ItemView {
                 let tw = c.g.measure(&s, 18.0, Style::Italic);
                 c.g.rrect(cx + tw * 0.5 - sw, y + 44.0, sw, 1.2, 0.6, BRASS);
             } else {
-                let note = if deck && french_deck(it.id) { tr("deck_french_note") } else { tr("unlock_shop") };
+                let note = tr(court_note(it.id).filter(|_| deck).unwrap_or("unlock_shop"));
                 let fs = c.g.fit(note, 18.0, Style::Italic, r.w - 40.0);
                 c.g.text(note, cx, y + 44.0, TextOpts::body(fs, TEXT_DIM).style(Style::Italic).center());
             }
