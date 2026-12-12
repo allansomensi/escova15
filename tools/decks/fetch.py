@@ -7,7 +7,7 @@ listed in catalogue.py.
 writes <work dir>/scans/<suit>_<rank>.jpg (or .png, as the deck's files are), 960 pixels
 wide, named as the game's faces are. Commons limits how fast it serves files, so the forty
 take a quarter of an hour, and longer when it asks to wait; a file already there is not
-asked for again.
+asked for again, and one Commons turns down twice is left for the next run.
 
 Commons only serves scripts that say who runs them (its robot policy, https://w.wiki/4wJS):
 put a name for the script, with "bot" in it, and a way to reach you in DECKS_AGENT, for
@@ -42,8 +42,9 @@ def rendition(title):
 
 
 def download(url, dest):
-    """Fetches `url` into `dest`; returns the reply's status and how long Commons asks to
-    wait before the next request, if it says."""
+    """Fetches `url` into `dest`; returns the reply's status, how long Commons asks to wait
+    before the next request, if it says, and whether it turned the request down under its
+    robot policy."""
     head = dest + ".head"
     code = subprocess.run(["curl", "-s", "--max-time", "180", "-A", AGENT, "-D", head, "-o", dest, "-w", "%{http_code}", url], capture_output=True, text=True).stdout.strip()
     wait = 0
@@ -52,7 +53,8 @@ def download(url, dest):
             if line.lower().startswith("retry-after:") and line.split(":", 1)[1].strip().isdigit():
                 wait = int(line.split(":", 1)[1])
         os.remove(head)
-    return code, wait
+    refused = code != "200" and os.path.exists(dest) and b"robot policy" in open(dest, "rb").read(20000)
+    return code, wait, refused
 
 
 def main(deck, work):
@@ -60,26 +62,34 @@ def main(deck, work):
         raise SystemExit("Commons asks who is downloading: set DECKS_AGENT (see the top of this file)")
     scans = os.path.join(work, "scans")
     os.makedirs(scans, exist_ok=True)
+    missing = []
     for face, title in DECKS[deck]["titles"].items():
         dest = os.path.join(scans, face + os.path.splitext(title)[1].lower())
         if os.path.exists(dest) and os.path.getsize(dest) > 20000:
             continue
         for attempt in range(6):
-            code, wait = download(rendition(title), dest)
+            code, wait, refused = download(rendition(title), dest)
             if code == "200" and os.path.getsize(dest) > 20000:
+                print(face, flush=True)
                 break
             if os.path.exists(dest):
                 os.remove(dest)
             if code == "404":
                 raise SystemExit(f"no such file: {title}")
+            if refused and attempt == 1:
+                # asking again changes nothing: the file is left for another day, or another network
+                print(f"{face}: Commons turns the request down (its robot policy)", flush=True)
+                missing.append(face)
+                break
             # Commons is busy: as long as it asks, or longer each time
             wait = max(wait + 15, 60 * (attempt + 1))
-            print(f"Commons is busy ({code}), waiting {wait} s", flush=True)
+            print(f"Commons {'turns the request down' if refused else 'is busy'} ({code}), waiting {wait} s", flush=True)
             time.sleep(wait)
         else:
             raise SystemExit(f"could not download {title}")
-        print(face, flush=True)
         time.sleep(15)
+    if missing:
+        raise SystemExit(f"{len(missing)} files still to download: " + " ".join(missing))
 
 
 if __name__ == "__main__":
