@@ -39,6 +39,19 @@ def label(mask):
     return np.array(lab, dtype=np.int32), n
 
 
+def grown(mask, cells):
+    """A mask spread by `cells` in every direction."""
+    out = mask.copy()
+    for _ in range(cells):
+        m = out.copy()
+        m[1:] |= out[:-1]
+        m[:-1] |= out[1:]
+        m[:, 1:] |= out[:, :-1]
+        m[:, :-1] |= out[:, 1:]
+        out = m
+    return out
+
+
 def spread(lab):
     """A map of labels grown by one cell: a free cell takes the label of a neighbour."""
     out = lab.copy()
