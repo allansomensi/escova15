@@ -93,9 +93,7 @@ DECKS = {
             "swords_06": [(186, 1052, 224, 1108, "white")],
         },
     ),
-    # Italian suits engraved and coloured by hand in Naples, forty cards. (The patches and the
-    # mends are those of the twenty scans looked at so far: the clubs, the swords but their
-    # six and their king, and the ace of coins.)
+    # Italian suits engraved and coloured by hand in Naples, forty cards
     "italian_1827": dict(
         about="Italian-suited pack engraved in 1827, from the collection of Georges Marteau; Bibliothèque nationale de France (Gallica, ark:/12148/btv1b10509186h)",
         source="https://commons.wikimedia.org/wiki/Category:Jeu_de_cartes_à_enseignes_italiennes_-_estampe_-_btv1b10509186h",
@@ -103,6 +101,8 @@ DECKS = {
         frame=dict(side=(0.02, 0.09), end=(0.018, 0.06)),
         # its yellow, on the coins and the cups above all, is hardly darker than its paper
         tone=dict(wash=0.36),
+        # the page of cups' breeches are white: the yellow there is a stain
+        dry={"cups_08": [(340, 850, 625, 1060)]},
         specks=40,
         bits=16,
         # the king's sword reaches the corner, where a tear cuts its point off the blade
@@ -123,6 +123,22 @@ DECKS = {
             "cups_04": [(336, 734, 349, 752), (490, 1298, 506, 1314), (446, 1342, 462, 1362)],
             # the library's stamp, on bare paper
             "cups_03": [(540, 1270, 664, 1412)],
+            "cups_05": [(420, 1296, 544, 1416)],
+            "cups_01": [(546, 1390, 562, 1406)],
+            "coins_05": [(500, 1235, 540, 1372), (540, 1330, 625, 1372), (506, 1366, 522, 1382), (534, 1366, 550, 1382), (532, 1228, 546, 1240)],
+            "cups_02": [(300, 1290, 396, 1328), (300, 1328, 340, 1404), (340, 1396, 420, 1404), (350, 854, 370, 870)],
+            "cups_06": [
+                (424, 1268, 544, 1416), (130, 290, 154, 310), (134, 334, 154, 358), (710, 1022, 726, 1038), (726, 1026, 742, 1042),
+                (338, 1306, 406, 1334), (538, 1322, 554, 1338), (538, 1366, 562, 1390), (562, 1358, 590, 1386),
+            ],
+            # and, on the four of coins, what is left of the tax office's stamp
+            "coins_04": [(425, 1240, 536, 1396), (300, 410, 650, 720), (400, 330, 560, 410), (378, 374, 406, 406), (358, 402, 378, 418), (556, 368, 598, 410)],
+            "coins_08": [(410, 1358, 500, 1392)],
+            "coins_09": [(405, 1376, 495, 1410), (834, 1222, 866, 1266)],
+            "coins_10": [(452, 1362, 548, 1400)],
+            "cups_08": [(478, 1390, 570, 1412), (662, 1170, 678, 1186), (530, 1278, 546, 1294)],
+            "cups_09": [(486, 1378, 578, 1400)],
+            "cups_10": [(596, 1344, 684, 1402), (630, 1333, 690, 1346)],
             "swords_01": [(266, 790, 282, 806), (318, 890, 334, 906), (526, 1350, 542, 1366), (554, 1350, 570, 1374)],
             "swords_02": [(426, 1330, 442, 1346), (482, 1302, 498, 1318)],
             "swords_03": [
@@ -167,6 +183,17 @@ DECKS = {
             # on the rim of the lower coin: the top of that rim, upside down
             "coins_02": [(432, 1282, 520, 1328, (432, 779, 520, 825, "v")), (416, 1328, 528, 1404, "stamp")],
             "coins_03": [(576, 1252, 688, 1396, "stamp")],
+            # on the rim of a coin: the other side of that rim, left to right
+            "coins_05": [(540, 1240, 596, 1330, (794, 1240, 850, 1330, "h"))],
+            "coins_08": [(424, 1282, 476, 1300, (368, 1282, 420, 1300)), (412, 1298, 500, 1358, (324, 1298, 412, 1358))],
+            "coins_09": [(408, 1286, 492, 1376, (320, 1286, 404, 1376))],
+            "coins_10": [(454, 1318, 546, 1362, (362, 1318, 454, 1362)), (454, 1292, 546, 1320, "bleach")],
+            "cups_01": [(452, 1320, 548, 1412, "stamp")],
+            # on an end of a cup's foot: the other end, left to right
+            "cups_02": [(340, 1328, 410, 1396, (547, 1328, 617, 1396, "h"))],
+            "cups_08": [(480, 1318, 566, 1346, (566, 1318, 598, 1346)), (480, 1346, 566, 1390, (392, 1346, 478, 1390))],
+            "cups_09": [(492, 1306, 572, 1378, (410, 1306, 490, 1378))],
+            "cups_10": [(592, 1310, 684, 1346, "bleach")],
             "coins_06": [(432, 1276, 544, 1408, "stamp")],
             "coins_07": [(436, 1260, 544, 1408, "stamp")],
             "cups_04": [(444, 1296, 556, 1404, "stamp")],

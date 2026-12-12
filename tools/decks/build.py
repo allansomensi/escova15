@@ -141,11 +141,14 @@ def main(deck, work, look):
         if at != q:
             print(f"{name}: set at {at:.2f}")
         face = restore.lay_out(arts[name][0].astype(np.float32) / 255, scale * at)
+        kept = os.path.join(work, "faces", name + ".jpg")
+        face.save(kept, quality=86, optimize=True)
+        # the file is what the game prints
+        face = Image.open(kept).convert("RGB")
         for label, lk in game.LOOKS.items():
             for n in numbers(value):
                 bad = game.clean(face, n, lk)
                 assert bad is None, f"{name}: the picture touches the {bad} in the {label} print"
-        face.save(os.path.join(work, "faces", name + ".jpg"), quality=86, optimize=True)
     sheet(work, game.LOOKS[look])
     sheet(work, game.LOOKS[look], spanish=True)
 

@@ -4,17 +4,17 @@ pictures of a deck can be set, and to show a deck as the game will print it."""
 import os
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 W, H = 448, 700
 FRAME_AT, FRAME_RULE = 22.0, 3.0
 FRAME_INK, NUMBER_INK = (0x3D, 0x39, 0x33), (0x1D, 0x19, 0x16)
 FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "fonts", "SourceSans3_700Bold.ttf")
 SQUEEZE = 0.86
-# (art, size, (x, y)) as escova_art::decks::ScanPrint
-PLAIN = (0.88, 0.0, (0.0, 0.0))
-INDEXED = (0.86, 66.0, (62.5, 78.0))
-BOLD = (0.82, 84.0, (70.0, 90.0))
+# (art, size, (x, y), stroke) as escova_art::decks::ScanPrint
+PLAIN = (0.88, 0.0, (0.0, 0.0), 0.0)
+INDEXED = (0.86, 66.0, (62.5, 78.0), 0.0)
+BOLD = (0.82, 84.0, (70.0, 90.0), 1.6)
 LOOKS = {"plain": PLAIN, "indexed": INDEXED, "bold": BOLD}
 
 
@@ -63,6 +63,10 @@ def number_mask(value, look):
     gw, gh = max(1, round(glyph.width * SQUEEZE / ss)), max(1, round(glyph.height / ss))
     glyph = glyph.resize((gw, gh), Image.LANCZOS)
     mask.paste(glyph, (round(x - gw / 2), round(y - base / ss)))
+    if look[3] > 0:
+        # heavier numbers: a stroke around the glyphs, half of it outside them. A whole pixel
+        # is taken for it: this drawing of the numbers is not the game's to the pixel
+        mask = mask.filter(ImageFilter.MaxFilter(3))
     return Image.fromarray(np.maximum(np.asarray(mask), np.asarray(mask.rotate(180))))
 
 
