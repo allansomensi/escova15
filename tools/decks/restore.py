@@ -9,6 +9,8 @@ import math
 import numpy as np
 from PIL import Image
 
+import grid
+
 OUT_W, OUT_H = 640, 1000
 
 
@@ -249,8 +251,8 @@ def components(mask):
 
 def art_only(n, frame, zone=(0.19, 0.085), specks=0):
     """The picture alone: the frame and the corner numbers taken away, and the specks: ink
-    with next to nothing around it and, where `specks` is given, any mark of up to that many
-    pixels standing well away from everything else."""
+    with next to nothing around it and, where `specks` is given, any marks standing together
+    away from the rest that cover no more than that many cells (grid.CELL pixels square)."""
     n = n.copy()
     l, t, r, b = frame
     h, w = n.shape[:2]
@@ -309,29 +311,16 @@ def art_only(n, frame, zone=(0.19, 0.085), specks=0):
     lonely = (ink > 0) & ((box(ink, 20) < 0.014) | (box(ink, 30) < 0.02))
     n[lonely] = 1.0
     if specks:
-        mark = n.min(2) < 0.9
-        # how much ink lies within some 30 pixels of each point
-        around = box(mark.astype(np.float32), 30) * 61 * 61
-        low = mark.reshape(-1)
-        todo = np.argwhere(mark & (around <= specks))
-        seen = np.zeros(mark.shape, bool)
-        for y, x in todo:
-            if seen[y, x]:
-                continue
-            group, stack = [], [(y, x)]
-            seen[y, x] = True
-            while stack and len(group) <= specks:
-                cy, cx = stack.pop()
-                group.append((cy, cx))
-                for ny in range(max(cy - 2, 0), min(cy + 3, h)):
-                    for nx in range(max(cx - 2, 0), min(cx + 3, w)):
-                        if mark[ny, nx] and not seen[ny, nx]:
-                            seen[ny, nx] = True
-                            stack.append((ny, nx))
-            if not stack and len(group) <= specks:
-                ys, xs = np.array(group).T
-                if around[ys, xs].max() <= len(group) * 1.25 + 4:
-                    n[max(ys.min() - 2, 0) : ys.max() + 3, max(xs.min() - 2, 0) : xs.max() + 3] = 1.0
+        # marks, and the marks around them, that come to very little: dirt
+        low = n.min(2) < 0.843
+        hh, ww = -(-h // grid.CELL), -(-w // grid.CELL)
+        pad = np.zeros((hh * grid.CELL, ww * grid.CELL), bool)
+        pad[:h, :w] = low
+        cells = pad.reshape(hh, grid.CELL, ww, grid.CELL).any((1, 3))
+        groups, count = grid.label(grid.grown(cells, 5))
+        total = np.bincount(groups[cells], minlength=count + 1)
+        dirt = grid.grown(cells & (total[groups] <= specks), 1)
+        n[np.repeat(np.repeat(dirt, grid.CELL, 0), grid.CELL, 1)[:h, :w]] = 1.0
     return n
 
 
@@ -365,7 +354,20 @@ def mend(art, x0, y0, x1, y1, what):
     """The picture (8-bit) with one kind of mark taken out of a box and the place healed
     from around it. `what`: "grey" for dark ink with no colour (a number over a coloured
     ground), "red" for pale red ink, "white" for bare paper (a flake in a colour), "odd" for
-    whatever is not the colour of most of the box (lettering on a plain ground)."""
+    whatever is not the colour of most of the box (lettering on a plain ground). Or a box
+    (x0, y0, x1, y1) of plain ground, to lay over the whole of the first as a pattern: for a
+    large flake."""
+    if not isinstance(what, str):
+        sx0, sy0, sx1, sy1 = what
+        ground = art[sy0:sy1, sx0:sx1]
+        # mirrored at its edges, so it repeats without a seam
+        ground = np.concatenate([ground, ground[::-1]], 0)
+        ground = np.concatenate([ground, ground[:, ::-1]], 1)
+        ys = np.arange(y1 - y0) % ground.shape[0]
+        xs = np.arange(x1 - x0) % ground.shape[1]
+        out = art.copy()
+        out[y0:y1, x0:x1] = ground[ys][:, xs]
+        return out
     part = art[y0:y1, x0:x1].astype(np.float32) / 255
     hi, lo = part.max(2), part.min(2)
     if what == "grey":
