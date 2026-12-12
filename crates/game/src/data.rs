@@ -207,14 +207,16 @@ impl Item {
 // ───────────────────────── decks ─────────────────────────
 
 /// The decks (card faces), by the ids `assets::CardTextures` makes them from: the
-/// Neapolitan scans, the same scans aged, the French deck, a modern deck of numerals, and the
-/// French deck in gold on black.
+/// Neapolitan scans, the same scans aged, the French deck, a modern deck of numerals, the
+/// French deck in gold on black, and the scans of a Spanish deck printed in 1860. Saves keep
+/// the id: a new deck goes at the end.
 pub const DECKS: &[(&str, Rarity)] = &[
     ("deck_0", Rarity::Common),
     ("deck_1", Rarity::Common),
     ("deck_2", Rarity::Rare),
     ("deck_3", Rarity::Rare),
     ("deck_4", Rarity::Legendary),
+    ("deck_5", Rarity::Rare),
 ];
 
 // ───────────────────────── card backs ─────────────────────────

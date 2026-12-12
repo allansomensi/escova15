@@ -1,0 +1,19 @@
+Spanish playing cards of the Spanish Catalan pattern, printed in Paris in 1860 by
+B. P. Grimaud for the game of aluette. Public domain.
+The pack is kept by the Bibliothèque nationale de France (Gallica,
+ark:/12148/btv1b10513825g); its scans are on Wikimedia Commons:
+  https://commons.wikimedia.org/wiki/Category:Modern_Spanish_Catalan_deck_-_Grimaud_-_1860
+  Faces: files "Jeu d'Aluette - Grimaud - 1860 - Ace of Coins.jpg" ... "- King of Clubs.jpg"
+Of the pack's 48 cards the eights and nines are left out; its tens, elevens and twelves
+are the page, the knight and the king.
+
+Each scan was straightened on its printed frame, the paper cleaned to white and the inks
+brought back; the printed frame and the corner numbers were taken away (the game prints
+its own) and the maker's signature was removed from the 4 of cups. The pips of the number
+cards whose pips stand apart (all but the 3 and the 4 of clubs) were set on an exact grid:
+one x per column, one y per row, mirrored about the middle; the ornament of the 4 of cups
+was moved to the middle of the card. The forty pictures are at one scale, each centred on
+a 640x1000 canvas. tools/decks makes them again from the scans.
+
+File names: <suit>_<rank>.jpg with suit in coins (oros), cups (copas), swords (espadas),
+clubs (bastos) and rank 01..10 (08 Page/Sota, 09 Knight/Caballo, 10 King/Rey).

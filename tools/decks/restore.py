@@ -12,9 +12,9 @@ from PIL import Image
 OUT_W, OUT_H = 640, 1000
 
 
-# How the inks are brought back (stencilled colours on smooth cream paper): the least white
-# channel at which paper begins and ends turning white, how lonely a speck is, and the gain
-# in colour and in depth.
+# How the inks are brought back unless a deck says otherwise (stencilled colours on smooth
+# cream paper): the least white channel at which paper begins and ends turning white, how
+# lonely a speck is, and the gain in colour and in depth.
 TONE = dict(white0=0.80, white1=0.93, speck=0.10, sat=1.30, black=0.10, gamma=1.10)
 
 
@@ -103,10 +103,19 @@ def frame_of(lum, paper):
     return l, t, r, b
 
 
-def restore(src):
+def restore(src, tone=None):
     """The scan `src` straightened and cleaned, as floats (0 to 1) on white paper, with its
     printed frame (left, top, right, bottom) and how far it leaned, in degrees."""
-    img = Image.open(src).convert("RGB")
+    img = Image.open(src)
+    if img.mode != "RGB":
+        # a scan cut out of its background: what is cut away is paper
+        cut = np.asarray(img.convert("RGBA")).astype(np.float32) / 255
+        there = cut[..., 3] > 0.5
+        tone_of = np.median(cut[..., :3][there & (cut[..., :3].mean(2) > 0.7)], axis=0)
+        img = Image.fromarray((np.where(there[..., None], cut[..., :3], tone_of) * 255 + 0.5).astype(np.uint8))
+        # and the card is what is left
+        ys, xs = np.nonzero(there.mean(1) > 0.5)[0], np.nonzero(there.mean(0) > 0.5)[0]
+        img = img.crop((int(xs[0]), int(ys[0]), int(xs[-1]) + 1, int(ys[-1]) + 1))
     a = np.asarray(img).astype(np.float32) / 255
     lum = a.mean(2)
     bright = lum > 0.7
@@ -146,7 +155,7 @@ def restore(src):
     n = np.clip(a / np.maximum(field, 0.2), 0, 1.2)
 
     # ── the inks ──
-    k = TONE
+    k = dict(TONE, **(tone or {}))
     n = np.clip(n, 0, 1)
     # paper to white: by its least white channel, so pale tints stay
     low = n.min(2)
@@ -238,8 +247,10 @@ def components(mask):
     return out
 
 
-def art_only(n, frame, zone=(0.19, 0.085)):
-    """The picture alone: the frame and the corner numbers taken away."""
+def art_only(n, frame, zone=(0.19, 0.085), specks=0):
+    """The picture alone: the frame and the corner numbers taken away, and the specks: ink
+    with next to nothing around it and, where `specks` is given, any mark of up to that many
+    pixels standing well away from everything else."""
     n = n.copy()
     l, t, r, b = frame
     h, w = n.shape[:2]
@@ -297,7 +308,81 @@ def art_only(n, frame, zone=(0.19, 0.085)):
     ink = (n.min(2) < 0.8).astype(np.float32)
     lonely = (ink > 0) & ((box(ink, 20) < 0.014) | (box(ink, 30) < 0.02))
     n[lonely] = 1.0
+    if specks:
+        mark = n.min(2) < 0.9
+        # how much ink lies within some 30 pixels of each point
+        around = box(mark.astype(np.float32), 30) * 61 * 61
+        low = mark.reshape(-1)
+        todo = np.argwhere(mark & (around <= specks))
+        seen = np.zeros(mark.shape, bool)
+        for y, x in todo:
+            if seen[y, x]:
+                continue
+            group, stack = [], [(y, x)]
+            seen[y, x] = True
+            while stack and len(group) <= specks:
+                cy, cx = stack.pop()
+                group.append((cy, cx))
+                for ny in range(max(cy - 2, 0), min(cy + 3, h)):
+                    for nx in range(max(cx - 2, 0), min(cx + 3, w)):
+                        if mark[ny, nx] and not seen[ny, nx]:
+                            seen[ny, nx] = True
+                            stack.append((ny, nx))
+            if not stack and len(group) <= specks:
+                ys, xs = np.array(group).T
+                if around[ys, xs].max() <= len(group) * 1.25 + 4:
+                    n[max(ys.min() - 2, 0) : ys.max() + 3, max(xs.min() - 2, 0) : xs.max() + 3] = 1.0
     return n
+
+
+def heal(art, hole):
+    """The picture (8-bit) with the pixels of `hole` filled in from those around them."""
+    ys, xs = np.nonzero(hole)
+    if len(ys) == 0:
+        return art
+    y0, y1, x0, x1 = max(ys.min() - 3, 0), ys.max() + 4, max(xs.min() - 3, 0), xs.max() + 4
+    a = art[y0:y1, x0:x1].astype(np.float32)
+    known = ~hole[y0:y1, x0:x1]
+    while not known.all():
+        k = known.astype(np.float32)
+        total, count = np.zeros_like(a), np.zeros(known.shape, np.float32)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy or dx:
+                    total += np.roll(a * k[..., None], (dy, dx), (0, 1))
+                    count += np.roll(k, (dy, dx), (0, 1))
+        edge = ~known & (count > 0)
+        if not edge.any():
+            break
+        a[edge] = total[edge] / count[edge][:, None]
+        known |= edge
+    out = art.copy()
+    out[y0:y1, x0:x1] = (a + 0.5).astype(np.uint8)
+    return out
+
+
+def mend(art, x0, y0, x1, y1, what):
+    """The picture (8-bit) with one kind of mark taken out of a box and the place healed
+    from around it. `what`: "grey" for dark ink with no colour (a number over a coloured
+    ground), "red" for pale red ink, "white" for bare paper (a flake in a colour), "odd" for
+    whatever is not the colour of most of the box (lettering on a plain ground)."""
+    part = art[y0:y1, x0:x1].astype(np.float32) / 255
+    hi, lo = part.max(2), part.min(2)
+    if what == "grey":
+        pick = (hi - lo < 0.2) & (hi < 0.8)
+    elif what == "red":
+        pick = (part[..., 0] - np.maximum(part[..., 1], part[..., 2]) > 0.06) & (np.abs(part[..., 1] - part[..., 2]) < 0.18)
+    elif what == "white":
+        pick = lo > 0.86
+    elif what == "odd":
+        most = np.median(part.reshape(-1, 3), axis=0)
+        pick = np.abs(part - most).max(2) > 0.2
+    else:
+        raise ValueError(what)
+    wide = box(pick.astype(np.float32), 2) > 0.02
+    hole = np.zeros(art.shape[:2], bool)
+    hole[y0:y1, x0:x1] = wide
+    return heal(art, hole)
 
 
 def ink_box(rgb8):
