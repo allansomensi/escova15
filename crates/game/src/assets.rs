@@ -12,48 +12,46 @@ use resvg::{tiny_skia, usvg};
 
 use crate::gfx::Gfx;
 
-const CARD_FILES: [&[u8]; 40] = [
-    include_bytes!("../../../assets/cards/coins_01.jpg"),
-    include_bytes!("../../../assets/cards/coins_02.jpg"),
-    include_bytes!("../../../assets/cards/coins_03.jpg"),
-    include_bytes!("../../../assets/cards/coins_04.jpg"),
-    include_bytes!("../../../assets/cards/coins_05.jpg"),
-    include_bytes!("../../../assets/cards/coins_06.jpg"),
-    include_bytes!("../../../assets/cards/coins_07.jpg"),
-    include_bytes!("../../../assets/cards/coins_08.jpg"),
-    include_bytes!("../../../assets/cards/coins_09.jpg"),
-    include_bytes!("../../../assets/cards/coins_10.jpg"),
-    include_bytes!("../../../assets/cards/cups_01.jpg"),
-    include_bytes!("../../../assets/cards/cups_02.jpg"),
-    include_bytes!("../../../assets/cards/cups_03.jpg"),
-    include_bytes!("../../../assets/cards/cups_04.jpg"),
-    include_bytes!("../../../assets/cards/cups_05.jpg"),
-    include_bytes!("../../../assets/cards/cups_06.jpg"),
-    include_bytes!("../../../assets/cards/cups_07.jpg"),
-    include_bytes!("../../../assets/cards/cups_08.jpg"),
-    include_bytes!("../../../assets/cards/cups_09.jpg"),
-    include_bytes!("../../../assets/cards/cups_10.jpg"),
-    include_bytes!("../../../assets/cards/swords_01.jpg"),
-    include_bytes!("../../../assets/cards/swords_02.jpg"),
-    include_bytes!("../../../assets/cards/swords_03.jpg"),
-    include_bytes!("../../../assets/cards/swords_04.jpg"),
-    include_bytes!("../../../assets/cards/swords_05.jpg"),
-    include_bytes!("../../../assets/cards/swords_06.jpg"),
-    include_bytes!("../../../assets/cards/swords_07.jpg"),
-    include_bytes!("../../../assets/cards/swords_08.jpg"),
-    include_bytes!("../../../assets/cards/swords_09.jpg"),
-    include_bytes!("../../../assets/cards/swords_10.jpg"),
-    include_bytes!("../../../assets/cards/clubs_01.jpg"),
-    include_bytes!("../../../assets/cards/clubs_02.jpg"),
-    include_bytes!("../../../assets/cards/clubs_03.jpg"),
-    include_bytes!("../../../assets/cards/clubs_04.jpg"),
-    include_bytes!("../../../assets/cards/clubs_05.jpg"),
-    include_bytes!("../../../assets/cards/clubs_06.jpg"),
-    include_bytes!("../../../assets/cards/clubs_07.jpg"),
-    include_bytes!("../../../assets/cards/clubs_08.jpg"),
-    include_bytes!("../../../assets/cards/clubs_09.jpg"),
-    include_bytes!("../../../assets/cards/clubs_10.jpg"),
-];
+/// The ten scans of a suit of a deck in `assets/`, ace to king.
+macro_rules! suit {
+    ($dir:literal, $suit:literal) => {
+        [
+            include_bytes!(concat!("../../../assets/", $dir, "/", $suit, "_01.jpg")),
+            include_bytes!(concat!("../../../assets/", $dir, "/", $suit, "_02.jpg")),
+            include_bytes!(concat!("../../../assets/", $dir, "/", $suit, "_03.jpg")),
+            include_bytes!(concat!("../../../assets/", $dir, "/", $suit, "_04.jpg")),
+            include_bytes!(concat!("../../../assets/", $dir, "/", $suit, "_05.jpg")),
+            include_bytes!(concat!("../../../assets/", $dir, "/", $suit, "_06.jpg")),
+            include_bytes!(concat!("../../../assets/", $dir, "/", $suit, "_07.jpg")),
+            include_bytes!(concat!("../../../assets/", $dir, "/", $suit, "_08.jpg")),
+            include_bytes!(concat!("../../../assets/", $dir, "/", $suit, "_09.jpg")),
+            include_bytes!(concat!("../../../assets/", $dir, "/", $suit, "_10.jpg")),
+        ]
+    };
+}
+
+/// The scans of a deck in `assets/`: its four suits, coins, cups, swords and clubs.
+macro_rules! scans {
+    ($dir:literal) => {
+        [suit!($dir, "coins"), suit!($dir, "cups"), suit!($dir, "swords"), suit!($dir, "clubs")]
+    };
+}
+
+/// The forty scans a deck is printed from, by suit and rank.
+type Scans = [[&'static [u8]; 10]; 4];
+
+/// Every scanned deck, by name: the Neapolitan pattern, and the Spanish one as printed in
+/// 1860 (see the CREDITS.txt beside each for where they come from).
+const SCANS: [(&str, Scans); 2] = [("neapolitan", scans!("cards")), ("spanish 1860", scans!("decks/spanish_1860"))];
+
+/// The scans `deck` is printed from (see [`crate::data::DECKS`]); the drawn decks have none
+/// and never ask.
+fn scans_of(deck: u16) -> &'static Scans {
+    match deck {
+        5 => &SCANS[1].1,
+        _ => &SCANS[0].1,
+    }
+}
 
 /// Textures the game is done with, shrunk to one texel and kept for reuse: no texture is ever
 /// deleted. miniquad remembers which texture each slot has bound and does not forget a deleted
@@ -290,7 +288,7 @@ fn make_face(deck: u16, slot: usize, opt: &usvg::Options, print: Print, height: 
         let (w, h, rgba) = rasterize(&svg, opt, height)?;
         return image::RgbaImage::from_raw(w, h, rgba);
     }
-    let img = decode_face(CARD_FILES.get(slot)?, height)?;
+    let img = decode_face(scans_of(deck).get(slot / 10)?.get(slot % 10)?, height)?;
     let img = print_classic(&img, slot / 10, card.value(), opt, print.ink());
     // the old deck ages as a whole: paper, frame and numbers alike
     Some(if deck == 1 { aged(img, slot as u32) } else { img })
@@ -632,14 +630,16 @@ mod tests {
         format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {FACE_W} {FACE_HU}" preserveAspectRatio="none">{body}</svg>"#)
     }
 
-    /// Every scanned face printed the classic way, in every print: the numbers render, all
-    /// at one size and place, clear of the frame; the picture stays clear of the numbers and
-    /// of the frame.
+    /// Every scanned face of every deck printed the classic way, in every print: the numbers
+    /// render, all at one size and place, clear of the frame; the picture stays clear of the
+    /// numbers and of the frame.
     #[test]
     fn classic_print_is_clean() {
         let opt = svg_options();
-        for (name, look) in [("plain", Ink::PLAIN), ("indexed", Ink::INDEXED), ("bold", Ink::BOLD)] {
-            check_print(&opt, name, look);
+        for (deck, scans) in &SCANS {
+            for (name, look) in [("plain", Ink::PLAIN), ("indexed", Ink::INDEXED), ("bold", Ink::BOLD)] {
+                check_print(&opt, scans, &format!("{deck}, {name}"), look);
+            }
         }
     }
 
@@ -648,13 +648,13 @@ mod tests {
         rgba.chunks_exact(4).enumerate().filter(|(_, p)| p[3] > min).map(|(i, _)| ((i as u32 % w) as i32, (i as u32 / w) as i32)).collect()
     }
 
-    fn check_print(opt: &usvg::Options, name: &str, look: Ink) {
+    fn check_print(opt: &usvg::Options, scans: &Scans, name: &str, look: Ink) {
         let mut sheet = std::env::var("ESCOVA_CARD_SHEET").ok().map(|_| image::RgbaImage::from_pixel(10 * 256 + 110, 4 * 400 + 50, image::Rgba([26, 92, 67, 255])));
         let px = FACE_H as f32 / FACE_HU;
         // the inside of the frame, in pixels
         let inner = ((FRAME_AT + FRAME_RULE / 2.0) * px) as i32;
         let mut boxes = Vec::new();
-        for (slot, bytes) in CARD_FILES.iter().enumerate() {
+        for (slot, bytes) in scans.iter().flatten().enumerate() {
             let card = escova_core::card::Card::from_id(slot as u8).unwrap();
             let img = decode_face(bytes, FACE_H).unwrap();
             let (w, h) = img.dimensions();
@@ -716,7 +716,7 @@ mod tests {
             assert!(mid.iter().max().unwrap() - mid.iter().min().unwrap() <= 2, "{name}: the numbers are not centred alike: {boxes:?}");
         }
         if let (Some(sheet), Ok(path)) = (sheet, std::env::var("ESCOVA_CARD_SHEET")) {
-            sheet.save(path.replace(".png", &format!("_{name}.png"))).unwrap();
+            sheet.save(path.replace(".png", &format!("_{}.png", name.replace(", ", "_").replace(' ', "_")))).unwrap();
         }
     }
 

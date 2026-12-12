@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""Makes the faces of the Spanish deck from the scans fetch.py downloads.
+"""Makes the faces of a deck (catalogue.py) from the scans fetch.py downloads.
 
-    tools/spanish_deck/fetch.py <work dir>
-    tools/spanish_deck/build.py <work dir> [plain|indexed|bold]
+    tools/decks/fetch.py <deck> <work dir>
+    tools/decks/build.py <deck> <work dir> [plain|indexed|bold]
 
-Each scan is restored (restore.py) to the picture alone on white paper; the forty are then
-set at one scale, the largest at which every one keeps clear of the frame and of the numbers
-the game prints (game_print.py redoes its test), each centred on its 640x1000 face. Writes
-<work dir>/faces/<suit>_<rank>.jpg, ready for assets/, and <work dir>/sheet.jpg: the forty as
-the game prints them (with the numbers of `indexed` unless told otherwise).
+Each scan is restored (restore.py) to the picture alone on white paper, and the pips of the
+number cards are set on an exact grid (grid.py); the forty are then set at one scale, the
+largest at which every one keeps clear of the frame and of the numbers the game prints
+(game_print.py redoes its test), each centred on its 640x1000 face. Writes
+<work dir>/faces/<suit>_<rank>.jpg, ready for assets/decks/<deck>/, and <work dir>/sheet.jpg:
+the forty as the game prints them (with the numbers of `indexed` unless told otherwise).
+The restored scans are kept in <work dir>/restored: delete it to restore them again.
 Needs Pillow and numpy.
 """
+import glob
+import json
 import math
 import os
 import sys
@@ -20,33 +24,44 @@ from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import game_print as game  # noqa: E402
+import grid  # noqa: E402
 import restore  # noqa: E402
+from catalogue import DECKS, faces as faces_of  # noqa: E402
 
-SUITS = ["coins", "cups", "swords", "clubs"]
 FELT = (22, 84, 62)
-# What is painted out of a restored scan, as boxes (x0, y0, x1, y1) in its pixels.
-PATCH = {
-    # the maker's signature
-    "cups_04": [(150, 936, 745, 1050), (322, 1050, 400, 1100)],
-    # what was left of the corner number, where it touched the robe
-    "clubs_10": [(792, 1335, 823, 1417), (770, 1370, 793, 1417)],
-}
 
 
-def faces_of():
-    return [(f"{SUITS[s]}_{r + 1:02d}", s, r + 1) for s in range(4) for r in range(10)]
+def restored(deck, work, name):
+    """A face's picture alone on white, and its printed frame; kept from one run to the next."""
+    kept = os.path.join(work, "restored", name)
+    if os.path.exists(kept + ".npy"):
+        return np.load(kept + ".npy"), json.load(open(kept + ".json"))
+    scan = glob.glob(os.path.join(work, "scans", name + ".*"))[0]
+    n, frame, lean = restore.restore(scan, deck.get("tone"))
+    art = (restore.art_only(n, frame, specks=deck.get("specks", 0)) * 255 + 0.5).astype(np.uint8)
+    os.makedirs(os.path.dirname(kept), exist_ok=True)
+    np.save(kept + ".npy", art)
+    json.dump([float(v) for v in frame], open(kept + ".json", "w"))
+    print(f"{name}: restored (leaned {lean:+.2f} degrees)", flush=True)
+    return art, frame
 
 
-def pictures(work):
-    """Every face's picture, restored: name -> (pixels, the height of its printed frame)."""
+def pictures(deck, work):
+    """Every face's picture, ready to lay out: name -> (pixels, the height of its printed
+    frame)."""
     out = {}
-    for name, _, _ in faces_of():
-        n, frame, lean = restore.restore(os.path.join(work, "scans", name + ".jpg"))
-        art = (restore.art_only(n, frame) * 255 + 0.5).astype(np.uint8)
-        for x0, y0, x1, y1 in PATCH.get(name, []):
+    for name, _, value in faces_of():
+        art, frame = restored(deck, work, name)
+        art = art.copy()
+        for x0, y0, x1, y1 in deck.get("patch", {}).get(name, []):
             art[y0:y1, x0:x1] = 255
+        for x0, y0, x1, y1, what in deck.get("mend", {}).get(name, []):
+            art = restore.mend(art, x0, y0, x1, y1, what)
+        if 2 <= value <= 7:
+            art, moved = grid.align(art, value, frame[2] - frame[0], frame[3] - frame[1])
+            far = max((max(abs(dx), abs(dy)) for *_, dx, dy in moved), default=None)
+            print(f"{name}: " + ("pips left as they are" if far is None else f"{len(moved)} pieces set on the grid, {far} pixels at most"), flush=True)
         out[name] = (art, frame[3] - frame[1])
-        print(f"{name}: restored (leaned {lean:+.2f} degrees)", flush=True)
     return out
 
 
@@ -92,8 +107,8 @@ def sheet(work, look, width=3600):
     img.save(os.path.join(work, "sheet.jpg"), quality=92)
 
 
-def main(work, look):
-    arts = pictures(work)
+def main(deck, work, look):
+    arts = pictures(DECKS[deck], work)
     # the printed frame, as tall as the face
     scale = 1000.0 / float(np.median([h for _, h in arts.values()]))
     room = {name: largest(arts[name][0], scale, value) for name, _, value in faces_of()}
@@ -106,11 +121,11 @@ def main(work, look):
         for label, lk in game.LOOKS.items():
             bad = game.clean(face, value, lk)
             assert bad is None, f"{name}: the picture touches the {bad} in the {label} print"
-        face.save(os.path.join(work, "faces", name + ".jpg"), quality=90)
+        face.save(os.path.join(work, "faces", name + ".jpg"), quality=86, optimize=True)
     sheet(work, game.LOOKS[look])
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3):
-        raise SystemExit(__doc__)
-    main(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else "indexed")
+    if len(sys.argv) not in (3, 4) or sys.argv[1] not in DECKS:
+        raise SystemExit(__doc__ + "\ndecks: " + ", ".join(DECKS))
+    main(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else "indexed")

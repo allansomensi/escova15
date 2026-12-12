@@ -58,6 +58,7 @@ pub const S: &[(&str, &str)] = &[
     ("deck_2", "Français"),
     ("deck_3", "Moderne"),
     ("deck_4", "Noir et or"),
+    ("deck_5", "Espagnol de 1860"),
     ("deck_all_cards", "Les quarante cartes"),
     ("deck_french_note", "Avec les enseignes françaises, la dame vaut 8, le valet 9 et le roi 10"),
     ("equip", "Équiper"),

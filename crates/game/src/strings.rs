@@ -58,6 +58,7 @@ pub const S: &[(&str, &str, &str, &str)] = &[
     ("deck_2", "French", "Francês", "Francesa"),
     ("deck_3", "Modern", "Moderno", "Moderna"),
     ("deck_4", "Black and gold", "Preto e ouro", "Negro y oro"),
+    ("deck_5", "Spanish, 1860", "Espanhol de 1860", "Española de 1860"),
     ("deck_all_cards", "All forty cards", "As quarenta cartas", "Las cuarenta cartas"),
     ("deck_french_note", "With French suits the queen is worth 8, the jack 9 and the king 10", "No baralho francês a dama vale 8, o valete 9 e o rei 10", "Con palos franceses la reina vale 8, la jota 9 y el rey 10"),
     ("equip", "Equip", "Equipar", "Equipar"),
