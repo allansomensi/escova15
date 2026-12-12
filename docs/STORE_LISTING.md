@@ -423,51 +423,51 @@ jeu de cartes en ligne
 
 ## What's new in this version
 
-For version 0.2.6. The full notes are in `docs/releases/0.2.6.md`.
+For version 0.2.7. The full notes are in `docs/releases/0.2.7.md`. Each block is under 500 characters, so it fits Google Play's release notes too.
 
 ### Português (Brasil)
 
 ```
-• Feito para celular: botões, cartas e textos no tamanho certo para o dedo, em todas as telas.
-• Opções de gráficos: Baixo, Médio, Alto e Ultra, e antisserrilhado. No celular, o Médio deixa o aparelho bem mais frio e a bateria dura mais.
-• Online mais fluido: a carta que você joga sai na hora, e as jogadas chegam mais rápido.
-• Correções: o botão direito do mouse não volta mais, a reconexão no meio da partida e o jogo em rede local na versão da Loja.
+• Três baralhos do século XIX na coleção, restaurados de acervos em domínio público: dois espanhóis, de 1860 e 1878, e um italiano de 1827.
+• Cada baralho numera o valete, o cavalo e o rei como você preferir: 8, 9 e 10 ou 10, 11 e 12.
+• Tutorial passo a passo: uma seta mostra cada carta que falta tocar.
+• Correções: no celular, o botão Continuar não sai mais da tela no fim da partida e um toque que escorrega não joga a carta.
 ```
 
 ### English (United States)
 
 ```
-• Made for phones: buttons, cards and text sized for a finger, on every screen.
-• Graphics settings: Low, Medium, High and Ultra, and anti-aliasing. On a phone, Medium keeps it much cooler and the battery lasts longer.
-• Smoother online play: the card you play leaves at once, and moves arrive sooner.
-• Fixes: the right mouse button no longer goes back, reconnecting in the middle of a match, and local network play in the Store version.
+• Three decks from the nineteenth century in the collection, restored from public-domain scans: two Spanish ones, of 1860 and 1878, and an Italian one of 1827.
+• Each deck numbers its jack, knight and king as you like: 8, 9 and 10 or 10, 11 and 12.
+• A step-by-step tutorial: an arrow shows every card still to tap.
+• Fixes: on a phone, the Continue button stays on the screen when a match ends and a tap that slides no longer plays the card.
 ```
 
 ### Español (España)
 
 ```
-• Hecho para móviles: botones, cartas y textos del tamaño justo para el dedo, en todas las pantallas.
-• Opciones gráficas: Bajo, Medio, Alto y Ultra, y antialiasing. En el móvil, Medio lo mantiene mucho más frío y la batería dura más.
-• Juego en línea más fluido: la carta que juegas sale al instante y las jugadas llegan antes.
-• Correcciones: el botón derecho del ratón ya no vuelve atrás, la reconexión en mitad de la partida y el juego en red local en la versión de la Tienda.
+• Tres barajas del siglo XIX en la colección, restauradas de fondos de dominio público: dos españolas, de 1860 y 1878, y una italiana de 1827.
+• Cada baraja numera la sota, el caballo y el rey como prefieras: 8, 9 y 10 o 10, 11 y 12.
+• Tutorial paso a paso: una flecha muestra cada carta que falta por tocar.
+• Correcciones: en el móvil, el botón Continuar ya no se sale de la pantalla al acabar la partida y un toque que resbala ya no juega la carta.
 ```
 
 ### Italiano (Italia)
 
 ```
-• Pensato per il telefono: pulsanti, carte e testi della misura giusta per il dito, in ogni schermata.
-• Impostazioni grafiche: Bassa, Media, Alta e Ultra, e antialiasing. Sul telefono, Media lo tiene molto più fresco e la batteria dura di più.
-• Online più fluido: la carta che giochi parte subito e le mosse arrivano prima.
-• Correzioni: il tasto destro del mouse non torna più indietro, la riconnessione a metà partita e il gioco in rete locale nella versione dello Store.
+• Tre mazzi dell'Ottocento nella collezione, restaurati da scansioni di pubblico dominio: due spagnoli, del 1860 e del 1878, e uno italiano del 1827.
+• Ogni mazzo numera il fante, il cavallo e il re come preferisci: 8, 9 e 10 oppure 10, 11 e 12.
+• Tutorial passo dopo passo: una freccia indica ogni carta ancora da toccare.
+• Correzioni: sul telefono, il pulsante Continua non esce più dallo schermo a fine partita e un tocco che scivola non gioca più la carta.
 ```
 
 ### Français (France)
 
 ```
-• Pensé pour le téléphone : boutons, cartes et textes à la bonne taille pour le doigt, sur chaque écran.
-• Réglages graphiques : Bas, Moyen, Élevé et Ultra, et anticrénelage. Sur téléphone, Moyen le garde bien plus frais et la batterie tient plus longtemps.
-• En ligne plus fluide : la carte que tu joues part aussitôt et les coups arrivent plus vite.
-• Corrections : le clic droit ne fait plus revenir en arrière, la reconnexion en pleine partie et le jeu en réseau local dans la version du Store.
+• Trois jeux du XIXe siècle dans la collection, restaurés à partir de numérisations du domaine public : deux espagnols, de 1860 et 1878, et un italien de 1827.
+• Chaque jeu numérote le valet, le cavalier et le roi comme tu préfères : 8, 9 et 10 ou 10, 11 et 12.
+• Tutoriel pas à pas : une flèche montre chaque carte qu'il reste à toucher.
+• Corrections : sur téléphone, le bouton Continuer ne sort plus de l'écran en fin de partie et un toucher qui glisse ne joue plus la carte.
 ```
 
 ## Images
