@@ -49,7 +49,8 @@ fn conf() -> macroquad::conf::Conf {
             window_title: "Escova 15".into(),
             window_width: w,
             window_height: h,
-            high_dpi: true,
+            // the lite build: the window's own pixels, however the system scales it
+            high_dpi: !gfx::LITE,
             // smoothed edges, unless the player turned them off (a phone's GPU then shades
             // a quarter of the samples)
             sample_count: if save::antialias_at_start() { 4 } else { 1 },
@@ -267,10 +268,17 @@ async fn game() {
         let q = save::graphics(&c.save.settings);
         c.g.quality = q;
         c.fx.detail = q;
+        // the lite build: always the simplest drawing, and the setting picks how sharp
+        // the frame is (how many pixels the processor draws)
+        if gfx::LITE {
+            c.g.quality = 0;
+            c.fx.detail = 0;
+            c.g.lite_scale = debug::var("ESCOVA_LITE_SCALE").and_then(|v| v.parse().ok()).unwrap_or([0.5, 0.65, 0.8, 1.0][q as usize]);
+        }
         let inp = &c.ui.inp;
         let touched = inp.down || inp.pressed || inp.released || inp.wheel != 0.0 || !inp.keys.is_empty() || !inp.text.is_empty() || inp.mouse != inp.prev_mouse;
         still = if touched { 0.0 } else { still + dt };
-        let calm = still > 3.0 && fade.t.is_none() && c.next.is_none() && c.fx.parts.is_empty() && c.fx.flyers.is_empty() && scene.calm();
+        let calm = still > if gfx::LITE { 1.0 } else { 3.0 } && fade.t.is_none() && c.next.is_none() && c.fx.parts.is_empty() && c.fx.flyers.is_empty() && scene.calm();
         // the screen stays on while someone plays (a rival's turn is no reason to dim it),
         // and goes dark as usual on a phone left alone for minutes
         #[cfg(target_os = "android")]
@@ -281,11 +289,15 @@ async fn game() {
                 android::keep_screen_on(keep);
             }
         }
-        pace::set_cap(match q {
-            0 => 30,
-            1 if calm => 30,
-            1 | 2 => 60,
-            _ => 0,
+        pace::set_cap(if gfx::LITE {
+            if calm { 4 } else { 20 }
+        } else {
+            match q {
+                0 => 30,
+                1 if calm => 30,
+                1 | 2 => 60,
+                _ => 0,
+            }
         });
 
         ui::widgets::draw_focus(&mut c);

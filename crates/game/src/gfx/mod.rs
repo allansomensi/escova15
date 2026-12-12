@@ -20,6 +20,8 @@ pub use text::{Align, Fonts, Style, TextOpts};
 
 /// Reference design height.
 pub const DESIGN_H: f32 = 900.0;
+/// The build for a computer whose processor draws the frames (the `lite` feature).
+pub const LITE: bool = cfg!(feature = "lite");
 /// Minimum design width (narrow windows are scaled down to keep this).
 pub const MIN_W: f32 = 1280.0;
 /// The design height of a phone's screen (landscape): every screen works down to it.
@@ -121,6 +123,11 @@ pub struct Gfx {
     /// Graphics setting: 0 low, 1 medium, 2 high, 3 ultra. The lower ones shade the
     /// backgrounds more simply and leave out the faintest, widest glows.
     pub quality: u8,
+    /// [`LITE`]: the share of the window's width and height the frame is drawn at, and
+    /// the frame (enlarged to the window at the end), with what copies it without blending.
+    pub lite_scale: f32,
+    lite_frame: Option<RenderTarget>,
+    lite_copy: Option<Material>,
     /// Word-wrapped lines by text and layout (see [`Gfx::wrap`]).
     wraps: std::cell::RefCell<std::collections::HashMap<WrapKey, Box<[String]>>>,
 }
@@ -170,6 +177,15 @@ impl Gfx {
             text_scale: 1.0,
             contrast: false,
             quality: 3,
+            lite_scale: 1.0,
+            lite_frame: None,
+            lite_copy: LITE.then(|| {
+                load_material(
+                    ShaderSource::Glsl { vertex: shaders::VERTEX, fragment: shaders::COPY },
+                    MaterialParams { pipeline_params: PipelineParams::default(), uniforms: vec![], textures: vec![] },
+                )
+                .unwrap_or_else(|e| panic!("shader error: {e:?}"))
+            }),
             s: 1.0,
             w: 1600.0,
             h: 900.0,
@@ -228,7 +244,7 @@ impl Gfx {
     /// Call at the start of every frame.
     pub fn begin_frame(&mut self, dt: f32) {
         let (sw, sh) = (screen_width(), screen_height());
-        self.dpi = screen_dpi_scale();
+        self.dpi = if LITE { self.lite_begin(sw, sh) } else { screen_dpi_scale() };
         let design_h = crate::touch::design_h(sh * self.dpi);
         let mut s = sh / design_h;
         if design_h >= DESIGN_H && sw / s < MIN_W {
@@ -259,6 +275,36 @@ impl Gfx {
     /// Restores the default material at the end of the frame (before macroquad's own drawing).
     pub fn end_frame(&mut self) {
         self.use_mat(Mat::Default);
+        if LITE {
+            self.lite_end();
+        }
+    }
+
+    /// [`LITE`]: the frame is drawn into a smaller picture (a processor drawing every pixel
+    /// takes about as long as there are pixels). Returns the picture's pixels per window
+    /// pixel, the frame's `dpi`: clipping, smoothing and the size of text and art follow it.
+    fn lite_begin(&mut self, sw: f32, sh: f32) -> f32 {
+        let k = self.lite_scale.clamp(0.25, 1.0);
+        let (w, h) = (((sw * k).round() as u32).max(1), ((sh * k).round() as u32).max(1));
+        if self.lite_frame.as_ref().is_none_or(|rt| rt.texture.width() as u32 != w || rt.texture.height() as u32 != h) {
+            let rt = render_target(w, h);
+            rt.texture.set_filter(FilterMode::Linear);
+            self.lite_frame = Some(rt);
+        }
+        let mut cam = Camera2D::from_display_rect(Rect::new(0.0, 0.0, sw, sh));
+        cam.zoom.y = -cam.zoom.y;
+        cam.render_target = self.lite_frame.clone();
+        set_camera(&cam);
+        w as f32 / sw
+    }
+
+    /// [`LITE`]: the frame's picture, enlarged to the window.
+    fn lite_end(&mut self) {
+        let (Some(rt), Some(copy)) = (&self.lite_frame, &self.lite_copy) else { return };
+        set_default_camera();
+        gl_use_material(copy);
+        draw_texture_ex(&rt.texture, 0.0, 0.0, WHITE, DrawTextureParams { dest_size: Some(vec2(screen_width(), screen_height())), ..Default::default() });
+        gl_use_default_material();
     }
 
     // ───────────── transforms ─────────────
@@ -425,6 +471,10 @@ impl Gfx {
     /// Soft (blurred) rounded rectangle: shadows and glows. `soft` = blur radius.
     #[allow(clippy::too_many_arguments)]
     pub fn soft_rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, soft: f32, c: Color) {
+        // the lite build: no wide blurred shadows (each one shades a large area)
+        if LITE && soft > 6.0 {
+            return;
+        }
         let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
         self.sdf_quad(Mat::Shape, x + w * 0.5, y + h * 0.5, w * 0.5, h * 0.5, 0.0, soft, r, soft, Fill::solid(c));
     }
@@ -432,6 +482,9 @@ impl Gfx {
     /// Soft shadow under a rotated card-like rectangle.
     #[allow(clippy::too_many_arguments)]
     pub fn soft_rect_rot(&mut self, cx: f32, cy: f32, w: f32, h: f32, r: f32, rot: f32, soft: f32, c: Color) {
+        if LITE && soft > 6.0 {
+            return;
+        }
         self.sdf_quad(Mat::Shape, cx, cy, w * 0.5, h * 0.5, rot, soft, r.min(w * 0.5).min(h * 0.5), soft, Fill::solid(c));
     }
 
@@ -469,7 +522,7 @@ impl Gfx {
     /// Additive soft glow disc.
     pub fn glow(&mut self, cx: f32, cy: f32, r: f32, c: Color) {
         // low graphics: the wide, faint halos go (they cover much of the screen for little)
-        if self.quality == 0 && (r > 140.0 || c.a < 0.1) {
+        if LITE || self.quality == 0 && (r > 140.0 || c.a < 0.1) {
             return;
         }
         self.sdf_quad(Mat::Additive, cx, cy, r * 0.5, r * 0.5, 0.0, r * 0.5, r * 0.5, r * 0.5, Fill::solid(c));
@@ -478,6 +531,9 @@ impl Gfx {
     /// Additive soft glow rectangle.
     #[allow(clippy::too_many_arguments)]
     pub fn glow_rect(&mut self, cx: f32, cy: f32, w: f32, h: f32, r: f32, rot: f32, soft: f32, c: Color) {
+        if LITE {
+            return;
+        }
         self.sdf_quad(Mat::Additive, cx, cy, w * 0.5, h * 0.5, rot, soft, r, soft, Fill::solid(c));
     }
 

@@ -41,7 +41,7 @@ pub struct Settings {
 /// The graphics level in use: the chosen one, or medium on a phone (cooler, and the battery
 /// lasts) and ultra on a computer.
 pub fn graphics(st: &Settings) -> u8 {
-    st.graphics.unwrap_or(if crate::touch::on() { 1 } else { 3 }).min(3)
+    st.graphics.unwrap_or(if crate::gfx::LITE { 0 } else if crate::touch::on() { 1 } else { 3 }).min(3)
 }
 
 /// The text size factor of a [`Settings::text_size`] choice.
@@ -476,6 +476,7 @@ pub fn antialias_at_start() -> bool {
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .and_then(|v| v.get("settings")?.get("antialias")?.as_bool())
         .unwrap_or(true)
+        && !crate::gfx::LITE
 }
 
 /// Loads the save. An unreadable `save.json` is never lost: it is moved aside (see

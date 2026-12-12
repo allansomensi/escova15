@@ -21,6 +21,16 @@ void main() {
 }
 "#;
 
+/// A picture copied as it is (the lite build's frame, enlarged to the window).
+pub const COPY: &str = r#"#version 100
+precision mediump float;
+varying highp vec2 v_uv;
+uniform sampler2D Texture;
+void main() {
+    gl_FragColor = vec4(texture2D(Texture, v_uv).rgb, 1.0);
+}
+"#;
+
 /// Filled rounded rectangle. uv = local position (points, relative to the center),
 /// prm = (half width, half height, corner radius, edge softness).
 pub const SHAPE: &str = r#"#version 100

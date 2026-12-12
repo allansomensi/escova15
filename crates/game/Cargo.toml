@@ -16,6 +16,12 @@ path = "src/lib.rs"
 name = "escova15"
 path = "src/main.rs"
 
+[features]
+# A build for one very old computer with no graphics driver (the frames drawn by the
+# processor): the frame drawn smaller and enlarged, fewer frames, no smoothing. Never
+# released.
+lite = []
+
 [dependencies]
 escova-core = { path = "../core" }
 escova-art = { path = "../art" }
