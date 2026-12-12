@@ -588,26 +588,31 @@ impl Table {
             self.toggle_table(c, i);
         } else if self.sel_hand == Some(i) {
             self.commit(c);
+        } else if self.coach_keeps_hand(i) {
+            self.coach_refuse(c, Some(i));
         } else {
             self.sel_hand = Some(i);
             c.sfx(Sfx::CardSelect);
-            if let Some(co) = &mut self.coach {
-                co.selected_hand();
-            }
         }
         true
+    }
+
+    /// Whether the tutorial's lesson keeps this card of the hand from being picked (it is
+    /// not the card the lesson plays).
+    fn coach_keeps_hand(&self, i: usize) -> bool {
+        self.coach.as_ref().is_some_and(|co| self.spr[i].card.is_some_and(|cd| !co.picks_hand(cd)))
     }
 
     fn toggle_table(&mut self, c: &mut Ctx, i: usize) {
         if let Some(k) = self.sel_table.iter().position(|&x| x == i) {
             self.sel_table.remove(k);
             c.sfx(Sfx::CardDeselect);
+        } else if self.coach.as_ref().is_some_and(|co| self.spr[i].card.is_some_and(|cd| !co.picks_table(cd))) {
+            // not a card of the tutorial's lesson
+            self.coach_refuse(c, Some(i));
         } else {
             self.sel_table.push(i);
             c.sfx(Sfx::CardSelect);
-        }
-        if let Some(co) = &mut self.coach {
-            co.selected_table();
         }
     }
 
@@ -685,10 +690,19 @@ impl Table {
         if c.ui.inp.released {
             if let Some(d) = self.drag.take() {
                 if d.active {
-                    // dropped above the hand → play it with the current table selection
-                    if m.y < 640.0 {
+                    // dropped above the hand → play it with the current table selection (a
+                    // card let go over the hand, after a finger slid a little on it, stays)
+                    let at = self.spr[d.spr].cur;
+                    if m.y < at.pos.y - at.w / RATIO * 0.5 - 18.0 {
+                        if self.coach_keeps_hand(d.spr) {
+                            self.coach_refuse(c, Some(d.spr));
+                        } else {
+                            self.sel_hand = Some(d.spr);
+                            self.commit(c);
+                        }
+                    } else if !self.coach_keeps_hand(d.spr) {
+                        // let go over the hand: a tap that slid, and the card is picked
                         self.sel_hand = Some(d.spr);
-                        self.commit(c);
                     }
                     return;
                 }
@@ -716,12 +730,12 @@ impl Table {
             }
             self.sel_hand = None;
             c.sfx(Sfx::CardDeselect);
+        } else if self.coach_keeps_hand(i) {
+            self.coach_refuse(c, Some(i));
+            return;
         } else {
             self.sel_hand = Some(i);
             c.sfx(Sfx::CardSelect);
-            if let Some(co) = &mut self.coach {
-                co.selected_hand();
-            }
         }
         self.last_click = (i, self.time);
         c.ui.sound(UiSound::Tap);

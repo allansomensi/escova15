@@ -321,7 +321,8 @@ impl Table {
             // at it): noticing it is the player's part.
             let hinted = self.sopro_hinted();
             let sopro = self.sopro_attempt() || hinted;
-            let capture = !self.sel_table.is_empty() || sopro;
+            // (a capture being taught is never offered as a discard, whatever is picked so far)
+            let capture = !self.sel_table.is_empty() || sopro || self.coach.as_ref().is_some_and(|co| co.captures());
             let label = if sopro { tr("sopro_take") } else if capture { tr("capture") } else { tr("lay_card") };
             let drop = (1.0 - out_cubic(show)) * 40.0;
             let r = if self.compact() { Rect::new(w - 290.0, h - 100.0 + drop, 250.0, 64.0) } else { Rect::new(w - 316.0, h - 132.0 + drop, 264.0, 72.0) };
@@ -331,7 +332,7 @@ impl Table {
                 .icon(if capture { Icon::Hand } else { Icon::Cards })
                 .size(24.0)
                 .enabled(if hinted { self.sopro_take().is_some() } else if sopro { true } else { self.sel_hand.is_some() })
-                .pulse(if hinted { self.sopro_take().is_some() } else { self.sel_hand.is_some() });
+                .pulse(if hinted { self.sopro_take().is_some() } else { self.sel_hand.is_some() && self.coach_ready() });
             if widgets::button(c, "table-action", r, btn) && can {
                 if sopro {
                     self.commit_sopro(c);
