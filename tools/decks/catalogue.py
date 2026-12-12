@@ -4,13 +4,17 @@ Every deck is a public-domain pack published on Wikimedia Commons, one file per 
 each: `about` and `source` say what it is and where it comes from; `titles` gives, for every
 face of the game (<suit>_<rank>, ranks 01 to 07 then 08 page, 09 knight, 10 king), the title
 of its file on Commons; `tone` changes how the inks are brought back (restore.TONE); `frame`
-says where its printed frame is looked for (restore.FRAME); `specks`
+says where its printed frame is looked for (restore.FRAME); `dry` lists, for a deck whose
+pale washes are laid again (the `wash` of its tone), the boxes of a face where none is;
+`specks`
 is the size, in cells of four pixels square, up to which marks standing alone are taken for
 dirt; `patch` lists
 what is painted out of a restored scan, as boxes (x0, y0, x1, y1) in its pixels: the maker's
 name and marks, and what the automatic cleaning leaves behind; `mend` lists boxes with a
 kind of mark to take out of each and heal over, or a box of plain ground to lay over each
-(restore.mend); `own` names the faces whose
+(restore.mend); `turn` names the faces
+to turn the other way up, cards that read the same from either end but for a picture in
+their middle; `own` names the faces whose
 picture fills its frame, each set at its own scale when the deck's is too large for it.
 look.py shows a restored scan under a ruled grid, to find the boxes.
 """
@@ -52,6 +56,8 @@ DECKS = {
             # what was left of the corner number, where it touched the robe
             "clubs_10": [(792, 1335, 823, 1417), (770, 1370, 793, 1417)],
         },
+        # the trophy between the coins, with the foot of its quiver upwards
+        turn=["coins_04"],
     ),
     # Spanish pattern of the first Fournier pack, with one head to each court
     "spanish_1878": dict(

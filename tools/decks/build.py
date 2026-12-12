@@ -37,14 +37,17 @@ FELT = (22, 84, 62)
 def restored(deck, work, name):
     """A face's picture alone on white, and its printed frame; kept from one run to the next."""
     kept = os.path.join(work, "restored", name)
-    if os.path.exists(kept + ".npy"):
+    # what the restoration was made with: another recipe, and it is made again
+    how = json.loads(json.dumps([deck.get("tone"), deck.get("frame"), deck.get("specks", 0), deck.get("dry", {}).get(name, [])]))
+    if os.path.exists(kept + ".npy") and (not os.path.exists(kept + ".how") or json.load(open(kept + ".how")) == how):
         return np.load(kept + ".npy"), json.load(open(kept + ".json"))
     scan = glob.glob(os.path.join(work, "scans", name + ".*"))[0]
-    n, frame, lean = restore.restore(scan, deck.get("tone"), deck.get("frame"))
+    n, frame, lean = restore.restore(scan, deck.get("tone"), deck.get("frame"), deck.get("dry", {}).get(name, []))
     art = (restore.art_only(n, frame, specks=deck.get("specks", 0)) * 255 + 0.5).astype(np.uint8)
     os.makedirs(os.path.dirname(kept), exist_ok=True)
     np.save(kept + ".npy", art)
     json.dump([float(v) for v in frame], open(kept + ".json", "w"))
+    json.dump(how, open(kept + ".how", "w"))
     print(f"{name}: restored (leaned {lean:+.2f} degrees)", flush=True)
     return art, frame
 
@@ -60,6 +63,9 @@ def pictures(deck, work):
             art[y0:y1, x0:x1] = 255
         for x0, y0, x1, y1, what in deck.get("mend", {}).get(name, []):
             art = restore.mend(art, x0, y0, x1, y1, what)
+        if name in deck.get("turn", []):
+            # scanned the other way up
+            art = art[::-1, ::-1].copy()
         if 2 <= value <= 7:
             art, moved = grid.align(art, value, frame[2] - frame[0], frame[3] - frame[1])
             far = max((max(abs(dx), abs(dy)) for *_, dx, dy in moved), default=None)

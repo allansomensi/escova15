@@ -16,8 +16,9 @@ OUT_W, OUT_H = 640, 1000
 
 # How the inks are brought back unless a deck says otherwise (stencilled colours on smooth
 # cream paper): the least white channel at which paper begins and ends turning white, how
-# lonely a speck is, and the gain in colour and in depth.
-TONE = dict(white0=0.80, white1=0.93, speck=0.10, sat=1.30, black=0.10, gamma=1.10)
+# lonely a speck is, the gain in colour and in depth, and how deep a wash as pale as the
+# paper is laid again (pale_wash; 0 leaves it to turn white with the paper).
+TONE = dict(white0=0.80, white1=0.93, speck=0.10, sat=1.30, black=0.10, gamma=1.10, wash=0.0)
 
 
 def box(a, r):
@@ -122,10 +123,11 @@ def frame_of(lum, paper, where=None):
     return l, t, r, b
 
 
-def restore(src, tone=None, where=None):
+def restore(src, tone=None, where=None, dry=()):
     """The scan `src` straightened and cleaned, as floats (0 to 1) on white paper, with its
     printed frame (left, top, right, bottom) and how far it leaned, in degrees. `tone`
-    changes TONE, and `where` says where the frame is looked for (FRAME)."""
+    changes TONE, `where` says where the frame is looked for (FRAME) and `dry` lists the
+    boxes (x0, y0, x1, y1) where no pale wash is laid again."""
     img = Image.open(src)
     if img.mode != "RGB":
         # a scan cut out of its background: what is cut away is paper
@@ -161,6 +163,7 @@ def restore(src, tone=None, where=None):
     l, t, r, b = frame
 
     # ── the paper: its tone at every point, from the paper around ──
+    k = dict(TONE, **(tone or {}))
     chroma = np.abs(a - a.mean(2, keepdims=True)).max(2)
     paper_chroma = float(np.abs(paper_rgb - paper_rgb.mean()).max())
     is_paper = ((lum > 0.82 * paper) & (np.abs(chroma - paper_chroma) < 0.06)).astype(np.float32)
@@ -175,7 +178,6 @@ def restore(src, tone=None, where=None):
     n = np.clip(a / np.maximum(field, 0.2), 0, 1.2)
 
     # ── the inks ──
-    k = dict(TONE, **(tone or {}))
     n = np.clip(n, 0, 1)
     # paper to white: by its least white channel, so pale tints stay
     low = n.min(2)
@@ -192,7 +194,76 @@ def restore(src, tone=None, where=None):
     n = np.clip((n - k["black"]) / (1 - k["black"]), 0, 1) ** k["gamma"]
     n = n + (1 - n) * whiten[..., None]
     n = np.clip(n, 0, 1)
+    if k["wash"]:
+        # the engraving alone, under the wash laid again
+        where_, tone_ = pale_wash(a, paper_rgb, k["wash"])
+        for x0, y0, x1, y1 in dry:
+            where_[y0:y1, x0:x1] = 0
+        n = n + (n.max(2, keepdims=True) * tone_ - n) * where_[..., None]
     return n, (l, t, r, b), lean
+
+
+def pale_wash(a, paper_rgb, depth, cell=4, least=60):
+    """Where a wash hardly darker than the paper lies on the scan `a`, and the tone to lay
+    over each point of it: the gold put by hand on the coins of an old pack, the yellow of a
+    sleeve, which turn white with the paper when the paper is cleaned. Point by point such a
+    wash cannot be told from paper; over a few pixels it can, by the blue it takes from the
+    paper, and it covers whole pieces: at least `least` cells of `cell` pixels. Each piece
+    keeps its own hue, all at one `depth`: how much of the paper's blue is taken."""
+    rel = a / paper_rgb
+    red = np.maximum(soft(rel[..., 0], 2), 0.05)
+    green, blue = soft(rel[..., 1], 2) / red, soft(rel[..., 2], 2) / red
+    pale = soft(np.abs(rel - rel.mean(2, keepdims=True)).max(2), 2) < 0.2
+    # yellow: a little of the green gone and more of the blue; skin takes less
+    hue = (green > 0.89) & (green < 1.0) & (blue > 0.68) & pale
+    sure, maybe = hue & (blue < 0.90), hue & (blue < 0.94)
+    h, w = sure.shape
+    hh, ww = h // cell, w // cell
+
+    def cells_of(m):
+        return m[: hh * cell, : ww * cell].reshape(hh, cell, ww, cell).mean((1, 3))
+
+    def spread(m):
+        full = np.zeros((h, w), bool)
+        full[: hh * cell, : ww * cell] = np.repeat(np.repeat(m, cell, 0), cell, 1)
+        return full
+
+    cells = cells_of(sure) > 0.5
+    # the pieces: without the threads that join them to what is not wash
+    core = box(cells.astype(np.float32), 1) > 0.99
+    where_, tone = np.zeros((h, w), bool), np.ones((h, w, 3), np.float32)
+    plain = cells_of(pale & (blue < 1.02)) > 0.5
+    for group in components(core):
+        if len(group) < least:
+            continue
+        piece = np.zeros_like(cells)
+        ys, xs = zip(*group)
+        piece[list(ys), list(xs)] = True
+        piece = box(piece.astype(np.float32), 1) > 0.01
+        # with its holes, where the wash is thin or the engraving dense, but not what it
+        # goes around in another colour
+        y0, y1, x0, x1 = max(min(ys) - 2, 0), min(max(ys) + 3, hh), max(min(xs) - 2, 0), min(max(xs) + 3, ww)
+        part = piece[y0:y1, x0:x1]
+        outside = np.zeros_like(part)
+        stack = [(y, x) for y in range(part.shape[0]) for x in (0, part.shape[1] - 1)] + [(y, x) for x in range(part.shape[1]) for y in (0, part.shape[0] - 1)]
+        while stack:
+            y, x = stack.pop()
+            if 0 <= y < part.shape[0] and 0 <= x < part.shape[1] and not part[y, x] and not outside[y, x]:
+                outside[y, x] = True
+                stack += [(y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)]
+        piece[y0:y1, x0:x1] |= ~outside & plain[y0:y1, x0:x1]
+        # whole inside, and to the edge of the wash itself around
+        grown = box(piece.astype(np.float32), 1)
+        here = spread(grown > 0.99) | (spread(grown > 0.01) & maybe)
+        light = here & sure
+        if light.sum() < 50:
+            continue
+        light &= rel.mean(2) > np.quantile(rel.mean(2)[light], 0.5)
+        tint = np.median(rel[light], axis=0)
+        tint = tint / tint.max()
+        tone[here] = 1 - (1 - tint) * depth / max(1 - float(tint.min()), 0.02)
+        where_ |= here
+    return np.clip(soft(where_.astype(np.float32), 1), 0, 1), np.clip(tone, 0, 1)
 
 
 def fit_line(pos, val):
