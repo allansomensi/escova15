@@ -10,4 +10,8 @@ serves, by
 
     DECKS_AGENT="<name>-bot/1.0 (<a way to reach you>) curl/8" python3 tools/decks/fetch.py italian_1827 tools/decks/work/italian_1827
 
+or, with curl alone, by
+
+    sh tools/decks/work/italian_1827/fetch.sh
+
 Only the scans are kept: what build.py writes beside them is ignored.
