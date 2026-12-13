@@ -104,6 +104,9 @@ path and the night express runs on its line.
   three get a podium on their profile.
 - **2 vs 2** with a partner, and **private rooms** with a five-letter code, where the
   computer can fill the empty seats.
+- **Invitations**: the list of who is online has an Invite button beside every player in
+  the menus, for a match of two that is friendly or counts for the rating like a ranked one.
+  The invited player has 30 seconds to accept or decline.
 - Reactions at the table: emoji that pop over your portrait and quick phrases in a speech
   bubble (no typed chat; every player can be muted), and an instant rematch with the same
   players when a match ends.

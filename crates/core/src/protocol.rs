@@ -12,7 +12,9 @@ use crate::engine::{Event, MatchConfig, Snapshot};
 /// 4: free-text chat (`Say` / `Said`) and instant rematches (`Rematch`). User names and
 ///    passwords (`SetLogin`, `Login`) came later without a new number: they only add
 ///    messages, which a client sends when the player asks for them.
-/// 5: the sopro (`Collect`, `Event::Collect`, `Snapshot::forgotten`).
+/// 5: the sopro (`Collect`, `Event::Collect`, `Snapshot::forgotten`). Invitations (`Invite`,
+///    `Invited`) came later without a new number: a client that does not know them never
+///    answers one, and it runs out.
 pub const PROTOCOL_VERSION: u32 = 5;
 /// Seconds per move in online matches.
 pub const TURN_SECONDS: u32 = 20;
@@ -22,6 +24,8 @@ pub const MAX_FRAME: usize = 4096;
 pub const CHAT_MAX: usize = 120;
 /// Seconds the players of a finished match have to agree on a rematch.
 pub const REMATCH_SECONDS: u32 = 30;
+/// Seconds an invitation to play waits for its answer.
+pub const INVITE_SECONDS: u32 = 30;
 /// Largest cloud save the server keeps (characters of base64, about 9 KB compressed).
 pub const CLOUD_MAX: usize = 12_000;
 /// Largest frame a `CloudPut` may use (the other messages stay under `MAX_FRAME`).
@@ -143,6 +147,23 @@ pub struct OnlinePlayer {
     pub look: Look,
     pub trophies: i32,
     pub presence: Presence,
+}
+
+/// How an invitation to play ended without a match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum InviteEnd {
+    /// The invited player said no.
+    Declined,
+    /// Nobody answered in time.
+    Expired,
+    /// The inviter took it back, or went on to something else.
+    Cancelled,
+    /// The other player is playing, searching, in a room or already answering an invitation.
+    Busy,
+    /// The other player is not online any more.
+    Gone,
+    /// These two have played all the rated matches by invitation they may for today.
+    Limit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -350,6 +371,14 @@ pub enum ClientMsg {
     Login { user: String, pass: String },
     /// Who is online (answered with `Players`).
     Players,
+    /// Invites the player called `name`, who is online and in the menus, to a match of two:
+    /// rated like a ranked one, or friendly (answered with `Inviting`, or `InviteOff`). A
+    /// player has one invitation out at a time: a new one takes the place of the old.
+    Invite { name: String, ranked: bool },
+    /// Takes the invitation back.
+    InviteCancel,
+    /// The invited player's answer to the invitation they hold.
+    InviteAnswer { accept: bool },
 }
 
 /// Progress kept on the server for an account: compressed by the client, opaque here.
@@ -444,6 +473,13 @@ pub enum ServerMsg {
     /// The players online, at most [`PLAYERS_MAX`] of them (the highest rated first), and
     /// how many there are in all.
     Players { players: Vec<OnlinePlayer>, total: u32 },
+    /// `from` invites this player to a match, rated or friendly; it waits `secs` seconds.
+    Invited { from: OnlinePlayer, ranked: bool, secs: u32 },
+    /// This player's invitation reached `name` and waits `secs` seconds for the answer.
+    Inviting { name: String, ranked: bool, secs: u32 },
+    /// The invitation between this player and `name` is off (to both, but the one who
+    /// declined or took it back). When it is accepted, `MatchStart` comes instead.
+    InviteOff { name: String, why: InviteEnd },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -660,5 +696,9 @@ mod tests {
         let p = r#"{"t":"Players","players":[{"name":"Vera","presence":"Playing"}],"total":7}"#;
         let Ok(ServerMsg::Players { players, total }) = serde_json::from_str(p) else { panic!("the list of players no longer parses") };
         assert_eq!((players[0].presence, players[0].name.as_str(), total), (Presence::Playing, "Vera", 7));
+        let i = serde_json::to_string(&ClientMsg::Invite { name: "Vera".into(), ranked: true }).unwrap();
+        assert_eq!(i, r#"{"t":"Invite","name":"Vera","ranked":true}"#);
+        let off = serde_json::to_string(&ServerMsg::InviteOff { name: "Vera".into(), why: InviteEnd::Declined }).unwrap();
+        assert_eq!(off, r#"{"t":"InviteOff","name":"Vera","why":"Declined"}"#);
     }
 }

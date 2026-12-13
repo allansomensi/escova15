@@ -153,6 +153,9 @@ pub(super) struct Drag {
     pub grab: Vec2,
     pub pos: Vec2,
     pub active: bool,
+    /// Taken back with the right button while the left one was still down: the card is in
+    /// the hand again, and letting go does nothing.
+    pub off: bool,
 }
 
 pub struct Table {

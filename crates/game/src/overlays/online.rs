@@ -71,7 +71,7 @@ fn show_errors(c: &mut Ctx) {
     }
 }
 
-fn match_waiting(c: &Ctx) -> Option<(usize, Vec<SeatInfo>)> {
+pub(super) fn match_waiting(c: &Ctx) -> Option<(usize, Vec<SeatInfo>)> {
     c.online.inbox.iter().find_map(|m| match m {
         MatchMsg::Start { seat, seats, .. } | MatchMsg::Resume { seat, seats, .. } => Some((*seat, seats.clone())),
         _ => None,
@@ -97,7 +97,7 @@ fn vs_player(c: &mut Ctx, s: &SeatInfo, cx: f32, cy: f32, size: f32) {
 }
 
 /// The versus intro shown when a match is found. Returns true when finished.
-fn draw_vs(c: &mut Ctx, t: f32, me: usize, seats: &[SeatInfo]) -> bool {
+pub(super) fn draw_vs(c: &mut Ctx, t: f32, me: usize, seats: &[SeatInfo]) -> bool {
     let (w, h) = (c.g.w, c.g.h);
     let a = out_cubic(t / 0.3);
     c.g.push_alpha(a);

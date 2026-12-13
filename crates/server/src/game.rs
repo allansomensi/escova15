@@ -74,6 +74,12 @@ pub struct Game {
 }
 
 impl Game {
+    /// One against one outside a room (ranked, Arena, a friendly match by invitation): a
+    /// player who leaves loses at once, no bot plays on in their place.
+    fn duel(&self) -> bool {
+        matches!(self.kind, MatchKind::Ranked | MatchKind::Arena) || (self.kind == MatchKind::Friendly && self.room.is_none())
+    }
+
     pub fn seat_of(&self, token: &str) -> Option<usize> {
         self.seats
             .iter()
@@ -413,7 +419,7 @@ impl State {
                 }
             }
             // 1v1 rage-quit (ranked, Arena): gone too long while the opponent stays (or against a bot)
-            if matches!(g.kind, MatchKind::Ranked | MatchKind::Arena) && (any_online || attached.len() == 1) {
+            if g.duel() && (any_online || attached.len() == 1) {
                 let quitter = attached.iter().map(|(i, _)| *i).find(|&i| {
                     g.seats[i]
                         .gone_since
@@ -427,7 +433,7 @@ impl State {
             }
             // pairs, trios and rooms: a player gone for good while the others play on is
             // replaced by a bot (and loses), instead of making everyone wait out every turn
-            if !matches!(g.kind, MatchKind::Ranked | MatchKind::Arena) && any_online {
+            if !g.duel() && any_online {
                 let gone: Vec<String> = attached
                     .iter()
                     .filter(|(i, _)| {
@@ -453,7 +459,7 @@ impl State {
                 if now.duration_since(since) >= self.cfg.abandon_after {
                     // ranked and Arena: whoever left first, well before the other, forfeits
                     // (both leaving does not let a rage-quit go unrecorded)
-                    if matches!(g.kind, MatchKind::Ranked | MatchKind::Arena) {
+                    if g.duel() {
                         let mut left: Vec<(Instant, usize)> = attached
                             .iter()
                             .filter_map(|(i, _)| g.seats[*i].gone_since.map(|t| (t, *i)))
@@ -630,7 +636,7 @@ impl State {
         let Some((mut g, seat)) = self.take_game(token) else {
             return;
         };
-        if matches!(g.kind, MatchKind::Ranked | MatchKind::Arena) {
+        if g.duel() {
             tracing::info!(id = g.id, seat, kind = ?g.kind, "1v1 forfeit");
             self.finish_game(g, Some(seat));
             return;

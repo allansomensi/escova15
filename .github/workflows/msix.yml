@@ -30,6 +30,7 @@ on:
       - "packaging/windows/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - ".cargo/**"
       - ".github/workflows/msix.yml"
 
 concurrency:

@@ -79,6 +79,28 @@ const SCENE_LAYERS: usize = 4;
 /// What the cloud save sync asks of the app: write the save, reload after the progress was
 /// replaced, or ask which progress to keep. The choice waits for a settled menu (a scene
 /// change would close it).
+/// Invitations to play: the one this player holds is shown on the menus and turned down
+/// anywhere else (a match, the first steps), and those that ended are told.
+fn invite_events(c: &mut Ctx, on_menu: bool, settled: bool) {
+    while let Some((name, why, mine)) = c.online.invite_ends.pop_front() {
+        if let Some(text) = online::invite_end_text(&name, why, mine) {
+            c.toast(text, ui::ToastKind::Info);
+        }
+    }
+    let Some(inv) = &c.online.invite_in else { return };
+    if inv.accepted {
+        return;
+    }
+    let shown = c.overlays.iter().any(|o| matches!(o, overlays::Overlay::Invite(v) if v.is_got()));
+    // looking for a match, or in a room: the server turns invitations away by itself
+    if !on_menu {
+        c.online.invite_answer(false);
+    } else if !shown && settled && c.next.is_none() {
+        c.sfx(escova_sound::Sfx::MatchFound);
+        c.push(overlays::Overlay::Invite(Box::new(overlays::InviteView::got())));
+    }
+}
+
 fn cloud_events(c: &mut Ctx, settled: bool) {
     let sync = &mut c.online.cloud;
     if std::mem::take(&mut sync.changed) {
@@ -297,6 +319,7 @@ async fn game() {
 
         dbg.frame(&mut c, &mut scene);
         cloud_events(&mut c, matches!(scene, Scene::Home(_)) && fade.t.is_none());
+        invite_events(&mut c, matches!(scene, Scene::Home(_)), fade.t.is_none());
 
         if fade.update(dt, c.next.is_some())
             && let Some(go) = c.next.take() {

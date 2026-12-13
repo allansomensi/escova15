@@ -67,6 +67,12 @@ pub struct Config {
     /// Rematches in a row the same players may play (keeps ranked from being farmed
     /// between friends).
     pub rematch_limit: u32,
+    /// How long an invited player has to answer.
+    pub invite_window: Duration,
+    /// After a "no", how long that inviter cannot invite that player again.
+    pub invite_cooldown: Duration,
+    /// Rated matches by invitation the same two players may play in a day.
+    pub invite_ranked_day: u32,
 
     pub ranked_cfg: MatchConfig,
     pub duo_cfg: MatchConfig,
@@ -133,6 +139,9 @@ impl Default for Config {
             chat_interval: Duration::from_millis(1500),
             rematch_window: Duration::from_secs(escova_core::protocol::REMATCH_SECONDS as u64),
             rematch_limit: 3,
+            invite_window: Duration::from_secs(escova_core::protocol::INVITE_SECONDS as u64),
+            invite_cooldown: Duration::from_secs(120),
+            invite_ranked_day: 5,
             ranked_cfg: MatchConfig {
                 players: 2,
                 target: escova_core::engine::TARGET,

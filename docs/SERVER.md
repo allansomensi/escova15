@@ -307,6 +307,30 @@ for interpretation, the server behaves as follows.
   rematch vote: when every human has sent it, the match starts as with `RoomStart`. Votes
   reset whenever someone joins or leaves.
 
+**Invitations**
+* `Invite{name, ranked}` asks the player called `name` for a match of two: `ranked` plays it
+  as a Ranked match (trophies move), otherwise it is `Friendly` and changes none. The inviter
+  gets `Inviting{name, ranked, secs}` and the invited player `Invited{from, ranked, secs}`;
+  the invitation waits `secs` (30) seconds. A player has one invitation out and holds one at
+  a time: a new `Invite` takes the place of the inviter's earlier one.
+* `InviteAnswer{accept}` is the invited player's answer. Yes starts the match (`MatchStart`
+  to both, seats drawn at random); no sends the inviter `InviteOff{name, why: Declined}`,
+  and that inviter cannot invite that player again for two minutes (`Busy`).
+* `InviteCancel` takes the invitation back (`InviteOff{Cancelled}` to the invited player).
+* `InviteOff{name, why}` ends an invitation without a match: `Declined`, `Expired` (to
+  both), `Cancelled` (the inviter took it back, left, or went on to a queue, a room or a
+  match), `Busy` (the other player is playing, searching, in a room, in a rematch offer or
+  in another invitation), `Gone` (nobody online has that name) and `Limit`.
+* Inviting while in a queue, a room or a match answers `Error{Busy}`; an account may send
+  20 invitations in ten minutes (`RateLimited`). The same two players may play 5 ranked
+  matches by invitation a day (`Limit`), so friends cannot farm the rating between
+  themselves; friendly ones are not limited.
+* A friendly match by invitation has no room: leaving it is a forfeit at once, as in
+  Ranked, and when it ends the usual rematch offer follows.
+* Invitations added messages without a new protocol number: a client that does not know
+  `Invited` never answers, and the invitation runs out. A table on the local network
+  refuses them (`Busy`).
+
 **Leaderboard and profiles**
 * `Leaderboard{scope}` lists players with at least one ranked match, by trophies, then
   wins, then name. `rows` is the top 100; `me` is the requester's row with its real
@@ -334,5 +358,6 @@ complete matches over WebSockets: ranked between two humans (trophies and persis
 across a restart), ranked against a bot, Duo with three bots, private rooms (lobby,
 host transfer, rematch, forfeit), disconnect and resume, abandoned matches (ranked
 rage-quit against a human and against a bot, both humans gone), forfeits and quick chat,
-leaderboards and profiles, abusive input and the per-IP cap behind forged
+leaderboards and profiles, invitations (declined, taken back, run out, friendly and
+ranked matches, the daily limit of a pair), abusive input and the per-IP cap behind forged
 `X-Forwarded-For` headers.
