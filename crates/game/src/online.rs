@@ -48,6 +48,17 @@ enum Pending {
     JoinRoom(String),
 }
 
+/// An invitation to play that waits for its answer: the other player, whether the match is
+/// rated, and until when it waits (seconds of this session).
+#[derive(Clone, Debug)]
+pub struct Invitation {
+    pub who: OnlinePlayer,
+    pub ranked: bool,
+    pub until: f64,
+    /// This player said yes: the match is about to start.
+    pub accepted: bool,
+}
+
 pub struct Online {
     net: Option<Net>,
     pub status: Status,
@@ -106,6 +117,12 @@ pub struct Online {
     pub players: Option<(Vec<OnlinePlayer>, f64)>,
     /// When the list of players was last asked for.
     players_asked: f64,
+    /// The invitation this player sent, and the one they hold.
+    pub invite_out: Option<Invitation>,
+    pub invite_in: Option<Invitation>,
+    /// Invitations that ended without a match, for the screen to tell: the other player's
+    /// name, why, and whether this player was the one who invited.
+    pub invite_ends: VecDeque<(String, InviteEnd, bool)>,
     /// A user name and password message waiting for the connection.
     pending_auth: Option<ClientMsg>,
     /// A table on the local network (its address) instead of the online server: no account,
@@ -157,6 +174,9 @@ impl Online {
             podiums: VecDeque::new(),
             players: None,
             players_asked: f64::NEG_INFINITY,
+            invite_out: None,
+            invite_in: None,
+            invite_ends: VecDeque::new(),
             pending_auth: None,
             lan: None,
             lan_token: None,
@@ -220,6 +240,47 @@ impl Online {
         self.pending = None;
         // a sign-in typed before must not go through on some later connection
         self.pending_auth = None;
+        self.invite_out = None;
+        self.invite_in = None;
+    }
+
+    /// Invites a player who is online to a match, rated or friendly.
+    pub fn invite(&mut self, who: OnlinePlayer, ranked: bool) {
+        if !self.is_online() || self.lan.is_some() {
+            return;
+        }
+        #[cfg(target_os = "android")]
+        crate::android::ask_notification_permission();
+        self.idle = 0.0;
+        self.send(ClientMsg::Invite { name: who.name.clone(), ranked });
+        // a little longer than the server waits: its word comes first
+        self.invite_out = Some(Invitation { who, ranked, until: self.time + f64::from(INVITE_SECONDS) + 4.0, accepted: false });
+    }
+
+    /// Takes the invitation back.
+    pub fn invite_cancel(&mut self) {
+        if self.invite_out.take().is_some() {
+            self.send(ClientMsg::InviteCancel);
+        }
+    }
+
+    /// Answers the invitation this player holds. A "yes" keeps it until the match starts.
+    pub fn invite_answer(&mut self, accept: bool) {
+        self.idle = 0.0;
+        match &mut self.invite_in {
+            Some(i) if accept => {
+                i.accepted = true;
+                i.until = self.time + 8.0;
+            }
+            Some(_) => self.invite_in = None,
+            None => return,
+        }
+        self.send(ClientMsg::InviteAnswer { accept });
+    }
+
+    /// An invitation is waiting, either way (the connection stays for it).
+    pub fn inviting(&self) -> bool {
+        self.invite_out.is_some() || self.invite_in.is_some()
     }
 
     pub fn send(&mut self, m: ClientMsg) {
@@ -375,13 +436,22 @@ impl Online {
         if self.queued.is_some() {
             self.queued_for += dt;
         }
-        let needed = busy || self.queued.is_some() || self.room.is_some() || self.in_match || self.pending.is_some();
+        let needed = busy || self.queued.is_some() || self.room.is_some() || self.in_match || self.pending.is_some() || self.inviting();
+        // an invitation the server said nothing more about (an older server, a lost message)
+        if self.invite_out.as_ref().is_some_and(|i| self.time >= i.until)
+            && let Some(i) = self.invite_out.take()
+        {
+            self.invite_ends.push_back((i.who.name, InviteEnd::Expired, true));
+        }
+        if self.invite_in.as_ref().is_some_and(|i| self.time >= i.until) {
+            self.invite_in = None;
+        }
         if needed {
             self.idle = 0.0;
         } else {
             self.idle += dt;
         }
-        let kept = self.in_match || self.queued.is_some() || self.room.is_some();
+        let kept = self.in_match || self.queued.is_some() || self.room.is_some() || self.inviting();
         if self.asleep && !kept {
             if self.net.is_some() {
                 self.disconnect();
@@ -457,6 +527,8 @@ impl Online {
                         self.pending = self.queued.map(Pending::Queue);
                     }
                     self.room = None;
+                    self.invite_out = None;
+                    self.invite_in = None;
                     if self.replaced || self.version_mismatch {
                         self.pending = None;
                         self.queued = None;
@@ -567,6 +639,8 @@ impl Online {
             }
             ServerMsg::MatchStart { kind, cfg, seat, seats } => {
                 self.queued = None;
+                self.invite_out = None;
+                self.invite_in = None;
                 if kind == MatchKind::Arena {
                     self.send(ClientMsg::Arena);
                 }
@@ -652,6 +726,26 @@ impl Online {
                 self.disconnect();
                 self.ensure(save);
             }
+            ServerMsg::Invited { from, ranked, secs } => {
+                let key = if ranked { "invite_from_rated" } else { "invite_from_friendly" };
+                crate::attention::request(crate::i18n::tr("notify_invite"), &crate::i18n::trf(key, &[&from.name]));
+                self.invite_in = Some(Invitation { who: from, ranked, until: self.time + f64::from(secs), accepted: false });
+            }
+            ServerMsg::Inviting { name, secs, .. } => {
+                if let Some(i) = self.invite_out.as_mut().filter(|i| i.who.name.eq_ignore_ascii_case(&name)) {
+                    i.who.name = name;
+                    i.until = self.time + f64::from(secs) + 4.0;
+                }
+            }
+            ServerMsg::InviteOff { name, why } => {
+                let same = |i: &Invitation| name.is_empty() || i.who.name.to_lowercase() == name.to_lowercase();
+                if self.invite_out.as_ref().is_some_and(same) {
+                    self.invite_out = None;
+                    self.invite_ends.push_back((name, why, true));
+                } else if let Some(i) = self.invite_in.take_if(|i| same(i)) {
+                    self.invite_ends.push_back((i.who.name, why, false));
+                }
+            }
             ServerMsg::Pong { stamp } => {
                 let now = (self.time * 1000.0) as u64;
                 self.rtt_ms = Some(now.saturating_sub(stamp) as u32);
@@ -688,6 +782,7 @@ impl Online {
             // nothing of the account at a table on the local network
             ServerMsg::Cloud { .. } | ServerMsg::CloudSaved { .. } | ServerMsg::LoginSet { .. } | ServerMsg::Linked { .. } | ServerMsg::LinkCode { .. } => false,
             ServerMsg::Leaderboard { .. } | ServerMsg::Arena { .. } | ServerMsg::ArenaPodium { .. } | ServerMsg::Profile { .. } | ServerMsg::Players { .. } => false,
+            ServerMsg::Invited { .. } | ServerMsg::Inviting { .. } | ServerMsg::InviteOff { .. } => false,
             ServerMsg::Error { code: ErrorCode::CloudUnavailable } => false,
             _ => true,
         }
@@ -850,6 +945,7 @@ impl Online {
         self.arena = None;
         self.podiums.clear();
         self.players = None;
+        self.invite_ends.clear();
     }
 
     pub fn take_error(&mut self) -> Option<ErrorCode> {
@@ -882,4 +978,21 @@ pub fn error_text(code: ErrorCode) -> &'static str {
         ErrorCode::CloudUnavailable => tr("cloud_failed"),
         ErrorCode::ArenaClosed => tr("err_arena_closed"),
     }
+}
+
+/// What to tell the player when an invitation ended without a match (None: nothing, they
+/// know). `mine`: this player was the one who invited.
+pub fn invite_end_text(name: &str, why: InviteEnd, mine: bool) -> Option<String> {
+    use crate::i18n::{tr, trf};
+    let key = match (why, mine) {
+        (InviteEnd::Declined, _) => "invite_declined",
+        (InviteEnd::Expired, true) => "invite_expired",
+        (InviteEnd::Expired, false) => "invite_missed",
+        (InviteEnd::Cancelled, true) => return None,
+        (InviteEnd::Cancelled, false) => "invite_cancelled",
+        (InviteEnd::Busy, _) => "invite_busy",
+        (InviteEnd::Gone, _) => "invite_gone",
+        (InviteEnd::Limit, _) => return Some(tr("invite_limit").to_string()),
+    };
+    (!name.is_empty()).then(|| trf(key, &[&name]))
 }

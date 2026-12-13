@@ -139,6 +139,12 @@ pub struct State {
     /// Rematch offers by the id of the match that ended, and the offer each player is in.
     pub rematches: HashMap<u64, crate::rematch::Rematch>,
     pub rematch_of: HashMap<String, u64>,
+    /// Invitations waiting for their answer.
+    pub(crate) invites: Vec<crate::invite::Invite>,
+    /// (inviter, invited) → until when a "no" keeps that inviter away.
+    pub(crate) invite_snubs: HashMap<(String, String), Instant>,
+    /// Rated matches by invitation of a pair of players: (window start, count).
+    pub(crate) invite_pairs: HashMap<(String, String), (Instant, u32)>,
     pub next_game: u64,
     pub board: Board,
     /// Results of matches that ended while the player was offline, delivered at their
@@ -204,6 +210,8 @@ pub(crate) enum Budget {
     CloudPut,
     /// Passwords set or checked: each is a slow hash on the server.
     Password,
+    /// Invitations to play sent to other players.
+    Invite,
 }
 
 impl Budget {
@@ -213,6 +221,7 @@ impl Budget {
             Budget::CloudGet => (40, Duration::from_secs(600)),
             Budget::CloudPut => (40, Duration::from_secs(600)),
             Budget::Password => (12, Duration::from_secs(600)),
+            Budget::Invite => (20, Duration::from_secs(600)),
         }
     }
 }
@@ -257,6 +266,9 @@ impl State {
             games: HashMap::new(),
             rematches: HashMap::new(),
             rematch_of: HashMap::new(),
+            invites: Vec::new(),
+            invite_snubs: HashMap::new(),
+            invite_pairs: HashMap::new(),
             next_game: 1,
             board: Board::default(),
             unseen_results: HashMap::new(),
@@ -530,6 +542,9 @@ impl State {
                 let m = self.players_msg();
                 self.send(cid, &m);
             }
+            ClientMsg::Invite { name, ranked } => self.invite(token, &name, ranked),
+            ClientMsg::InviteCancel => self.invite_cancel(token),
+            ClientMsg::InviteAnswer { accept } => self.invite_answer(token, accept),
             ClientMsg::LinkCode => self.link_code(cid, token),
             ClientMsg::Redeem { code } => self.redeem(cid, token, &code),
             // need the store or a password hash; answered by the connection task (see
@@ -894,6 +909,7 @@ impl State {
         self.tick_queues(now);
         self.tick_games(now);
         self.tick_rematches(now);
+        self.tick_invites(now);
         if now.duration_since(self.online_at) >= self.cfg.online_interval {
             self.online_at = now;
             let n = self.online();
@@ -922,6 +938,7 @@ impl State {
             self.login_name_fails
                 .retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(3600));
             self.budgets.retain(|(what, _), (start, _)| now.duration_since(*start) < what.limit().1);
+            self.invite_housekeeping(now);
             self.arena_award();
         }
         self.reap();

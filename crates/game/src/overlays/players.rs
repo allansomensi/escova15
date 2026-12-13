@@ -6,12 +6,12 @@ use escova_core::protocol::{OnlinePlayer, Presence};
 use escova_core::ranking::League;
 use macroquad::prelude::*;
 
-use super::{connection_status, Overlay, ProfileView};
+use super::{connection_status, InviteView, Overlay, ProfileView};
 use crate::app::{spinner, Ctx};
 use crate::assets::Art;
 use crate::gfx::*;
 use crate::i18n::{tr, trf, trn};
-use crate::ui::widgets::{self, BtnStyle};
+use crate::ui::widgets::{self, Btn, BtnStyle};
 use crate::ui::{hid, Scroll, UiSound};
 
 /// How often the list is asked for again while it is open, in seconds.
@@ -21,11 +21,13 @@ const ROW_H: f32 = 72.0;
 pub struct PlayersView {
     t: f32,
     scroll: Scroll,
+    /// The player whose "invite" was pressed.
+    invite: Option<OnlinePlayer>,
 }
 
 impl PlayersView {
     pub fn new() -> PlayersView {
-        PlayersView { t: 0.0, scroll: Scroll::new() }
+        PlayersView { t: 0.0, scroll: Scroll::new(), invite: None }
     }
 
     pub fn update(&mut self, c: &mut Ctx) -> bool {
@@ -65,6 +67,9 @@ impl PlayersView {
         };
         widgets::modal_end(c);
 
+        if let Some(who) = self.invite.take() {
+            c.push(Overlay::Invite(Box::new(InviteView::ask(who))));
+        }
         if let Some(name) = open {
             let v = if name == c.save.profile.name { ProfileView::mine() } else { ProfileView::other(c, &name) };
             c.push(Overlay::Profile(Box::new(v)));
@@ -101,8 +106,10 @@ impl PlayersView {
                 continue;
             }
             let rr = Rect::new(view.x + 4.0, y, view.w - 8.0, ROW_H - 6.0);
-            if row(c, rr, p, p.name == me, i) {
-                open = Some(p.name.clone());
+            match row(c, rr, p, p.name == me, i) {
+                Some(Press::Open) => open = Some(p.name.clone()),
+                Some(Press::Invite) => self.invite = Some(p.clone()),
+                None => {}
             }
         }
         c.g.pop_clip();
@@ -124,8 +131,17 @@ pub fn presence(p: Presence) -> (&'static str, Color) {
     }
 }
 
-/// One player: avatar and level, name and flag, what they are doing, league and rating.
-fn row(c: &mut Ctx, r: Rect, p: &OnlinePlayer, mine: bool, i: usize) -> bool {
+/// What was pressed on a row.
+enum Press {
+    Open,
+    Invite,
+}
+
+/// One player: avatar and level, name and flag, what they are doing, league and rating, and
+/// a button to invite those in the menus to a match.
+fn row(c: &mut Ctx, r: Rect, p: &OnlinePlayer, mine: bool, i: usize) -> Option<Press> {
+    let free = !mine && p.presence == Presence::Menu;
+    let inv_w = if free { 150.0 } else { 0.0 };
     let resp = c.ui.interact(hid(&("online-row", i, &p.name)), r, true);
     let base = if mine { hexa(0xf3dfa2, 0.12) } else if i.is_multiple_of(2) { hexa(0xffffff, 0.035) } else { hexa(0xffffff, 0.015) };
     c.g.rrect(r.x, r.y, r.w, r.h, 8.0, base);
@@ -137,7 +153,7 @@ fn row(c: &mut Ctx, r: Rect, p: &OnlinePlayer, mine: bool, i: usize) -> bool {
     widgets::avatar(c, r.x + 42.0, cy, 54.0, &p.look, true);
     // the name (and "you"), then what they are doing under it
     let nx = r.x + 86.0;
-    let name_w = r.w - 86.0 - 250.0;
+    let name_w = r.w - 86.0 - 250.0 - inv_w;
     let fs = c.g.fit(&p.name, 20.0, Style::Bold, name_w - 90.0);
     c.g.text(&p.name, nx, cy - 12.0, TextOpts::body(fs, if mine { BRASS_HI } else { TEXT }).style(Style::Bold).left());
     let mut after = nx + c.g.measure(&p.name, fs, Style::Bold) + 12.0;
@@ -158,8 +174,12 @@ fn row(c: &mut Ctx, r: Rect, p: &OnlinePlayer, mine: bool, i: usize) -> bool {
     let league = League::of(p.trophies);
     c.art.draw(&mut c.g, Art::League(league.tier.index() as u8), r.x + r.w - 170.0, cy, 46.0, WHITE);
     widgets::rating(c, r.x + r.w - 18.0, cy, p.trophies, 20.0, true);
+    // drawn after the row, so the button takes its own presses
+    if free && widgets::button(c, ("online-invite", i, &p.name), Rect::new(r.x + r.w - 206.0 - inv_w, cy - 24.0, inv_w - 10.0, 48.0), Btn::new(tr("invite")).felt().size(16.0)) {
+        return Some(Press::Invite);
+    }
     if resp.clicked {
         c.ui.sound(UiSound::Tap);
     }
-    resp.clicked
+    resp.clicked.then_some(Press::Open)
 }
