@@ -1,0 +1,27 @@
+Spanish playing cards of the Cádiz pattern, lithographed and coloured by stencil in Cádiz
+by Rodolfo de Olea in 1901. Public domain.
+The pack is kept by the Bibliothèque nationale de France, from the collection of Paul
+Marteau (Gallica, ark:/12148/btv1b10532663r); its scans are on Wikimedia Commons:
+  https://commons.wikimedia.org/wiki/Category:Jeu_de_cartes_au_portrait_espagnol_-_estampe_-_btv1b10532663r
+  Faces: files "Jeu de cartes au portrait espagnol - estampe - btv1b10532663r (01 of 96).jpg"
+  ... "(95 of 96).jpg", the odd numbers (the even ones are the backs)
+Of the pack's 48 cards the eights and nines are left out; its tens, elevens and twelves
+are the page, the knight and the king.
+
+Each scan was straightened on its printed frame, the paper cleaned to white and the inks
+brought back, its palest washes with them (the green of the clubs, the lilac of the
+horses), which are as light as its paper; the printed frame and the corner numbers were taken away (the game prints
+its own). The maker's name, address and mark and what he says of his cards were removed
+from between the pips of the 4 and the 7 of coins, the 2 and the 4 of cups, the 5 and the
+6 of swords and the 4 of clubs, and the year from the 5 of clubs; the medals of the low
+coins and the "AHI VÁ" of the knight of cups, which belong to the pattern, stay. A stain,
+a few specks and pen strokes and two drops of the colourist's blue on the bare paper were
+painted out, and a blot of that blue on the second blade of the 2 of swords was mended
+from the blade above it (tools/decks/catalogue.py lists them). The pips of the number cards whose pips
+stand apart were set on an exact grid: one x per column, one y per row, mirrored about the
+middle. The forty pictures are at one scale, each centred on a 640x1000 canvas, clear of
+the numbers the game prints whether it numbers the courts 8, 9, 10 or 10, 11, 12.
+tools/decks makes them again from the scans.
+
+File names: <suit>_<rank>.jpg with suit in coins (oros), cups (copas), swords (espadas),
+clubs (bastos) and rank 01..10 (08 Page/Sota, 09 Knight/Caballo, 10 King/Rey).

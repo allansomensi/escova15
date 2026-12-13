@@ -1,0 +1,30 @@
+Italian-suited playing cards of the Bolognese pattern, printed from wood blocks and
+coloured by stencil in Bologna by the Fabbrica Nazionale in the 19th century, forty cards.
+Public domain.
+The pack is kept by the Bibliothèque nationale de France, from the collection of
+Henry-René d'Allemagne (Gallica, ark:/12148/btv1b10535064z); its scans are on Wikimedia
+Commons:
+  https://commons.wikimedia.org/wiki/Category:Jeu_de_cartes_à_enseignes_italiennes_-_estampe_-_btv1b10535064z
+  Faces: files "Jeu de cartes à enseignes italiennes - estampe - btv1b10535064z (01 of 80).jpg"
+  ... "(79 of 80).jpg", the odd numbers (the even ones are the backs); tools/decks/catalogue.py
+  says which is which card
+The game's forty cards are the ace to the seven, the page, the knight and the king of
+each suit.
+
+Each scan was straightened on its printed frame, the paper cleaned to white and the inks
+brought back; the printed frame was taken away (the game prints its own; the cards have no
+numbers of their own). The library's red stamp, across the foot of the picture on more than
+half of the cards, was lifted off: its ink was taken out of each place it covers, and the
+lines and colours under it kept. "CARTE-GIOCATTOLI" was removed from the middle of the 6 of
+coins and the arms from the middle of the 4 of coins; the maker's name and town stay on the
+ace of coins. A few spots of red ink and of dirt were painted out, and the foot of the first
+cup of the 3 of cups, which the colourist left bare, was taken from the cup under it
+(tools/decks/catalogue.py lists them). The pictures of the ace of coins, of the 4 of swords
+and of the knights reach the printed frame and end with it, as on the cards. The pips of the
+number cards whose pips stand apart were set on an exact grid: one x per column, one y per
+row, mirrored about the middle. The forty pictures are at one scale, each centred on a
+640x1000 canvas, clear of the numbers the game prints whether it numbers the courts 8, 9, 10
+or 10, 11, 12. tools/decks makes them again from the scans.
+
+File names: <suit>_<rank>.jpg with suit in coins (denari), cups (coppe), swords (spade),
+clubs (bastoni) and rank 01..10 (08 Page/Fante, 09 Knight/Cavallo, 10 King/Re).

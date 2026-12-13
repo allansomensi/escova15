@@ -255,6 +255,8 @@ DECKS = {
         patch={
             # the maker's name and town, between the cups
             "cups_04": [(100, 480, 860, 965)],
+            # what he says of his cards, between the coins, and a speck beside one of them
+            "coins_04": [(110, 432, 860, 1000), (407, 277, 420, 290)],
             # what was left of the corner numbers, where they touched the picture
             "coins_10": [(757, 1272, 805, 1336)],
             "cups_09": [(768, 1268, 806, 1335)],
@@ -279,6 +281,9 @@ DECKS = {
         about="Spanish Cádiz pattern lithographed by Rodolfo de Olea, Cádiz, 1901, from the collection of Paul Marteau; Bibliothèque nationale de France (Gallica, ark:/12148/btv1b10532663r)",
         source="https://commons.wikimedia.org/wiki/Category:Jeu_de_cartes_au_portrait_espagnol_-_estampe_-_btv1b10532663r",
         titles=counted("File:Jeu de cartes au portrait espagnol - estampe - btv1b10532663r ({n:02d} of 96).jpg", [1, 25, 49, 73], range(1, 13)),
+        # its palest washes, the green of the clubs and the lilac of the horses, are as light
+        # as its paper
+        tone=dict(tint=0.02),
         specks=40,
         patch={
             # the maker's name, address and mark, and what he says of his cards, between the
@@ -286,22 +291,34 @@ DECKS = {
             "coins_04": [(120, 435, 840, 1024)],
             "coins_07": [(300, 870, 620, 1045)],
             "cups_02": [(100, 672, 860, 762)],
-            "cups_04": [(90, 500, 870, 938)],
+            "cups_04": [(90, 500, 870, 938), (119, 272, 141, 295)],
             "swords_05": [(290, 348, 680, 625), (400, 610, 640, 640), (290, 840, 682, 1100), (400, 1090, 640, 1110), (670, 1040, 690, 1062)],
-            "swords_06": [(190, 676, 780, 776), (300, 768, 460, 786)],
+            "swords_06": [(190, 676, 780, 776), (300, 768, 460, 786), (384, 780, 403, 795)],
             "clubs_04": [(185, 520, 292, 905), (680, 500, 790, 912), (664, 620, 682, 740), (430, 676, 540, 748)],
             # the year the pack was made
             "clubs_05": [(380, 400, 630, 515), (385, 930, 605, 1018)],
             # a stain beside the lower coin
-            "coins_02": [(100, 1150, 200, 1300)],
+            "coins_02": [(100, 1150, 200, 1300), (97, 1111, 116, 1150)],
             # what was left of the corner numbers
             "coins_10": [(144, 129, 188, 199)],
-            "swords_01": [(808, 1249, 843, 1320)],
+            "swords_01": [(808, 1249, 843, 1320), (170, 753, 189, 777)],
             "swords_04": [(121, 118, 168, 180)],
             # specks, pen strokes and drops of the colourist's blue on the bare paper
             "cups_06": [(388, 350, 416, 384)],
             "cups_08": [(232, 1288, 275, 1336), (389, 1290, 420, 1330)],
             "swords_02": [(234, 915, 256, 934), (224, 1029, 249, 1044)],
+            "swords_07": [(238, 629, 251, 642)],
+            "coins_03": [(842, 427, 862, 453), (846, 450, 860, 469)],
+            "clubs_01": [(199, 963, 247, 1024), (438, 804, 460, 827), (441, 946, 460, 966), (205, 553, 240, 602), (228, 602, 253, 629), (228, 629, 246, 640), (237, 586, 262, 620), (244, 620, 257, 634)],
+            "coins_05": [(423, 290, 441, 308)],
+            "coins_08": [(340, 687, 359, 705)],
+            "swords_09": [(687, 737, 707, 758)],
+            "clubs_03": [(553, 1106, 573, 1127)],
+            "clubs_10": [(236, 1250, 263, 1279), (199, 1275, 226, 1297)],
+        },
+        graft={
+            # a blot of the colourist's blue on the second blade, from the blade above it
+            "swords_02": [(640, 848, 722, 912, "swords_02", 640, 780, 14)],
         },
     ),
     # Spanish Catalan pattern of Igualada, forty cards
@@ -309,17 +326,26 @@ DECKS = {
         about="Spanish Catalan pattern made by Jaime García Fossas, Igualada, between 1850 and 1900, from the collection of Paul Marteau; Bibliothèque nationale de France (Gallica, ark:/12148/btv1b10532654s)",
         source="https://commons.wikimedia.org/wiki/Category:Jeu_de_cartes_au_portrait_espagnol_-_estampe_-_btv1b10532654s",
         titles=counted("File:Jeu de cartes au portrait espagnol - estampe - btv1b10532654s ({n:02d} of 80).jpg", [1, 21, 41, 61]),
+        # its palest washes, the grey-blue of the blades and the tan of the horses, are as
+        # light as its paper
+        tone=dict(tint=0.02),
         specks=40,
         patch={
             # what was left of the corner numbers, where they touched the picture
             "coins_08": [(132, 112, 169, 178), (132, 178, 164, 192)],
-            "coins_10": [(129, 113, 172, 189), (770, 1259, 812, 1335), (769, 1264, 770, 1290)],
+            "coins_10": [(129, 113, 172, 189), (770, 1259, 812, 1335), (769, 1264, 770, 1290), (92, 634, 113, 654)],
+            "cups_10": [(775, 1254, 818, 1262), (770, 1262, 818, 1330), (766, 1252, 772, 1257), (608, 1307, 626, 1323)],
             "clubs_09": [(128, 108, 158, 192)],
             # spots of the colourist's red and yellow on the bare paper
             "cups_03": [(485, 520, 520, 552), (425, 566, 458, 592), (186, 596, 215, 624), (538, 942, 578, 966)],
-            "clubs_02": [(455, 680, 565, 760), (440, 940, 545, 1060), (185, 1088, 228, 1140), (158, 1170, 195, 1250), (410, 1178, 496, 1210)],
-            "clubs_07": [(128, 440, 156, 480)],
+            "clubs_02": [(455, 680, 565, 760), (440, 940, 545, 1060), (185, 1088, 228, 1140), (158, 1170, 195, 1250), (410, 1178, 496, 1210), (741, 1041, 757, 1056), (202, 1144, 217, 1159), (191, 1293, 206, 1308)],
+            "clubs_05": [(715, 328, 732, 344), (527, 1048, 543, 1080)],
+            "clubs_06": [(818, 1045, 837, 1074)],
+            "clubs_07": [(128, 440, 156, 480), (608, 473, 630, 492), (93, 688, 109, 704), (611, 777, 626, 791)],
             "clubs_10": [(130, 506, 152, 542)],
+            "coins_09": [(432, 1112, 447, 1127)],
+            "swords_08": [(147, 764, 162, 778)],
+            "clubs_08": [(218, 877, 234, 893)],
             # and the maker's name and town and what he says of his cards, around the lion
             "cups_04": [
                 (110, 108, 168, 196),
@@ -389,6 +415,7 @@ DECKS = {
                 "cups_09": (-5, 340, 1187),
                 "cups_10": (-10, 423, 1293),
                 "swords_01": (-9, 300, 1297),
+                "swords_04": (-10, 337, 1154),
                 "swords_05": (0, 349, 1181),
                 "swords_08": (3, 447, 1244),
                 "swords_09": (-8, 382, 1223),
@@ -404,9 +431,21 @@ DECKS = {
         patch={
             # "CARTE-GIOCATTOLI" up the middle of the six of coins
             "coins_06": [(405, 120, 572, 1385)],
+            # the arms in the middle of the four of coins, specks beside them and a spot of red
+            # ink at the card's foot
+            "coins_04": [
+                (372, 405, 525, 480),
+                (240, 480, 700, 975),
+                (317, 440, 332, 456),
+                (308, 462, 322, 482),
+                (354, 448, 363, 458),
+                (532, 471, 547, 484),
+                (435, 1378, 472, 1400),
+            ],
             # spots of red ink and of dirt on the bare paper
-            "coins_04": [(435, 1378, 472, 1400)],
             "coins_05": [(440, 125, 530, 345), (775, 690, 850, 740), (450, 1125, 560, 1175), (700, 1062, 760, 1096)],
+            "swords_02": [(615, 120, 636, 142), (222, 1091, 245, 1110), (170, 1049, 182, 1060)],
+            "swords_04": [(640, 1225, 668, 1256)],
             "swords_08": [(675, 852, 698, 876)],
             "clubs_07": [(572, 1355, 606, 1432)],
         },
