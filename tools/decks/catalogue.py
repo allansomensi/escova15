@@ -44,6 +44,22 @@ def numbered(pattern, kings):
     return {f"{SUITS[s]}_{rank:02d}": pattern.format(n=kings[s] + 2 * k) for s in range(4) for k, rank in enumerate(order)}
 
 
+def counted(pattern, firsts, ranks=(1, 2, 3, 4, 5, 6, 7, 10, 11, 12)):
+    """Titles of a pack scanned card by card, each front followed by its back, a suit after
+    the other, each in the order of `ranks`, the pack's own (its page, knight and king are
+    10, 11 and 12; its 8 and 9, if it has them, are left out): `firsts` gives the number of
+    each suit's first card, and `pattern` takes the number as `n`."""
+    game = {**{r: r for r in range(1, 8)}, 10: 8, 11: 9, 12: 10}
+    return {f"{SUITS[s]}_{game[rank]:02d}": pattern.format(n=firsts[s] + 2 * k) for s in range(4) for k, rank in enumerate(ranks) if rank in game}
+
+
+def listed(pattern, numbers):
+    """Titles of a pack whose scans follow no one order: `numbers` gives, suit by suit, the
+    number of each face, from the ace to the seven and then the page, the knight and the
+    king, and `pattern` takes it as `n`."""
+    return {f"{SUITS[s]}_{r + 1:02d}": pattern.format(n=numbers[s][r]) for s in range(4) for r in range(10)}
+
+
 DECKS = {
     # Spanish Catalan pattern, as sold in the west of France for the game of aluette
     "spanish_1860": dict(
@@ -227,5 +243,111 @@ DECKS = {
             # blade is as wide and leans as much
             "swords_10": [(140, 74, 193, 138, "swords_09", 202, 61, 12)],
         },
+    ),
+    # Spanish pattern lithographed in Burgos, forty cards with their numbers in the corners
+    "spanish_burgos": dict(
+        about="Spanish pattern lithographed by Braulio Fournier, Burgos, between 1868 and 1888, from the collection of Paul Marteau; Bibliothèque nationale de France (Gallica, ark:/12148/btv1b105326557)",
+        source="https://commons.wikimedia.org/wiki/Category:Jeu_de_cartes_au_portrait_espagnol_-_estampe_-_btv1b105326557",
+        titles=counted("File:Jeu de cartes au portrait espagnol - estampe - btv1b105326557 ({n:02d} of 80).jpg", [1, 21, 41, 61]),
+        specks=40,
+        # its colours are stippled, and look thin beside the flat inks of the other packs
+        deepen=dict(sat=1.2, black=0.04, lone=45),
+        patch={
+            # the maker's name and town, between the cups
+            "cups_04": [(100, 480, 860, 965)],
+            # what was left of the corner numbers, where they touched the picture
+            "coins_10": [(757, 1272, 805, 1336)],
+            "cups_09": [(768, 1268, 806, 1335)],
+            "swords_09": [(104, 114, 172, 184)],
+            "swords_10": [(149, 104, 198, 167)],
+            "clubs_09": [(118, 104, 193, 160), (118, 160, 186, 175)],
+            # smudges of ink beside the picture
+            "swords_02": [(430, 190, 650, 345)],
+            "cups_03": [(270, 770, 380, 845)],
+            "cups_05": [(728, 452, 830, 510)],
+        },
+        mend={
+            # the maker's name, on the plaque
+            "coins_01": [(160, 1152, 808, 1218, "odd")],
+        },
+    ),
+    # Spanish pattern of Cádiz, forty-eight cards lithographed and coloured by stencil
+    "spanish_cadiz": dict(
+        about="Spanish Cádiz pattern lithographed by Rodolfo de Olea, Cádiz, 1901, from the collection of Paul Marteau; Bibliothèque nationale de France (Gallica, ark:/12148/btv1b10532663r)",
+        source="https://commons.wikimedia.org/wiki/Category:Jeu_de_cartes_au_portrait_espagnol_-_estampe_-_btv1b10532663r",
+        titles=counted("File:Jeu de cartes au portrait espagnol - estampe - btv1b10532663r ({n:02d} of 96).jpg", [1, 25, 49, 73], range(1, 13)),
+        specks=40,
+        patch={
+            # the maker's name, address and mark, and what he says of his cards, between the
+            # pips
+            "coins_04": [(120, 435, 840, 1024)],
+            "coins_07": [(300, 870, 620, 1045)],
+            "cups_02": [(100, 672, 860, 762)],
+            "cups_04": [(90, 500, 870, 938)],
+            "swords_05": [(290, 348, 680, 625), (400, 610, 640, 640), (290, 840, 682, 1100), (400, 1090, 640, 1110), (670, 1040, 690, 1062)],
+            "swords_06": [(190, 676, 780, 776), (300, 768, 460, 786)],
+            "clubs_04": [(185, 520, 292, 905), (680, 500, 790, 912), (664, 620, 682, 740), (430, 676, 540, 748)],
+            # the year the pack was made
+            "clubs_05": [(380, 400, 630, 515), (385, 930, 605, 1018)],
+            # a stain beside the lower coin
+            "coins_02": [(100, 1150, 200, 1300)],
+            # what was left of the corner numbers
+            "coins_10": [(144, 129, 188, 199)],
+            "swords_01": [(808, 1249, 843, 1320)],
+            "swords_04": [(121, 118, 168, 180)],
+        },
+    ),
+    # Spanish Catalan pattern of Igualada, forty cards
+    "spanish_igualada": dict(
+        about="Spanish Catalan pattern made by Jaime García Fossas, Igualada, between 1850 and 1900, from the collection of Paul Marteau; Bibliothèque nationale de France (Gallica, ark:/12148/btv1b10532654s)",
+        source="https://commons.wikimedia.org/wiki/Category:Jeu_de_cartes_au_portrait_espagnol_-_estampe_-_btv1b10532654s",
+        titles=counted("File:Jeu de cartes au portrait espagnol - estampe - btv1b10532654s ({n:02d} of 80).jpg", [1, 21, 41, 61]),
+        specks=40,
+        patch={
+            # what was left of the corner numbers, where they touched the picture
+            "coins_08": [(132, 112, 169, 178), (132, 178, 164, 192)],
+            "coins_10": [(129, 113, 172, 189), (770, 1264, 810, 1335)],
+            # and the maker's name and town and what he says of his cards, around the lion
+            "cups_04": [
+                (110, 108, 168, 196),
+                (372, 160, 592, 306),
+                (132, 840, 160, 846),
+                (100, 845, 180, 972),
+                (180, 858, 470, 972),
+                (470, 862, 510, 972),
+                (510, 870, 590, 972),
+                (590, 858, 870, 972),
+                (100, 972, 150, 1000),
+                (349, 972, 356, 997),
+                (352, 997, 358, 1004),
+                (356, 972, 395, 1006),
+                (359, 1006, 395, 1016),
+                (395, 972, 598, 1005),
+                (425, 1005, 560, 1095),
+                (380, 1120, 600, 1133),
+                (341, 1133, 628, 1198),
+                (628, 1170, 650, 1196),
+                (809, 965, 860, 1005),
+                (812, 1005, 860, 1030),
+            ],
+        },
+    ),
+    # Italian suits of the Bolognese pattern, forty cards cut in wood and coloured by stencil
+    "italian_bologna": dict(
+        about="Italian-suited pack of the Bolognese pattern by the Fabbrica Nazionale, Bologna, 19th century, from the collection of Henry-René d'Allemagne; Bibliothèque nationale de France (Gallica, ark:/12148/btv1b10535064z)",
+        source="https://commons.wikimedia.org/wiki/Category:Jeu_de_cartes_à_enseignes_italiennes_-_estampe_-_btv1b10535064z",
+        titles=listed(
+            "File:Jeu de cartes à enseignes italiennes - estampe - btv1b10535064z ({n:02d} of 80).jpg",
+            [
+                [7, 9, 11, 13, 15, 17, 19, 3, 5, 1],
+                [67, 69, 71, 73, 75, 77, 79, 63, 65, 61],
+                [47, 49, 51, 53, 55, 57, 59, 43, 45, 41],
+                [27, 29, 31, 33, 35, 37, 39, 25, 23, 21],
+            ],
+        ),
+        # cut unevenly, its frames lie nearer one side or one end of a card than the other
+        frame=dict(side=(0.045, 0.17), end=(0.025, 0.095)),
+        # no numbers in its corners
+        unnumbered=[name for name, _, _ in faces()],
     ),
 }
