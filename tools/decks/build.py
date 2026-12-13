@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import game_print as game  # noqa: E402
 import grid  # noqa: E402
 import restore  # noqa: E402
+import stamp  # noqa: E402
 from catalogue import DECKS, faces as faces_of  # noqa: E402
 
 FELT = (22, 84, 62)
@@ -63,6 +64,8 @@ def pictures(deck, work):
     for name, _, value in faces_of():
         art, frame = restored(deck, work, name)
         art = art.copy()
+        if name in deck.get("stamp", {}).get("at", {}):
+            art = stamp.lift(art, stamp.shape_of(deck["stamp"]["shape"]), deck["stamp"]["ink"], *deck["stamp"]["at"][name])
         for x0, y0, x1, y1 in deck.get("patch", {}).get(name, []):
             art[y0:y1, x0:x1] = 255
         for x0, y0, x1, y1, what in deck.get("mend", {}).get(name, []):

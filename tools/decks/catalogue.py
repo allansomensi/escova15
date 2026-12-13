@@ -349,5 +349,34 @@ DECKS = {
         frame=dict(side=(0.045, 0.17), end=(0.025, 0.095)),
         # no numbers in its corners
         unnumbered=[name for name, _, _ in faces()],
+        # the library's stamp, across the foot of the picture on half the cards (stamp.py
+        # finds it): its shape, what its ink holds back of red, green and blue, and how it
+        # lies on each face, the degrees it is turned by and the corner of its shape
+        stamp=dict(
+            shape="bn_est",
+            ink=(0.31, 0.87, 1.0),
+            at={
+                "coins_01": (-6, 373, 1276),
+                "coins_04": (-15, 357, 1126),
+                "coins_06": (-11, 363, 1160),
+                "coins_09": (3, 376, 1174),
+                "coins_10": (14, 416, 1218),
+                "cups_01": (-10, 365, 1301),
+                "cups_04": (-16, 335, 1173),
+                "cups_06": (-12, 452, 1199),
+                "cups_09": (-5, 340, 1187),
+                "swords_01": (-9, 300, 1297),
+                "swords_05": (0, 349, 1181),
+                "swords_08": (3, 447, 1244),
+                "swords_09": (-8, 382, 1223),
+                "swords_10": (-2, 449, 1205),
+                "clubs_01": (-5, 423, 1329),
+                "clubs_03": (-4, 241, 1223),
+                "clubs_07": (1, 434, 1236),
+                "clubs_08": (-2, 441, 1201),
+                "clubs_09": (4, 401, 1242),
+                "clubs_10": (7, 305, 1252),
+            },
+        ),
     ),
 }
