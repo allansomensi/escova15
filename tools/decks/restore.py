@@ -203,6 +203,20 @@ def restore(src, tone=None, where=None, dry=()):
     return n, (l, t, r, b), lean
 
 
+def deepen(n, sat=1.0, black=0.0, gamma=1.0, lone=0):
+    """The cleaned picture `n` with stronger colours: `sat` times as far from grey, what is
+    darker than `black` made black, and the tones between bent by `gamma`. White stays
+    white, so nothing that was cleaned away comes back; and the small marks left far from
+    the rest of the picture, which would show once deepened, are taken away first: those
+    with fewer than `lone` inked pixels within 16 of them."""
+    if lone:
+        inked = (n.min(2) < 0.85).astype(np.float32)
+        n = np.where((box(inked, 16) * 33 * 33 >= lone)[..., None], n, 1.0)
+    g = n.mean(2, keepdims=True)
+    n = np.clip(g + (n - g) * sat, 0, 1)
+    return np.clip((n - black) / (1 - black), 0, 1) ** gamma
+
+
 def reached(free):
     """The cells of the 2D mask `free` that can be reached from its edge through free cells
     (4 neighbours)."""

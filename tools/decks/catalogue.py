@@ -3,7 +3,9 @@
 Every deck is a public-domain pack published on Wikimedia Commons, one file per card. For
 each: `about` and `source` say what it is and where it comes from; `titles` gives, for every
 face of the game (<suit>_<rank>, ranks 01 to 07 then 08 page, 09 knight, 10 king), the title
-of its file on Commons; `tone` changes how the inks are brought back (restore.TONE); `frame`
+of its file on Commons; `tone` changes how the inks are brought back (restore.TONE), and
+`deepen` makes the colours of the cleaned picture stronger (restore.deepen), but for the
+lone marks it clears first, which the faces under `fine` keep; `frame`
 says where its printed frame is looked for (restore.FRAME); `dry` lists, for a deck whose
 pale washes are laid again (the `wash` of its tone), the boxes of a face where none is;
 `specks`
@@ -100,7 +102,11 @@ DECKS = {
         titles=numbered("File:Jeu de cartes à enseignes italiennes - estampe - btv1b10509186h ({n:02d} of 81).jpg", [21, 61, 1, 41]),
         frame=dict(side=(0.02, 0.09), end=(0.018, 0.06)),
         # its yellow, on the coins and the cups above all, is hardly darker than its paper
-        tone=dict(wash=0.36),
+        tone=dict(wash=0.72),
+        # its colours, laid thin by hand, look faded beside the printed inks of the other packs
+        deepen=dict(sat=1.42, black=0.07, gamma=1.14, lone=45),
+        # the rays around the two faces of the four of cups are fine lines standing alone
+        fine=["cups_04"],
         # the page of cups' breeches are white: the yellow there is a stain
         dry={"cups_08": [(340, 850, 625, 1060)]},
         specks=40,
