@@ -423,51 +423,51 @@ jeu de cartes en ligne
 
 ## What's new in this version
 
-For version 0.2.7. The full notes are in `docs/releases/0.2.7.md`. Each block is under 500 characters, so it fits Google Play's release notes too.
+For version 0.2.8. The full notes are in `docs/releases/0.2.8.md`. Each block is under 500 characters, so it fits Google Play's release notes too.
 
 ### Português (Brasil)
 
 ```
-• Três baralhos do século XIX na coleção, restaurados de acervos em domínio público: dois espanhóis, de 1860 e 1878, e um italiano de 1827.
-• Cada baralho numera o valete, o cavalo e o rei como você preferir: 8, 9 e 10 ou 10, 11 e 12.
-• Tutorial passo a passo: uma seta mostra cada carta que falta tocar.
-• Correções: no celular, o botão Continuar não sai mais da tela no fim da partida e um toque que escorrega não joga a carta.
+• Mais quatro baralhos antigos na coleção, restaurados de acervos em domínio público: três espanhóis, de Burgos, Cádiz e Igualada, e um italiano de Bolonha.
+• Convite online: na lista de quem está online, convide um jogador para uma partida amistosa ou valendo pontos. Ele tem 30 segundos para aceitar.
+• O botão direito do mouse devolve a carta escolhida ou que você está arrastando.
+• Cores mais vivas no baralho italiano de 1827.
 ```
 
 ### English (United States)
 
 ```
-• Three decks from the nineteenth century in the collection, restored from public-domain scans: two Spanish ones, of 1860 and 1878, and an Italian one of 1827.
-• Each deck numbers its jack, knight and king as you like: 8, 9 and 10 or 10, 11 and 12.
-• A step-by-step tutorial: an arrow shows every card still to tap.
-• Fixes: on a phone, the Continue button stays on the screen when a match ends and a tap that slides no longer plays the card.
+• Four more antique decks in the collection, restored from public-domain scans: three Spanish ones, from Burgos, Cádiz and Igualada, and an Italian one from Bologna.
+• Online invitations: in the list of who is online, invite a player to a friendly or ranked match. They have 30 seconds to accept.
+• The right mouse button puts back the card you picked or are dragging.
+• Stronger colours in the Italian deck of 1827.
 ```
 
 ### Español (España)
 
 ```
-• Tres barajas del siglo XIX en la colección, restauradas de fondos de dominio público: dos españolas, de 1860 y 1878, y una italiana de 1827.
-• Cada baraja numera la sota, el caballo y el rey como prefieras: 8, 9 y 10 o 10, 11 y 12.
-• Tutorial paso a paso: una flecha muestra cada carta que falta por tocar.
-• Correcciones: en el móvil, el botón Continuar ya no se sale de la pantalla al acabar la partida y un toque que resbala ya no juega la carta.
+• Cuatro barajas antiguas más en la colección, restauradas de fondos de dominio público: tres españolas, de Burgos, Cádiz e Igualada, y una italiana de Bolonia.
+• Invitaciones en línea: en la lista de quién está en línea, invita a un jugador a una partida amistosa o clasificatoria. Tiene 30 segundos para aceptar.
+• El botón derecho del ratón devuelve la carta elegida o que estás arrastrando.
+• Colores más vivos en la baraja italiana de 1827.
 ```
 
 ### Italiano (Italia)
 
 ```
-• Tre mazzi dell'Ottocento nella collezione, restaurati da scansioni di pubblico dominio: due spagnoli, del 1860 e del 1878, e uno italiano del 1827.
-• Ogni mazzo numera il fante, il cavallo e il re come preferisci: 8, 9 e 10 oppure 10, 11 e 12.
-• Tutorial passo dopo passo: una freccia indica ogni carta ancora da toccare.
-• Correzioni: sul telefono, il pulsante Continua non esce più dallo schermo a fine partita e un tocco che scivola non gioca più la carta.
+• Altri quattro mazzi antichi nella collezione, restaurati da scansioni di pubblico dominio: tre spagnoli, di Burgos, Cadice e Igualada, e uno italiano di Bologna.
+• Inviti online: nella lista di chi è online, invita un giocatore a una partita amichevole o classificata. Ha 30 secondi per accettare.
+• Il tasto destro del mouse rimette a posto la carta scelta o che stai trascinando.
+• Colori più vivi nel mazzo italiano del 1827.
 ```
 
 ### Français (France)
 
 ```
-• Trois jeux du XIXe siècle dans la collection, restaurés à partir de numérisations du domaine public : deux espagnols, de 1860 et 1878, et un italien de 1827.
-• Chaque jeu numérote le valet, le cavalier et le roi comme tu préfères : 8, 9 et 10 ou 10, 11 et 12.
-• Tutoriel pas à pas : une flèche montre chaque carte qu'il reste à toucher.
-• Corrections : sur téléphone, le bouton Continuer ne sort plus de l'écran en fin de partie et un toucher qui glisse ne joue plus la carte.
+• Quatre jeux anciens de plus dans la collection, restaurés à partir de numérisations du domaine public : trois espagnols, de Burgos, Cadix et Igualada, et un italien de Bologne.
+• Invitations en ligne : dans la liste des joueurs en ligne, invite un joueur à une partie amicale ou classée. Il a 30 secondes pour accepter.
+• Le clic droit repose la carte choisie ou que tu fais glisser.
+• Des couleurs plus vives dans le jeu italien de 1827.
 ```
 
 ## Images
