@@ -16,9 +16,15 @@ OUT_W, OUT_H = 640, 1000
 
 # How the inks are brought back unless a deck says otherwise (stencilled colours on smooth
 # cream paper): the least white channel at which paper begins and ends turning white, how
-# lonely a speck is, the gain in colour and in depth, and how deep a wash as pale as the
-# paper is laid again (pale_wash; 0 leaves it to turn white with the paper).
-TONE = dict(white0=0.80, white1=0.93, speck=0.10, sat=1.30, black=0.10, gamma=1.10, wash=0.0)
+# lonely a speck is, the gain in colour and in depth, how deep a wash as pale as the
+# paper is laid again (pale_wash; 0 leaves it to turn white with the paper), and how far
+# from the paper's own hue a point may be and still be paper: the most that what it keeps
+# of the paper's red, green and blue may differ (0: its hue is not looked at, and a wash as
+# light as the paper, grey-blue, lilac, pale green or tan, passes for paper and turns white
+# with it; with it given, a point twice as far is of a wash, and stays however pale), and
+# what, of all that is then kept, is a stain all the same: the most cells (grid.CELL pixels
+# square) that a pale piece may cover which touches nothing darker.
+TONE = dict(white0=0.80, white1=0.93, speck=0.10, sat=1.30, black=0.10, gamma=1.10, wash=0.0, tint=0.0, stain=60)
 
 
 def box(a, r):
@@ -166,7 +172,12 @@ def restore(src, tone=None, where=None, dry=()):
     k = dict(TONE, **(tone or {}))
     chroma = np.abs(a - a.mean(2, keepdims=True)).max(2)
     paper_chroma = float(np.abs(paper_rgb - paper_rgb.mean()).max())
-    is_paper = ((lum > 0.82 * paper) & (np.abs(chroma - paper_chroma) < 0.06)).astype(np.float32)
+    is_paper = (lum > 0.82 * paper) & (np.abs(chroma - paper_chroma) < 0.06)
+    if k["tint"]:
+        # as light as the paper and with as much colour, but of another hue: a thin wash
+        sm = np.stack([soft(a[..., c], 2) for c in range(3)], -1) / paper_rgb
+        is_paper &= sm.max(2) - sm.min(2) < k["tint"]
+    is_paper = is_paper.astype(np.float32)
     near = soft(is_paper, 12)
     wide = soft(is_paper, 45)
     field = np.empty_like(a)
@@ -183,6 +194,27 @@ def restore(src, tone=None, where=None, dry=()):
     low = n.min(2)
     whiten = np.clip((low - k["white0"]) / (k["white1"] - k["white0"]), 0, 1)
     whiten = whiten * whiten * (3 - 2 * whiten)
+    if k["tint"]:
+        # but for the washes: of another hue than the paper, they stay however pale
+        sm = np.stack([soft(n[..., c], 1) for c in range(3)], -1)
+        keep = np.clip((sm.max(2) - sm.min(2)) / k["tint"] - 1, 0, 1)
+        whiten = whiten * (1 - keep * keep * (3 - 2 * keep))
+        # a wash is laid on a piece of the picture, up to its lines; a small pale piece that
+        # touches none of them is foxing, or a drop that fell beside
+        h, w = low.shape
+        hh, ww = -(-h // grid.CELL), -(-w // grid.CELL)
+
+        def cells_of(m):
+            pad = np.zeros((hh * grid.CELL, ww * grid.CELL), bool)
+            pad[:h, :w] = m
+            return pad.reshape(hh, grid.CELL, ww, grid.CELL).any((1, 3))
+
+        kept = cells_of(whiten < 0.5)
+        groups, count = grid.label(kept)
+        size = np.bincount(groups.ravel(), minlength=count + 1)
+        deep = np.bincount(groups[cells_of(low < 0.6)], minlength=count + 1)
+        stain = grid.grown(kept & (size[groups] <= k["stain"]) & (deep[groups] == 0), 1)
+        whiten = np.where(np.repeat(np.repeat(stain, grid.CELL, 0), grid.CELL, 1)[:h, :w], 1.0, whiten)
     # specks: marks with almost nothing around them
     mark = (low < k["white1"]).astype(np.float32)
     strong = (low < k["white0"] - 0.1).astype(np.float32)
@@ -201,6 +233,20 @@ def restore(src, tone=None, where=None, dry=()):
             where_[y0:y1, x0:x1] = 0
         n = n + (n.max(2, keepdims=True) * tone_ - n) * where_[..., None]
     return n, (l, t, r, b), lean
+
+
+def deepen(n, sat=1.0, black=0.0, gamma=1.0, lone=0):
+    """The cleaned picture `n` with stronger colours: `sat` times as far from grey, what is
+    darker than `black` made black, and the tones between bent by `gamma`. White stays
+    white, so nothing that was cleaned away comes back; and the small marks left far from
+    the rest of the picture, which would show once deepened, are taken away first: those
+    with fewer than `lone` inked pixels within 16 of them."""
+    if lone:
+        inked = (n.min(2) < 0.85).astype(np.float32)
+        n = np.where((box(inked, 16) * 33 * 33 >= lone)[..., None], n, 1.0)
+    g = n.mean(2, keepdims=True)
+    n = np.clip(g + (n - g) * sat, 0, 1)
+    return np.clip((n - black) / (1 - black), 0, 1) ** gamma
 
 
 def reached(free):

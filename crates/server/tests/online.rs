@@ -1831,3 +1831,116 @@ async fn a_table_on_the_local_network() {
     guest.expect_error(ErrorCode::CloudUnavailable).await;
     server.shutdown().await.unwrap();
 }
+
+/// The next `InviteOff` a client gets: (the other player's name, why).
+async fn invite_off(c: &mut Client) -> (String, escova_core::protocol::InviteEnd) {
+    match c.recv_until(|m| matches!(m, ServerMsg::InviteOff { .. })).await {
+        ServerMsg::InviteOff { name, why } => (name, why),
+        m => panic!("{m:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invitations_friendly_and_rated() {
+    use escova_core::protocol::InviteEnd;
+    let file = temp_file("invite");
+    let cfg = escova_server::Config {
+        invite_window: Duration::from_millis(600),
+        invite_cooldown: Duration::from_millis(300),
+        invite_ranked_day: 1,
+        ..test_config(file.clone())
+    };
+    let tokens = seed(&cfg, &[("Alice", 1200), ("Bruno", 1000), ("Carla", 1000)]).await;
+    let server = start(cfg).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, Some(&tokens[0]), "Alice", "BR").await;
+    let mut b = Client::login(addr, Some(&tokens[1]), "Bruno", "PT").await;
+    let mut c = Client::login(addr, Some(&tokens[2]), "Carla", "IT").await;
+    let invite = |name: &str, ranked| ClientMsg::Invite { name: name.to_string(), ranked };
+
+    // nobody by that name online, and nobody invites themselves
+    a.send(&invite("Dario", false)).await;
+    assert_eq!(invite_off(&mut a).await, ("Dario".to_string(), InviteEnd::Gone));
+    a.send(&invite("Alice", false)).await;
+    assert_eq!(invite_off(&mut a).await.1, InviteEnd::Gone);
+
+    // Bruno says no: Alice is told, and may not ask him again at once
+    a.send(&invite("bruno", false)).await;
+    assert!(matches!(a.recv_until(|m| matches!(m, ServerMsg::Inviting { .. })).await, ServerMsg::Inviting { name, ranked: false, .. } if name == "Bruno"));
+    match b.recv_until(|m| matches!(m, ServerMsg::Invited { .. })).await {
+        ServerMsg::Invited { from, ranked, secs } => assert_eq!((from.name.as_str(), from.trophies, ranked, secs), ("Alice", 1200, false, 1)),
+        m => panic!("{m:?}"),
+    }
+    // while he holds it nobody else reaches him
+    c.send(&invite("Bruno", false)).await;
+    assert_eq!(invite_off(&mut c).await, ("Bruno".to_string(), InviteEnd::Busy));
+    b.send(&ClientMsg::InviteAnswer { accept: false }).await;
+    assert_eq!(invite_off(&mut a).await, ("Bruno".to_string(), InviteEnd::Declined));
+    a.send(&invite("Bruno", false)).await;
+    assert_eq!(invite_off(&mut a).await.1, InviteEnd::Busy);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+
+    // taken back, and left unanswered
+    a.send(&invite("Bruno", false)).await;
+    b.recv_until(|m| matches!(m, ServerMsg::Invited { .. })).await;
+    a.send(&ClientMsg::InviteCancel).await;
+    assert_eq!(invite_off(&mut b).await, ("Alice".to_string(), InviteEnd::Cancelled));
+    a.send(&invite("Bruno", false)).await;
+    b.recv_until(|m| matches!(m, ServerMsg::Invited { .. })).await;
+    assert_eq!(invite_off(&mut a).await.1, InviteEnd::Expired);
+    assert_eq!(invite_off(&mut b).await.1, InviteEnd::Expired);
+    // an answer that comes too late closes the question
+    b.send(&ClientMsg::InviteAnswer { accept: true }).await;
+    assert_eq!(invite_off(&mut b).await.1, InviteEnd::Expired);
+
+    // the inviter queues instead: the invitation is off for the invited
+    a.send(&invite("Bruno", false)).await;
+    b.recv_until(|m| matches!(m, ServerMsg::Invited { .. })).await;
+    a.send(&ClientMsg::Queue { mode: QueueMode::Duo }).await;
+    assert_eq!(invite_off(&mut b).await.1, InviteEnd::Cancelled);
+    a.send(&ClientMsg::CancelQueue).await;
+    a.recv_until(|m| matches!(m, ServerMsg::QueueLeft)).await;
+
+    // a friendly match: no trophies move, and whoever leaves loses at once
+    a.send(&invite("Bruno", false)).await;
+    b.recv_until(|m| matches!(m, ServerMsg::Invited { .. })).await;
+    b.send(&ClientMsg::InviteAnswer { accept: true }).await;
+    let (kind, mcfg, seat_a, seats) = a.match_start().await;
+    assert_eq!((kind, mcfg.players, seats.len()), (MatchKind::Friendly, 2, 2));
+    assert!(seats.iter().all(|s| !s.bot));
+    let (kind_b, _, seat_b, _) = b.match_start().await;
+    assert_eq!((kind_b, seat_a + seat_b), (MatchKind::Friendly, 1));
+    // playing, they cannot be invited
+    c.send(&invite("Alice", true)).await;
+    assert_eq!(invite_off(&mut c).await, ("Alice".to_string(), InviteEnd::Busy));
+    b.send(&ClientMsg::Forfeit).await;
+    let (ra, rb) = (match_over(&mut a).await, match_over(&mut b).await);
+    assert_eq!((ra.winner_team, rb.winner_team, ra.forfeit), (seat_a, seat_a, true));
+    assert_eq!((ra.trophy_delta, ra.trophies, rb.trophy_delta, rb.trophies), (0, 1200, 0, 1000));
+
+    // a rated one: played to the end, trophies move as in ranked
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    b.send(&invite("Alice", true)).await;
+    assert!(matches!(a.recv_until(|m| matches!(m, ServerMsg::Invited { .. })).await, ServerMsg::Invited { ranked: true, .. }));
+    a.send(&ClientMsg::InviteAnswer { accept: true }).await;
+    let (kind, mcfg, seat_a, _) = a.match_start().await;
+    let (_, _, seat_b, _) = b.match_start().await;
+    assert_eq!(kind, MatchKind::Ranked);
+    let (pa, pb) = tokio::join!(play_match(&mut a, seat_a, mcfg.target), play_match(&mut b, seat_b, mcfg.target));
+    assert_eq!(pa.result.trophy_delta.signum(), -pb.result.trophy_delta.signum());
+    assert!(pa.result.trophy_delta != 0 && pb.result.trophy_delta != 0);
+    // one rated match a day for these two, by this test's rule; friendly ones go on
+    let off = |m: &ServerMsg| matches!(m, ServerMsg::InviteOff { .. });
+    a.send(&ClientMsg::Rematch { accept: false }).await;
+    b.recv_until(|m| matches!(m, ServerMsg::RematchOff)).await;
+    a.send(&invite("Bruno", true)).await;
+    assert!(matches!(a.recv_until(off).await, ServerMsg::InviteOff { why: InviteEnd::Limit, .. }));
+    a.send(&invite("Carla", true)).await;
+    assert!(matches!(c.recv_until(|m| matches!(m, ServerMsg::Invited { .. })).await, ServerMsg::Invited { ranked: true, .. }));
+    // the invited player leaves: the inviter is told
+    drop(c);
+    assert_eq!(invite_off(&mut a).await, ("Carla".to_string(), InviteEnd::Gone));
+
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}

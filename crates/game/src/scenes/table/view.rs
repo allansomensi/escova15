@@ -671,24 +671,39 @@ impl Table {
             self.sel_table.clear();
             c.sfx(Sfx::CardDeselect);
         }
+        // the right button takes back the card held or picked, and the table cards with it
+        if c.ui.inp.right_pressed && (self.drag.is_some_and(|d| !d.off) || self.sel_hand.is_some() || !self.sel_table.is_empty()) {
+            c.ui.inp.right_pressed = false;
+            if let Some(d) = &mut self.drag {
+                d.active = false;
+                d.off = true;
+            }
+            self.sel_hand = None;
+            self.sel_table.clear();
+            c.sfx(Sfx::CardDeselect);
+            return;
+        }
         let over = self.pick(m);
         if c.ui.inp.pressed
             && let Some(i) = over
             && hand.contains(&i)
         {
             let p = self.spr[i].cur.pos;
-            self.drag = Some(Drag { spr: i, grab: m - p, pos: m, active: false });
+            self.drag = Some(Drag { spr: i, grab: m - p, pos: m, active: false, off: false });
             c.ui.claim(hid("card-drag"));
         }
         if let Some(d) = &mut self.drag {
             d.pos = m;
-            if !d.active && c.ui.inp.down && c.ui.inp.press_travel > 14.0 {
+            if !d.active && !d.off && c.ui.inp.down && c.ui.inp.press_travel > 14.0 {
                 d.active = true;
                 c.sfx(Sfx::CardSelect);
             }
         }
         if c.ui.inp.released {
             if let Some(d) = self.drag.take() {
+                if d.off {
+                    return;
+                }
                 if d.active {
                     // dropped above the hand → play it with the current table selection (a
                     // card let go over the hand, after a finger slid a little on it, stays)

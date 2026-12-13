@@ -3,6 +3,7 @@
 mod album;
 mod arena;
 mod cloud;
+mod invite;
 mod leagues;
 mod online;
 mod play;
@@ -27,6 +28,7 @@ use crate::ui::widgets::{self, Btn};
 pub use album::Album;
 pub use arena::ArenaView;
 pub use cloud::{CloudChoice, CloudView};
+pub use invite::InviteView;
 pub use leagues::LeagueRoad;
 pub use online::{connection_status, OnlineMenu, RoomView, Search};
 pub use play::{hand_choice, PracticeSetup, StageInfo, VenueUnlock};
@@ -54,6 +56,7 @@ pub enum Overlay {
     Cloud(Box<CloudView>),
     CloudChoice(Box<CloudChoice>),
     Players(Box<PlayersView>),
+    Invite(Box<InviteView>),
 }
 
 impl Overlay {
@@ -110,11 +113,12 @@ impl Overlay {
             Overlay::Cloud(o) => o.update(c),
             Overlay::CloudChoice(o) => o.update(c),
             Overlay::Players(o) => o.update(c),
+            Overlay::Invite(o) => o.update(c),
         }
     }
 
     pub fn online_busy(&self) -> bool {
-        matches!(self, Overlay::Online(_) | Overlay::Arena(_) | Overlay::Search(_) | Overlay::Room(_) | Overlay::Cloud(_) | Overlay::CloudChoice(_) | Overlay::Players(_))
+        matches!(self, Overlay::Online(_) | Overlay::Arena(_) | Overlay::Search(_) | Overlay::Room(_) | Overlay::Cloud(_) | Overlay::CloudChoice(_) | Overlay::Players(_) | Overlay::Invite(_))
     }
 }
 

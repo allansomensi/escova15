@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import game_print as game  # noqa: E402
 import grid  # noqa: E402
 import restore  # noqa: E402
+import stamp  # noqa: E402
 from catalogue import DECKS, faces as faces_of  # noqa: E402
 
 FELT = (22, 84, 62)
@@ -39,12 +40,15 @@ def restored(deck, work, name):
     kept = os.path.join(work, "restored", name)
     # what the restoration was made with: another recipe, and it is made again
     numbered = name not in deck.get("unnumbered", [])
-    how = json.loads(json.dumps([deck.get("tone"), deck.get("frame"), deck.get("specks", 0), deck.get("bits", 0), deck.get("dry", {}).get(name, []), numbered]))
+    how = json.loads(json.dumps([deck.get("tone"), deck.get("frame"), deck.get("specks", 0), deck.get("bits", 0), deck.get("dry", {}).get(name, []), numbered, deck.get("deepen"), name in deck.get("fine", [])]))
     if os.path.exists(kept + ".npy") and (not os.path.exists(kept + ".how") or json.load(open(kept + ".how")) == how):
         return np.load(kept + ".npy"), json.load(open(kept + ".json"))
     scan = glob.glob(os.path.join(work, "scans", name + ".*"))[0]
     n, frame, lean = restore.restore(scan, deck.get("tone"), deck.get("frame"), deck.get("dry", {}).get(name, []))
-    art = (restore.art_only(n, frame, specks=deck.get("specks", 0), numbered=numbered, bits=deck.get("bits", 0)) * 255 + 0.5).astype(np.uint8)
+    art = restore.art_only(n, frame, specks=deck.get("specks", 0), numbered=numbered, bits=deck.get("bits", 0))
+    if deck.get("deepen"):
+        art = restore.deepen(art, **dict(deck["deepen"], lone=0 if name in deck.get("fine", []) else deck["deepen"].get("lone", 0)))
+    art = (art * 255 + 0.5).astype(np.uint8)
     os.makedirs(os.path.dirname(kept), exist_ok=True)
     np.save(kept + ".npy", art)
     json.dump([float(v) for v in frame], open(kept + ".json", "w"))
@@ -60,6 +64,8 @@ def pictures(deck, work):
     for name, _, value in faces_of():
         art, frame = restored(deck, work, name)
         art = art.copy()
+        if name in deck.get("stamp", {}).get("at", {}):
+            art = stamp.lift(art, stamp.shape_of(deck["stamp"]["shape"]), deck["stamp"]["ink"], *deck["stamp"]["at"][name])
         for x0, y0, x1, y1 in deck.get("patch", {}).get(name, []):
             art[y0:y1, x0:x1] = 255
         for x0, y0, x1, y1, what in deck.get("mend", {}).get(name, []):
