@@ -416,5 +416,9 @@ DECKS = {
             "coins_05": [(365, 1165, 425, 1200, "red"), (565, 1110, 605, 1135, "red"), (630, 1084, 690, 1114, "red")],
             "clubs_08": [(540, 1420, 580, 1445, "red")],
         },
+        graft={
+            # the foot of the first cup, which the colourist left bare, from the cup under it
+            "cups_03": [(135, 495, 400, 625, "cups_03", 129, 1296)],
+        },
     ),
 }
