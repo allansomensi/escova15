@@ -265,10 +265,13 @@ DECKS = {
             "swords_02": [(430, 190, 650, 345)],
             "cups_03": [(270, 770, 380, 845)],
             "cups_05": [(728, 452, 830, 510)],
+            "coins_05": [(674, 512, 696, 536)],
+            "swords_07": [(327, 1128, 362, 1172)],
+            "swords_08": [(190, 678, 220, 724)],
         },
         mend={
             # the maker's name, on the plaque
-            "coins_01": [(160, 1152, 808, 1218, "odd")],
+            "coins_01": [(160, 1148, 808, 1222, "odd")],
         },
     ),
     # Spanish pattern of Cádiz, forty-eight cards lithographed and coloured by stencil
@@ -295,6 +298,10 @@ DECKS = {
             "coins_10": [(144, 129, 188, 199)],
             "swords_01": [(808, 1249, 843, 1320)],
             "swords_04": [(121, 118, 168, 180)],
+            # specks, pen strokes and drops of the colourist's blue on the bare paper
+            "cups_06": [(388, 350, 416, 384)],
+            "cups_08": [(232, 1288, 275, 1336), (389, 1290, 420, 1330)],
+            "swords_02": [(234, 915, 256, 934), (224, 1029, 249, 1044)],
         },
     ),
     # Spanish Catalan pattern of Igualada, forty cards
@@ -306,7 +313,13 @@ DECKS = {
         patch={
             # what was left of the corner numbers, where they touched the picture
             "coins_08": [(132, 112, 169, 178), (132, 178, 164, 192)],
-            "coins_10": [(129, 113, 172, 189), (770, 1264, 810, 1335)],
+            "coins_10": [(129, 113, 172, 189), (770, 1259, 812, 1335), (769, 1264, 770, 1290)],
+            "clubs_09": [(128, 108, 158, 192)],
+            # spots of the colourist's red and yellow on the bare paper
+            "cups_03": [(485, 520, 520, 552), (425, 566, 458, 592), (186, 596, 215, 624), (538, 942, 578, 966)],
+            "clubs_02": [(455, 680, 565, 760), (440, 940, 545, 1060), (185, 1088, 228, 1140), (158, 1170, 195, 1250), (410, 1178, 496, 1210)],
+            "clubs_07": [(128, 440, 156, 480)],
+            "clubs_10": [(130, 506, 152, 542)],
             # and the maker's name and town and what he says of his cards, around the lion
             "cups_04": [
                 (110, 108, 168, 196),
@@ -330,6 +343,12 @@ DECKS = {
                 (809, 965, 860, 1005),
                 (812, 1005, 860, 1030),
             ],
+        },
+        mend={
+            # the foot of a corner number, where it lies on the club and on the tip of a staff
+            "clubs_09": [(157, 177, 162, 190, "grey")],
+            # red beside the club, up to its line
+            "clubs_02": [(565, 705, 585, 730, "red")],
         },
     ),
     # Italian suits of the Bolognese pattern, forty cards cut in wood and coloured by stencil
