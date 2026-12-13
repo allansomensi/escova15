@@ -349,6 +349,7 @@ DECKS = {
         frame=dict(side=(0.045, 0.17), end=(0.025, 0.095)),
         # no numbers in its corners
         unnumbered=[name for name, _, _ in faces()],
+        specks=40,
         # the library's stamp, across the foot of the picture on half the cards (stamp.py
         # finds it): its shape, what its ink holds back of red, green and blue, and how it
         # lies on each face, the degrees it is turned by and the corner of its shape
@@ -359,12 +360,15 @@ DECKS = {
                 "coins_01": (-6, 373, 1276),
                 "coins_04": (-15, 357, 1126),
                 "coins_06": (-11, 363, 1160),
+                "coins_08": (0, 507, 1099),
                 "coins_09": (3, 376, 1174),
                 "coins_10": (14, 416, 1218),
                 "cups_01": (-10, 365, 1301),
                 "cups_04": (-16, 335, 1173),
                 "cups_06": (-12, 452, 1199),
+                "cups_08": (9, 420, 1233),
                 "cups_09": (-5, 340, 1187),
+                "cups_10": (-10, 423, 1293),
                 "swords_01": (-9, 300, 1297),
                 "swords_05": (0, 349, 1181),
                 "swords_08": (3, 447, 1244),
@@ -378,5 +382,20 @@ DECKS = {
                 "clubs_10": (7, 305, 1252),
             },
         ),
+        patch={
+            # "CARTE-GIOCATTOLI" up the middle of the six of coins
+            "coins_06": [(405, 120, 572, 1385)],
+            # spots of red ink and of dirt on the bare paper
+            "coins_04": [(435, 1378, 472, 1400)],
+            "coins_05": [(440, 125, 530, 345), (775, 690, 850, 740), (450, 1125, 560, 1175), (700, 1062, 760, 1096)],
+            "swords_08": [(675, 852, 698, 876)],
+            "clubs_07": [(572, 1355, 606, 1432)],
+        },
+        mend={
+            # the same red ink where it runs onto a line
+            "coins_04": [(768, 1286, 846, 1316, "red")],
+            "coins_05": [(365, 1165, 425, 1200, "red"), (565, 1110, 605, 1135, "red"), (630, 1084, 690, 1114, "red")],
+            "clubs_08": [(540, 1420, 580, 1445, "red")],
+        },
     ),
 }
