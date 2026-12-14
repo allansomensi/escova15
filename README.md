@@ -112,8 +112,13 @@ path and the night express runs on its line.
   players when a match ends.
 - **Account**: create one with a user name and a password (Settings, Account) and your
   progress is kept on the server; sign in on another computer or phone and it follows you.
-  When both devices have progress of their own, the game asks which one to keep.
-  There is no e-mail: a device still signed in can always set a new password.
+  Every change reaches the account a couple of seconds after it is made (and before the
+  game closes or the phone puts it away), and coming back to a device brings in what was
+  done on the other one. Progress made on two devices at once is put together, not chosen
+  between: coins, matches and XP earned on each side add up, pieces bought or won on either
+  side are kept, and the best of each record stays. Only a device that had progress of its
+  own before signing in asks which one to keep (the pieces owned on both are kept either
+  way). There is no e-mail: a device still signed in can always set a new password.
 
 <p align="center">
   <img src="docs/images/leagues.jpg" alt="The league staircase, from Clubs to Settebello" width="100%">

@@ -254,6 +254,19 @@ impl CardTextures {
         }
     }
 
+    /// Numbers the courts of every deck as `spanish` says (the progress came from another
+    /// device). The faces stay until the new ones are ready.
+    pub fn set_spanish_decks(&mut self, spanish: &BTreeSet<u16>) {
+        if *spanish != self.spanish {
+            let was = self.spanish.contains(&self.deck);
+            self.spanish = spanish.clone();
+            self.asked.clear();
+            if was != self.spanish.contains(&self.deck) {
+                self.spawn();
+            }
+        }
+    }
+
     /// Changes the deck in play. The current faces stay until the new ones are ready.
     pub fn set_deck(&mut self, deck: u16) {
         if deck != self.deck {

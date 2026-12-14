@@ -28,6 +28,12 @@ pub const REMATCH_SECONDS: u32 = 30;
 pub const INVITE_SECONDS: u32 = 30;
 /// Largest cloud save the server keeps (characters of base64, about 9 KB compressed).
 pub const CLOUD_MAX: usize = 12_000;
+/// How a client writes its cloud save (`ClientMsg::CloudPut::fmt`). 0: the versions that
+/// replaced the whole save with their own reading of it, which drops what they do not know
+/// (a deck added later). 1: a client that merges against the revision it saw and carries
+/// what it does not know through untouched. A save written by format 1 or later is not
+/// overwritten by format 0 any more.
+pub const CLOUD_FORMAT: u32 = 1;
 /// Largest frame a `CloudPut` may use (the other messages stay under `MAX_FRAME`).
 pub const CLOUD_FRAME: usize = CLOUD_MAX + 256;
 /// Letters of a device link code and how long it lasts.
@@ -355,8 +361,14 @@ pub enum ClientMsg {
     /// The account's cloud save (answered with `Cloud`).
     CloudGet,
     /// Stores the progress as revision `base + 1`, if the cloud is still at `base` (0 = no
-    /// save yet); otherwise the answer is `Cloud` with the newer save.
-    CloudPut { base: u64, data: String },
+    /// save yet); otherwise the answer is `Cloud` with the newer save. `fmt`: how this
+    /// client writes it ([`CLOUD_FORMAT`]; absent from older clients).
+    CloudPut {
+        base: u64,
+        data: String,
+        #[serde(default)]
+        fmt: u32,
+    },
     /// A code that moves this account to another device (answered with `LinkCode`).
     LinkCode,
     /// Takes over the account of another device with its code (answered with `Linked`).
@@ -389,6 +401,13 @@ pub struct CloudSave {
     /// When it was uploaded (unix seconds).
     pub at: u64,
     pub data: String,
+    /// The [`CLOUD_FORMAT`] of the client that wrote it (kept by the server).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fmt: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Whether `data` can be stored as a cloud save: base64, not empty, not too long.

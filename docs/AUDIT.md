@@ -171,6 +171,32 @@ two naming lints in the art. The Windows and Android builds check.
 - A failed art raster is not retried. Retrying it every frame would cost more than the
   missing flag it stands for.
 
+### Third pass: the progress on several devices
+
+- A version that did not know a piece yet (a deck added later) dropped it when it took the
+  account's progress, put the deck in play back to the first one, and uploaded that: the
+  piece was gone from every device, and the coins paid for it too. The game now keeps the
+  account's save it last saw and carries what it does not know into every upload, and the
+  server no longer takes uploads from the versions that dropped it once a newer one wrote
+  the save (`CLOUD_FORMAT`).
+- When two devices both had progress, the player had to keep one and lose the other. They
+  are now merged against the revision both started from (`crates/game/src/cloud/merge.rs`):
+  counters add up, collections keep everything, records keep the best, levels add their XP
+  and pay each level once. A device without that common past (it had progress of its own
+  before signing in) still asks, and keeps the pieces owned on both either way.
+- Changes waited up to a minute to be uploaded, and the game could close first. They now go
+  two seconds after they are made, at once when the game closes (it waits up to 3 s) or a
+  phone puts it away, and a device left aside does not connect by itself to take the
+  account from the one in use.
+- Another device's progress only came at the next start. It now comes whenever the player
+  returns to the game (from another app, or after 45 s away), also on a device the other
+  one had taken the account from.
+- An upload whose answer was lost (the connection dropped, the game closed) could count
+  twice once merged. Every upload carries a per-device number, so the game tells its own
+  upload in the account's save.
+- After the progress came from the account, the cards kept the deck of the old progress
+  until the next start.
+
 ## Performance
 
 Measured at 1920×1080 under a software GL (xvfb, where texture memory counts as RSS), so

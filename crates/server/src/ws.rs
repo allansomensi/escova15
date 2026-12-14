@@ -21,6 +21,7 @@ use tokio::sync::{Notify, mpsc};
 use crate::Shared;
 use crate::proxy::{client_ip, ip_key};
 use crate::state::{Budget, Flow, encode, error};
+use crate::store::Put;
 
 /// Messages above this size make the WebSocket layer drop the connection; frames between
 /// `MAX_FRAME` and this are read and ignored (they count as abuse).
@@ -29,7 +30,7 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Invalid, oversized or rate-limited frames tolerated per minute before closing.
 const ABUSE_PER_MIN: u32 = 50;
 /// Shortest time between two cloud save uploads, and between two downloads, of a connection.
-const CLOUD_PUT_EVERY: Duration = Duration::from_secs(20);
+const CLOUD_PUT_EVERY: Duration = Duration::from_secs(2);
 const CLOUD_GET_EVERY: Duration = Duration::from_secs(5);
 /// Least time between two password messages (`SetLogin`, `Login`) on a connection.
 const LOGIN_EVERY: Duration = Duration::from_secs(2);
@@ -278,10 +279,13 @@ fn cloud(app: &Arc<Shared>, cid: u64, msg: ClientMsg, times: &mut CloudTimes) ->
                     reply(&error(ErrorCode::CloudUnavailable));
                 }
             },
-            ClientMsg::CloudPut { base, data } => match app.store.cloud_put(&token, base, data, now_secs()).await {
-                Ok(Ok(saved)) => reply(&ServerMsg::CloudSaved { rev: saved.rev, at: saved.at }),
+            ClientMsg::CloudPut { base, data, fmt } => match app.store.cloud_put(&token, base, data, now_secs(), fmt).await {
+                Ok(Put::Stored(saved)) => reply(&ServerMsg::CloudSaved { rev: saved.rev, at: saved.at }),
                 // someone else uploaded first: hand back what is stored now
-                Ok(Err(save)) => reply(&ServerMsg::Cloud { save }),
+                Ok(Put::Stale(save)) => reply(&ServerMsg::Cloud { save }),
+                // an older game would drop what it does not know of a newer one's save: it is
+                // told the cloud is unavailable (all it understands), and the save stays whole
+                Ok(Put::Outdated) => reply(&error(ErrorCode::CloudUnavailable)),
                 Err(e) => {
                     tracing::warn!("cloud save write failed: {e}");
                     reply(&error(ErrorCode::CloudUnavailable));

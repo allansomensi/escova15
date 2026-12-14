@@ -387,7 +387,7 @@ impl Debug {
                     theirs.level += 6;
                     theirs.coins += 7_300;
                     theirs.stats.matches += 64;
-                    let remote = escova_core::protocol::CloudSave { rev: 3, at: c.now.saturating_sub(2 * 86400), data: crate::cloud::pack(&theirs).map(|p| p.0).unwrap_or_default() };
+                    let remote = escova_core::protocol::CloudSave { rev: 3, at: c.now.saturating_sub(2 * 86400), data: crate::cloud::pack(&theirs).map(|p| p.0).unwrap_or_default(), fmt: 0 };
                     Overlay::cloud_choice(remote, &c.save)
                 }
                 "offline" => Overlay::Practice(Box::new(crate::overlays::PracticeSetup::at(0))),

@@ -219,7 +219,8 @@ impl Budget {
     fn limit(self) -> (u32, Duration) {
         match self {
             Budget::CloudGet => (40, Duration::from_secs(600)),
-            Budget::CloudPut => (40, Duration::from_secs(600)),
+            // (a change goes out a moment after it is made, a few uploads a minute at most)
+            Budget::CloudPut => (120, Duration::from_secs(600)),
             Budget::Password => (12, Duration::from_secs(600)),
             Budget::Invite => (20, Duration::from_secs(600)),
         }

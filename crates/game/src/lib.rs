@@ -72,13 +72,18 @@ fn conf() -> macroquad::conf::Conf {
 /// it), unless a match or a search is on.
 const ASLEEP_AFTER: f64 = 120.0;
 
+/// Seconds without a touch, a key or the pointer moving after which the player is taken to
+/// have been away: the next one brings the account's progress in again (they may have played
+/// on another device meanwhile).
+const AWAY_AFTER: f32 = 45.0;
+
+/// Seconds the game waits, when closing, for the last changes to reach the account.
+const CLOSE_WAIT: f32 = 3.0;
+
 /// Input layers a scene may stack itself (a dialog with a confirmation on top); overlays go
 /// above them.
 const SCENE_LAYERS: usize = 4;
 
-/// What the cloud save sync asks of the app: write the save, reload after the progress was
-/// replaced, or ask which progress to keep. The choice waits for a settled menu (a scene
-/// change would close it).
 /// Invitations to play: the one this player holds is shown on the menus and turned down
 /// anywhere else (a match, the first steps), and those that ended are told.
 fn invite_events(c: &mut Ctx, on_menu: bool, settled: bool) {
@@ -101,15 +106,30 @@ fn invite_events(c: &mut Ctx, on_menu: bool, settled: bool) {
     }
 }
 
+/// What the cloud save sync asks of the app: write the save, reload after the progress
+/// changed with the account's, or ask which progress to keep. The choice waits for a settled
+/// menu (a scene change would close it).
 fn cloud_events(c: &mut Ctx, settled: bool) {
     let sync = &mut c.online.cloud;
     if std::mem::take(&mut sync.changed) {
         c.mark();
     }
-    if std::mem::take(&mut c.online.cloud.adopted) {
-        // a paused match belongs to the progress that was replaced
-        c.drop_suspended();
-        c.toast(i18n::tr("cloud_loaded"), ui::ToastKind::Good);
+    if std::mem::take(&mut c.online.cloud.write_now) {
+        save::store(&c.save);
+    }
+    if let Some(how) = c.online.cloud.landed.take() {
+        // a paused match belongs to the Cup or Arena it was played in
+        if std::mem::take(&mut c.online.cloud.drop_paused) {
+            c.drop_suspended();
+        }
+        // the deck in play may be another one now
+        c.cards.set_spanish_decks(&c.save.profile.spanish_decks);
+        c.cards.set_deck(c.save.profile.deck);
+        let text = match how {
+            cloud::Landed::Taken => "cloud_loaded",
+            cloud::Landed::Merged => "cloud_merged",
+        };
+        c.toast(i18n::tr(text), ui::ToastKind::Good);
         c.go(scenes::Go::Home);
     }
     if settled
@@ -159,6 +179,8 @@ async fn game() {
     let mut off_screen_since: Option<std::time::Instant> = None;
     // seconds since the player last touched, moved the pointer or pressed a key
     let mut still = 0.0f32;
+    // closing: how long the last upload has been waited for
+    let mut closing: Option<f32> = None;
     // whether the phone's screen is kept on (it is when the game starts)
     #[cfg(target_os = "android")]
     let mut screen_kept = true;
@@ -171,7 +193,8 @@ async fn game() {
         if hidden {
             if off_screen_since.is_none() {
                 // the system may end a background app at any moment: what was just won is
-                // written now, not after the usual short wait
+                // written now, not after the usual short wait, and goes to the account
+                c.online.cloud_flush(&mut c.save);
                 c.save_now();
             }
             let since = *off_screen_since.get_or_insert_with(std::time::Instant::now);
@@ -179,7 +202,11 @@ async fn game() {
             // few frames: fewer still once the game has been away a while
             std::thread::sleep(std::time::Duration::from_millis(if c.online.asleep { 400 } else { 60 }));
         } else {
-            off_screen_since = None;
+            if off_screen_since.take().is_some() {
+                // back on the screen: the player may come from another device
+                c.online.asleep = false;
+                c.online.cloud_wake(&c.save);
+            }
             c.online.asleep = false;
         }
         c.now = progress::now();
@@ -291,7 +318,11 @@ async fn game() {
         c.fx.detail = q;
         let inp = &c.ui.inp;
         let touched = inp.down || inp.pressed || inp.released || inp.wheel != 0.0 || !inp.keys.is_empty() || !inp.text.is_empty() || inp.mouse != inp.prev_mouse;
+        if touched && still > AWAY_AFTER {
+            c.online.cloud_wake(&c.save);
+        }
         still = if touched { 0.0 } else { still + dt };
+        c.online.active = still < 120.0 && !hidden;
         let calm = still > 3.0 && fade.t.is_none() && c.next.is_none() && c.fx.parts.is_empty() && c.fx.flyers.is_empty() && scene.calm();
         // the screen stays on while someone plays (a rival's turn is no reason to dim it),
         // and goes dark as usual on a phone left alone for minutes
@@ -341,13 +372,22 @@ async fn game() {
             screen::set_fullscreen(c.save.settings.fullscreen);
             c.mark();
         }
-        if dbg.done || c.quit || is_quit_requested() {
+        if (dbg.done || c.quit || is_quit_requested()) && closing.is_none() {
+            // the last changes go to the account before the game closes (a moment at most)
+            closing = Some(if dbg.done || !c.online.cloud_flush(&mut c.save) { CLOSE_WAIT } else { 0.0 });
+            c.save_now();
+        }
+        if let Some(t) = closing.as_mut() {
+            *t += dt;
+        }
+        if closing.is_some_and(|t| t >= CLOSE_WAIT || !c.online.cloud_flushing()) {
             c.save_now();
             // Android: the activity ends, and its end ends this loop and the process (a loop
             // that ended first would leave the game in the recent apps)
             #[cfg(target_os = "android")]
             if c.quit {
                 c.quit = false;
+                closing = None;
                 android::quit();
                 next_frame().await;
                 continue;

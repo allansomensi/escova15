@@ -195,6 +195,14 @@ for interpretation, the server behaves as follows.
   account its user name. Any device signed in to the account can set a new name or
   password: there is no e-mail, so that is how a forgotten password is replaced. A wrong
   name and a wrong password get the same `Error{BadLogin}`, after the same work.
+* The cloud save is opaque to the server: `CloudGet` → `Cloud{save}`; `CloudPut{base, data,
+  fmt}` stores revision `base + 1` (`CloudSaved{rev, at}`) only if the account is still at
+  `base`, and otherwise answers `Cloud` with the newer save, which the game merges with its
+  own changes and uploads again. `fmt` is the client's `CLOUD_FORMAT`: games from before 1
+  (which send none) replaced the whole save with their own reading of it, dropping what they
+  did not know, so once a save was written with format 1 or later their uploads get
+  `Error{CloudUnavailable}` and the save stays whole (the column `cloud_saves.fmt`, added by
+  the server at start). One upload per 2 s per connection, 120 per 10 minutes per account.
 * One live socket per account: a new `Hello` with the same token sends `Error{Replaced}`
   to the old socket and closes it. After `Welcome`, the new socket also receives the
   current situation: `Resume` when in a match, `Room` when in a room lobby, `Queued` when

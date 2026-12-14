@@ -1,6 +1,7 @@
 //! The account: playing as a guest on this device, or signed in to an account that keeps
 //! the progress and follows the player to any device; and the choice between this device's
-//! progress and the account's when both have some.
+//! progress and the account's when both have some and no common past (the pieces owned on
+//! either side are kept whichever is chosen).
 
 use escova_art::Icon;
 use escova_core::protocol::{clean_login, valid_password, CloudSave, LOGIN_MAX, PASSWORD_MAX};
@@ -451,12 +452,11 @@ impl CloudChoice {
         let take_cloud = side(c, "cloud-theirs", Rect::new(r.x + bw + gap, by, bw, bh), Icon::Cloud, &there, theirs.as_ref());
         widgets::modal_end(c);
         if keep_mine {
-            c.online.cloud_keep_local(self.remote.rev, &mut c.save);
+            c.online.cloud_keep_local(&self.remote, &mut c.save);
             return false;
         }
         if take_cloud {
-            let remote = self.remote.clone();
-            c.online.cloud.adopt(remote, &mut c.save);
+            c.online.cloud_take(self.remote.clone(), &mut c.save);
             return false;
         }
         if close {

@@ -111,17 +111,32 @@ impl Store {
         }
     }
 
-    /// Stores `data` as revision `base + 1` if the account's save is still at `base` (0 =
-    /// none). Returns the stored save, or Err(the newer one) when another device got there
-    /// first.
-    pub async fn cloud_put(&self, token: &str, base: u64, data: String, at: u64) -> Result<Result<CloudSave, Option<CloudSave>>, String> {
+    /// Stores `data`, written by a client of cloud format `fmt`, as revision `base + 1` if the
+    /// account's save is still at `base` (0 = none).
+    pub async fn cloud_put(&self, token: &str, base: u64, data: String, at: u64, fmt: u32) -> Result<Put, String> {
         match self {
-            Store::File(f) => f.cloud_put(token, base, data, at).await,
+            Store::File(f) => f.cloud_put(token, base, data, at, fmt).await,
             Store::Memory => Err("no cloud saves here".into()),
             #[cfg(feature = "postgres")]
-            Store::Pg(p) => p.cloud_put(token, base, data, at).await,
+            Store::Pg(p) => p.cloud_put(token, base, data, at, fmt).await,
         }
     }
+}
+
+/// What became of a cloud upload.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Put {
+    Stored(CloudSave),
+    /// Another device got there first: the save stored now.
+    Stale(Option<CloudSave>),
+    /// A client that replaces the whole save with its own reading of it (cloud format 0), over
+    /// a save that a merging client wrote: it would drop what it does not know.
+    Outdated,
+}
+
+/// Whether an upload of cloud format `fmt` may replace `cur`.
+fn put_allowed(cur: Option<&CloudSave>, fmt: u32) -> bool {
+    fmt > 0 || cur.is_none_or(|c| c.fmt == 0)
 }
 
 // ───────────────────────── JSON file ─────────────────────────
@@ -160,18 +175,21 @@ impl FileStore {
         tokio::task::spawn_blocking(move || read_cloud(&path)).await.map_err(|e| e.to_string())?
     }
 
-    async fn cloud_put(&self, token: &str, base: u64, data: String, at: u64) -> Result<Result<CloudSave, Option<CloudSave>>, String> {
+    async fn cloud_put(&self, token: &str, base: u64, data: String, at: u64, fmt: u32) -> Result<Put, String> {
         let _one = self.cloud.lock().await;
         let path = self.cloud_path(token);
         tokio::task::spawn_blocking(move || {
             let cur = read_cloud(&path)?;
-            if cur.as_ref().map_or(0, |c| c.rev) != base {
-                return Ok(Err(cur));
+            if !put_allowed(cur.as_ref(), fmt) {
+                return Ok(Put::Outdated);
             }
-            let save = CloudSave { rev: base + 1, at, data };
+            if cur.as_ref().map_or(0, |c| c.rev) != base {
+                return Ok(Put::Stale(cur));
+            }
+            let save = CloudSave { rev: base + 1, at, data, fmt };
             let bytes = serde_json::to_vec(&save).map_err(|e| e.to_string())?;
             write_atomic(&path, &bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-            Ok(Ok(save))
+            Ok(Put::Stored(save))
         })
         .await
         .map_err(|e| e.to_string())?
@@ -256,7 +274,7 @@ use escova_core::protocol::CloudSave;
 use tokio_postgres::config::{Host, SslMode};
 use tokio_postgres::{Client, NoTls};
 
-use super::{Account, Row, name_key};
+use super::{Account, Put, Row, name_key, put_allowed};
 
 
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS accounts (
@@ -272,7 +290,8 @@ CREATE TABLE IF NOT EXISTS cloud_saves (
     at BIGINT NOT NULL,
     data TEXT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-)";
+);
+ALTER TABLE cloud_saves ADD COLUMN IF NOT EXISTS fmt INT NOT NULL DEFAULT 0";
 
 /// Rows per upsert statement.
 const BATCH: usize = 500;
@@ -456,31 +475,31 @@ impl PgStore {
         let row = self
             .with_client(move |c| {
                 let token = token.clone();
-                Box::pin(async move { c.query_opt("SELECT rev, at, data FROM cloud_saves WHERE token = $1", &[&*token]).await })
+                Box::pin(async move { c.query_opt("SELECT rev, at, data, fmt FROM cloud_saves WHERE token = $1", &[&*token]).await })
             })
             .await?;
-        Ok(row.map(|r| CloudSave { rev: r.get::<_, i64>(0) as u64, at: r.get::<_, i64>(1) as u64, data: r.get(2) }))
+        Ok(row.map(|r| CloudSave { rev: r.get::<_, i64>(0) as u64, at: r.get::<_, i64>(1) as u64, data: r.get(2), fmt: r.get::<_, i32>(3).max(0) as u32 }))
     }
 
-    pub(super) async fn cloud_put(&self, token: &str, base: u64, data: String, at: u64) -> Result<Result<CloudSave, Option<CloudSave>>, String> {
-        let args = Arc::new((token.to_string(), base as i64, data.clone(), at as i64));
+    pub(super) async fn cloud_put(&self, token: &str, base: u64, data: String, at: u64, fmt: u32) -> Result<Put, String> {
+        let args = Arc::new((token.to_string(), base as i64, data.clone(), at as i64, fmt.min(i32::MAX as u32) as i32));
         // insert the first revision, or move rev `base` to `base + 1`; nothing when another
-        // device wrote in between
+        // device wrote in between, or when a client of format 0 would overwrite a later one
         let stored = self
             .with_client(move |c| {
                 let a = args.clone();
                 Box::pin(async move {
-                    let (token, base, data, at) = (&a.0, a.1, &a.2, a.3);
+                    let (token, base, data, at, fmt) = (&a.0, a.1, &a.2, a.3, a.4);
                     if base == 0 {
                         c.execute(
-                            "INSERT INTO cloud_saves (token, rev, at, data) VALUES ($1, 1, $2, $3) ON CONFLICT (token) DO NOTHING",
-                            &[token, &at, data],
+                            "INSERT INTO cloud_saves (token, rev, at, data, fmt) VALUES ($1, 1, $2, $3, $4) ON CONFLICT (token) DO NOTHING",
+                            &[token, &at, data, &fmt],
                         )
                         .await
                     } else {
                         c.execute(
-                            "UPDATE cloud_saves SET rev = rev + 1, at = $3, data = $4, updated_at = now() WHERE token = $1 AND rev = $2",
-                            &[token, &base, &at, data],
+                            "UPDATE cloud_saves SET rev = rev + 1, at = $3, data = $4, fmt = $5, updated_at = now() WHERE token = $1 AND rev = $2 AND (fmt = 0 OR $5 > 0)",
+                            &[token, &base, &at, data, &fmt],
                         )
                         .await
                     }
@@ -488,10 +507,10 @@ impl PgStore {
             })
             .await?;
         if stored == 1 {
-            Ok(Ok(CloudSave { rev: base + 1, at, data }))
-        } else {
-            Ok(Err(self.cloud_get(token).await?))
+            return Ok(Put::Stored(CloudSave { rev: base + 1, at, data, fmt }));
         }
+        let cur = self.cloud_get(token).await?;
+        Ok(if put_allowed(cur.as_ref(), fmt) { Put::Stale(cur) } else { Put::Outdated })
     }
 
     /// Drops the private schema of a test run.
@@ -643,13 +662,19 @@ mod tests {
         // cloud saves: revisions count up, a stale base loses to the newer save
         let t = "c".repeat(32);
         assert_eq!(store.cloud_get(&t).await.unwrap(), None);
-        let one = store.cloud_put(&t, 0, "AAAA".into(), 5).await.unwrap().unwrap();
+        let Put::Stored(one) = store.cloud_put(&t, 0, "AAAA".into(), 5, 0).await.unwrap() else { panic!() };
         assert_eq!((one.rev, one.at), (1, 5));
-        let two = store.cloud_put(&t, 1, "BBBB".into(), 6).await.unwrap().unwrap();
+        let Put::Stored(two) = store.cloud_put(&t, 1, "BBBB".into(), 6, 0).await.unwrap() else { panic!() };
         assert_eq!(two.rev, 2);
-        let lost = store.cloud_put(&t, 1, "CCCC".into(), 7).await.unwrap().unwrap_err();
-        assert_eq!(lost, Some(two.clone()));
+        let lost = store.cloud_put(&t, 1, "CCCC".into(), 7, 0).await.unwrap();
+        assert_eq!(lost, Put::Stale(Some(two.clone())));
         assert_eq!(store.cloud_get(&t).await.unwrap(), Some(two));
+        // once a merging client wrote it, an older one cannot overwrite it any more
+        let Put::Stored(three) = store.cloud_put(&t, 2, "DDDD".into(), 8, 1).await.unwrap() else { panic!() };
+        assert_eq!((three.rev, three.fmt), (3, 1));
+        assert_eq!(store.cloud_put(&t, 3, "EEEE".into(), 9, 0).await.unwrap(), Put::Outdated);
+        assert_eq!(store.cloud_put(&t, 0, "EEEE".into(), 9, 0).await.unwrap(), Put::Outdated);
+        assert_eq!(store.cloud_get(&t).await.unwrap(), Some(three));
         std::fs::write(&path, b"{ broken").unwrap();
         assert!(
             store.load().await.is_err(),

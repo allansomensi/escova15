@@ -96,6 +96,10 @@ pub struct Online {
     pub asleep: bool,
     /// The phone's app is off the screen (asleep or not yet).
     pub hidden: bool,
+    /// The player is using this device right now (touched it lately, on the screen): only
+    /// then does the sync connect by itself to upload, as that takes the account over from
+    /// whichever device had it.
+    pub active: bool,
     /// A made-up match fed by the screenshot tools (`ESCOVA_GO=online`): no server to lose.
     pub simulated: bool,
     /// This player's seat in the current match, and the seats that already agreed to a
@@ -165,6 +169,7 @@ impl Online {
             version_mismatch: false,
             asleep: false,
             hidden: false,
+            active: true,
             simulated: false,
             seat: None,
             rematch_yes: vec![],
@@ -473,9 +478,9 @@ impl Online {
             self.disconnect();
             return;
         }
-        // progress to upload while offline: connect for it now and then (never to take the
-        // account back from a device that replaced this one)
-        if self.lan.is_none() && self.net.is_none() && !self.replaced && !self.version_mismatch && self.cloud.wants_connection(dt, save) {
+        // progress to upload while offline: connect for it while the player is here (a device
+        // that another one took the account from waits until the player comes back to it)
+        if self.lan.is_none() && self.net.is_none() && !self.replaced && !self.version_mismatch && self.cloud.wants_connection(dt, save, self.active) {
             self.open(save);
         }
         let mut events = vec![];
@@ -608,7 +613,7 @@ impl Online {
                     ErrorCode::BadLogin if self.cloud.on_auth_error(crate::cloud::Auth::Bad) => return,
                     ErrorCode::LoginTaken if self.cloud.on_auth_error(crate::cloud::Auth::Taken) => return,
                     ErrorCode::RateLimited if self.cloud.on_auth_error(crate::cloud::Auth::Limited) => return,
-                    ErrorCode::RateLimited if self.cloud.on_rate_limited(save) => return,
+                    ErrorCode::RateLimited if self.cloud.on_rate_limited() => return,
                     _ => {}
                 }
                 if matches!(code, ErrorCode::NameTaken | ErrorCode::BadName) && self.renaming.take().is_some() {
@@ -875,22 +880,70 @@ impl Online {
         }
     }
 
-    /// Cloud save: the player kept this device's progress over the cloud's revision `over`.
-    pub fn cloud_keep_local(&mut self, over: u64, save: &mut Save) {
+    /// Cloud save: the player kept this device's progress over the account's `remote` (the
+    /// pieces owned there are kept too).
+    pub fn cloud_keep_local(&mut self, remote: &CloudSave, save: &mut Save) {
         if self.lan.is_some() {
             return;
         }
+        crate::cloud::keep_items(save, &remote.data);
         if !self.is_online() {
             // nothing would go out now: the choice waits for the connection
-            self.cloud.keep_local_later(over);
+            self.cloud.keep_local_later(remote.rev);
             self.ensure(save);
             return;
         }
         let mut out = vec![];
-        self.cloud.keep_local(over, save, &mut out);
+        self.cloud.keep_local(remote.rev, save, &mut out);
         for m in out {
             self.send(m);
         }
+    }
+
+    /// Cloud save: the player took the account's progress (the pieces owned here are kept).
+    pub fn cloud_take(&mut self, remote: CloudSave, save: &mut Save) {
+        let mut out = vec![];
+        self.cloud.adopt(remote, save, &mut out);
+        if self.is_online() {
+            for m in out {
+                self.send(m);
+            }
+        }
+    }
+
+    /// The player came back to this device (from another app, or after a while away): the
+    /// account's progress is looked at again, in case another device moved it on. A device
+    /// that another one took the account from takes it back now.
+    pub fn cloud_wake(&mut self, save: &Save) {
+        if self.lan.is_some() || self.asleep || save.online.token.is_none() || save.cloud.login.is_none() {
+            return;
+        }
+        self.replaced = false;
+        let mut out = vec![];
+        let online = self.is_online();
+        self.cloud.wake(&mut out, online);
+        for m in out {
+            self.send(m);
+        }
+    }
+
+    /// The game is closing or going to the background: what changed goes to the account now.
+    /// True while an upload is on its way.
+    pub fn cloud_flush(&mut self, save: &mut Save) -> bool {
+        if self.lan.is_some() || !self.is_online() {
+            return false;
+        }
+        let mut out = vec![];
+        let waiting = self.cloud.flush(save, &mut out);
+        for m in out {
+            self.send(m);
+        }
+        waiting
+    }
+
+    /// An upload started by [`Online::cloud_flush`] has not been answered yet.
+    pub fn cloud_flushing(&self) -> bool {
+        self.lan.is_none() && self.is_online() && self.cloud.flushing()
     }
 
     /// Gives the account a user name and a password, or changes them.
