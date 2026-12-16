@@ -122,6 +122,10 @@ path, swinging their arms as they walk, and the night express runs on its line.
 - **Invitations**: the list of who is online has an Invite button beside every player in
   the menus, for a match of two that is friendly or counts for the rating like a ranked one.
   The invited player has 30 seconds to accept or decline.
+- **Friends**: add a player by name, or with the star on any row, and see which of your
+  friends are online and invite them from there. A **Recent** list keeps the last 20 people
+  you played online, with how it went, so a good opponent is easy to find again. The list is
+  yours alone: nobody is asked or told when you add them.
 - Reactions at the table: emoji that pop over your portrait and quick phrases in a speech
   bubble (no typed chat; every player can be muted), and an instant rematch with the same
   players when a match ends.
@@ -192,6 +196,8 @@ There is one currency, coins. Nothing is random and nothing is sold for money.
   the table cards that add up to 15 with it, and press *Collect*. Only on that turn.
 - **Escova.** Capturing every card on the table is an *escova*, worth 1 point. If the four
   opening table cards add up to 15 (or 30), the dealer scores them as escovas.
+- **Belo escovado.** An escova that takes the 7 of Coins is the best play of the game: the
+  table stops for it with its own fanfare, and it has its own achievement.
 - **Dealing.** Everyone gets 3 cards, and 3 more whenever hands run out, until the deck is
   empty. The cards left on the table go to the last player who captured.
 - **Round points.** 1 point each for most cards, most coins, the 7 of Coins (*settebello*),

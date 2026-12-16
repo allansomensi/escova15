@@ -16,6 +16,8 @@ use crate::engine::{Event, MatchConfig, Snapshot};
 ///    `Invited`) came later without a new number: a client that does not know them never
 ///    answers one, and it runs out.
 /// 6: cloud saves are signed by the game ([`CLOUD_SIGNED`]); the server stores no other.
+///    Friends came with it (`Friends`, `AddFriend`, `RemoveFriend`, `FriendRefused`): a list
+///    of players kept on the account, and the humans met in online matches lately.
 pub const PROTOCOL_VERSION: u32 = 6;
 /// Seconds per move in online matches.
 pub const TURN_SECONDS: u32 = 20;
@@ -59,6 +61,10 @@ pub const ARENA_STREAK_FROM: u32 = 3;
 pub const ARENA_TOP: usize = 10;
 /// Most players listed in an answer to `ClientMsg::Players`.
 pub const PLAYERS_MAX: usize = 100;
+/// Most players on an account's list of friends.
+pub const FRIENDS_MAX: usize = 100;
+/// Most players kept on an account's list of those it met lately.
+pub const RECENT_MAX: usize = 20;
 
 /// The Arena event that `now` falls in or after: (start, end). It is open while
 /// `start <= now < end`; the next one starts at `start + ARENA_EVERY`.
@@ -152,6 +158,47 @@ pub struct OnlinePlayer {
     pub look: Look,
     pub trophies: i32,
     pub presence: Presence,
+}
+
+/// A player on the list of friends, or among those met lately, as they are now.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FriendRow {
+    pub name: String,
+    pub country: String,
+    pub look: Look,
+    pub trophies: i32,
+    /// What they are doing while they are online; `None` while they are not.
+    pub online: Option<Presence>,
+    /// Whether they are on the asking player's list of friends.
+    pub friend: bool,
+}
+
+/// A human the asking player met in an online match lately, and how that match went.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentRow {
+    pub player: FriendRow,
+    /// When the match ended (unix seconds).
+    pub at: u64,
+    pub kind: MatchKind,
+    /// Whether the asking player's side won it.
+    pub won: bool,
+    /// Whether they played on the asking player's side (a Duo partner).
+    #[serde(default)]
+    pub partner: bool,
+}
+
+/// Why a player was not added to the list of friends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FriendRefusal {
+    /// No player has that name.
+    Unknown,
+    /// That is the name of one of the computer's players.
+    Bot,
+    /// That is the asking player's own name.
+    Yourself,
+    /// The list already holds [`FRIENDS_MAX`] players.
+    Full,
 }
 
 /// How an invitation to play ended without a match.
@@ -384,6 +431,13 @@ pub enum ClientMsg {
     InviteCancel,
     /// The invited player's answer to the invitation they hold.
     InviteAnswer { accept: bool },
+    /// The list of friends and of the players met lately (answered with `Friends`).
+    Friends,
+    /// Puts the player called `name` on the list of friends (answered with `Friends`, or
+    /// `FriendRefused`). Nobody is asked or told: the list goes one way, like favourites.
+    AddFriend { name: String },
+    /// Takes the player called `name` off the list of friends (answered with `Friends`).
+    RemoveFriend { name: String },
 }
 
 /// Progress kept on the server for an account: compressed by the client, opaque here.
@@ -490,6 +544,12 @@ pub enum ServerMsg {
     /// The invitation between this player and `name` is off (to both, but the one who
     /// declined or took it back). When it is accepted, `MatchStart` comes instead.
     InviteOff { name: String, why: InviteEnd },
+    /// The asking player's friends (at most [`FRIENDS_MAX`]: those in the menus first, then
+    /// the others online, then those offline, each by name) and the humans they met in
+    /// online matches lately (at most [`RECENT_MAX`], the latest first, each once).
+    Friends { friends: Vec<FriendRow>, recent: Vec<RecentRow> },
+    /// `AddFriend` did not add the player called `name`, and why.
+    FriendRefused { name: String, why: FriendRefusal },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -815,5 +875,35 @@ mod tests {
         assert_eq!(i, r#"{"t":"Invite","name":"Vera","ranked":true}"#);
         let off = serde_json::to_string(&ServerMsg::InviteOff { name: "Vera".into(), why: InviteEnd::Declined }).unwrap();
         assert_eq!(off, r#"{"t":"InviteOff","name":"Vera","why":"Declined"}"#);
+    }
+
+    #[test]
+    fn friends_wire_format() {
+        assert_eq!(serde_json::to_string(&ClientMsg::Friends).unwrap(), r#"{"t":"Friends"}"#);
+        let add = ClientMsg::AddFriend { name: "Vera".into() };
+        assert_eq!(serde_json::to_string(&add).unwrap(), r#"{"t":"AddFriend","name":"Vera"}"#);
+        for m in [add, ClientMsg::RemoveFriend { name: "Vera Lima".into() }] {
+            assert_eq!(serde_json::from_str::<ClientMsg>(&serde_json::to_string(&m).unwrap()).unwrap(), m);
+        }
+        let vera = FriendRow { name: "Vera".into(), country: "BR".into(), trophies: 840, online: Some(Presence::Room), friend: true, ..Default::default() };
+        let ze = FriendRow { name: "Zé".into(), online: None, friend: false, ..Default::default() };
+        let m = ServerMsg::Friends {
+            friends: vec![vera.clone()],
+            recent: vec![
+                RecentRow { player: ze, at: 1_796_818_560, kind: MatchKind::Duo, won: true, partner: true },
+                RecentRow { player: vera, at: 1_796_818_000, kind: MatchKind::Ranked, won: false, partner: false },
+            ],
+        };
+        let s = serde_json::to_string(&m).unwrap();
+        assert_eq!(serde_json::from_str::<ServerMsg>(&s).unwrap(), m);
+        // offline is a null, and what a row leaves out takes its default
+        let short = r#"{"t":"Friends","friends":[{"name":"Vera","online":null}],"recent":[{"player":{"name":"Zé","online":"Playing"},"at":5,"kind":"Arena","won":false}]}"#;
+        let Ok(ServerMsg::Friends { friends, recent }) = serde_json::from_str(short) else { panic!("the friends no longer parse") };
+        assert_eq!((friends[0].online, friends[0].friend, friends[0].trophies), (None, false, 0));
+        assert_eq!((recent[0].player.online, recent[0].kind, recent[0].partner), (Some(Presence::Playing), MatchKind::Arena, false));
+        let no = ServerMsg::FriendRefused { name: "Lucas".into(), why: FriendRefusal::Bot };
+        let s = serde_json::to_string(&no).unwrap();
+        assert_eq!(s, r#"{"t":"FriendRefused","name":"Lucas","why":"Bot"}"#);
+        assert_eq!(serde_json::from_str::<ServerMsg>(&s).unwrap(), no);
     }
 }

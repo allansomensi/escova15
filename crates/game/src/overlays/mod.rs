@@ -32,7 +32,7 @@ pub use invite::InviteView;
 pub use leagues::LeagueRoad;
 pub use online::{connection_status, OnlineMenu, RoomView, Search};
 pub use play::{hand_choice, Encounter, Guest, PracticeSetup, StageInfo, VenueUnlock};
-pub use players::PlayersView;
+pub use players::{friends_pill, PlayersView, Tab as PlayersTab};
 pub use profile::{equipped, medal, ItemView, ProfileView};
 pub use settings::SettingsView;
 pub use tour::table_tag;
@@ -86,6 +86,10 @@ impl Overlay {
     }
     pub fn players() -> Overlay {
         Overlay::Players(Box::new(PlayersView::new()))
+    }
+    /// The list of players, open on the friends.
+    pub fn friends() -> Overlay {
+        Overlay::Players(Box::new(PlayersView::at(PlayersTab::Friends)))
     }
     pub fn leagues() -> Overlay {
         Overlay::Leagues(Box::new(LeagueRoad::new()))

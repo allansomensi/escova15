@@ -353,6 +353,31 @@ for interpretation, the server behaves as follows.
   `Invited` never answers, and the invitation runs out. A table on the local network
   refuses them (`Busy`).
 
+**Friends** (protocol 6)
+* An account keeps a list of friends, one way like favourites: nobody is asked, and nobody
+  is told. `AddFriend{name}` puts the player called `name` on it (case, spaces and symbols
+  evened out as for `GetProfile`) and `RemoveFriend{name}` takes them off; both answer
+  `Friends` (adding someone already there, or removing a name not there, changes nothing).
+  `AddFriend` answers `FriendRefused{name, why}` instead for a name nobody has (`Unknown`),
+  one of the server's bots (`Bot`: a bot name, perhaps with digits, that no account has), the
+  player's own (`Yourself`) and when the list already holds `FRIENDS_MAX` (100) players
+  (`Full`). An account may make 60 changes in ten minutes (`Error{RateLimited}`).
+* `Friends` → `Friends{friends, recent}`, to the asking connection only. Each row is the
+  player as they are now: name, country, look, trophies, `online` (their presence, or
+  `null` while offline; nothing else of when they were last seen) and `friend` (on the
+  asker's list). Friends come in the menus first, then the others online, then those
+  offline, each by name.
+* `recent` lists the humans the player met in online matches lately (ranked, friendly by
+  room or invitation, Duo, Trio, Arena), the latest first and each once, at most
+  `RECENT_MAX` (20): when the match ended (`at`, unix seconds), its `kind`, whether the
+  asker's side `won`, and whether they were a `partner` (on the asker's side). Bots are not
+  remembered; a player who forfeited and left a bot in their seat is, and remembers the
+  others, with a loss.
+* Both lists are kept on the account by token, so they follow a change of name, a restart
+  and the account to every device; a player is only ever sent by name. Accounts deleted
+  from the store drop off the lists at the next start. Friends came with protocol 6; there
+  is no push: a client asks again while its list is on screen.
+
 **Leaderboard and profiles**
 * `Leaderboard{scope}` lists players with at least one ranked match, by trophies, then
   wins, then name. `rows` is the top 100; `me` is the requester's row with its real

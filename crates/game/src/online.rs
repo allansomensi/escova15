@@ -48,6 +48,15 @@ enum Pending {
     JoinRoom(String),
 }
 
+/// The account's friends and the players it met lately, as the server last told them.
+#[derive(Clone, Debug, Default)]
+pub struct Friends {
+    pub friends: Vec<FriendRow>,
+    pub recent: Vec<RecentRow>,
+    /// When they came (seconds of this session).
+    pub at: f64,
+}
+
 /// An invitation to play that waits for its answer: the other player, whether the match is
 /// rated, and until when it waits (seconds of this session).
 #[derive(Clone, Debug)]
@@ -126,6 +135,17 @@ pub struct Online {
     pub players: Option<(Vec<OnlinePlayer>, f64)>,
     /// When the list of players was last asked for.
     players_asked: f64,
+    /// The account's friends and the players it met lately (forgotten with the connection:
+    /// the next one may be another account's).
+    pub friends: Option<Friends>,
+    /// When they were last asked for.
+    friends_asked: f64,
+    /// Friends added or taken off whose answer has not come yet (lower-case name → on the
+    /// list): the lists show them so at once.
+    friend_wish: HashMap<String, bool>,
+    /// Players the server would not add as friends, for the list of friends to say: the
+    /// name and why.
+    pub friend_refusals: VecDeque<(String, FriendRefusal)>,
     /// The invitation this player sent, and the one they hold.
     pub invite_out: Option<Invitation>,
     pub invite_in: Option<Invitation>,
@@ -216,6 +236,10 @@ impl Online {
             podiums: VecDeque::new(),
             players: None,
             players_asked: f64::NEG_INFINITY,
+            friends: None,
+            friends_asked: f64::NEG_INFINITY,
+            friend_wish: HashMap::new(),
+            friend_refusals: VecDeque::new(),
             invite_out: None,
             invite_in: None,
             invite_ends: VecDeque::new(),
@@ -289,6 +313,9 @@ impl Online {
         self.pending_auth = None;
         self.invite_out = None;
         self.invite_in = None;
+        self.friends = None;
+        self.friend_wish.clear();
+        self.friend_refusals.clear();
     }
 
     /// Invites a player who is online to a match, rated or friendly.
@@ -659,6 +686,7 @@ impl Online {
             ServerMsg::Welcome { token, me, online, login } => {
                 self.status = Status::Online;
                 self.players_asked = f64::NEG_INFINITY;
+                self.friends_asked = f64::NEG_INFINITY;
                 if save.cloud.login != login {
                     save.cloud.login = login;
                     self.cloud.changed = true;
@@ -737,12 +765,29 @@ impl Online {
                 if matches!(code, ErrorCode::RoomNotFound | ErrorCode::RoomFull | ErrorCode::RoomPlaying) {
                     self.pending = None;
                 }
+                if code == ErrorCode::RateLimited && !self.friend_wish.is_empty() {
+                    // perhaps a change of friends turned away: the lists show the server's
+                    // word again, asked for at once
+                    self.friend_wish.clear();
+                    self.friends_asked = f64::NEG_INFINITY;
+                    if let Some(f) = &mut self.friends {
+                        f.at = f64::NEG_INFINITY;
+                    }
+                }
                 self.errors.push_back(code);
             }
             ServerMsg::Online { count } => self.players_online = count,
             ServerMsg::Players { players, total } => {
                 self.players_online = total;
                 self.players = Some((players, self.time));
+            }
+            ServerMsg::Friends { friends, recent } => {
+                self.friend_wish.clear();
+                self.friends = Some(Friends { friends, recent, at: self.time });
+            }
+            ServerMsg::FriendRefused { name, why } => {
+                self.friend_wish.remove(&name.to_lowercase());
+                self.friend_refusals.push_back((name, why));
             }
             ServerMsg::Me { me } => self.apply_me(me, save),
             ServerMsg::Queued { mode } => self.queued = Some(mode),
@@ -946,6 +991,7 @@ impl Online {
             ServerMsg::Cloud { .. } | ServerMsg::CloudSaved { .. } | ServerMsg::LoginSet { .. } | ServerMsg::Linked { .. } | ServerMsg::LinkCode { .. } => false,
             ServerMsg::Leaderboard { .. } | ServerMsg::Arena { .. } | ServerMsg::ArenaPodium { .. } | ServerMsg::Profile { .. } | ServerMsg::Players { .. } => false,
             ServerMsg::Invited { .. } | ServerMsg::Inviting { .. } | ServerMsg::InviteOff { .. } => false,
+            ServerMsg::Friends { .. } | ServerMsg::FriendRefused { .. } => false,
             ServerMsg::Error { code: ErrorCode::CloudUnavailable } => false,
             _ => true,
         }
@@ -1008,6 +1054,51 @@ impl Online {
             self.players_asked = self.time;
             self.send(ClientMsg::Players);
         }
+    }
+
+    /// Keeps the lists of friends and of the players met fresh while they are on screen, as
+    /// [`Online::watch_players`] does the list of who is online.
+    pub fn watch_friends(&mut self, save: &Save, every: f64) {
+        // the account's business, never a table on the local network's
+        if self.lan.is_some() {
+            return;
+        }
+        if !self.is_online() {
+            if self.net.is_none() && self.time - self.friends_asked >= 5.0 {
+                self.friends_asked = self.time;
+                self.ensure(save);
+            }
+            return;
+        }
+        let stale = self.friends.as_ref().is_none_or(|f| self.time - f.at >= every);
+        if stale && self.time - self.friends_asked >= every.min(4.0) {
+            self.friends_asked = self.time;
+            self.send(ClientMsg::Friends);
+        }
+    }
+
+    /// Whether the player called `name` is on the list of friends, counting the changes
+    /// asked for and not answered yet.
+    pub fn is_friend(&self, name: &str) -> bool {
+        let key = name.trim().to_lowercase();
+        match self.friend_wish.get(&key) {
+            Some(&on) => on,
+            None => self.friends.as_ref().is_some_and(|f| f.friends.iter().any(|r| r.name.to_lowercase() == key)),
+        }
+    }
+
+    /// Puts the player called `name` on the list of friends, or takes them off. The answer
+    /// is the lists again (or, for a name that cannot be added, a refusal in
+    /// `friend_refusals`).
+    pub fn set_friend(&mut self, name: &str, on: bool) {
+        let name = name.trim();
+        if !self.is_online() || self.lan.is_some() || name.is_empty() {
+            return;
+        }
+        self.idle = 0.0;
+        self.friend_wish.insert(name.to_lowercase(), on);
+        let name = name.to_string();
+        self.send(if on { ClientMsg::AddFriend { name } } else { ClientMsg::RemoveFriend { name } });
     }
 
     /// Seconds of this session (the clock the lists are stamped with).
@@ -1249,6 +1340,30 @@ mod tests {
         let cfg = MatchConfig { players: 7, ..Default::default() };
         o.handle(ServerMsg::MatchStart { kind: MatchKind::Friendly, cfg, seat: 0, seats: vec![SeatInfo::default(); 7] }, &mut save);
         assert!(!o.in_match);
+    }
+
+    #[test]
+    fn friends_show_as_asked_until_the_server_answers() {
+        let mut save = Save::default();
+        let mut o = Online::new();
+        o.status = Status::Online;
+        let row = |name: &str| FriendRow { name: name.into(), friend: true, ..Default::default() };
+        o.handle(ServerMsg::Friends { friends: vec![row("Vera")], recent: vec![] }, &mut save);
+        assert!(o.is_friend("vera") && !o.is_friend("Zé"));
+        // a star pressed shows at once, and the answer has the last word
+        o.set_friend("Zé", true);
+        o.set_friend("Vera", false);
+        assert!(o.is_friend("zé") && !o.is_friend("Vera"));
+        o.handle(ServerMsg::Friends { friends: vec![row("Zé")], recent: vec![] }, &mut save);
+        assert!(o.is_friend("Zé") && !o.is_friend("Vera"));
+        // a name the server would not add is not shown as a friend, and the refusal is told
+        o.set_friend("Lucas", true);
+        o.handle(ServerMsg::FriendRefused { name: "Lucas".into(), why: FriendRefusal::Bot }, &mut save);
+        assert!(!o.is_friend("Lucas"));
+        assert_eq!(o.friend_refusals.pop_front(), Some(("Lucas".to_string(), FriendRefusal::Bot)));
+        // nothing of one account's friends is left for the next
+        o.disconnect();
+        assert!(o.friends.is_none() && !o.is_friend("Zé"));
     }
 
     #[test]

@@ -1317,6 +1317,7 @@ pub struct AchDef {
 pub const ACHIEVEMENTS: &[AchDef] = &[
     AchDef { key: "ach_sweeper", desc: "ach_sweeper_d", icon: Icon::Broom, tiers: [25, 250, 1500] },
     AchDef { key: "ach_settebello", desc: "ach_settebello_d", icon: Icon::SetteBello, tiers: [10, 100, 500] },
+    AchDef { key: "ach_bello", desc: "ach_bello_d", icon: Icon::SetteBello, tiers: [1, 10, 50] },
     AchDef { key: "ach_wins", desc: "ach_wins_d", icon: Icon::Trophy, tiers: [25, 250, 1000] },
     AchDef { key: "ach_online", desc: "ach_online_d", icon: Icon::Swords, tiers: [10, 100, 500] },
     AchDef { key: "ach_master", desc: "ach_master_d", icon: Icon::Crown, tiers: [3, 25, 100] },

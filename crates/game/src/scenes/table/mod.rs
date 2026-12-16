@@ -107,6 +107,8 @@ pub(super) enum Act {
     Sfx(Sfx),
     EscovaFx(usize),
     SetteBelloFx,
+    /// The settebello taken in an escova, by that team: its own celebration.
+    BelloFx(usize),
     Shake(f32),
     Collect,
     Shuffle,
@@ -125,6 +127,9 @@ pub(super) enum BannerKind {
     YourTurn,
     /// The sopro: that seat collected a forgotten 15.
     Sopro(usize),
+    /// An escova that took the settebello, by that team ("belo escovado"): it takes the
+    /// place of both announcements.
+    BelloEscovado(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -886,23 +891,20 @@ impl Table {
                     // tunes would clash
                     self.push(cap, Act::Sfx(if sb || escova { Sfx::Sweep } else { Sfx::Capture }));
                     let mut d = cap + 0.55;
-                    if sb {
-                        self.push(cap + 0.1, Act::SetteBelloFx);
-                        self.push(cap + 0.1, Act::Sfx(Sfx::SetteBello));
-                        self.push(cap + 0.1, Act::Banner(Banner { kind: BannerKind::SetteBello, t: 0.0, dur: 1.4 }));
-                        d += 0.5;
-                    }
-                    if escova {
-                        let at = cap + if sb { 0.9 } else { 0.15 };
-                        self.push(at, Act::Banner(Banner { kind: BannerKind::Escova(team), t: 0.0, dur: 1.9 }));
-                        self.push(at, Act::Sfx(Sfx::Escova));
-                        self.push(at, Act::EscovaFx(team));
-                        self.push(at, Act::Shake(0.3));
-                        self.escovas[team] += 1;
-                        if team != self.my_team() {
-                            self.out.opp_escovas += 1;
+                    if sb && escova {
+                        d = self.bello_escovado(team, cap);
+                    } else {
+                        if sb {
+                            self.push(cap + 0.1, Act::SetteBelloFx);
+                            self.push(cap + 0.1, Act::Sfx(Sfx::SetteBello));
+                            self.push(cap + 0.1, Act::Banner(Banner { kind: BannerKind::SetteBello, t: 0.0, dur: 1.4 }));
+                            d += 0.5;
                         }
-                        d = at + 1.6;
+                        if escova {
+                            let at = cap + 0.15;
+                            self.escova_cue(team, at);
+                            d = at + 1.6;
+                        }
                     }
                     if player == self.me {
                         self.note_capture(&all, escova as u32);
@@ -932,22 +934,19 @@ impl Table {
                 self.push(cap, Act::Capture { team, cards: all.clone(), mark: if escova { Some(card) } else { None } });
                 self.push(cap, Act::Sfx(if sb || escova { Sfx::Sweep } else { Sfx::Capture }));
                 let mut d = cap + 0.55;
-                if sb {
-                    self.push(cap + 0.1, Act::SetteBelloFx);
-                    self.push(cap + 0.1, Act::Sfx(Sfx::SetteBello));
-                    d += 0.3;
-                }
-                if escova {
-                    let at = cap + 0.3;
-                    self.push(at, Act::Banner(Banner { kind: BannerKind::Escova(team), t: 0.0, dur: 1.9 }));
-                    self.push(at, Act::Sfx(Sfx::Escova));
-                    self.push(at, Act::EscovaFx(team));
-                    self.push(at, Act::Shake(0.3));
-                    self.escovas[team] += 1;
-                    if team != self.my_team() {
-                        self.out.opp_escovas += 1;
+                if sb && escova {
+                    d = self.bello_escovado(team, cap);
+                } else {
+                    if sb {
+                        self.push(cap + 0.1, Act::SetteBelloFx);
+                        self.push(cap + 0.1, Act::Sfx(Sfx::SetteBello));
+                        d += 0.3;
                     }
-                    d = at + 1.6;
+                    if escova {
+                        let at = cap + 0.3;
+                        self.escova_cue(team, at);
+                        d = at + 1.6;
+                    }
                 }
                 if player == self.me {
                     self.note_capture(&all, escova as u32);
@@ -1010,7 +1009,40 @@ impl Table {
         o.sevens += cards.iter().filter(|c| c.rank == 7).count() as u32;
         o.coins += cards.iter().filter(|c| c.suit == Suit::Coins).count() as u32;
         o.escovas += escovas;
+        if escovas > 0 && cards.iter().any(|c| c.is_settebello()) {
+            o.bello_escovas += 1;
+        }
         self.round_escovas += escovas;
+    }
+
+    /// An escova by `team`, announced at `at`.
+    fn escova_cue(&mut self, team: usize, at: f32) {
+        self.push(at, Act::Banner(Banner { kind: BannerKind::Escova(team), t: 0.0, dur: 1.9 }));
+        self.push(at, Act::Sfx(Sfx::Escova));
+        self.push(at, Act::EscovaFx(team));
+        self.push(at, Act::Shake(0.3));
+        self.count_escova(team);
+    }
+
+    fn count_escova(&mut self, team: usize) {
+        self.escovas[team] += 1;
+        if team != self.my_team() {
+            self.out.opp_escovas += 1;
+        }
+    }
+
+    /// An escova that took the settebello, by `team`, its cards swept in at `cap`: one
+    /// celebration, bigger than either alone ("belo escovado"). Returns when it is over.
+    fn bello_escovado(&mut self, team: usize, cap: f32) -> f32 {
+        let at = cap + 0.1;
+        self.push(at, Act::Banner(Banner { kind: BannerKind::BelloEscovado(team), t: 0.0, dur: BELLO_SECS }));
+        self.push(at, Act::Sfx(Sfx::BelloEscovado));
+        self.push(at, Act::SetteBelloFx);
+        // the fanfare's chord lands 0.76 s in: the burst and the shake go with it
+        self.push(at + 0.72, Act::BelloFx(team));
+        self.push(at + 0.72, Act::Shake(0.45));
+        self.count_escova(team);
+        at + BELLO_SECS - 0.5
     }
 
     fn apply(&mut self, c: &mut Ctx, a: Act) {
@@ -1096,8 +1128,8 @@ impl Table {
                 self.relayout(w);
             }
             Act::Banner(b) => {
-                if matches!(b.kind, BannerKind::Escova(_) | BannerKind::InitialEscova(_)) {
-                    self.banners.retain(|x| !matches!(x.kind, BannerKind::SetteBello));
+                if matches!(b.kind, BannerKind::Escova(_) | BannerKind::InitialEscova(_) | BannerKind::BelloEscovado(_)) {
+                    self.banners.retain(|x| !matches!(x.kind, BannerKind::SetteBello | BannerKind::YourTurn));
                 }
                 self.banners.push(b);
             }
@@ -1107,6 +1139,26 @@ impl Table {
                 let style = if team == self.my_team() { c.save.profile.fx } else { 0 };
                 c.fx.escova(style, x, y, c.g.w, c.g.h);
                 c.fx.flash(0.16, hex(0xfff2d0));
+            }
+            Act::BelloFx(team) => {
+                let (w, h) = (c.g.w, c.g.h);
+                let (x, y) = (w * 0.5, h * 0.42);
+                if team == self.my_team() {
+                    // the settebello's own shower (coins, red petals, its suit), the player's
+                    // escova on top, and fireworks in gold
+                    c.fx.escova(SETTEBELLO_FX, x, y, w, h);
+                    if c.save.profile.fx != SETTEBELLO_FX {
+                        c.fx.escova(c.save.profile.fx, x, y, w, h);
+                    }
+                    c.fx.fireworks(w, h, &[0xf6dc8c, 0xe2bd62, 0xc81e3a, 0xfff4d6]);
+                    c.fx.flash(0.26, hex(0xfff0c8));
+                } else {
+                    c.fx.sparks(x, y, 34, GOLD, 1.2);
+                    c.fx.motes(x, y, 320.0, 16, alpha(BRASS_HI, 0.5));
+                    c.fx.flash(0.1, hex(0xfff0c8));
+                }
+                c.fx.ring(x, y, 560.0, alpha(GOLD, 0.6));
+                c.fx.sparks(x, y, 30, hex(0xffe2a0), 1.5);
             }
             Act::SetteBelloFx => {
                 if let Some(i) = self.spr.iter().position(|s| s.card.is_some_and(|c| c.is_settebello())) {
@@ -1492,6 +1544,10 @@ pub(super) fn team_color(mine: bool) -> Color {
 
 /// How long a quick chat bubble stays (seconds).
 pub(super) const CHAT_LIFE: f32 = 2.6;
+/// How long the "belo escovado" holds the table: the length of its fanfare.
+pub(super) const BELLO_SECS: f32 = 2.9;
+/// The escova effect that is the settebello's own (coins, red petals, its suit).
+const SETTEBELLO_FX: u16 = 14;
 
 /// A speech bubble next to a seat's portrait.
 #[derive(Clone, Debug)]

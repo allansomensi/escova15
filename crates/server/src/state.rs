@@ -218,6 +218,8 @@ pub(crate) enum Budget {
     Password,
     /// Invitations to play sent to other players.
     Invite,
+    /// Players put on or taken off the list of friends.
+    Friends,
 }
 
 impl Budget {
@@ -228,6 +230,7 @@ impl Budget {
             Budget::CloudPut => (40, Duration::from_secs(600)),
             Budget::Password => (12, Duration::from_secs(600)),
             Budget::Invite => (20, Duration::from_secs(600)),
+            Budget::Friends => (60, Duration::from_secs(600)),
         }
     }
 }
@@ -323,6 +326,7 @@ impl State {
             }
             st.accounts.insert(token, acc);
         }
+        st.forget_missing_friends();
         st.board.dirty = true;
         st
     }
@@ -526,14 +530,9 @@ impl State {
                 self.send(cid, &m);
             }
             ClientMsg::GetProfile { name } => {
-                // normalise like stored names (collapsed spaces, stripped symbols)
-                let key = sanitize_name(&name)
-                    .map(|n| name_key(&n))
-                    .unwrap_or_else(|| name_key(&name));
                 let found = self
-                    .names
-                    .get(&key)
-                    .and_then(|t| self.accounts.get(t))
+                    .token_named(&name)
+                    .and_then(|t| self.accounts.get(&t))
                     .map(|a| a.profile.clone());
                 let m = match found {
                     Some(profile) => ServerMsg::Profile { profile },
@@ -563,6 +562,12 @@ impl State {
             ClientMsg::Invite { name, ranked } => self.invite(token, &name, ranked),
             ClientMsg::InviteCancel => self.invite_cancel(token),
             ClientMsg::InviteAnswer { accept } => self.invite_answer(token, accept),
+            ClientMsg::Friends => {
+                let m = self.friends_msg(token);
+                self.send(cid, &m);
+            }
+            ClientMsg::AddFriend { name } => self.add_friend(cid, token, &name),
+            ClientMsg::RemoveFriend { name } => self.remove_friend(cid, token, &name),
             ClientMsg::LinkCode => self.link_code(cid, token),
             ClientMsg::Redeem { code } => self.redeem(cid, token, &code),
             // need the store or a password hash; answered by the connection task (see
@@ -900,6 +905,26 @@ impl State {
         }
     }
 
+    /// The account called `raw` (as typed: case, spaces and symbols are evened out as in
+    /// stored names).
+    pub fn token_named(&self, raw: &str) -> Option<String> {
+        let key = sanitize_name(raw).map(|n| name_key(&n)).unwrap_or_else(|| name_key(raw));
+        self.names.get(&key).cloned()
+    }
+
+    /// What the account `token` is doing, while it is online.
+    pub fn presence_of(&self, token: &str) -> Option<Presence> {
+        if !self.is_online(token) {
+            return None;
+        }
+        Some(match self.activity.get(token) {
+            Some(Activity::Queue(_)) => Presence::Searching,
+            Some(Activity::Room(_)) => Presence::Room,
+            Some(Activity::Match(_)) => Presence::Playing,
+            None => Presence::Menu,
+        })
+    }
+
     /// Who is online and what they are doing, the highest rated first.
     pub fn players_msg(&self) -> ServerMsg {
         let mut players: Vec<OnlinePlayer> = self
@@ -907,18 +932,12 @@ impl State {
             .keys()
             .filter_map(|t| {
                 let a = self.accounts.get(t)?;
-                let presence = match self.activity.get(t) {
-                    Some(Activity::Queue(_)) => Presence::Searching,
-                    Some(Activity::Room(_)) => Presence::Room,
-                    Some(Activity::Match(_)) => Presence::Playing,
-                    None => Presence::Menu,
-                };
                 Some(OnlinePlayer {
                     name: a.profile.name.clone(),
                     country: a.profile.country.clone(),
                     look: a.profile.look.clone(),
                     trophies: a.profile.trophies,
-                    presence,
+                    presence: self.presence_of(t)?,
                 })
             })
             .collect();

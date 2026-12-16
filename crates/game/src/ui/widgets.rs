@@ -1073,19 +1073,36 @@ pub fn online_pill_button(c: &mut Ctx, id: &str, x: f32, cy: f32, align: Align) 
     clicked
 }
 
-fn pill(c: &mut Ctx, link: Option<&str>, x: f32, cy: f32, align: Align) -> (f32, bool) {
+/// How wide the [`online_pill_button`] is as it stands, so that something can sit beside it.
+pub fn online_pill_button_width(c: &Ctx) -> f32 {
+    let (_, count, label) = pill_text(c);
+    pill_width(c, count.as_deref(), &label, true)
+}
+
+/// The pill's dot color, its count (only once online) and its label.
+fn pill_text(c: &Ctx) -> (Color, Option<String>, String) {
     use crate::online::Status;
     let n = c.online.players_online;
-    let (dot_col, count, label) = match c.online.status {
+    match c.online.status {
         Status::Online => (GOOD, Some(fmt_num(n as i64)), crate::i18n::trn("online_players_label", n as u64, &[])),
         Status::Connecting | Status::LoggingIn => (GOLD, None, crate::i18n::tr("connecting").to_string()),
         Status::Offline | Status::Failed => (BAD, None, crate::i18n::tr("status_offline").to_string()),
-    };
+    }
+}
+
+fn pill_width(c: &Ctx, count: Option<&str>, label: &str, link: bool) -> f32 {
+    let cw = count.map_or(0.0, |s| c.g.measure(s, 21.0, Style::Black) + 7.0);
+    let lw = c.g.measure(label, 17.0, Style::Bold);
+    let arrow = if link { 26.0 } else { 0.0 };
+    18.0 + 10.0 + 12.0 + 24.0 + 8.0 + cw + lw + 18.0 + arrow
+}
+
+fn pill(c: &mut Ctx, link: Option<&str>, x: f32, cy: f32, align: Align) -> (f32, bool) {
+    use crate::online::Status;
+    let (dot_col, count, label) = pill_text(c);
     let h = 40.0;
-    let cw = count.as_ref().map(|s| c.g.measure(s, 21.0, Style::Black) + 7.0).unwrap_or(0.0);
-    let lw = c.g.measure(&label, 17.0, Style::Bold);
-    let arrow = if link.is_some() { 26.0 } else { 0.0 };
-    let w = 18.0 + 10.0 + 12.0 + 24.0 + 8.0 + cw + lw + 18.0 + arrow;
+    let cw = count.as_ref().map_or(0.0, |s| c.g.measure(s, 21.0, Style::Black) + 7.0);
+    let w = pill_width(c, count.as_deref(), &label, link.is_some());
     let x0 = match align {
         Align::Left => x,
         Align::Center => x - w * 0.5,

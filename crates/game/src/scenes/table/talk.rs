@@ -201,10 +201,12 @@ impl Table {
         if !self.talks() || !(escova || settebello) {
             return;
         }
+        // the settebello taken in an escova: nobody at the table keeps quiet about that
+        let bello = escova && settebello;
         if player != self.me {
             let ch = self.is_character(player);
             if escova {
-                self.speak(c, player, Cue::Escova, at, if ch { 0.8 } else { 0.5 });
+                self.speak(c, player, Cue::Escova, at, if ch || bello { 0.9 } else { 0.5 });
             } else {
                 self.speak(c, player, Cue::Sette, at, if ch { 0.85 } else { 0.45 });
             }
@@ -217,7 +219,7 @@ impl Table {
         {
             self.speak(c, pa, Cue::Praise, at, 0.9);
         } else if escova && let Some(r) = self.rival_voice(c) {
-            self.speak(c, r, Cue::Hurt, at, if self.is_character(r) { 0.75 } else { 0.5 });
+            self.speak(c, r, Cue::Hurt, at, if bello { 0.9 } else if self.is_character(r) { 0.75 } else { 0.5 });
         }
     }
 

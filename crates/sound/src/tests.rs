@@ -12,7 +12,7 @@ fn sfx_list_is_complete_and_unique() {
     for s in Sfx::ALL {
         assert!(seen.insert(*s), "{s:?} listed twice");
     }
-    assert_eq!(Sfx::ALL.len(), 46);
+    assert_eq!(Sfx::ALL.len(), 47);
 }
 
 /// Every take of every effect: finite, silent at both ends (no clicks), no DC, band
@@ -124,7 +124,7 @@ fn big_moments_stand_out() {
     let foley = foley.map(loud).iter().cloned().fold(f32::MIN, f32::max);
     let cue = [Sfx::Capture, Sfx::PointWon, Sfx::Coin].map(loud).iter().cloned().fold(f32::MIN, f32::max);
     assert!(cue > foley + 6.0, "cues {cue:.1} LUFS not well above the table ({foley:.1})");
-    for big in [Sfx::Escova, Sfx::Victory, Sfx::RevealLegendary, Sfx::LevelUp, Sfx::SetteBello, Sfx::ChestOpen] {
+    for big in [Sfx::Escova, Sfx::Victory, Sfx::RevealLegendary, Sfx::LevelUp, Sfx::SetteBello, Sfx::ChestOpen, Sfx::BelloEscovado] {
         let l = loud(big);
         assert!(l > cue + 4.0, "{big:?} loudness {l:.1} not well above the cues ({cue:.1})");
     }
@@ -153,6 +153,10 @@ fn mix_has_headroom() {
     let cap = t(Sfx::Capture);
     let tp = true_peak_db(&mix_events(&[(0.0, &sel[0], 1.0), (0.42, &cap[0], 1.0), (0.57, &esc[0], 1.0)], SR));
     assert!(tp < -0.3, "capture and escova peak at {tp:.2} dBTP");
+    // an escova with the settebello: the sweep, then its own fanfare
+    let be = t(Sfx::BelloEscovado);
+    let tp = true_peak_db(&mix_events(&[(0.0, &sel[0], 1.0), (0.42, &sweep[0], 1.0), (0.52, &be[0], 1.0)], SR));
+    assert!(tp < -0.3, "sweep and bello escovado peak at {tp:.2} dBTP");
 }
 
 /// The mixer keeps every take as stereo f32 (8 bytes a frame): keep the effects under a
@@ -169,6 +173,7 @@ fn durations_match_brief() {
     let d = |s| stats(&render_sfx(s), 1, SR).seconds;
     assert!((1.3..=2.1).contains(&d(Sfx::Escova)), "Escova {}", d(Sfx::Escova));
     assert!((0.8..=1.4).contains(&d(Sfx::SetteBello)));
+    assert!((2.2..=3.0).contains(&d(Sfx::BelloEscovado)), "BelloEscovado {}", d(Sfx::BelloEscovado));
     assert!((3.0..=4.2).contains(&d(Sfx::Victory)));
     assert!((2.0..=3.1).contains(&d(Sfx::Defeat)));
     assert!((1.2..=1.8).contains(&d(Sfx::LevelUp)));

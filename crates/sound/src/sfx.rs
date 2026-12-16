@@ -79,6 +79,8 @@ pub(crate) fn target(s: Sfx) -> f32 {
         InitialEscova => -11.5,
         SetteBello => -11.5,
         Escova => -10.0,
+        // (a long ring-out: as loud as the escova where it counts)
+        BelloEscovado => -11.0,
         Victory => -10.5,
         Defeat => -14.0,
         LevelUp => -11.0,
@@ -639,6 +641,7 @@ pub fn render_raw(s: Sfx, take: usize, salt: u64) -> Vec<f32> {
         Sfx::Sweep => capture(seed, false, v),
         Sfx::Escova => escova(seed, false, v),
         Sfx::SetteBello => sette_bello(seed, v),
+        Sfx::BelloEscovado => bello_escovado(seed, v),
         Sfx::InitialEscova => escova(seed, true, v),
         Sfx::YourTurn => your_turn(seed),
         Sfx::TimerTick => timer_tick(seed, v),
@@ -987,6 +990,51 @@ fn sette_bello(seed: u64, v: &mut Vary) -> B {
     whoosh(o, 0.4, 1500.0, 5000.0, 1.4, 0.8, 0.08, r);
     b.reverb(1.0, 1.1, 6500.0, 0.01, 0.28, 0.7);
     cap(&mut b.buf, 1.15, 0.35);
+    b
+}
+
+/// The settebello taken in an escova, the finest moment of the table: the gold coin rings
+/// and bells climb, the cards are swept, then a fanfare a step above the escova's (D major),
+/// "ta-ta-ta-DAAA" on mandolins and brass, a timpani roll into the chord, and the bells
+/// cascading down over it.
+fn bello_escovado(seed: u64, v: &mut Vary) -> B {
+    let mut b = B::new(2.7, seed);
+    let (o, r) = b.s(0.0);
+    coin(o, 2350.0, 0.7, r);
+    for (k, &m) in [81.0f32, 86.0, 90.0, 93.0].iter().enumerate() {
+        bell(b.o(0.03 + k as f32 * 0.06), hz(m), 0.36 + 0.05 * k as f32, 0.34, 0.5);
+    }
+    // the broom of cards
+    let (o, r) = b.s(0.24);
+    paper_slide(o, 0.32, 900.0, 3000.0, 0.8, 0.6, 1.0, r);
+    whoosh(o, 0.34, 280.0, 3600.0, 0.8, 0.86, 0.35, r);
+    // the pickup
+    for (k, &(t, m)) in [(0.44f32, 69.0f32), (0.54, 69.0), (0.64, 71.0)].iter().enumerate() {
+        mando(&mut b, t, m, 0.82 + 0.06 * k as f32);
+        brass_chord(&mut b, t, &[m - 12.0], 0.06, 0.16, 0.45, 0.012, 0.25);
+    }
+    // a timpani roll into the chord
+    for k in 0..6 {
+        let (o, r) = b.s(0.46 + k as f32 * 0.05);
+        timpani(o, hz(38.0), 0.1 + 0.03 * k as f32, 0.12, r);
+    }
+    let hit = 0.76;
+    guitar(&mut b, hit, &[50.0, 57.0, 62.0, 66.0, 69.0, 74.0], 0.01, 1.0, 2.8, 1.1);
+    mandolin_trem(&mut b, hit, 78.0, 1.3, 13.5, 0.55, 0.62, 0.5, v);
+    mandolin_trem(&mut b, hit + 0.005, 81.0, 1.3, 13.5, 0.55, 0.52, 0.5, v);
+    squeezebox(&mut b, hit, &[62.0, 66.0, 69.0, 74.0], 0.9, 0.6, 0.32);
+    brass_chord(&mut b, hit, &[50.0, 57.0, 62.0, 66.0], 0.85, 0.2, 0.6, 0.02, 0.6);
+    let (o, r) = b.s(hit);
+    timpani(o, hz(38.0), 0.55, 0.4, r);
+    kick(o, 100.0, 46.0, 0.045, 0.2, 0.45, 0.1);
+    // the bells come down
+    for (k, &m) in [98.0f32, 93.0, 90.0, 86.0, 81.0].iter().enumerate() {
+        bell(b.o(hit + 0.12 + k as f32 * 0.09), hz(m), 0.2, 0.5, 0.45);
+    }
+    let (o, r) = b.s(hit + 0.1);
+    sparkle(o, r, 0.9, 10, &PENTA_HI, 0.07, 0.25);
+    b.reverb(1.3, 1.3, 6000.0, 0.015, 0.3, 1.1);
+    cap(&mut b.buf, 2.6, 0.5);
     b
 }
 

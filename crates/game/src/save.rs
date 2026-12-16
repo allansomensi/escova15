@@ -126,6 +126,8 @@ pub struct Stats {
     pub losses: u32,
     pub escovas: u32,
     pub settebello: u32,
+    /// Escovas that took the settebello ("belo escovado").
+    pub bello_escovas: u32,
     pub sevens: u32,
     pub coins: u32,
     pub cards: u32,
