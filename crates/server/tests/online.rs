@@ -2123,3 +2123,267 @@ async fn a_refused_move_brings_the_match_back_at_once() {
     server.shutdown().await.unwrap();
     let _ = std::fs::remove_file(file);
 }
+
+/// The answer to the next `Friends`: (friends, players met).
+async fn friends(c: &mut Client) -> (Vec<escova_core::protocol::FriendRow>, Vec<escova_core::protocol::RecentRow>) {
+    c.send(&ClientMsg::Friends).await;
+    friends_answer(c).await
+}
+
+/// The next `Friends` a client gets (the answer to `AddFriend` or `RemoveFriend` too).
+async fn friends_answer(c: &mut Client) -> (Vec<escova_core::protocol::FriendRow>, Vec<escova_core::protocol::RecentRow>) {
+    match c.recv_until(|m| matches!(m, ServerMsg::Friends { .. } | ServerMsg::FriendRefused { .. } | ServerMsg::Error { .. })).await {
+        ServerMsg::Friends { friends, recent } => (friends, recent),
+        m => panic!("{}: expected Friends, got {m:?}", c.me.name),
+    }
+}
+
+/// Why the next `AddFriend` was refused.
+async fn friend_refused(c: &mut Client, name: &str) -> escova_core::protocol::FriendRefusal {
+    c.send(&ClientMsg::AddFriend { name: name.into() }).await;
+    match c.recv_until(|m| matches!(m, ServerMsg::Friends { .. } | ServerMsg::FriendRefused { .. })).await {
+        ServerMsg::FriendRefused { why, .. } => why,
+        m => panic!("{name} was added: {m:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn friends_by_name_across_renames_and_restarts() {
+    use escova_core::protocol::{FriendRefusal, Presence};
+    let file = temp_file("friends");
+    let cfg = test_config(file.clone());
+    let server = start(cfg.clone()).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, None, "Alice", "BR").await;
+    let mut b = Client::login(addr, None, "Bruno", "PT").await;
+    let c = Client::login(addr, None, "Carla", "IT").await;
+    assert_eq!(friends(&mut a).await, (vec![], vec![]));
+
+    // by name, however it is typed; the answer says who and what they are doing
+    a.send(&ClientMsg::AddFriend { name: "  bruno ".into() }).await;
+    let (list, _) = friends_answer(&mut a).await;
+    assert_eq!(list.len(), 1);
+    let row = &list[0];
+    assert_eq!((row.name.as_str(), row.country.as_str(), row.online, row.friend), ("Bruno", "PT", Some(Presence::Menu), true));
+    assert_eq!(row.look.avatar, 3);
+    // twice is once
+    a.send(&ClientMsg::AddFriend { name: "Bruno".into() }).await;
+    assert_eq!(friends_answer(&mut a).await.0.len(), 1);
+    // not oneself, nor a bot, nor a name nobody has
+    assert_eq!(friend_refused(&mut a, "alice").await, FriendRefusal::Yourself);
+    assert_eq!(friend_refused(&mut a, "Lucas").await, FriendRefusal::Bot);
+    assert_eq!(friend_refused(&mut a, "Sofia07").await, FriendRefusal::Bot);
+    assert_eq!(friend_refused(&mut a, "Nobody Here").await, FriendRefusal::Unknown);
+    assert_eq!(friend_refused(&mut a, "").await, FriendRefusal::Unknown);
+    // one way: Bruno's own list stays empty, and nobody tells him
+    assert_eq!(friends(&mut b).await, (vec![], vec![]));
+
+    // Bruno looks for a match, then takes another name: still Alice's friend
+    b.send(&ClientMsg::Queue { mode: QueueMode::Ranked }).await;
+    b.recv_until(|m| matches!(m, ServerMsg::Queued { .. })).await;
+    let (list, _) = friends(&mut a).await;
+    assert_eq!(list[0].online, Some(Presence::Searching));
+    b.send(&ClientMsg::CancelQueue).await;
+    b.recv_until(|m| matches!(m, ServerMsg::QueueLeft)).await;
+    let look = escova_core::protocol::Look { avatar: 5, frame: 1, card_back: 2, level: 9 };
+    b.send(&ClientMsg::SetProfile { name: "Bruna".into(), country: "PT".into(), look }).await;
+    b.me_update().await;
+    a.send(&ClientMsg::AddFriend { name: "carla".into() }).await;
+    let answer = a.recv_until(|m| matches!(m, ServerMsg::Friends { .. })).await;
+    // never a token in what a player is sent about others
+    let json = serde_json::to_string(&answer).unwrap();
+    assert!(!json.contains(&b.token) && !json.contains(&c.token) && !json.contains(&a.token), "{json}");
+    let ServerMsg::Friends { friends: list, .. } = answer else { unreachable!() };
+    let names: Vec<&str> = list.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["Bruna", "Carla"], "those in the menus by name");
+    assert_eq!(list[0].look.avatar, 5);
+
+    // offline once gone, and after those online
+    drop(c);
+    let mut offline = false;
+    for _ in 0..50 {
+        let (list, _) = friends(&mut a).await;
+        if list.iter().any(|f| f.name == "Carla" && f.online.is_none()) {
+            assert_eq!(list.last().unwrap().name, "Carla");
+            offline = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(offline, "a friend who left still shows online");
+
+    // taken off by name; an unknown name takes nothing off
+    a.send(&ClientMsg::RemoveFriend { name: "Nobody Here".into() }).await;
+    assert_eq!(friends_answer(&mut a).await.0.len(), 2);
+    a.send(&ClientMsg::RemoveFriend { name: "BRUNA".into() }).await;
+    let (list, _) = friends_answer(&mut a).await;
+    assert_eq!(list.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Carla"]);
+
+    // kept by account, on the server: after a restart, and after Carla's rename while away
+    let (ta, tb) = (a.token.clone(), b.token.clone());
+    drop(a);
+    drop(b);
+    server.shutdown().await.unwrap();
+    let rows = stored(&cfg).await;
+    let alice = &rows.iter().find(|(t, _)| *t == ta).unwrap().1;
+    assert_eq!(alice.friends.len(), 1);
+    assert!(rows.iter().find(|(t, _)| *t == tb).unwrap().1.friends.is_empty());
+    let server = start(cfg.clone()).await.unwrap();
+    let addr = server.addr();
+    let ct = alice.friends[0].clone();
+    let mut c = Client::login(addr, Some(&ct), "Carla", "IT").await;
+    c.send(&ClientMsg::SetProfile { name: "Carlota".into(), country: "IT".into(), look: Default::default() }).await;
+    c.me_update().await;
+    let mut a = Client::login(addr, Some(&ta), "Alice", "BR").await;
+    let (list, _) = friends(&mut a).await;
+    assert_eq!((list.len(), list[0].name.as_str(), list[0].online), (1, "Carlota", Some(Presence::Menu)));
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn friends_are_capped_and_rate_limited() {
+    use escova_core::protocol::{FRIENDS_MAX, FriendRefusal};
+    let file = temp_file("friends-cap");
+    let cfg = test_config(file.clone());
+    // one account with a full list, and one more player
+    let names: Vec<String> = (0..FRIENDS_MAX + 2).map(|i| format!("Player{i:03}")).collect();
+    let players: Vec<(&str, i32)> = names.iter().map(|n| (n.as_str(), 100)).collect();
+    let tokens = seed(&cfg, &players).await;
+    let store = escova_server::store::Store::open(&cfg).await.unwrap();
+    let mut rows = stored(&cfg).await;
+    for (t, acc) in &mut rows {
+        if *t == tokens[0] {
+            acc.friends = tokens[1..=FRIENDS_MAX].to_vec();
+            // a friend whose account was deleted since is forgotten
+            acc.friends[0] = "f".repeat(32);
+        }
+    }
+    store.save(rows).await.unwrap();
+    let server = start(cfg).await.unwrap();
+    let mut a = Client::login(server.addr(), Some(&tokens[0]), "x", "BR").await;
+    // (the deleted account left a place free)
+    let (list, _) = friends(&mut a).await;
+    assert_eq!(list.len(), FRIENDS_MAX - 1);
+    assert!(list.iter().all(|f| f.online.is_none() && f.friend));
+    a.send(&ClientMsg::AddFriend { name: names[1].clone() }).await;
+    assert_eq!(friends_answer(&mut a).await.0.len(), FRIENDS_MAX);
+    assert_eq!(friend_refused(&mut a, &names[FRIENDS_MAX + 1]).await, FriendRefusal::Full);
+    // one already on it is no trouble, and taking one off makes room
+    a.send(&ClientMsg::AddFriend { name: names[2].clone() }).await;
+    assert_eq!(friends_answer(&mut a).await.0.len(), FRIENDS_MAX);
+    a.send(&ClientMsg::RemoveFriend { name: names[2].clone() }).await;
+    assert_eq!(friends_answer(&mut a).await.0.len(), FRIENDS_MAX - 1);
+    a.send(&ClientMsg::AddFriend { name: names[FRIENDS_MAX + 1].clone() }).await;
+    assert_eq!(friends_answer(&mut a).await.0.len(), FRIENDS_MAX);
+    // 60 changes in ten minutes, however many connections
+    let mut sent = 5;
+    loop {
+        a.send(&ClientMsg::RemoveFriend { name: "Nobody Here".into() }).await;
+        sent += 1;
+        match a.recv_until(|m| matches!(m, ServerMsg::Friends { .. } | ServerMsg::Error { .. })).await {
+            ServerMsg::Friends { .. } => assert!(sent <= 60, "no limit"),
+            m => {
+                assert_eq!(m, ServerMsg::Error { code: ErrorCode::RateLimited });
+                break;
+            }
+        }
+    }
+    assert_eq!(sent, 61);
+    // asking for the lists is not limited by that
+    assert_eq!(friends(&mut a).await.0.len(), FRIENDS_MAX);
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn humans_met_online_are_remembered_bots_are_not() {
+    let file = temp_file("met");
+    let mut cfg = test_config(file.clone());
+    cfg.queue_bots = Some(Duration::from_millis(200));
+    let server = start(cfg).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, None, "Alice", "BR").await;
+    let mut b = Client::login(addr, None, "Bruno", "PT").await;
+
+    // a ranked match against a bot leaves nobody to remember
+    a.send(&ClientMsg::Queue { mode: QueueMode::Ranked }).await;
+    let (_, mcfg, seat, seats) = a.match_start().await;
+    assert!(seats[1 - seat].bot);
+    play_match(&mut a, seat, mcfg.target).await;
+    assert_eq!(friends(&mut a).await.1, vec![]);
+
+    // a friendly match by invitation: each remembers the other, and who won
+    a.send(&ClientMsg::Invite { name: "Bruno".into(), ranked: false }).await;
+    b.recv_until(|m| matches!(m, ServerMsg::Invited { .. })).await;
+    b.send(&ClientMsg::InviteAnswer { accept: true }).await;
+    let (kind, mcfg, sa, _) = a.match_start().await;
+    let (_, _, sb, _) = b.match_start().await;
+    assert_eq!(kind, MatchKind::Friendly);
+    let (pa, _) = tokio::join!(play_match(&mut a, sa, mcfg.target), play_match(&mut b, sb, mcfg.target));
+    let a_won = pa.result.winner_team == team_of(sa);
+    let (_, recent) = friends(&mut a).await;
+    assert_eq!(recent.len(), 1);
+    let r = &recent[0];
+    assert_eq!((r.player.name.as_str(), r.kind, r.won, r.partner, r.player.friend), ("Bruno", MatchKind::Friendly, a_won, false, false));
+    assert!(r.at > 1_700_000_000);
+    assert!(r.player.online.is_some());
+    let (_, recent) = friends(&mut b).await;
+    assert_eq!((recent.len(), recent[0].player.name.as_str(), recent[0].won), (1, "Alice", !a_won));
+    let json = serde_json::to_string(&recent).unwrap();
+    assert!(!json.contains(&a.token) && !json.contains(&b.token));
+
+    // a player met becomes a friend in one go; the row says so
+    b.send(&ClientMsg::AddFriend { name: "Alice".into() }).await;
+    let (list, recent) = friends_answer(&mut b).await;
+    assert_eq!(list.len(), 1);
+    assert!(recent[0].player.friend);
+
+    // a ranked match, then: the same player once, with the latest match
+    b.send(&ClientMsg::Rematch { accept: false }).await;
+    a.send(&ClientMsg::Rematch { accept: false }).await;
+    a.send(&ClientMsg::Queue { mode: QueueMode::Ranked }).await;
+    b.send(&ClientMsg::Queue { mode: QueueMode::Ranked }).await;
+    let (kind, mcfg, sa, seats) = a.match_start().await;
+    assert!(seats.iter().all(|s| !s.bot), "{seats:?}");
+    let (_, _, sb, _) = b.match_start().await;
+    assert_eq!(kind, MatchKind::Ranked);
+    tokio::join!(play_match(&mut a, sa, mcfg.target), play_match(&mut b, sb, mcfg.target));
+    let (_, recent) = friends(&mut a).await;
+    assert_eq!((recent.len(), recent[0].kind), (1, MatchKind::Ranked));
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_duo_partner_and_a_player_who_left_are_remembered() {
+    let file = temp_file("met-room");
+    let server = start(test_config(file.clone())).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, None, "Ana", "BR").await;
+    let mut b = Client::login(addr, None, "Beto", "BR").await;
+    // a room of four: two humans and two bots
+    let cfg = MatchConfig { players: 4, target: 3, sevens: false, hand_size: 3 };
+    a.send(&ClientMsg::CreateRoom { cfg }).await;
+    let code = a.room().await.code;
+    b.send(&ClientMsg::JoinRoom { code }).await;
+    b.room().await;
+    a.room().await;
+    a.send(&ClientMsg::RoomStart).await;
+    let (_, mcfg, sa, seats) = a.match_start().await;
+    let (_, _, sb, _) = b.match_start().await;
+    assert_eq!(seats.iter().filter(|s| s.bot).count(), 2);
+    let partners = team_of(sa) == team_of(sb);
+    // Beto leaves at once: a bot plays on for him, and both still remember the other
+    b.send(&ClientMsg::Forfeit).await;
+    let r = match_over(&mut b).await;
+    assert!(r.forfeit);
+    play_match(&mut a, sa, mcfg.target).await;
+    let (_, recent) = friends(&mut a).await;
+    assert_eq!(recent.len(), 1, "the bots are not remembered");
+    assert_eq!((recent[0].player.name.as_str(), recent[0].kind, recent[0].partner), ("Beto", MatchKind::Friendly, partners));
+    let (_, recent) = friends(&mut b).await;
+    assert_eq!((recent.len(), recent[0].player.name.as_str(), recent[0].won, recent[0].partner), (1, "Ana", false, partners));
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}

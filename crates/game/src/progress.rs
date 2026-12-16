@@ -260,6 +260,8 @@ pub struct Outcome {
     /// Escovas the other side made.
     pub opp_escovas: u32,
     pub settebello: u32,
+    /// Escovas that took the settebello.
+    pub bello_escovas: u32,
     pub sevens: u32,
     pub coins: u32,
     pub cards: u32,
@@ -562,6 +564,7 @@ impl Save {
         match ACHIEVEMENTS[i].key {
             "ach_sweeper" => s.escovas,
             "ach_settebello" => s.settebello,
+            "ach_bello" => s.bello_escovas,
             "ach_wins" => s.wins,
             "ach_online" => s.online_wins,
             "ach_master" => s.master_wins,
@@ -725,6 +728,7 @@ impl Save {
         s.seconds_played += o.seconds;
         s.escovas += o.escovas;
         s.settebello += o.settebello;
+        s.bello_escovas += o.bello_escovas;
         s.sevens += o.sevens;
         s.coins += o.coins;
         s.cards += o.cards;

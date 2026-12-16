@@ -228,6 +228,10 @@ impl OnlineMenu {
         if widgets::online_pill_button(c, "online-menu", r.x + r.w, r.y + 34.0, Align::Right) {
             c.push(Overlay::players());
         }
+        // the friends, beside who is online (while connected: offline, a line says so there)
+        if offline_line(c).is_none() && super::friends_pill(c, r.x + r.w - widgets::online_pill_button_width(c) - 14.0, r.y + 34.0) {
+            c.push(Overlay::friends());
+        }
         // not connected: a line between the league and the pill says so, and the modes
         // below are dimmed (a mode still opens: its screen waits for the connection)
         let offline = offline_line(c);

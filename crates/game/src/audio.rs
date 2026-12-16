@@ -79,7 +79,7 @@ fn music_level(m: Music) -> f32 {
 
 /// Effects that duck the music for a moment.
 fn ducks(s: Sfx) -> bool {
-    matches!(s, Sfx::Escova | Sfx::Victory | Sfx::Defeat | Sfx::LevelUp | Sfx::ChestOpen | Sfx::RevealLegendary | Sfx::SetteBello)
+    matches!(s, Sfx::Escova | Sfx::Victory | Sfx::Defeat | Sfx::LevelUp | Sfx::ChestOpen | Sfx::RevealLegendary | Sfx::SetteBello | Sfx::BelloEscovado)
 }
 
 impl Audio {

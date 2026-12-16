@@ -312,7 +312,7 @@ fn stats(m: &M) -> Stats {
     macro_rules! bests {
         ($($f:ident),*) => { $( s.$f = l.$f.max(r.$f); )* };
     }
-    counts!(matches, wins, losses, escovas, settebello, sevens, coins, cards, master_wins, hard_wins, online_wins, online_matches, duo_wins, perfect_wins, primiera, friendly_matches, lan_matches, seconds_played, coins_earned, items_bought, quests_done, master_perfect, visits);
+    counts!(matches, wins, losses, escovas, settebello, bello_escovas, sevens, coins, cards, master_wins, hard_wins, online_wins, online_matches, duo_wins, perfect_wins, primiera, friendly_matches, lan_matches, seconds_played, coins_earned, items_bought, quests_done, master_perfect, visits);
     bests!(best_streak, best_round_escovas, best_match_escovas, best_master_streak);
     // the runs going on now: the side that played last
     s.streak = pick(b.map(|b| &b.streak), &l.streak, &r.streak, m.remote_played).min(s.best_streak);

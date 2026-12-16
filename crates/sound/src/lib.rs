@@ -61,6 +61,9 @@ pub enum Sfx {
     Escova,
     /// Capturing the seven of coins: golden bell shimmer.
     SetteBello,
+    /// An escova that takes the seven of coins: bells, the broom of cards and the biggest
+    /// fanfare of the table.
+    BelloEscovado,
     /// Dealer's escova at the start of a hand (lighter fanfare).
     InitialEscova,
     /// It is your turn: ding-dong.
@@ -190,6 +193,7 @@ impl Sfx {
         Sfx::Star,
         Sfx::Shuffle,
         Sfx::Sweep,
+        Sfx::BelloEscovado,
     ];
 
     /// Number of takes of the effect (subtly different renders of the same

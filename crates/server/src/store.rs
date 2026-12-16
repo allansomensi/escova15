@@ -36,6 +36,14 @@ pub struct Account {
     pub login: Option<String>,
     /// The password that goes with it, as an Argon2id PHC string (see `crate::auth`).
     pub pass: Option<String>,
+    /// The players this account keeps as friends, by token, in the order they were added (at
+    /// most `FRIENDS_MAX`; see `crate::friends`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub friends: Vec<String>,
+    /// The humans this account met in online matches lately, the latest first (at most
+    /// `RECENT_MAX`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent: Vec<crate::friends::Recent>,
 }
 
 /// Case-insensitive key that makes names unique.
@@ -601,6 +609,15 @@ mod tests {
             games: 1,
             ranked_games: 1,
             last_seen: 2,
+            // friends and the players met are kept by token, whatever their names become
+            friends: vec!["d".repeat(32), "e".repeat(32)],
+            recent: vec![crate::friends::Recent {
+                token: "e".repeat(32),
+                at: 3,
+                kind: escova_core::protocol::MatchKind::Duo,
+                won: true,
+                partner: true,
+            }],
             ..Default::default()
         }
     }
@@ -640,6 +657,15 @@ mod tests {
         let mut back = store.load().await.unwrap();
         back.sort_by(|a, b| a.0.cmp(&b.0));
         assert_eq!(back, rows);
+        assert_eq!((back[0].1.friends.len(), back[0].1.recent.len()), (2, 1));
+        // an account stored before friends existed reads with none
+        let old = r#"{"version":1,"accounts":{"ffffffffffffffffffffffffffffffff":{"profile":{"name":"Old"}}}}"#;
+        std::fs::write(&path, old).unwrap();
+        let back = store.load().await.unwrap();
+        assert!(back[0].1.friends.is_empty() && back[0].1.recent.is_empty());
+        // and one without any keeps its JSON as it was
+        let plain = serde_json::to_string(&back[0].1).unwrap();
+        assert!(!plain.contains("friends") && !plain.contains("recent"), "{plain}");
         // cloud saves: revisions count up, a stale base loses to the newer save
         let t = "c".repeat(32);
         assert_eq!(store.cloud_get(&t).await.unwrap(), None);

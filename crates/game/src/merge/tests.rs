@@ -172,6 +172,7 @@ fn changes() -> Vec<Change> {
         c("stats.losses", |s| s.stats.losses += 1),
         c("stats.escovas", |s| s.stats.escovas += 2),
         c("stats.settebello", |s| s.stats.settebello += 1),
+        c("stats.bello_escovas", |s| s.stats.bello_escovas += 1),
         c("stats.sevens", |s| s.stats.sevens += 2),
         c("stats.coins", |s| s.stats.coins += 5),
         c("stats.cards", |s| s.stats.cards += 21),

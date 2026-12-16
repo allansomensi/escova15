@@ -162,6 +162,7 @@ impl Table {
                     c.g.pop();
                     c.g.pop();
                 }
+                BannerKind::BelloEscovado(team) => self.draw_bello(c, team, b.t, a),
                 BannerKind::SetteBello => {
                     let cx = w * 0.5;
                     let cy = h * 0.27;
@@ -205,6 +206,119 @@ impl Table {
                 }
             }
         }
+    }
+
+    /// The "belo escovado": an escova that took the settebello. The table dims, the card
+    /// turns over in a burst of golden rays and the words come in one letter at a time with
+    /// the fanfare's chord (0.76 s in, see `Sfx::BelloEscovado`). Quieter when it is the
+    /// other side's.
+    fn draw_bello(&mut self, c: &mut Ctx, team: usize, t: f32, a: f32) {
+        use std::f32::consts::{PI, TAU};
+        const HIT: f32 = 0.76;
+        let (w, h) = (c.g.w, c.g.h);
+        let mine = team == self.my_team();
+        let calm = c.fx.reduce_motion;
+        let low = c.g.quality == 0;
+        let k = (h / 900.0).clamp(0.7, 1.0);
+        let cx = w * 0.5;
+        let cw = if mine { 200.0 } else { 160.0 } * k;
+        let ch = cw / RATIO;
+        let cy = h * 0.33;
+        let hit = smooth((t - HIT) / 0.12);
+        // the table dims
+        c.g.rrect(0.0, 0.0, w, h, 0.0, hexa(0x070504, if mine { 0.58 } else { 0.4 } * a));
+        // golden rays turning behind the card
+        let rays_in = smooth((t - 0.12) / 0.5);
+        if rays_in > 0.0 {
+            let n = if low { 10 } else { 18 };
+            let turn = if calm { 0.0 } else { t * 0.22 };
+            let reach = (if mine { 620.0 } else { 440.0 }) * k * (0.55 + 0.45 * rays_in) * (1.0 + 0.08 * hit);
+            let base = (if mine { 0.34 } else { 0.18 }) * a * rays_in;
+            for i in 0..n {
+                let ang = turn + i as f32 * TAU / n as f32;
+                let long = if i % 2 == 0 { 1.0 } else { 0.72 };
+                let half = PI / n as f32 * if i % 2 == 0 { 0.42 } else { 0.3 };
+                let (r0, r1) = (ch * 0.22, reach * long);
+                let pt = |r: f32, d: f32| (cx + (ang + d).cos() * r, cy + (ang + d).sin() * r);
+                let inner = hexa(0xffe2a0, base);
+                let outer = hexa(0xffc860, 0.0);
+                c.g.quad([pt(r0, -half * 0.35), pt(r1, -half), pt(r1, half), pt(r0, half * 0.35)], [inner, outer, outer, inner]);
+            }
+            c.g.glow(cx, cy, ch * 1.9, hexa(0xffd890, (if mine { 0.22 } else { 0.12 }) * a * rays_in));
+        }
+        // the chord: a ring of light runs out from the card
+        if (HIT..HIT + 0.7).contains(&t) {
+            let p = (t - HIT) / 0.7;
+            c.g.ring(cx, cy, ch * (0.5 + 1.6 * out_cubic(p)), 6.0 * (1.0 - p) + 1.0, hexa(0xfff0c8, 0.7 * (1.0 - p) * a));
+        }
+        // the card comes up turning over, punches on the chord and sways
+        let rise = out_back((t / 0.62).min(1.0));
+        let punch = if calm { 0.0 } else { (1.0 - smooth((t - HIT) / 0.35)) * hit * 0.12 };
+        let sway = if calm { 0.0 } else { (t * 2.1).sin() * 0.035 * smooth((t - 0.6) / 0.4) };
+        let rot = (1.0 - rise) * -0.45 + sway;
+        let back = self.spr.iter().find(|s| s.card.is_some_and(|x| x.is_settebello())).map_or(0, |s| s.back);
+        let face = smooth((t - 0.08) / 0.4);
+        let pos = vec2(cx, cy + (1.0 - rise) * 120.0 * k);
+        c.g.push_alpha(a);
+        c.g.push_scale((0.35 + 0.65 * rise) * (1.0 + punch), pos.x, pos.y);
+        Self::draw_card(c, Some(Card::new(7, Suit::Coins)), back, Pose { pos, rot, w: cw }, face, 0.6 + 0.4 * hit, 1.0, WHITE);
+        // a gleam crosses the face after the chord
+        let gp = (t - HIT - 0.1) / 0.55;
+        if (0.0..1.0).contains(&gp) && !low {
+            let gx = pos.x - cw * 0.7 + cw * 1.4 * gp;
+            c.g.glow_rect(gx, pos.y, cw * 0.16, ch * 1.05, cw * 0.08, rot + 0.35, 10.0, hexa(0xfff6dc, 0.32 * (1.0 - (gp * 2.0 - 1.0).abs())));
+        }
+        c.g.pop();
+        // the words, one letter at a time
+        let ty = cy + ch * 0.5 + 66.0 * k;
+        band(&mut c.g, cx, ty + 22.0 * k, 1180.0, 170.0 * k, a * smooth((t - HIT + 0.15) / 0.3));
+        let text = tr("bello_shout");
+        let col = if mine { GOLD } else { mix(TEXT, TEAM_THEM, 0.3) };
+        let o = TextOpts::title(84.0 * k).color(col).track(0.05).shadow(hexa(0x000000, 0.6), 3.0);
+        let full = c.g.measure_o(text, &o);
+        let fit = (w - 80.0).min(1100.0);
+        let o = if full > fit { o.size(84.0 * k * fit / full) } else { o };
+        let full = full.min(fit);
+        let x0 = cx - full * 0.5;
+        if mine && !low {
+            c.g.glow(cx, ty, full * 0.9, hexa(0xffd890, 0.12 * a * hit));
+        }
+        let chars: Vec<(usize, char)> = text.char_indices().collect();
+        let sweep = if calm { -1.0 } else { ((t - 1.35) / 0.8).clamp(-0.2, 1.4) };
+        for (n, &(i, ch_)) in chars.iter().enumerate() {
+            if ch_ == ' ' {
+                continue;
+            }
+            let at = HIT - 0.04 + n as f32 * 0.03;
+            let pop = ((t - at) / 0.32).clamp(0.0, 1.0);
+            if pop <= 0.0 {
+                continue;
+            }
+            let end = i + ch_.len_utf8();
+            let lx = x0 + c.g.measure_o(&text[..i], &o);
+            let lw = c.g.measure_o(&text[i..end], &o);
+            let mid = lx + lw * 0.5;
+            let sc = if calm { 1.0 } else { 1.0 + (1.0 - out_back(pop)) * 0.9 };
+            let lift = if calm { 0.0 } else { (1.0 - out_cubic(pop)) * -26.0 * k };
+            // a bright band runs along the gold once all of it is in
+            let shine = (1.0 - ((mid - x0) / full.max(1.0) - sweep).abs() * 6.0).max(0.0);
+            let lc = if mine { mix(col, hex(0xfff6dc), shine * 0.85) } else { col };
+            c.g.push_alpha(a * smooth(pop * 1.6));
+            c.g.push_scale(sc, mid, ty);
+            c.g.text(&text[i..end], lx, ty + lift, o.color(lc).left());
+            c.g.pop();
+            c.g.pop();
+        }
+        // who did it
+        let sub = smooth((t - HIT - 0.5) / 0.4);
+        if sub > 0.0 {
+            c.g.push_alpha(a * sub);
+            widgets::ornament(&mut c.g, cx, ty + 50.0 * k, 360.0, alpha(if mine { BRASS_HI } else { BRASS }, 0.85));
+            let who = if mine && self.n() == 2 { tr("you").to_string() } else { self.team_name(team) };
+            c.g.text(&who, cx, ty + 80.0 * k, TextOpts::body(24.0, alpha(TEXT, 0.9)).style(Style::Italic).center());
+            c.g.pop();
+        }
+        c.g.pop();
     }
 
     // ───────────── quick chat ─────────────

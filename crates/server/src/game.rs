@@ -12,6 +12,7 @@ use escova_core::protocol::{Clock, ErrorCode, MatchKind, MatchResult, SeatInfo, 
 use escova_core::ranking::{apply_delta, trophy_delta};
 use escova_core::rules::{side_of, sides};
 
+use crate::friends::remember;
 use crate::state::{Activity, ConnId, State, encode};
 use crate::store::Account;
 
@@ -59,6 +60,9 @@ pub struct Game {
     /// Trophies and bot flags when the match started (used for the trophy change).
     start_trophies: Vec<i32>,
     pub(crate) start_bots: Vec<bool>,
+    /// The human seated at each seat when the match started (they stay here when a bot
+    /// takes their seat over): whom each of them met, for their lists of players met.
+    humans: Vec<Option<String>>,
     /// The human whose turn it is must move before this instant.
     deadline: Option<Instant>,
     /// The AI moves at this instant.
@@ -86,6 +90,18 @@ impl Game {
         self.seats
             .iter()
             .position(|s| s.token.as_deref() == Some(token))
+    }
+
+    /// The other humans who sat down to this match with the player at `seat`, and whether
+    /// each played on that player's side.
+    fn met(&self, seat: usize) -> Vec<(String, bool)> {
+        let n = self.humans.len();
+        self.humans
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| i != seat)
+            .filter_map(|(i, t)| Some((t.clone()?, side_of(i, n) == side_of(seat, n))))
+            .collect()
     }
 
     fn attached(&self) -> impl Iterator<Item = (usize, &String)> {
@@ -262,6 +278,7 @@ impl State {
             rng,
             start_trophies: seats.iter().map(|s| s.info.trophies).collect(),
             start_bots: seats.iter().map(|s| s.level.is_some()).collect(),
+            humans: seats.iter().map(|s| s.token.clone()).collect(),
             seats,
             room,
             deadline: None,
@@ -671,8 +688,10 @@ impl State {
         s.info.connected = true;
         s.ready = true;
         let escovas = g.m.stats[seat].escovas;
+        let met = g.met(seat);
         let result = self.accounts.get_mut(token).map(|acc| {
             record(acc, false, escovas);
+            remember(acc, &met, g.kind, false);
             (
                 MatchResult {
                     // the side ahead among the others (with three, not just the next seat)
@@ -807,6 +826,7 @@ impl State {
                 continue;
             };
             record(acc, won, g.m.stats[seat].escovas);
+            remember(acc, &g.met(seat), g.kind, won);
             let mut delta = 0;
             if ranked && !(won && early) {
                 acc.ranked_games += 1;

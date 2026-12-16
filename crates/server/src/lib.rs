@@ -10,6 +10,7 @@ pub mod arena;
 pub mod auth;
 pub mod bots;
 pub mod config;
+pub mod friends;
 pub mod game;
 pub mod invite;
 pub mod lan;
