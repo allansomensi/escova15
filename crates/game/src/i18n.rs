@@ -3,7 +3,9 @@
 //! Every user-facing string goes through [`tr`] with a stable key. Keys and texts live in
 //! `strings.rs` as `(key, en, pt, es)` tuples, with Italian and French in `strings_it.rs`
 //! and `strings_fr.rs` as `(key, text)`. What the computer players say at the table is kept
-//! apart, the same way, in `strings_talk.rs`, `strings_talk_it.rs` and `strings_talk_fr.rs`; unit tests check that every key used in the
+//! apart, the same way, in `strings_talk.rs`, `strings_talk_it.rs` and `strings_talk_fr.rs`,
+//! with the regional turns of phrase of some venues in `strings_region*.rs` and the secret
+//! masters' texts in `strings_hidden*.rs`. Unit tests check that every key used in the
 //! sources exists, that every language has every key and that no translation is empty.
 
 use std::collections::HashMap;
@@ -24,18 +26,30 @@ mod strings_talk;
 mod strings_talk_fr;
 #[path = "strings_talk_it.rs"]
 mod strings_talk_it;
+#[path = "strings_region.rs"]
+mod strings_region;
+#[path = "strings_region_fr.rs"]
+mod strings_region_fr;
+#[path = "strings_region_it.rs"]
+mod strings_region_it;
+#[path = "strings_hidden.rs"]
+mod strings_hidden;
+#[path = "strings_hidden_fr.rs"]
+mod strings_hidden_fr;
+#[path = "strings_hidden_it.rs"]
+mod strings_hidden_it;
 
 /// Every text: (key, English, Portuguese, Spanish).
 fn main_texts() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str, &'static str)> {
-    strings::S.iter().chain(strings_talk::S)
+    strings::S.iter().chain(strings_talk::S).chain(strings_region::S).chain(strings_hidden::S)
 }
 
 fn italian() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
-    strings_it::S.iter().chain(strings_talk_it::S)
+    strings_it::S.iter().chain(strings_talk_it::S).chain(strings_region_it::S).chain(strings_hidden_it::S)
 }
 
 fn french() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
-    strings_fr::S.iter().chain(strings_talk_fr::S)
+    strings_fr::S.iter().chain(strings_talk_fr::S).chain(strings_region_fr::S).chain(strings_hidden_fr::S)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]

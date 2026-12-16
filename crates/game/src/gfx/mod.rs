@@ -39,6 +39,55 @@ impl Xf {
     const ID: Xf = Xf { a: 1.0, tx: 0.0, ty: 0.0, alpha: 1.0 };
 }
 
+/// What the frames cost the graphics card, for `ESCOVA_PERF`: the pixels shaded by each
+/// material in a frame (overdraw included). Off, it costs one relaxed load per quad.
+pub mod fill {
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// Slots: the materials in their order, then text, then plain textures.
+    pub const SLOTS: usize = 12;
+    pub const NAMES: [&str; SLOTS] = ["plain", "shape", "stroke", "card", "glow", "backdrop", "felt", "masked", "tinted", "warp", "text", "image"];
+    pub const TEXT: usize = 10;
+    pub const IMAGE: usize = 11;
+
+    static ON: AtomicBool = AtomicBool::new(false);
+    thread_local! {
+        static PX: [Cell<f64>; SLOTS] = Default::default();
+    }
+
+    pub fn enable() {
+        ON.store(true, Ordering::Relaxed);
+    }
+
+    pub fn on() -> bool {
+        ON.load(Ordering::Relaxed)
+    }
+
+    /// Counts `px` physical pixels shaded in `slot`.
+    pub fn add(slot: usize, px: f32) {
+        if on() {
+            PX.with(|p| p[slot].set(p[slot].get() + px as f64));
+        }
+    }
+
+    /// The area of a quad given by its corners, in points.
+    pub fn quad_area(p: [(f32, f32); 4]) -> f32 {
+        let mut a = 0.0;
+        for i in 0..4 {
+            let (x0, y0) = p[i];
+            let (x1, y1) = p[(i + 1) % 4];
+            a += x0 * y1 - x1 * y0;
+        }
+        (a * 0.5).abs()
+    }
+
+    /// The pixels counted since the last call.
+    pub fn take() -> [f64; SLOTS] {
+        PX.with(|p| std::array::from_fn(|i| p[i].replace(0.0)))
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mat {
     Default,
@@ -51,6 +100,14 @@ enum Mat {
     Masked,
     Tinted,
     Warp,
+}
+
+/// How far inside its edge an outline of corner radius `r` and thickness `thick` reaches
+/// (design units, `aa` = one pixel): its straight sides reach `thick`, its rounded corners
+/// cut in further, to where the square hole left inside them touches the inner arc.
+fn stroke_band(r: f32, thick: f32, aa: f32) -> f32 {
+    let inner = (r - thick - aa * 2.0).max(0.0);
+    (thick + aa * 2.0).max(r - inner * std::f32::consts::FRAC_1_SQRT_2) + aa
 }
 
 /// Corner colors of a gradient fill: top-left, top-right, bottom-right, bottom-left.
@@ -181,7 +238,7 @@ impl Gfx {
             mat: Mat::Default,
             m_shape: load(shaders::SHAPE, alpha_blend(), &[]),
             m_stroke: load(shaders::STROKE, alpha_blend(), &[("Aa", UniformType::Float1)]),
-            m_card: load(shaders::CARD, alpha_blend(), &[("Aa", UniformType::Float1), ("Edge", UniformType::Float1)]),
+            m_card: load(shaders::CARD, alpha_blend(), &[("Aa", UniformType::Float1), ("Edge", UniformType::Float1), ("Gloss", UniformType::Float1), ("Screen", UniformType::Float2)]),
             m_add: load(shaders::SHAPE, additive, &[]),
             m_backdrop: load(
                 shaders::BACKDROP,
@@ -253,6 +310,9 @@ impl Gfx {
         self.m_card.set_uniform("Aa", aa);
         self.m_masked.set_uniform("Aa", aa);
         self.m_card.set_uniform("Edge", 1.0f32);
+        // ultra: the lamp glides across the cards' lacquer as they move
+        self.m_card.set_uniform("Gloss", if self.quality >= 3 { 1.0f32 } else { 0.0 });
+        self.m_card.set_uniform("Screen", vec2(sw * self.dpi, sh * self.dpi).max(Vec2::ONE));
         self.m_warp.set_uniform("Time", self.t);
     }
 
@@ -339,6 +399,10 @@ impl Gfx {
     }
 
     fn emit(&mut self, mat: Mat, tex: Option<&Texture2D>, v: &[Vertex; 4]) {
+        if fill::on() {
+            let a = fill::quad_area(v.map(|p| (p.position.x, p.position.y)));
+            fill::add(mat as usize, a * self.dpi * self.dpi);
+        }
         self.use_mat(mat);
         let gl = unsafe { get_internal_gl() }.quad_gl;
         gl.texture(tex);
@@ -390,6 +454,7 @@ impl Gfx {
             return;
         }
         let inner = [(-iw, -ih), (iw, -ih), (iw, ih), (-iw, ih)];
+        fill::add(mat as usize, 4.0 * (ow * oh - iw * ih) * self.dpi * self.dpi);
         let v: [Vertex; 8] = std::array::from_fn(|i| {
             if i < 4 { vert(self, outer[i].0, outer[i].1, fill.0[i]) } else { vert(self, inner[i - 4].0, inner[i - 4].1, at(inner[i - 4].0, inner[i - 4].1)) }
         });
@@ -409,6 +474,13 @@ impl Gfx {
 
     /// Filled rounded rectangle with crisp edges.
     pub fn rrect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, fill: impl Into<Fill>) {
+        // a large square-cornered rectangle (a band of ground, a sky) needs no distance
+        // field: a plain quad is far cheaper to shade, and the fraction of a pixel of
+        // smoothing its edges lose does not show at that size
+        if r <= 0.0 && w.min(h) >= 32.0 {
+            self.quad([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], fill.into().0);
+            return;
+        }
         let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
         let aa = 0.7 / (self.dpi * self.s * self.cur.a);
         self.sdf_quad(Mat::Shape, x + w * 0.5, y + h * 0.5, w * 0.5, h * 0.5, 0.0, aa * 2.0, r, aa, fill.into());
@@ -429,6 +501,31 @@ impl Gfx {
         self.sdf_quad(Mat::Shape, x + w * 0.5, y + h * 0.5, w * 0.5, h * 0.5, 0.0, soft, r, soft, Fill::solid(c));
     }
 
+    /// [`Self::soft_rect`] for the shadow of something opaque drawn over it: what lies more
+    /// than `covered` design units inside the shadow's edge is hidden anyway, and is not
+    /// shaded.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shadow(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, soft: f32, covered: f32, c: Color) {
+        let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
+        self.sdf_frame(Mat::Shape, x + w * 0.5, y + h * 0.5, w * 0.5, h * 0.5, 0.0, soft, r, soft, Fill::solid(c), covered + soft);
+    }
+
+    /// [`Self::rrect`] whose middle is covered by something opaque (a table's rail around its
+    /// felt): only the band `band` design units wide along its edge is drawn.
+    #[allow(clippy::too_many_arguments)]
+    pub fn rrect_band(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, band: f32, fill: impl Into<Fill>) {
+        let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
+        let aa = 0.7 / (self.dpi * self.s * self.cur.a);
+        self.sdf_frame(Mat::Shape, x + w * 0.5, y + h * 0.5, w * 0.5, h * 0.5, 0.0, aa * 2.0, r, aa, fill.into(), band);
+    }
+
+    /// [`Self::soft_rect_rot`] for the shadow of something opaque drawn over it (a card):
+    /// what lies more than `covered` design units inside its edge is not shaded.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shadow_rot(&mut self, cx: f32, cy: f32, w: f32, h: f32, r: f32, rot: f32, soft: f32, covered: f32, c: Color) {
+        self.sdf_frame(Mat::Shape, cx, cy, w * 0.5, h * 0.5, rot, soft, r.min(w * 0.5).min(h * 0.5), soft, Fill::solid(c), covered + soft);
+    }
+
     /// Soft shadow under a rotated card-like rectangle.
     #[allow(clippy::too_many_arguments)]
     pub fn soft_rect_rot(&mut self, cx: f32, cy: f32, w: f32, h: f32, r: f32, rot: f32, soft: f32, c: Color) {
@@ -438,17 +535,32 @@ impl Gfx {
     /// Rounded rectangle outline (band inside the edge).
     #[allow(clippy::too_many_arguments)]
     pub fn stroke(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, thick: f32, c: impl Into<Fill>) {
+        let (thick, c) = self.contrast_line(thick, c.into());
         let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
         let aa = 1.0 / (self.dpi * self.s * self.cur.a);
-        self.sdf_frame(Mat::Stroke, x + w * 0.5, y + h * 0.5, w * 0.5, h * 0.5, 0.0, aa * 2.0, r, thick, c.into(), r.max(thick) + aa * 2.0);
+        self.sdf_frame(Mat::Stroke, x + w * 0.5, y + h * 0.5, w * 0.5, h * 0.5, 0.0, aa * 2.0, r, thick, c, stroke_band(r, thick, aa));
     }
 
     /// Rotated outline centered at (cx, cy).
     #[allow(clippy::too_many_arguments)]
     pub fn stroke_rot(&mut self, cx: f32, cy: f32, w: f32, h: f32, r: f32, rot: f32, thick: f32, c: Color) {
+        let (thick, c) = self.contrast_line(thick, Fill::solid(c));
         let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
         let aa = 1.0 / (self.dpi * self.s * self.cur.a);
-        self.sdf_frame(Mat::Stroke, cx, cy, w * 0.5, h * 0.5, rot, aa * 2.0, r, thick, Fill::solid(c), r.max(thick) + aa * 2.0);
+        self.sdf_frame(Mat::Stroke, cx, cy, w * 0.5, h * 0.5, rot, aa * 2.0, r, thick, c, stroke_band(r, thick, aa));
+    }
+
+    /// High contrast: a fine light outline (the rim of an empty place on the felt, the edge of
+    /// a tile, the focus ring) drawn heavier and less faint. Dark outlines (shadows) and wide
+    /// bands keep theirs.
+    fn contrast_line(&self, thick: f32, fill: Fill) -> (f32, Fill) {
+        let light = |c: &Color| c.a > 0.0 && c.r * 0.3 + c.g * 0.59 + c.b * 0.11 > 0.35;
+        if !self.contrast || thick > 3.0 || !fill.0.iter().any(light) {
+            return (thick, fill);
+        }
+        // faint ones gain the most (0.16 → 0.32, 0.5 → 0.8), and none appears from nothing
+        let lift = |c: Color| if light(&c) { Color::new(c.r, c.g, c.b, (c.a * (2.2 - 1.2 * c.a)).min(1.0)) } else { c };
+        ((thick * 1.6).min(thick + 1.5), Fill(fill.0.map(lift)))
     }
 
     pub fn circle(&mut self, cx: f32, cy: f32, r: f32, fill: impl Into<Fill>) {
@@ -460,10 +572,11 @@ impl Gfx {
         self.stroke(cx - r, cy - r, r * 2.0, r * 2.0, r, thick, c);
     }
 
-    /// How finely the backgrounds are shaded: 2 in full, 1 without the finest noise, 0 plain
-    /// (the light and the patterns stay).
+    /// How finely the backgrounds are shaded: 3 with the ultra-only touches (the nap of the
+    /// cloth catching the lamp, the pores of the wood), 2 in full, 1 without the finest
+    /// noise, 0 plain (the light and the patterns stay).
     fn detail(&self) -> f32 {
-        self.quality.min(2) as f32
+        self.quality.min(3) as f32
     }
 
     /// Additive soft glow disc.
@@ -478,6 +591,10 @@ impl Gfx {
     /// Additive soft glow rectangle.
     #[allow(clippy::too_many_arguments)]
     pub fn glow_rect(&mut self, cx: f32, cy: f32, w: f32, h: f32, r: f32, rot: f32, soft: f32, c: Color) {
+        // low graphics: the wide, faint halos go, as in [`Self::glow`]
+        if self.quality == 0 && (w.max(h) > 280.0 || c.a < 0.1) {
+            return;
+        }
         self.sdf_quad(Mat::Additive, cx, cy, w * 0.5, h * 0.5, rot, soft, r, soft, Fill::solid(c));
     }
 
@@ -541,6 +658,7 @@ impl Gfx {
         self.use_mat(Mat::Default);
         let p = self.pt(cx, cy);
         let (pw, ph) = (self.len(w), self.len(h));
+        fill::add(fill::IMAGE, pw * ph * self.dpi * self.dpi);
         draw_texture_ex(
             tex,
             p.x - pw * 0.5,
@@ -666,6 +784,7 @@ impl Gfx {
             Vertex { position: vec3(sw, sh, 0.0), uv: vec2(1.0, 1.0), color: col, normal: n },
             Vertex { position: vec3(0.0, sh, 0.0), uv: vec2(0.0, 1.0), color: col, normal: n },
         ];
+        fill::add(Mat::Backdrop as usize, sw * sh * self.dpi * self.dpi);
         // uniforms change per call: flush before and after
         let gl = unsafe { get_internal_gl() }.quad_gl;
         gl.texture(None);
@@ -687,6 +806,7 @@ impl Gfx {
         self.m_felt.set_uniform("Radius", r.min(w.min(h) * 0.5));
         self.m_felt.set_uniform("Aa", 0.75 / (self.len(1.0) * self.dpi).max(0.01));
         let (a, b) = (self.pt(x, y), self.pt(x + w, y + h));
+        fill::add(Mat::Felt as usize, (b.x - a.x).abs() * (b.y - a.y).abs() * self.dpi * self.dpi);
         let col = self.col(WHITE);
         let n = Vec4::ZERO;
         let v = [
@@ -761,7 +881,8 @@ impl Gfx {
             text: h.finish(),
             len: s.len(),
             size: size.to_bits(),
-            style,
+            // (high contrast may draw it in another face)
+            style: text::face(self, style, size),
             max_w: max_w.to_bits(),
             scale: self.s.to_bits(),
             text_scale: self.text_scale.to_bits(),

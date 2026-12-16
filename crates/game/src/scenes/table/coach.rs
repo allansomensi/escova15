@@ -259,8 +259,14 @@ impl Table {
         c.g.push_offset((nudge * 38.0).sin() * nudge * 9.0, (1.0 - k) * 12.0);
         // on a phone the note covers the rival's hand at the top, above the table cards (and
         // clear of the score panel)
-        let at = if self.compact() { vec2((w - 260.0) * 0.5, 14.0) } else { vec2(w * 0.5, 160.0) };
-        let note = self.draw_tip(c, text, at, point);
+        // (between the rival's name plate on the left and the score panel on the right)
+        let note = if self.compact() {
+            let (left, right) = (400.0, w - 300.0);
+            let bw = (right - left).clamp(420.0, 720.0);
+            self.draw_tip_w(c, text, vec2((left + right) * 0.5, 14.0), point, bw)
+        } else {
+            self.draw_tip(c, text, vec2(w * 0.5, 160.0), point)
+        };
         c.g.pop();
         c.g.pop();
         // a small brass arrow resting over each target

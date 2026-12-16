@@ -44,7 +44,9 @@ impl Table {
             0 => vec2(100.0, 796.0),
             2 => vec2(150.0, 84.0),
             1 => vec2(w - 100.0, 236.0),
-            _ => vec2(100.0, 630.0),
+            // the left rival sits by their own hand, as the right one does (not in the
+            // corner of the local player)
+            _ => vec2(100.0, 300.0),
         }
     }
 
@@ -246,8 +248,16 @@ impl Table {
         for (row, team) in self.side_order().into_iter().enumerate() {
             let y = r.y + 27.0 + row as f32 * 34.0;
             c.g.circle(r.x + 20.0, y, 3.5, team_color(team == mt));
-            let name = self.team_name(team);
-            let fs = c.g.fit(&name, 17.0, Style::Bold, 118.0);
+            // pairs by their names, when they fit; the side's name otherwise
+            let members = self.team_members(team);
+            let (name, fs) = match c.g.fit(&members, 17.0, Style::Bold, 118.0) {
+                fs if fs >= 13.5 => (members, fs),
+                _ => {
+                    let n = self.team_name(team);
+                    let fs = c.g.fit(&n, 17.0, Style::Bold, 118.0);
+                    (n, fs)
+                }
+            };
             c.g.text(&name, r.x + 32.0, y, TextOpts::body(fs, TEXT).no_shadow());
             // escovas this round
             let e = self.escovas[team];
@@ -351,7 +361,8 @@ impl Table {
             c.g.pop();
         }
         // whose turn
-        if !can && self.summary.is_none() && self.result.is_none() && self.turn < self.n() && self.turn != self.me && self.round > 0 {
+        // (not once every hand is played out: the round is ending, nobody's turn)
+        if !can && self.summary.is_none() && self.result.is_none() && self.turn < self.n() && self.turn != self.me && self.round > 0 && self.hands.iter().any(|h| !h.is_empty()) {
             let name = self.name_of(self.turn);
             let s = crate::i18n::trf("turn_of", &[&name]);
             let a = c.ui.smooth(hid("turnlabel"), 1.0, 6.0);

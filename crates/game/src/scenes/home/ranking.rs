@@ -12,6 +12,7 @@ use crate::assets::Art;
 use crate::data;
 use crate::gfx::*;
 use crate::i18n::{tr, trf};
+use crate::online::Status;
 use crate::overlays::{connection_status, Overlay, ProfileView, Search};
 use crate::ui::widgets::{self, Btn};
 use crate::ui::{hid, Scroll};
@@ -116,30 +117,41 @@ impl RankingPage {
         let n = escova_art::LEAGUE_COUNT as usize;
         let cell = (r.w - 32.0) / n as f32;
         let best = c.save.best_tier().map(|t| t as usize);
+        // under each emblem the rating it starts at, then its reward (a coin and the amount,
+        // a check once paid): at least 14 units, as wide as the cell allows
+        let fs = 14.0;
         for t in 0..n {
             let x = r.x + 16.0 + cell * (t as f32 + 0.5);
             let reached = best.is_some_and(|b| t <= b);
             let here = t == tier as usize;
             if here {
-                c.g.circle(x, ly + 30.0, cell * 0.5, hexa(0xf3dfa2, 0.08));
-                c.g.ring(x, ly + 30.0, cell * 0.5, 1.0, alpha(BRASS, 0.6));
+                c.g.circle(x, ly + 28.0, cell * 0.5, hexa(0xf3dfa2, 0.08));
+                c.g.ring(x, ly + 28.0, cell * 0.5, 1.0, alpha(BRASS, 0.6));
             }
-            c.art.draw(&mut c.g, Art::League(t as u8), x, ly + 30.0, cell * 0.86, if reached || here { WHITE } else { alpha(WHITE, 0.3) });
+            c.art.draw(&mut c.g, Art::League(t as u8), x, ly + 28.0, cell * 0.86, if reached || here { WHITE } else { alpha(WHITE, 0.3) });
             let min = LADDER.iter().find(|s| s.0.index() == t).map(|s| s.2).unwrap_or(0);
-            c.g.text(&widgets::fmt_num(min as i64), x, ly + 72.0, TextOpts::body(12.0, TEXT_FAINT).style(Style::Black).center());
+            let s = widgets::fmt_num(min as i64);
+            let o = TextOpts::body(fs, TEXT_DIM).style(Style::Black).center();
+            c.g.text(&s, x, ly + 72.0, o.size(c.g.fit_o(&s, &o, cell - 4.0)));
             let reward = data::league_reward(t as u8);
             if reward > 0 {
                 let paid = c.save.online.leagues_rewarded.contains(&(t as u8));
+                let s = compact(reward);
+                let o = TextOpts::body(fs, if paid { TEXT_FAINT } else { BRASS }).style(Style::Black).left();
+                let o = o.size(c.g.fit_o(&s, &o, cell - 22.0));
+                let iw = 14.0;
+                let x0 = x - (iw + 3.0 + c.g.measure_o(&s, &o)) * 0.5;
                 if paid {
-                    c.art.draw_fit(&mut c.g, Art::Icon(Icon::Check), x, ly + 92.0, 14.0, BRASS);
+                    c.art.draw_fit(&mut c.g, Art::Icon(Icon::Check), x0 + iw * 0.5, ly + 100.0, iw, BRASS);
                 } else {
-                    c.art.draw_fit(&mut c.g, Art::Coin, x, ly + 92.0, 14.0, WHITE);
+                    c.art.draw_fit(&mut c.g, Art::Coin, x0 + iw * 0.5, ly + 100.0, iw, WHITE);
                 }
-                c.g.text(&compact(reward), x, ly + 108.0, TextOpts::body(12.0, if paid { TEXT_FAINT } else { BRASS }).style(Style::Black).center());
+                c.g.text(&s, x0 + iw + 3.0, ly + 100.0, o);
             }
         }
         let more = tr("see_all_leagues");
-        let o = TextOpts::caps(13.0, alpha(BRASS_HI, 0.75 + resp.hover_t * 0.25));
+        let o = TextOpts::caps(14.0, alpha(BRASS_HI, 0.75 + resp.hover_t * 0.25));
+        let o = o.size(c.g.fit_o(more, &o, strip.w - 60.0));
         let mw = c.g.measure_o(more, &o);
         c.g.text(more, cx - 10.0, ly + 132.0, o);
         c.art.draw_fit(&mut c.g, Art::Icon(Icon::ArrowRight), cx + mw * 0.5 + 4.0 + resp.hover_t * 4.0, ly + 132.0, 14.0, BRASS_HI);
@@ -181,20 +193,44 @@ impl RankingPage {
             c.push(Overlay::players());
         }
         widgets::separator(&mut c.g, r.x, r.y + 46.0, r.w);
-        let list = Rect::new(r.x, r.y + 60.0, r.w, r.h - 60.0);
+        let mut list = Rect::new(r.x, r.y + 60.0, r.w, r.h - 60.0);
         widgets::well(&mut c.g, list, 12.0);
         let scope = self.scope(c);
         let board = c.online.boards.get(&scope).cloned();
         let rows = board.as_ref().map(|b| b.0.clone()).unwrap_or_default();
-        if !c.online.is_online() || rows.is_empty() {
-            if !connection_status(c, list.x + list.w * 0.5, list.y + list.h * 0.34) {
-                if board.as_ref().is_some_and(|b| b.2 == 0 && b.3 > 0.0) && rows.is_empty() {
-                    c.g.text(tr("board_empty"), list.x + list.w * 0.5, list.y + list.h * 0.4, TextOpts::body(20.0, TEXT_DIM).style(Style::Italic).center());
-                } else {
-                    spinner(&mut c.g, list.x + list.w * 0.5, list.y + list.h * 0.4, 24.0, BRASS);
+        let cx = list.x + list.w * 0.5;
+        if rows.is_empty() {
+            if connection_status(c, cx, list.y + list.h * 0.34) {
+                // nothing fetched yet this session: say the board comes with the connection
+                if matches!(c.online.status, Status::Failed | Status::Offline) && !c.online.version_mismatch {
+                    let lines = c.g.wrap(tr("board_offline_hint"), 17.0, Style::Regular, (list.w - 80.0).min(560.0));
+                    let step = crate::gfx::text::scaled(&c.g, 17.0) * 1.35;
+                    for (i, l) in lines.iter().enumerate() {
+                        c.g.text(l, cx, list.y + list.h * 0.34 + 136.0 + i as f32 * step, TextOpts::body(17.0, TEXT_DIM).style(Style::Regular).center());
+                    }
                 }
+            } else if board.as_ref().is_some_and(|b| b.2 == 0 && b.3 > 0.0) {
+                c.g.text(tr("board_empty"), cx, list.y + list.h * 0.4, TextOpts::body(20.0, TEXT_DIM).style(Style::Italic).center());
+            } else {
+                spinner(&mut c.g, cx, list.y + list.h * 0.4, 24.0, BRASS);
             }
             return;
+        }
+        if !c.online.is_online() {
+            // the connection dropped: the last board fetched stays, marked with its age
+            let age = board.as_ref().map_or(0.0, |b| (c.online.clock() - b.3).max(0.0));
+            let when = if age < 20.0 { tr("updated_now").to_string() } else { trf("updated_ago", &[&widgets::fmt_dur(age as i64)]) };
+            let s = format!("{}  ·  {}", tr("status_offline"), when);
+            let bh = 44.0;
+            let o = TextOpts::body(16.0, TEXT_DIM).style(Style::Bold).left();
+            let o = o.size(c.g.fit_o(&s, &o, list.w - 90.0));
+            let tw = c.g.measure_o(&s, &o) + 30.0;
+            let by = list.y + 10.0 + bh * 0.5;
+            c.g.rrect(list.x + 10.0, list.y + 10.0, list.w - 20.0, bh, 8.0, hexa(0x000000, 0.25));
+            c.art.draw_fit(&mut c.g, Art::Icon(Icon::WifiOff), cx - tw * 0.5 + 10.0, by, 20.0, BAD);
+            c.g.text(&s, cx - tw * 0.5 + 30.0, by, o);
+            list.y += bh + 8.0;
+            list.h -= bh + 8.0;
         }
         let me_row = board.as_ref().and_then(|b| b.1.clone());
         let rh = 66.0;

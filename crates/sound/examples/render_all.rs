@@ -31,33 +31,39 @@ fn main() {
     let want = |name: &str| only.as_ref().map(|o| name.eq_ignore_ascii_case(o)).unwrap_or(true);
 
     println!(
-        "{:<16} {:>6} {:>6} {:>6} {:>6} {:>5} {:>8} {:>6}  {:<29} {:>6} {:>6} {:>7}",
-        "sound", "secs", "peak", "rms", "loud", "crest", "dc", "cent", "bands <150|400|1k|2.5k|6k|>", "head5", "tail5", "ms"
+        "{:<16} {:>6} {:>6} {:>6} {:>6} {:>6} {:>5} {:>8} {:>6}  {:<29} {:>6} {:>6} {:>7}",
+        "sound", "secs", "peak", "dBTP", "LUFS", "loud", "crest", "dc", "cent", "bands <150|400|1k|2.5k|6k|>", "head5", "tail5", "ms"
     );
     let mut total_ms = 0.0;
     let mut worst_ms: f32 = 0.0;
+    let mut frames_total = 0usize;
+    let mut takes_total = 0usize;
     for &s in Sfx::ALL {
         let name = format!("{s:?}");
         if !want(&name) {
             continue;
         }
         let mut ms = f32::MAX;
-        let mut x = Vec::new();
+        let mut all = Vec::new();
         for _ in 0..reps {
             let t = Instant::now();
-            x = render_sfx(s);
+            all = render_sfx_takes(s);
             ms = ms.min(t.elapsed().as_secs_f32() * 1000.0);
         }
         total_ms += ms;
         worst_ms = worst_ms.max(ms);
+        frames_total += all.iter().map(|t| t.len()).sum::<usize>();
+        takes_total += all.len();
+        let x = all[0].clone();
         let st = stats(&x, 1, SR);
         let b = bands(&x, SR);
         println!(
-            "{:<16} {:>6.3} {:>6.2} {:>6.1} {:>6.1} {:>5.1} {:>8.5} {:>6.0}  {:<29} {:>6.3} {:>6.4} {:>7.2}{}",
+            "{:<16} {:>6.3} {:>6.2} {:>6.2} {:>6.1} {:>6.1} {:>5.1} {:>8.5} {:>6.0}  {:<29} {:>6.3} {:>6.4} {:>7.2}{}",
             name,
             st.seconds,
             st.peak_db,
-            st.rms_db,
+            true_peak_db(&x),
+            loudness(&x),
             st.loud_db,
             st.crest_db,
             st.dc,
@@ -69,12 +75,36 @@ fn main() {
             if st.nan { "  NaN!" } else { "" }
         );
         std::fs::write(format!("{dir}/{name}.wav"), wav_mono(&x)).unwrap();
+        let plr: Vec<String> = (0..all.len())
+            .map(|k| {
+                let (l, tp) = escova_sound::debug::sfx_raw_levels(s, k);
+                format!("{:.1}", tp - l)
+            })
+            .collect();
+        println!("    raw peak-to-loudness per take: {}", plr.join(" "));
+        if all.len() > 1 {
+            let l: Vec<f32> = all.iter().map(|t| loudness(t)).collect();
+            let tp = all.iter().map(|t| true_peak_db(t)).fold(f32::MIN, f32::max);
+            let spread = l.iter().cloned().fold(f32::MIN, f32::max) - l.iter().cloned().fold(f32::MAX, f32::min);
+            let cents: Vec<String> = all.iter().map(|t| format!("{:.0}", centroid(t, SR))).collect();
+            let secs: Vec<String> = all.iter().map(|t| format!("{:.2}", t.len() as f32 / SR)).collect();
+            println!("    {} takes: loudness spread {spread:.2} LU, max {tp:.2} dBTP, centroids {}, secs {}", all.len(), cents.join(" "), secs.join(" "));
+            for (k, t) in all.iter().enumerate().skip(1) {
+                std::fs::write(format!("{dir}/{name}_{k}.wav"), wav_mono(t)).unwrap();
+            }
+        }
         if png {
             let w = ((st.seconds * 400.0) as usize).clamp(80, 1200);
             spectrogram_png(&x, &format!("{dir}/{name}.png"), w, 240, 1024);
         }
     }
     println!("sfx total {:.1} ms, worst {:.2} ms", total_ms, worst_ms);
+    println!(
+        "sfx: {} takes, {:.1} s of audio, {:.1} MB in the mixer (stereo f32)",
+        takes_total,
+        frames_total as f32 / SR,
+        frames_total as f32 * 8.0 / 1e6
+    );
 
     for &m in Music::ALL {
         let name = format!("Music{m:?}");

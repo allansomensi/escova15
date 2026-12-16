@@ -3,8 +3,9 @@
 //! `invite_window` to answer. A player has one invitation out and holds one at a time.
 //! Queueing, a room, a match or leaving calls it off for the other. The same two players
 //! may play `invite_ranked_day` rated matches by invitation a day, which keeps friends from
-//! farming the rating between themselves, and a player who said no is left alone by that
-//! inviter for `invite_cooldown`.
+//! farming the rating between themselves (rematches of a rated match count too, see
+//! `rematch.rs`), and a player who said no is left alone by that inviter for
+//! `invite_cooldown`.
 
 use std::time::{Duration, Instant};
 
@@ -81,8 +82,19 @@ impl State {
         self.send_to(token, &ServerMsg::Inviting { name, ranked, secs });
     }
 
-    fn invite_pair_full(&self, a: &str, b: &str, now: Instant) -> bool {
+    /// Whether `a` and `b` have played all the rated matches they may play together today
+    /// by agreement (an invitation, or a rematch of a rated match).
+    pub(crate) fn invite_pair_full(&self, a: &str, b: &str, now: Instant) -> bool {
         self.invite_pairs.get(&pair(a, b)).is_some_and(|&(start, n)| now.duration_since(start) < DAY && n >= self.cfg.invite_ranked_day)
+    }
+
+    /// Counts one more rated match that `a` and `b` agreed to play together.
+    pub(crate) fn count_rated_pair(&mut self, a: &str, b: &str, now: Instant) {
+        let e = self.invite_pairs.entry(pair(a, b)).or_insert((now, 0));
+        if now.duration_since(e.0) >= DAY {
+            *e = (now, 0);
+        }
+        e.1 += 1;
     }
 
     /// `InviteCancel`: the inviter takes the invitation back.
@@ -117,11 +129,7 @@ impl State {
                 self.invite_off(token, &inv.from, InviteEnd::Limit);
                 return self.invite_off(&inv.from, token, InviteEnd::Limit);
             }
-            let e = self.invite_pairs.entry(pair(&inv.from, token)).or_insert((now, 0));
-            if now.duration_since(e.0) >= DAY {
-                *e = (now, 0);
-            }
-            e.1 += 1;
+            self.count_rated_pair(&inv.from, token, now);
         }
         self.leave_rematch(&inv.from);
         self.leave_rematch(token);

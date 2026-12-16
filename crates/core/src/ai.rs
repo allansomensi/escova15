@@ -101,8 +101,64 @@ fn best_gain_for_value(v: u32, table: &[Card]) -> f64 {
     best
 }
 
+/// A temperament: what a computer player leans towards when moves are close. The weights
+/// move a score by a few points, never by the worth of an escova or the settebello, so a
+/// Master stays a Master: what changes is which of the near-equal moves they like, and
+/// over a match that reads as a way of playing (one keeps the table tidy, one hoards
+/// coins, one plays on a hunch).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Style {
+    /// Fear of leaving a table the next player can sweep (1 = as the level plays it, more
+    /// is careful, less is bold).
+    pub caution: f64,
+    /// Taste for taking many cards at once (the point for most cards).
+    pub cards: f64,
+    /// Taste for cards of the coins suit.
+    pub coins: f64,
+    /// Taste for sevens and sixes (the primiera).
+    pub sevens: f64,
+    /// Chance, in percent, of a hunch: playing the second best of two close moves.
+    pub whim: usize,
+}
+
+impl Style {
+    /// Plays the level as it is.
+    pub const NEUTRAL: Style = Style { caution: 1.0, cards: 1.0, coins: 1.0, sevens: 1.0, whim: 0 };
+
+    /// The leaning of a capture of `cards` (the hand card included).
+    fn taste(&self, cards: impl Iterator<Item = Card>) -> f64 {
+        let (mut n, mut coins, mut sevens) = (0.0, 0.0, 0.0);
+        for c in cards {
+            n += 1.0;
+            if c.suit == Suit::Coins {
+                coins += 1.0;
+            }
+            match c.rank {
+                7 => sevens += 1.0,
+                6 => sevens += 0.4,
+                _ => {}
+            }
+        }
+        (self.cards - 1.0) * n * 1.4 + (self.coins - 1.0) * coins * 2.0 + (self.sevens - 1.0) * sevens * 3.5
+    }
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Style::NEUTRAL
+    }
+}
+
+/// Moves within this many points of the best are "close" for a hunch.
+const CLOSE: f64 = 4.0;
+
 /// Chooses the move for `level`. `rng` adds variety to the lower levels.
 pub fn choose(hand: &[Card], table: &[Card], level: Level, know: Option<&Knowledge>, rng: &mut Rng) -> Move {
+    choose_styled(hand, table, level, know, &Style::NEUTRAL, rng)
+}
+
+/// Chooses the move for `level`, played with a temperament.
+pub fn choose_styled(hand: &[Card], table: &[Card], level: Level, know: Option<&Knowledge>, style: &Style, rng: &mut Rng) -> Move {
     let total = table_sum(table);
     let mut options: Vec<(f64, Move)> = Vec::new();
 
@@ -111,11 +167,11 @@ pub fn choose(hand: &[Card], table: &[Card], level: Level, know: Option<&Knowled
             let taken: f64 = cap.iter().map(|&i| card_worth(table[i])).sum::<f64>() + card_worth(card);
             let taken_sum: u32 = cap.iter().map(|&i| table[i].value() as u32).sum();
             let rest: Vec<Card> = table.iter().enumerate().filter(|(i, _)| !cap.contains(i)).map(|(_, c)| *c).collect();
-            let mut score = 10.0 + taken;
+            let mut score = 10.0 + taken + style.taste(cap.iter().map(|&i| table[i]).chain([card]));
             if cap.len() == table.len() {
                 score += 100.0;
             } else {
-                score -= risk(total - taken_sum, &rest, level, know);
+                score -= risk(total - taken_sum, &rest, level, know) * style.caution;
             }
             options.push((score, Move { hand_idx: hi, capture: Some(cap) }));
         }
@@ -123,7 +179,9 @@ pub fn choose(hand: &[Card], table: &[Card], level: Level, know: Option<&Knowled
         let mut rest = table.to_vec();
         rest.push(card);
         let mut score = -card_worth(card) * 2.0 + card.value() as f64 * 0.1;
-        score -= risk(total + card.value() as u32, &rest, level, know) * if level == Level::Easy { 0.0 } else { 1.0 };
+        // a collector does not like to let go of what they collect
+        score -= style.taste(std::iter::once(card)).max(0.0);
+        score -= risk(total + card.value() as u32, &rest, level, know) * style.caution * if level == Level::Easy { 0.0 } else { 1.0 };
         if level == Level::Medium && sweepable(total + card.value() as u32) {
             score -= 18.0;
         }
@@ -150,6 +208,10 @@ pub fn choose(hand: &[Card], table: &[Card], level: Level, know: Option<&Knowled
     }
     options.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
     if level == Level::Medium && options.len() > 1 && rng.below(100) < 8 {
+        return options.swap_remove(1).1;
+    }
+    // a hunch: between two close moves, now and then the other one
+    if style.whim > 0 && options.len() > 1 && options[0].0 - options[1].0 < CLOSE && rng.below(100) < style.whim {
         return options.swap_remove(1).1;
     }
     options.swap_remove(0).1
@@ -202,6 +264,38 @@ mod tests {
             assert_eq!(mv.hand_idx, 1, "{:?}", level);
             assert_eq!(mv.capture.map(|c| c.len()), Some(2));
         }
+    }
+
+    /// A temperament changes the close calls, never the big ones.
+    #[test]
+    fn style_leans_without_blundering() {
+        let careful = Style { caution: 1.4, cards: 1.0, coins: 1.3, sevens: 1.3, whim: 30 };
+        let bold = Style { caution: 0.6, cards: 1.4, coins: 0.8, sevens: 0.8, whim: 30 };
+        // the escova and the settebello are taken whatever the temperament
+        let table = vec![Card::new(3, Clubs), Card::new(5, Cups)];
+        let hand = vec![Card::new(2, Clubs), Card::new(7, Swords), Card::new(10, Cups)];
+        let settebello = vec![Card::new(7, Coins), Card::new(4, Clubs), Card::new(10, Clubs)];
+        let hand7 = vec![Card::new(8, Cups), Card::new(1, Swords)];
+        for style in [careful, bold, Style::NEUTRAL] {
+            for seed in 0..40 {
+                let mut rng = Rng::new(seed);
+                let mv = choose_styled(&hand, &table, Level::Hard, None, &style, &mut rng);
+                assert_eq!((mv.hand_idx, mv.capture.map(|c| c.len())), (1, Some(2)));
+                let mv = choose_styled(&hand7, &settebello, Level::Master, None, &style, &mut rng);
+                assert_eq!((mv.hand_idx, mv.capture), (0, Some(vec![0])));
+            }
+        }
+        // two captures worth about the same (a 7 makes 15 with 8): the 7 of cups and an
+        // ace, or three cards with no seven
+        let table = vec![Card::new(7, Cups), Card::new(1, Swords), Card::new(1, Coins), Card::new(6, Cups)];
+        let hand = vec![Card::new(7, Swords)];
+        let lover = Style { sevens: 2.0, cards: 0.8, ..Style::NEUTRAL };
+        let hoarder = Style { cards: 2.0, sevens: 0.8, ..Style::NEUTRAL };
+        let mut rng = Rng::new(1);
+        let a = choose_styled(&hand, &table, Level::Medium, None, &lover, &mut rng).capture.unwrap();
+        let b = choose_styled(&hand, &table, Level::Medium, None, &hoarder, &mut rng).capture.unwrap();
+        assert!(a.contains(&0) && a.len() == 2, "the lover of sevens takes the seven: {a:?}");
+        assert_eq!(b.len(), 3, "the hoarder takes the most cards");
     }
 
     #[test]

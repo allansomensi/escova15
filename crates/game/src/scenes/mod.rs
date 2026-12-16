@@ -35,13 +35,17 @@ pub enum Go {
     Arena,
     /// Back on the menu, looking for an online match at once.
     Search(escova_core::protocol::QueueMode),
+    /// The short match of the day's visitor, the character of this Journey stage.
+    Visitor(usize),
+    /// A secret master's match.
+    Hidden(crate::data::Hidden),
 }
 
 impl Go {
     /// Starts a new offline match (and so replaces the paused one). Not the tutorial: it is
     /// never paused, so replaying it leaves the paused match waiting.
     pub fn new_offline(&self) -> bool {
-        matches!(self, Go::Journey(_) | Go::Practice(..) | Go::Again(..) | Go::Cup | Go::Arena)
+        matches!(self, Go::Journey(_) | Go::Practice(..) | Go::Again(..) | Go::Cup | Go::Arena | Go::Visitor(_) | Go::Hidden(_))
     }
 }
 
@@ -167,14 +171,17 @@ pub fn build(c: &mut Ctx, go: Go) -> Scene {
             if st.players == 4 {
                 let partner = if st.guest.is_empty() { BOT_NAMES[(i * 7) % BOT_NAMES.len()] } else { st.guest };
                 let partner_av = if st.guest.is_empty() { (st.avatar + 5) % crate::data::AVATAR_COUNT } else { crate::data::guest_portrait(i) };
-                let names: Vec<&str> = st.name.split(" & ").collect();
-                let (a, b) = if names.len() == 2 { (names[0].to_string(), names[1].to_string()) } else { (format!("{} I", st.name), format!("{} II", st.name)) };
+                let name = crate::data::stage_name(i);
+                let (a, b) = match name.split_once(" & ") {
+                    Some((a, b)) => (a.to_string(), b.to_string()),
+                    None => (format!("{name} I"), format!("{name} II")),
+                };
                 seats.push(bot_seat(c, &a, crate::data::stage_portrait(i), st.frame, lvl));
                 seats.push(bot_seat(c, partner, partner_av, 1, lvl));
                 seats.push(bot_seat(c, &b, (st.avatar + 1) % crate::data::AVATAR_COUNT, st.frame, lvl));
                 levels = vec![st.level, st.level, st.level.max(Level::Medium), st.level];
             } else {
-                seats.push(bot_seat(c, st.name, crate::data::stage_portrait(i), st.frame, lvl));
+                seats.push(bot_seat(c, crate::data::stage_name(i), crate::data::stage_portrait(i), st.frame, lvl));
                 levels.push(st.level);
                 if st.players == 3 {
                     // the visitor plays on their own, a little weaker than the host
@@ -187,9 +194,30 @@ pub fn build(c: &mut Ctx, go: Go) -> Scene {
             let theme = theme_for(c, venue);
             Scene::Table(Box::new(Table::new(c, Setup { mode: Mode::Journey(i), cfg, me: 0, seats, driver, theme })))
         }
+        Go::Visitor(i) => {
+            // the character of a stage already won, on their own, for a short match
+            let i = i.min(JOURNEY.len() - 1);
+            let st = &JOURNEY[i];
+            let cfg = MatchConfig { players: 2, target: crate::progress::Visitor::TARGET, sevens: false, hand_size: 3 };
+            let venue = (i / STAGES_PER_VENUE) as u8;
+            let lvl = (venue as u16 * 3 + 2).min(60);
+            let seats = vec![me_seat(c), bot_seat(c, crate::data::stage_name(i), crate::data::stage_portrait(i), st.frame, lvl)];
+            let driver = Driver::local(cfg, 0, vec![st.level, st.level], seed(c), 1, c.save.settings.offline_timer);
+            let theme = theme_for(c, venue);
+            Scene::Table(Box::new(Table::new(c, Setup { mode: Mode::Visitor(i), cfg, me: 0, seats, driver, theme })))
+        }
+        Go::Hidden(h) => {
+            let cfg = MatchConfig { players: 2, target: 15, sevens: false, hand_size: 3 };
+            let seats = vec![me_seat(c), bot_seat(c, h.name(), h.portrait(), h.frame(), 60)];
+            let driver = Driver::local(cfg, 0, vec![h.level(), h.level()], seed(c), 1, c.save.settings.offline_timer);
+            let theme = theme_for(c, h.venue());
+            Scene::Table(Box::new(Table::new(c, Setup { mode: Mode::Hidden(h), cfg, me: 0, seats, driver, theme })))
+        }
         Go::Practice(level, cfg) => practice(c, level, cfg),
         Go::Again(mode, cfg) => match mode {
             Mode::Journey(i) => build(c, Go::Journey(i)),
+            Mode::Visitor(i) => build(c, Go::Visitor(i)),
+            Mode::Hidden(h) => build(c, Go::Hidden(h)),
             Mode::Practice(l) | Mode::Team(l) => practice(c, l, cfg),
             Mode::Cup(_) => build(c, Go::Cup),
             Mode::Arena(_) => build(c, Go::Arena),
@@ -233,7 +261,7 @@ pub fn build(c: &mut Ctx, go: Go) -> Scene {
                 escova_core::protocol::MatchKind::Arena => Mode::ArenaOnline,
             };
             let theme = c.save.profile.table.unwrap_or(0);
-            Scene::Table(Box::new(Table::new(c, Setup { mode, cfg, me: seat, seats, driver: Driver::online(seat), theme })))
+            Scene::Table(Box::new(Table::new(c, Setup { mode, cfg, me: seat, seats, driver: Driver::online(seat, cfg.players), theme })))
         }
     }
 }
@@ -261,7 +289,20 @@ fn practice(c: &mut Ctx, level: Level, cfg: MatchConfig) -> Scene {
     let venue = c.save.journey.venue();
     let theme = theme_for(c, venue);
     let mode = if n == 4 { Mode::Team(level) } else { Mode::Practice(level) };
-    Scene::Table(Box::new(Table::new(c, Setup { mode, cfg, me: 0, seats, driver, theme })))
+    // played for coins: the stake is taken now, and a win returns it with the level's odds
+    let want = c.save.practice.stake;
+    let stake = c.save.take_stake(want);
+    if want > 0 && stake == 0 {
+        c.toast(crate::i18n::tr("stake_off"), crate::ui::ToastKind::Info);
+    }
+    let mut t = Table::new(c, Setup { mode, cfg, me: 0, seats, driver, theme });
+    if stake > 0 {
+        t.out.stake = stake;
+        t.out.stake_level = level.index() as u8;
+        t.out.stake_players = n as u8;
+        c.mark();
+    }
+    Scene::Table(Box::new(t))
 }
 
 /// The seats of a Cup or Arena match: the player and the opponent the draw gave, and in pairs

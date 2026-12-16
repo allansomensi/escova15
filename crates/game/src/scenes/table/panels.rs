@@ -94,6 +94,7 @@ fn tail_joint(g: &mut Gfx, x: f32, y: f32, s: f32, below: bool, fill: Color) {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Line {
     Coins,
+    Stake,
     Xp,
     Journey(usize),
     Cup,
@@ -103,6 +104,12 @@ enum Line {
     Unlocked,
     Challenges,
     Records,
+    /// The next piece of the shop and how far the coins are from it.
+    Goal,
+    /// The day's visitor's challenge, met or not.
+    Visit,
+    /// A secret master beaten for the first time.
+    Hidden(crate::data::Hidden),
 }
 
 impl Table {
@@ -172,7 +179,7 @@ impl Table {
                     c.g.pop();
                 }
                 BannerKind::Leftovers(player) => {
-                    let s = trf("leftovers_to", &[&self.name_of(player)]);
+                    let s = if player == self.me { tr("leftovers_to_you").to_string() } else { trf("leftovers_to", &[&self.name_of(player)]) };
                     let cy = self.table_center(w).y - 150.0;
                     let tw = c.g.measure(&s, 20.0, Style::Italic) + 160.0;
                     band(&mut c.g, w * 0.5, cy, tw.max(440.0), 50.0, a);
@@ -181,7 +188,7 @@ impl Table {
                     c.g.pop();
                 }
                 BannerKind::Sopro(player) => {
-                    let s = trf("sopro_by", &[&self.name_of(player)]);
+                    let s = if player == self.me { tr("sopro_by_you").to_string() } else { trf("sopro_by", &[&self.name_of(player)]) };
                     let cy = self.table_center(w).y - 150.0;
                     let tw = c.g.measure(&s, 20.0, Style::Italic) + 160.0;
                     band(&mut c.g, w * 0.5, cy, tw.max(440.0), 50.0, a);
@@ -436,11 +443,24 @@ impl Table {
                 let v = c.ui.counter(hid(&("sum-total", k)), after[side] as f32).round() as u32;
                 c.g.text(&v.to_string(), x, ty, TextOpts::label(48.0));
                 c.g.circle(x, ty + 34.0, 3.0, team_color(side == mt));
+                // what this round added, beside the total
+                let gained = after[side].saturating_sub(before[side]);
+                if gained > 0 {
+                    let gx = x + c.g.measure(&v.to_string(), 48.0, Style::Bold) * 0.5 + 22.0;
+                    c.g.text(&format!("+{gained}"), gx, ty - 10.0, TextOpts::body(17.0, BRASS_HI).style(Style::Black).center());
+                }
                 if k > 0 {
                     c.g.text("–", x - step * 0.5, ty, TextOpts::label(30.0).color(TEXT_DIM));
                 }
             }
-            c.g.text(&trn("to_points", self.cfg.target as u64, &[&self.cfg.target]), cx, ty + 56.0, TextOpts::body(16.0, TEXT_DIM).center());
+            // the target, and how far the player still is from it
+            let mut goal = trn("to_points", self.cfg.target as u64, &[&self.cfg.target]);
+            let left = self.cfg.target.saturating_sub(after[mt]);
+            if !last && left > 0 {
+                goal = format!("{goal}  ·  {}", trf("to_go_you", &[&left]));
+            }
+            let fs = c.g.fit(&goal, 16.0, Style::Regular, pw - 60.0);
+            c.g.text(&goal, cx, ty + 56.0, TextOpts::body(fs, TEXT_DIM).center());
             c.g.pop();
         } else {
             for (k, &side) in order.iter().enumerate() {
@@ -495,7 +515,12 @@ impl Table {
             r.rating = sr.trophies;
             c.save.online.trophies = sr.trophies;
             c.mark();
+            // the rating line is already on screen: it changes with its sound
+            if r.t > 1.0 {
+                c.sfx(if sr.trophy_delta > 0 { Sfx::TrophyUp } else { Sfx::TrophyDown });
+            }
         }
+        let rating_pending = self.mode.account() && self.server_result.is_none() && self.result.as_ref().is_some_and(|r| r.rating_delta == 0);
         let Some(res) = &self.result else { return };
         let t = res.t;
         let won = res.won;
@@ -508,14 +533,23 @@ impl Table {
 
         // the ledger
         let mut lines = vec![];
-        if rw.coins > 0 {
+        if rw.coins - rw.stake_won > 0 {
             lines.push(Line::Coins);
+        }
+        if rw.stake > 0 {
+            lines.push(Line::Stake);
         }
         if rw.xp > 0 || !rw.levels.is_empty() {
             lines.push(Line::Xp);
         }
         if let Mode::Journey(i) = self.mode {
             lines.push(Line::Journey(i.min(JOURNEY.len() - 1)));
+        }
+        if rw.visit.is_some() {
+            lines.push(Line::Visit);
+        }
+        if let Some(h) = rw.hidden_first {
+            lines.push(Line::Hidden(h));
         }
         if rw.cup.is_some() {
             lines.push(Line::Cup);
@@ -530,7 +564,9 @@ impl Table {
         if self.mode == Mode::Ranked || (matches!(self.mode, Mode::Duo | Mode::Trio) && delta != 0) {
             lines.push(Line::Rating);
         }
-        if !rw.unlocked.is_empty() || rw.venue_unlocked.is_some() {
+        // (a secret master's prize has a line of its own)
+        let prize = rw.hidden_first.map(|h| h.prize());
+        if rw.unlocked.iter().any(|&it| Some(it) != prize) || rw.venue_unlocked.is_some() {
             lines.push(Line::Unlocked);
         }
         if !rw.quests_done.is_empty() {
@@ -539,7 +575,16 @@ impl Table {
         if !rw.records.is_empty() {
             lines.push(Line::Records);
         }
+        // what the coins are for: the next piece in reach (not after the tutorial, whose
+        // ledger stays short)
+        if self.mode != Mode::Tutorial && c.save.next_goal(c.now).is_some() {
+            lines.push(Line::Goal);
+        }
+        let bonus = rw.streak_coins > 0 || rw.first_win_coins > 0;
         let line_h = |l: &Line| match l {
+            Line::Coins if bonus => 74.0,
+            Line::Goal | Line::Visit => 70.0,
+            Line::Hidden(_) => 74.0,
             Line::Journey(_) => 3.0 * 34.0 + 14.0 + if rw.first_clear { 28.0 } else { 0.0 },
             Line::Xp => {
                 if rw.levels.is_empty() {
@@ -552,6 +597,7 @@ impl Table {
         };
         let line_dt = |l: &Line| match l {
             Line::Journey(_) => 1.4,
+            Line::Hidden(_) => 1.2,
             Line::Xp => 0.9,
             _ => 0.5,
         };
@@ -589,8 +635,8 @@ impl Table {
         if t > 0.35 {
             let a = out_cubic((t - 0.35) / 0.35);
             c.g.push_alpha(a);
-            let me_name = self.team_name(self.my_team());
-            let them = self.team_name(self.rival());
+            let me_name = self.team_members(self.my_team());
+            let them = self.team_members(self.rival());
             let f1 = c.g.fit(&me_name, 17.0, Style::Bold, 170.0);
             let f2 = c.g.fit(&them, 17.0, Style::Bold, 170.0);
             c.g.text(&me_name, cx - 100.0, sy, TextOpts::body(f1, TEXT_DIM).right());
@@ -639,7 +685,7 @@ impl Table {
                 let k = out_cubic(appear / 0.35);
                 c.g.push_alpha(k);
                 c.g.push_offset(0.0, (1.0 - k) * 8.0);
-                Self::result_line(c, *l, row, appear, &rw, delta, rating, online_arena);
+                Self::result_line(c, *l, row, appear, &rw, delta, rating, online_arena, rating_pending);
                 c.g.pop();
                 c.g.pop();
             } else {
@@ -681,7 +727,12 @@ impl Table {
                 _ => None,
             };
             let has_next = matches!(self.mode, Mode::Journey(i) if won && i + 1 < JOURNEY.len());
-            let has_again = matches!(self.mode, Mode::Practice(_) | Mode::Journey(_) | Mode::Team(_));
+            // a secret master stays only while their moment lasts
+            let has_again = match self.mode {
+                Mode::Practice(_) | Mode::Journey(_) | Mode::Team(_) | Mode::Visitor(_) => true,
+                Mode::Hidden(h) => h.present(&c.save.journey, &crate::clock::now()),
+                _ => false,
+            };
             let ok = tr("continue");
             if let Some(o) = offer {
                 if widgets::button(c, "res-ok", Rect::new(cx - 250.0, by, 236.0, 58.0), Btn::new(ok).brass().size(22.0)) {
@@ -702,12 +753,13 @@ impl Table {
                     tour_go = Some(to);
                 }
             } else if has_next || has_again {
-                if widgets::button(c, "res-ok", Rect::new(cx - 250.0, by, 236.0, 58.0), Btn::new(ok).brass().size(22.0)) {
+                // one loud button: playing on; going back to the menu is the quiet one
+                if widgets::button(c, "res-ok", Rect::new(cx - 250.0, by, 236.0, 58.0), Btn::new(ok).size(22.0)) {
                     go_home = true;
                 }
                 let l2 = if has_next { tr("next_stage") } else { tr("play_again") };
                 let icon = if has_next { Icon::ArrowRight } else { Icon::Refresh };
-                if widgets::button(c, "res-again", Rect::new(cx + 14.0, by, 236.0, 58.0), Btn::new(l2).felt().icon(icon).size(22.0)) {
+                if widgets::button(c, "res-again", Rect::new(cx + 14.0, by, 236.0, 58.0), Btn::new(l2).felt().icon(icon).size(22.0).pulse(t > at + 1.5)) {
                     if has_next {
                         next = true;
                     } else {
@@ -764,7 +816,7 @@ impl Table {
 
     /// Draws one line of the results ledger. `appear` = seconds since it appeared.
     #[allow(clippy::too_many_arguments)]
-    fn result_line(c: &mut Ctx, l: Line, r: Rect, appear: f32, rw: &MatchRewards, delta: i32, rating: i32, online_arena: Option<escova_core::protocol::ArenaGain>) {
+    fn result_line(c: &mut Ctx, l: Line, r: Rect, appear: f32, rw: &MatchRewards, delta: i32, rating: i32, online_arena: Option<escova_core::protocol::ArenaGain>, rating_pending: bool) {
         let first = appear < c.g.dt + 0.0001;
         let cy = r.y + 26.0;
         let lx = r.x + 40.0;
@@ -779,8 +831,38 @@ impl Table {
                 }
                 c.art.draw_fit(&mut c.g, Art::Coin, r.x + 14.0, cy, 26.0, WHITE);
                 label(c, tr("res_coins"), cy);
-                let shown = c.ui.counter(hid("res-coins"), rw.coins as f32).round() as i64;
+                let shown = c.ui.counter(hid("res-coins"), (rw.coins - rw.stake_won) as f32).round() as i64;
                 c.g.text(&format!("+{}", widgets::fmt_num(shown)), right, cy, TextOpts::label(22.0).right().color(BRASS_HI));
+                // what the run of wins and the day's first win added
+                let mut parts = vec![];
+                if rw.streak_coins > 0 {
+                    parts.push(format!("{} +{}", trf("res_streak", &[&c.save.stats.streak]), widgets::fmt_num(rw.streak_coins)));
+                }
+                if rw.first_win_coins > 0 {
+                    parts.push(format!("{} +{}", tr("res_first_win"), widgets::fmt_num(rw.first_win_coins)));
+                }
+                if !parts.is_empty() {
+                    let ka = out_cubic((appear - 0.3) / 0.35);
+                    if ka > 0.0 {
+                        let line = parts.join("  ·  ");
+                        let fs = c.g.fit(&line, 16.0, Style::Bold, right - lx);
+                        c.g.push_alpha(ka);
+                        c.art.draw_fit(&mut c.g, Art::Icon(Icon::Flame), lx + 8.0, cy + 30.0, 18.0, BRASS);
+                        c.g.text(&line, lx + 24.0, cy + 30.0, TextOpts::body(fs, BRASS).style(Style::Bold).left());
+                        c.g.pop();
+                    }
+                }
+                widgets::separator(&mut c.g, r.x, r.y + r.h - 1.0, r.w);
+            }
+            Line::Stake => {
+                let won = rw.stake_won > 0;
+                if first {
+                    c.sfx(if won { Sfx::Coin } else { Sfx::TrophyDown });
+                }
+                c.art.draw_fit(&mut c.g, Art::Icon(Icon::SuitCoins), r.x + 14.0, cy, 26.0, if won { BRASS_HI } else { TEXT_DIM });
+                label(c, tr(if won { "res_stake_won" } else { "res_stake_lost" }), cy);
+                let (text, col) = if won { (format!("+{}", widgets::fmt_num(rw.stake_won)), BRASS_HI) } else { (format!("−{}", widgets::fmt_num(rw.stake)), hex(0xe0806a)) };
+                c.g.text(&text, right, cy, TextOpts::label(22.0).right().color(col));
                 widgets::separator(&mut c.g, r.x, r.y + r.h - 1.0, r.w);
             }
             Line::Xp => {
@@ -859,7 +941,8 @@ impl Table {
                 }
                 c.art.draw_fit(&mut c.g, Art::Icon(Icon::Laurel), r.x + 14.0, cy, 26.0, BRASS);
                 label(c, tr("res_rating"), cy);
-                let ds = if delta >= 0 { format!("+{delta}") } else { format!("{delta}") };
+                // the server's answer may still be on its way: no "+0" meanwhile
+                let ds = if rating_pending { "…".to_string() } else if delta >= 0 { format!("+{delta}") } else { format!("{delta}") };
                 let dw = c.g.measure(&ds, 19.0, Style::Black);
                 c.g.text(&ds, right, cy, TextOpts::label(19.0).right().color(if delta > 0 { GOOD } else if delta < 0 { BAD } else { TEXT_DIM }));
                 let shown = if appear > 0.3 { c.ui.counter(hid("res-rating"), rating as f32) } else { c.ui.counter(hid("res-rating"), (rating - delta) as f32) };
@@ -876,7 +959,8 @@ impl Table {
                 if let Some(v) = rw.venue_unlocked {
                     names.push(crate::data::venue_name(v));
                 }
-                names.extend(rw.unlocked.iter().map(|it| it.name()));
+                let prize = rw.hidden_first.map(|h| h.prize());
+                names.extend(rw.unlocked.iter().filter(|&&it| Some(it) != prize).map(|it| it.name()));
                 let more = names.len() > 3;
                 names.truncate(3);
                 let mut s = names.join(", ");
@@ -894,9 +978,17 @@ impl Table {
                 }
                 c.art.draw_fit(&mut c.g, Art::Icon(Icon::Scroll), r.x + 14.0, cy, 24.0, BRASS);
                 label(c, tr("res_challenges"), cy);
-                let s = rw.quests_done.len().to_string();
-                let sw = c.g.measure(&s, 20.0, Style::Black);
-                c.g.text(&s, right, cy, TextOpts::label(20.0).right());
+                // the challenge done by name (and how many more, if several)
+                let named = rw.quests_done.first().and_then(|&i| c.save.daily.quests.get(i)).and_then(|q| q.kind.map(|k| k.text(q.target)));
+                let s = match named {
+                    Some(n) if rw.quests_done.len() > 1 => format!("{n} +{}", rw.quests_done.len() - 1),
+                    Some(n) => n,
+                    None => rw.quests_done.len().to_string(),
+                };
+                let lw = c.g.measure_o(&crate::i18n::up(tr("res_challenges")), &TextOpts::caps(13.0, TEXT_DIM).track(0.14));
+                let fs = c.g.fit(&s, 17.0, Style::Bold, right - lx - lw - 56.0);
+                let sw = c.g.measure(&s, fs, Style::Bold);
+                c.g.text(&s, right, cy, TextOpts::body(fs, TEXT).style(Style::Bold).right());
                 c.art.draw_fit(&mut c.g, Art::Icon(Icon::Check), right - sw - 16.0, cy, 20.0, GOOD);
                 if !rw.records.is_empty() {
                     widgets::separator(&mut c.g, r.x, r.y + r.h - 1.0, r.w);
@@ -956,6 +1048,71 @@ impl Table {
                 if g.gained > escova_core::protocol::ARENA_WIN_POINTS {
                     c.art.draw_fit(&mut c.g, Art::Icon(Icon::Flame), x, cy, 18.0, hex(0xe39a3b));
                 }
+                widgets::separator(&mut c.g, r.x, r.y + r.h - 1.0, r.w);
+            }
+            Line::Goal => {
+                let Some((it, price)) = c.save.next_goal(c.now) else { return };
+                let coins = c.save.coins;
+                c.art.draw_fit(&mut c.g, Art::Icon(Icon::Gift), r.x + 14.0, cy, 24.0, BRASS);
+                label(c, tr("res_goal"), cy);
+                let name = it.name();
+                let lw = c.g.measure_o(&crate::i18n::up(tr("res_goal")), &TextOpts::caps(13.0, TEXT_DIM).track(0.14));
+                let fs = c.g.fit(&name, 17.0, Style::Bold, right - lx - lw - 24.0);
+                c.g.text(&name, right, cy, TextOpts::body(fs, TEXT).right());
+                // the bar fills as the line appears, up to the coins the player has now
+                let k = out_cubic(appear / 0.6);
+                let by = cy + 26.0;
+                let bw = right - lx - 150.0;
+                widgets::bar_brass(&mut c.g, Rect::new(lx, by - 5.0, bw, 10.0), k * (coins as f32 / price.max(1) as f32));
+                let (s, col) = if coins >= price {
+                    (tr("goal_ready").to_string(), GOOD)
+                } else {
+                    (trf("goal_left", &[&widgets::fmt_num(price - coins)]), TEXT_DIM)
+                };
+                let fs = c.g.fit(&s, 15.0, Style::Bold, 140.0);
+                c.g.text(&s, right, by, TextOpts::body(fs, col).right());
+            }
+            Line::Visit => {
+                let Some((task, paid)) = rw.visit else { return };
+                if first {
+                    c.sfx(if paid.is_some() { Sfx::Star } else { Sfx::TrophyDown });
+                    if paid.is_some() {
+                        c.fx.motes(r.x + 14.0, cy, 70.0, 10, alpha(BRASS_HI, 0.55));
+                    }
+                }
+                c.art.draw_fit(&mut c.g, Art::Icon(Icon::Calendar), r.x + 14.0, cy, 24.0, if paid.is_some() { BRASS_HI } else { TEXT_DIM });
+                label(c, tr("res_visit"), cy);
+                match paid {
+                    Some((coins, xp)) => {
+                        let s = format!("+{}  ·  {}", widgets::fmt_num(coins), trf("res_xp_gain", &[&xp]));
+                        c.g.text(&s, right, cy, TextOpts::label(20.0).right().color(BRASS_HI));
+                    }
+                    None => {
+                        c.g.text(tr("visit_not_met"), right, cy, TextOpts::body(16.0, TEXT_DIM).right().style(Style::Italic));
+                    }
+                }
+                let text = task.text();
+                let fs = c.g.fit(&text, 16.0, Style::Bold, right - lx - 26.0);
+                let mark = if paid.is_some() { Icon::Check } else { Icon::Target };
+                c.art.draw_fit(&mut c.g, Art::Icon(mark), lx + 8.0, cy + 30.0, 16.0, if paid.is_some() { BRASS_HI } else { TEXT_DIM });
+                c.g.text(&text, lx + 24.0, cy + 30.0, TextOpts::body(fs, if paid.is_some() { TEXT } else { TEXT_DIM }).style(Style::Bold).left());
+                widgets::separator(&mut c.g, r.x, r.y + r.h - 1.0, r.w);
+            }
+            Line::Hidden(h) => {
+                if first {
+                    c.sfx(Sfx::Unlock);
+                    c.fx.motes(r.x + 14.0, cy + 10.0, 90.0, 16, alpha(BRASS_HI, 0.6));
+                }
+                crate::data::draw_avatar(c, h.portrait(), r.x + 16.0, cy + 12.0, 34.0);
+                label(c, tr("res_hidden"), cy);
+                let name = h.name();
+                let fs = c.g.fit(name, 20.0, Style::Display, right - lx - 20.0);
+                c.g.text(name, lx, cy + 26.0, TextOpts::body(fs, BRASS_HI).style(Style::Display).left());
+                let prize = h.prize().name();
+                c.g.text(&format!("+{}", widgets::fmt_num(h.coins())), right, cy, TextOpts::label(20.0).right().color(BRASS_HI));
+                let pw = c.g.measure(&prize, 16.0, Style::Bold);
+                c.art.draw_fit(&mut c.g, Art::Icon(Icon::Sparkle), right - pw - 14.0, cy + 26.0, 16.0, BRASS);
+                c.g.text(&prize, right, cy + 26.0, TextOpts::body(16.0, TEXT).style(Style::Bold).right());
                 widgets::separator(&mut c.g, r.x, r.y + r.h - 1.0, r.w);
             }
             Line::Records => {
@@ -1061,17 +1218,20 @@ impl Table {
             self.confirm_quit = Some(ct + c.g.dt);
             c.ui.push_layer();
             let text = if self.mode == Mode::Tutorial {
-                tr("skip_tutorial_q")
+                tr("skip_tutorial_q").to_string()
             } else if self.is_online() {
-                tr("forfeit_q")
+                tr("forfeit_q").to_string()
             } else if self.mode.tournament() {
-                tr("tour_leave_q")
+                tr("tour_leave_q").to_string()
+            } else if self.out.stake > 0 {
+                // a match played for coins: say what leaving costs
+                crate::i18n::trf("leave_stake_q", &[&widgets::fmt_num(self.out.stake)])
             } else {
-                tr("leave_q")
+                tr("leave_q").to_string()
             };
             let (r, close) = widgets::modal(c, "confirm-quit", 500.0, 300.0, leave, ct);
             widgets::modal_begin(c, ct);
-            let lines = c.g.wrap(text, 20.0, Style::Bold, r.w - 20.0);
+            let lines = c.g.wrap(&text, 20.0, Style::Bold, r.w - 20.0);
             for (i, l) in lines.iter().enumerate() {
                 c.g.text(l, r.x + r.w * 0.5, r.y + 18.0 + i as f32 * 28.0, TextOpts::body(20.0, TEXT_DIM).center());
             }
@@ -1092,6 +1252,11 @@ impl Table {
         }
     }
 
+    /// Whether the match has ended (its result is counted or on its way).
+    fn over(&self) -> bool {
+        self.recorded || self.result.is_some() || self.game_over.is_some()
+    }
+
     /// Label of the pause menu's leave action.
     fn leave_label(&self) -> &'static str {
         if self.mode == Mode::Tutorial {
@@ -1104,6 +1269,11 @@ impl Table {
     }
 
     fn quit(&mut self, c: &mut Ctx) {
+        // the match is over and already counted: leaving is only going back
+        if self.over() {
+            c.go(Go::Home);
+            return;
+        }
         match self.mode {
             Mode::Tutorial => {
                 c.save.tutorial_done = true;
@@ -1131,6 +1301,10 @@ impl Table {
 
     /// Keeps the match for later and goes back to the menu.
     fn continue_later(&mut self, c: &mut Ctx) {
+        if self.over() {
+            c.go(Go::Home);
+            return;
+        }
         // the last quiet moment, or the match as it is if there was none yet
         let s = c.suspend.clone().or_else(|| self.suspended(c));
         if let Some(s) = s {

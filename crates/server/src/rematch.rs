@@ -2,7 +2,8 @@
 //! again together. Every human must agree within `rematch_window` (bots always agree); the
 //! new match keeps the seats, so teams stay the same. Declining, leaving, queueing or
 //! joining a room calls the offer off for everyone, and the same players can chain at most
-//! `rematch_limit` rematches.
+//! `rematch_limit` rematches. A rated rematch between two players counts against their daily
+//! limit of rated matches by agreement (`invite_ranked_day`, see `invite.rs`).
 
 use std::collections::HashSet;
 use std::time::Instant;
@@ -58,10 +59,27 @@ impl Rematch {
 }
 
 impl State {
+    /// The two humans of a rated rematch: a rematch is a rated match they agree to play
+    /// together, so it counts against the same daily limit as an invitation (otherwise each
+    /// invitation would open a chain of rematches, and friends could farm the rating).
+    fn rated_pair(kind: MatchKind, humans: &[&String]) -> Option<(String, String)> {
+        match (kind, humans) {
+            (MatchKind::Ranked, [a, b]) => Some(((*a).clone(), (*b).clone())),
+            _ => None,
+        }
+    }
+
     /// Offers the players of `g` (just finished, results sent) a rematch, unless a human
-    /// left it, someone is offline or they already chained the most rematches allowed.
+    /// left it, someone is offline, they already chained the most rematches allowed or
+    /// (rated) they played all the rated matches they may play together today.
     pub(crate) fn offer_rematch(&mut self, g: &Game) {
         if g.room.is_some() || g.rematch_round >= self.cfg.rematch_limit {
+            return;
+        }
+        let humans: Vec<&String> = g.seats.iter().filter_map(|s| s.token.as_ref()).collect();
+        if let Some((a, b)) = Self::rated_pair(g.kind, &humans)
+            && self.invite_pair_full(&a, &b, Instant::now())
+        {
             return;
         }
         let mut seats = Vec::with_capacity(g.seats.len());
@@ -132,14 +150,19 @@ impl State {
         for t in r.humans() {
             self.rematch_of.remove(t);
         }
-        // everybody must still be free to play
-        if r.humans()
-            .any(|t| !self.is_online(t) || self.activity.contains_key(t))
+        // everybody must still be free to play (and a rated pair still have a match left
+        // today: another rematch or invitation may have used it meanwhile)
+        let pair = Self::rated_pair(r.kind, &r.humans().collect::<Vec<_>>());
+        if r.humans().any(|t| !self.is_online(t) || self.activity.contains_key(t))
+            || pair.as_ref().is_some_and(|(a, b)| self.invite_pair_full(a, b, now))
         {
             for t in r.humans().cloned().collect::<Vec<_>>() {
                 self.send_to(&t, &ServerMsg::RematchOff);
             }
             return;
+        }
+        if let Some((a, b)) = pair {
+            self.count_rated_pair(&a, &b, now);
         }
         let seats: Vec<GSeat> = r
             .seats

@@ -92,14 +92,15 @@ pub fn trophy_floor(best_trophies: i32) -> i32 {
 /// Trophy change after a ranked match. `opp` is the opponent's trophy count.
 /// Matches against bots are worth half.
 pub fn trophy_delta(me: i32, opp: i32, won: bool, vs_bot: bool) -> i32 {
-    let diff = ((opp - me) as f32 / 25.0).round() as i32;
-    let d = if won { (30 + diff).clamp(18, 42) } else { -(27 - diff).clamp(14, 38) };
+    // (saturating: the numbers may come from a store edited by hand, or from a server)
+    let diff = (opp.saturating_sub(me) as f32 / 25.0).round() as i32;
+    let d = if won { 30i32.saturating_add(diff).clamp(18, 42) } else { -(27i32.saturating_sub(diff).clamp(14, 38)) };
     if vs_bot { d / 2 } else { d }
 }
 
 /// Applies a delta respecting the floor. Returns the new trophy count.
 pub fn apply_delta(trophies: i32, best: i32, delta: i32) -> i32 {
-    let t = trophies + delta;
+    let t = trophies.saturating_add(delta);
     if delta < 0 { t.max(trophy_floor(best)).min(trophies) } else { t }
 }
 
@@ -134,5 +135,13 @@ mod tests {
         assert_eq!(apply_delta(1000, 1000, 30), 1030);
         // a floor never raises trophies
         assert_eq!(apply_delta(290, 900, -10), 290);
+    }
+
+    #[test]
+    fn extreme_numbers_do_not_overflow() {
+        assert_eq!(trophy_delta(i32::MIN, i32::MAX, true, false), 42);
+        assert_eq!(trophy_delta(i32::MAX, i32::MIN, false, false), -38);
+        assert_eq!(apply_delta(i32::MAX, i32::MAX, 30), i32::MAX);
+        assert_eq!(apply_delta(i32::MIN, 0, -30), i32::MIN);
     }
 }

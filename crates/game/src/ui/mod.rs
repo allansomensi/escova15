@@ -168,6 +168,9 @@ pub struct Ui {
     /// whether a field was tapped.
     pub field_rect: Option<Rect>,
     pub field_tapped: bool,
+    /// Where the dialogs drawn this frame are on the screen (design units, all of them
+    /// together): toasts keep clear of them.
+    pub dialog: Option<Rect>,
 }
 
 #[derive(Clone, Debug)]
@@ -238,6 +241,7 @@ impl Ui {
             lift: 0.0,
             field_rect: None,
             field_tapped: false,
+            dialog: None,
         }
     }
 
@@ -368,6 +372,7 @@ impl Ui {
         self.zooms.clear();
         self.field_rect = None;
         self.field_tapped = false;
+        self.dialog = None;
         self.top_layer = self.top_layer_next;
         self.top_layer_next = 0;
         self.layer = 0;
@@ -445,6 +450,11 @@ impl Ui {
     /// Whether any modal layer is open.
     pub fn modal_open(&self) -> bool {
         self.top_layer > 0
+    }
+
+    /// A dialog is drawn at `r` (screen design units) this frame.
+    pub fn dialog_at(&mut self, r: Rect) {
+        self.dialog = Some(self.dialog.map_or(r, |d| d.combine_with(r)));
     }
 
     // ───────────── memory ─────────────
@@ -678,11 +688,48 @@ pub struct Scroll {
     pub max: f32,
     /// Where the mouse wheel is taking the offset (eased toward), while it glides.
     wheel_to: Option<f32>,
+    /// Seconds since the content last moved (0 on a new list: its thumb shows a moment).
+    still: f32,
 }
 
 impl Scroll {
     pub fn new() -> Scroll {
         Scroll::default()
+    }
+
+    /// Hints that a list goes on past its edges, drawn over its content once that is drawn:
+    /// the content fades into its ground, `bg` at the top and at the bottom of `view`, at an
+    /// edge with more beyond it (the top one only once scrolled), and a thin thumb, `gutter`
+    /// right of `view` (negative: inside it), shows where the view is in the whole. Bright
+    /// while the list moves, faint at rest; nothing shows when everything fits. `view` is the
+    /// vertical list's visible area.
+    pub fn hints(&self, g: &mut crate::gfx::Gfx, view: Rect, bg: [Color; 2], gutter: f32) {
+        use crate::gfx::{alpha, Fill};
+        if self.max < 1.0 || view.h < 40.0 {
+            return;
+        }
+        let off = self.off.clamp(0.0, self.max);
+        // the fades grow in over the first few lines scrolled, and out over the last
+        let band = (view.h * 0.16).clamp(22.0, 52.0);
+        let top = (off / band).min(1.0);
+        let bottom = ((self.max - off) / band).min(1.0);
+        let [up, down] = bg;
+        if top > 0.01 {
+            g.rrect(view.x, view.y, view.w, band, 0.0, Fill::v(alpha(up, up.a * top), alpha(up, 0.0)));
+        }
+        if bottom > 0.01 {
+            g.rrect(view.x, view.y + view.h - band, view.w, band, 0.0, Fill::v(alpha(down, 0.0), alpha(down, down.a * bottom)));
+        }
+        // the thumb: as long as the share of the whole in view, inked to show on its ground
+        let inset = 6.0;
+        let track = view.h - inset * 2.0;
+        let len = (track * view.h / (view.h + self.max)).clamp(28.0_f32.min(track), track);
+        let y = view.y + inset + (track - len) * off / self.max;
+        let light = down.r * 0.3 + down.g * 0.59 + down.b * 0.11 > 0.5;
+        let ink = if light { crate::gfx::hex(0x5a4020) } else { crate::gfx::BRASS };
+        let lit = 1.0 - ((self.still - 0.8) / 0.5).clamp(0.0, 1.0);
+        let x = view.x + view.w + gutter;
+        g.rrect(x - 1.5, y, 3.0, len, 1.5, alpha(ink, 0.28 + 0.42 * lit));
     }
 
     /// Keys and gamepad: brings a focused widget cut by the view's edge fully into view, and
@@ -716,6 +763,7 @@ impl Scroll {
     /// Updates the scroll offset for a viewport `view` (design rect) with content of
     /// `content` length along `vertical` (true) or horizontal axis.
     pub fn update(&mut self, ui: &mut Ui, view: Rect, content: f32, vertical: bool) {
+        let before = self.off;
         let len = if vertical { view.h } else { view.w };
         self.max = (content - len).max(0.0);
         let pos = if vertical { ui.inp.mouse.y } else { ui.inp.mouse.x };
@@ -782,6 +830,6 @@ impl Scroll {
         if !self.dragging {
             self.off = self.off.clamp(-200.0, self.max + 200.0);
         }
+        self.still = if (self.off - before).abs() > 0.05 || self.dragging { 0.0 } else { self.still + ui.dt };
     }
-
 }

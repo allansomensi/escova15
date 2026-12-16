@@ -69,7 +69,8 @@ pub struct Fx {
     /// Flyers that arrived this frame.
     pub arrivals: Vec<Art>,
     pub reduce_motion: bool,
-    /// The graphics setting (0 low .. 3 ultra): the lower ones throw fewer particles.
+    /// The graphics setting (0 low .. 3 ultra): the lower ones throw fewer particles, ultra
+    /// a few more.
     pub detail: u8,
 }
 
@@ -84,8 +85,17 @@ impl Fx {
         match self.detail {
             0 => n.div_ceil(3),
             1 => (n * 2).div_ceil(3),
-            _ => n,
+            2 => n,
+            // ultra: a fuller burst
+            _ => n + n / 3,
         }
+    }
+
+    /// Whether the scenery keeps still: dust in the light, swaying trees, drifting clouds and
+    /// every other motion that is only there for the look. Reduce motion asks for it, and the
+    /// low graphics setting too (a still screen is drawn at a few frames a second).
+    pub fn still(&self) -> bool {
+        self.reduce_motion || self.detail == 0
     }
 
     pub fn clear(&mut self) {
@@ -278,6 +288,150 @@ impl Fx {
         }
     }
 
+    /// Embers rising from a fire, flickering out as they climb.
+    /// Mist: wide, slow, faint clouds that spread out from the point and linger.
+    pub fn mist(&mut self, x: f32, y: f32, n: usize, color: Color) {
+        for _ in 0..self.thin(n) {
+            let p = Particle {
+                pos: vec2(x + self.r(-90.0, 90.0), y + self.r(-24.0, 24.0)),
+                vel: vec2(self.r(-150.0, 150.0), self.r(-40.0, 10.0)),
+                rot: 0.0,
+                vrot: 0.0,
+                size: self.r(70.0, 130.0),
+                color: alpha(color, color.a * self.r(0.16, 0.3)),
+                life: self.r(1.8, 2.8),
+                age: 0.0,
+                delay: self.r(0.0, 0.3),
+                shape: Shape::Glow,
+                gravity: -8.0,
+                drag: 1.1,
+            };
+            self.parts.push(p);
+        }
+    }
+
+    /// Lantern lights rising slowly from the bottom of the screen, swaying a little, as
+    /// over the water of a harbour at night.
+    pub fn lanterns(&mut self, w: f32, h: f32, n: usize, palette: &[u32]) {
+        for _ in 0..self.thin(n) {
+            let col = hex(palette[self.rng.below(palette.len())]);
+            let p = Particle {
+                pos: vec2(self.r(w * 0.05, w * 0.95), h + self.r(10.0, 80.0)),
+                vel: vec2(self.r(-18.0, 18.0), self.r(-210.0, -120.0)),
+                rot: 0.0,
+                vrot: 0.0,
+                size: self.r(14.0, 26.0),
+                color: col,
+                life: self.r(2.4, 3.6),
+                age: 0.0,
+                delay: self.r(0.0, 0.9),
+                shape: Shape::Glow,
+                gravity: 10.0,
+                drag: 0.2,
+            };
+            self.parts.push(p);
+        }
+    }
+
+    pub fn embers(&mut self, x: f32, y: f32, n: usize, palette: &[u32]) {
+        for _ in 0..self.thin(n) {
+            let col = hex(palette[self.rng.below(palette.len())]);
+            let p = Particle {
+                pos: vec2(x + self.r(-140.0, 140.0), y + self.r(-30.0, 40.0)),
+                vel: vec2(self.r(-70.0, 70.0), self.r(-340.0, -120.0)),
+                rot: 0.0,
+                vrot: 0.0,
+                size: self.r(8.0, 18.0),
+                color: col,
+                life: self.r(1.2, 2.4),
+                age: 0.0,
+                delay: self.r(0.0, 0.5),
+                shape: Shape::Glow,
+                gravity: -60.0,
+                drag: 0.9,
+            };
+            self.parts.push(p);
+        }
+    }
+
+    /// A snowflake of ice: six arms of crystals flung out from the point.
+    pub fn snowflake(&mut self, x: f32, y: f32, color: Color) {
+        let turn = self.r(0.0, std::f32::consts::TAU);
+        let steps = self.thin(6);
+        for arm in 0..6 {
+            let ang = turn + arm as f32 * std::f32::consts::TAU / 6.0;
+            for k in 0..steps {
+                let sp = 140.0 + k as f32 * 75.0;
+                self.parts.push(Particle {
+                    pos: vec2(x, y),
+                    vel: vec2(ang.cos() * sp, ang.sin() * sp),
+                    rot: ang,
+                    vrot: 0.0,
+                    size: 7.0 - k as f32 * 0.6,
+                    color,
+                    life: 0.9 + k as f32 * 0.08,
+                    age: 0.0,
+                    delay: k as f32 * 0.03,
+                    shape: Shape::Streak,
+                    gravity: 0.0,
+                    drag: 2.4,
+                });
+            }
+        }
+    }
+
+    /// Confetti (or a piece of art) raining down from the top of a screen `w` wide.
+    pub fn rain(&mut self, w: f32, n: usize, palette: &[u32], art: Option<Art>) {
+        for _ in 0..self.thin(n) {
+            let col = hex(palette[self.rng.below(palette.len())]);
+            let (shape, size, color) = match art {
+                Some(a) => (Shape::Art(a), self.r(26.0, 40.0), WHITE),
+                None => (Shape::Confetti, self.r(10.0, 17.0), col),
+            };
+            let p = Particle {
+                pos: vec2(self.r(0.0, w), self.r(-80.0, -20.0)),
+                vel: vec2(self.r(-60.0, 60.0), self.r(160.0, 420.0)),
+                rot: self.r(0.0, std::f32::consts::TAU),
+                vrot: self.r(-6.0, 6.0),
+                size,
+                color,
+                life: self.r(2.2, 3.2),
+                age: 0.0,
+                delay: self.r(0.0, 0.9),
+                shape,
+                gravity: 260.0,
+                drag: 0.7,
+            };
+            self.parts.push(p);
+        }
+    }
+
+    /// Curtains of soft light swaying across the top of a screen `w` × `h`.
+    pub fn aurora(&mut self, w: f32, h: f32, palette: &[u32]) {
+        let n = self.thin(22);
+        let phase = self.r(0.0, std::f32::consts::TAU);
+        for i in 0..n {
+            let u = (i as f32 + 0.5) / n as f32;
+            let col = hex(palette[i % palette.len()]);
+            let y = h * (0.2 + 0.08 * (u * 7.0 + phase).sin());
+            let p = Particle {
+                pos: vec2(w * u, y + self.r(-30.0, 30.0)),
+                vel: vec2(self.r(-25.0, 25.0), self.r(-12.0, 12.0)),
+                rot: 0.0,
+                vrot: 0.0,
+                size: self.r(150.0, 240.0),
+                color: alpha(col, 0.32),
+                life: self.r(2.4, 3.4),
+                age: 0.0,
+                delay: u * 0.6,
+                shape: Shape::Glow,
+                gravity: 0.0,
+                drag: 0.0,
+            };
+            self.parts.push(p);
+        }
+    }
+
     /// Sends `n` pieces of art flying from `from` to `to` (rewards to counters).
     pub fn fly(&mut self, from: Vec2, to: Vec2, n: usize, art: Art, size: f32) {
         for i in 0..n {
@@ -307,6 +461,57 @@ impl Fx {
             5 => {
                 self.fireworks(w, h, pal);
                 self.icons(x, y, 18, Art::Coin, WHITE, 44.0, 1.15);
+            }
+            // embers
+            6 => {
+                self.embers(x, y, 60, pal);
+                self.sparks(x, y, 34, hex(0xffb04a), 1.2);
+            }
+            // frost
+            7 => {
+                self.snowflake(x, y, hex(0xe8f6ff));
+                self.motes(x, y, 420.0, 30, hexa(0xd6eeff, 0.6));
+                self.flash(0.12, hex(0xd6eeff));
+            }
+            // green and gold: a shower from above, and a burst
+            8 => {
+                self.rain(w, 110, pal, None);
+                self.confetti(x, y, 40, pal, 1.0);
+            }
+            // carnival: the biggest burst, and small fireworks
+            9 => {
+                self.confetti(x, y, 130, pal, 1.25);
+                self.sparks(x, y, 30, hex(pal[1]), 1.4);
+            }
+            // aurora
+            10 => {
+                self.aurora(w, h, pal);
+                self.motes(x, y, 380.0, 26, hexa(0xd6fff0, 0.55));
+                self.sparks(x, y, 22, hex(0x9ff6dc), 1.1);
+            }
+            // a shower of coins
+            11 => {
+                self.rain(w, 46, pal, Some(Art::Coin));
+                self.icons(x, y, 14, Art::Coin, WHITE, 44.0, 1.1);
+            }
+            // the secret masters' prizes. Mist off the mountain, and frost
+            12 => {
+                self.mist(x, y, 22, hex(0xeaf4ff));
+                self.snowflake(x, y, hex(0xeaf4ff));
+                self.motes(x, y, 440.0, 28, hexa(0xd8ecff, 0.55));
+                self.flash(0.1, hex(0xd8ecff));
+            }
+            // lanterns rising over the harbour, and a few sparks
+            13 => {
+                self.lanterns(w, h, 30, pal);
+                self.sparks(x, y, 26, hex(0xffc65a), 1.15);
+                self.motes(x, y, 360.0, 18, hexa(0xffe6a8, 0.5));
+            }
+            // the settebello: gold coins from above, red petals, its card's suit
+            14 => {
+                self.rain(w, 40, pal, Some(Art::Coin));
+                self.petals(x, y, 56, &[0xc81e3a, 0x9a1428, 0xe8506a]);
+                self.icons(x, y, 6, Art::Icon(Icon::SetteBello), hex(0xe2bd62), 46.0, 1.0);
             }
             _ => self.confetti(x, y, 90, pal, 1.05),
         }

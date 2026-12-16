@@ -1,15 +1,17 @@
 //! The account: playing as a guest on this device, or signed in to an account that keeps
-//! the progress and follows the player to any device; and the choice between this device's
-//! progress and the account's when both have some.
+//! the progress and follows the player to any device (the progress of both is merged, see
+//! [`crate::cloud`]); signing out; and the backups of the progress, which bring back what the
+//! device had before a merge, a sign-out or another backup took its place.
 
 use escova_art::Icon;
-use escova_core::protocol::{clean_login, valid_password, CloudSave, LOGIN_MAX, PASSWORD_MAX};
+use escova_core::protocol::{clean_login, valid_password, LOGIN_MAX, PASSWORD_MAX};
 use macroquad::prelude::*;
 
 use super::{Action, Overlay};
 use crate::app::{spinner, Ctx};
 use crate::assets::Art;
-use crate::cloud::{Auth, Phase, Summary};
+use crate::backup::{Backup, Why};
+use crate::cloud::{Auth, Phase};
 use crate::gfx::*;
 use crate::i18n::{tr, trf, up};
 use crate::online::Status;
@@ -89,6 +91,11 @@ impl CloudView {
             None => self.guest(c, r),
         }
         widgets::modal_end(c);
+        if close {
+            // a sign-in still waiting is called off with its dialog (its answer then changes
+            // nothing); a new password, once sent, is told when its answer comes
+            c.online.cancel_sign_in();
+        }
         !close
     }
 
@@ -107,9 +114,10 @@ impl CloudView {
             let fs = c.g.fit(title, 23.0, Style::Bold, card.w - 40.0);
             c.g.text(title, cx, card.y + 162.0, TextOpts::body(fs, TEXT).style(Style::Bold).center());
             let lines = c.g.wrap(tr("guest_text"), 17.0, Style::Regular, card.w - 56.0);
-            for (i, l) in lines.iter().take(9).enumerate() {
+            for (i, l) in lines.iter().take(7).enumerate() {
                 c.g.text(l, cx, card.y + 204.0 + i as f32 * 24.0, TextOpts::body(17.0, TEXT_DIM).style(Style::Regular).center());
             }
+            backups_button(c, Rect::new(card.x + 24.0, card.y + card.h - 70.0, card.w - 48.0, 52.0));
             Rect::new(r.x + side + GAP + 6.0, r.y, r.w - side - GAP - 6.0, r.h)
         } else {
             let top = Rect::new(r.x, r.y, r.w, HEAD_H);
@@ -117,7 +125,8 @@ impl CloudView {
             let cy = top.y + top.h * 0.5;
             emblem(c, top.x + 72.0, cy, Icon::User);
             let tx = top.x + 136.0;
-            let tw = top.w - 136.0 - 32.0;
+            let tw = top.w - 136.0 - 32.0 - 200.0;
+            backups_button(c, Rect::new(top.x + top.w - 24.0 - 190.0, cy - 26.0, 190.0, 52.0));
             c.g.text(tr("guest_title"), tx, cy - 34.0, TextOpts::body(23.0, TEXT).style(Style::Bold).left());
             let lines = c.g.wrap(tr("guest_text"), 17.0, Style::Regular, tw);
             for (i, l) in lines.iter().take(3).enumerate() {
@@ -199,7 +208,14 @@ impl CloudView {
             c.online.cloud.sign_in = Auth::Idle;
         }
         if let Some((user, pass)) = go {
-            c.online.sign_in(&c.save, user, pass);
+            if crate::cloud::is_fresh(&c.save) {
+                c.online.sign_in(&c.save, user, pass);
+            } else {
+                // this device's progress goes into the account, and its guest account (no
+                // password) is left behind: said before it happens
+                let text = trf("sign_in_merge_q", &[&user]);
+                c.push(Overlay::confirm(tr("sign_in_merge_title"), &text, Action::SignIn(user, pass)));
+            }
         }
     }
 
@@ -229,7 +245,7 @@ impl CloudView {
         };
         let fs = c.g.fit(&line, 17.0, Style::Bold, top.w - (sx - top.x) - 260.0);
         c.g.text(&line, sx, cy + 38.0, TextOpts::body(fs, col).style(Style::Bold).left());
-        let can_sync = !busy && c.online.cloud.phase != Phase::Conflict;
+        let can_sync = !busy;
         let br = Rect::new(top.x + top.w - 28.0 - 220.0, cy - 30.0, 220.0, 60.0);
         if widgets::button(c, "account-sync", br, Btn::new(tr("sync_now")).icon(Icon::Refresh).enabled(can_sync).size(17.0)) {
             c.online.cloud_refresh(&c.save);
@@ -240,20 +256,29 @@ impl CloudView {
         widgets::well(&mut c.g, pw, 12.0);
         self.password(c, pw, user);
 
-        // signing out
+        // signing out (on the left, away from the thumb's corner; it asks first), what it
+        // takes, and the backups
         let by = pw.y + pw.h + GAP;
         let settled = c.online.cloud.settled(&c.save);
+        let out = Rect::new(r.x, by + 4.0, 230.0, 62.0);
+        let bk = Rect::new(r.x + r.w - 210.0, by + 4.0, 210.0, 62.0);
         let note = if settled { tr("sign_out_hint") } else { tr("sign_out_wait") };
-        let lines = c.g.wrap(note, 16.0, Style::Regular, r.w - 300.0);
-        let ly = by + 35.0 - (lines.len().min(2) as f32 - 1.0) * 11.0;
-        for (i, l) in lines.iter().take(2).enumerate() {
-            c.g.text(l, r.x + 8.0, ly + i as f32 * 22.0, TextOpts::body(16.0, TEXT_DIM).style(Style::Regular).left());
+        let nx = out.x + out.w + 22.0;
+        let nw = bk.x - 22.0 - nx;
+        let (fs, lines) = c.g.fit_lines(note, 16.0, Style::Regular, nw, 3);
+        let step = crate::gfx::text::scaled(&c.g, fs) * 1.3;
+        let ly = by + 35.0 - (lines.len() as f32 - 1.0) * step * 0.5;
+        for (i, l) in lines.iter().enumerate() {
+            c.g.text(l, nx, ly + i as f32 * step, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).left());
         }
-        let out = Rect::new(r.x + r.w - 260.0, by + 4.0, 260.0, 62.0);
         if widgets::button(c, "account-out", out, Btn::new(tr("sign_out")).wine().icon(Icon::Exit).enabled(settled).size(18.0)) {
-            let text = trf("sign_out_q", &[&user]);
+            let mut text = trf("sign_out_q", &[&user]);
+            if crate::suspend::paused_mode().is_some() {
+                text = format!("{text} {}", tr("sign_out_paused"));
+            }
             c.push(Overlay::confirm(tr("sign_out_title"), &text, Action::SignOut));
         }
+        backups_button(c, bk);
     }
 
     fn password(&mut self, c: &mut Ctx, b: Rect, user: &str) {
@@ -306,10 +331,11 @@ fn emblem(c: &mut Ctx, cx: f32, cy: f32, icon: Icon) {
     c.art.draw_fit(&mut c.g, Art::Icon(icon), cx, cy, 44.0, BRASS_HI);
 }
 
-/// Leaves the account on this device, which starts over as a new player (the progress stays
-/// in the account, and comes back by signing in again). Only offered once the account holds
-/// everything this device has.
+/// Leaves the account on this device, which starts over as a new player. The progress stays
+/// in the account (it comes back by signing in again), and a backup of it stays on the
+/// device. Only offered once the account holds everything this device has.
 pub fn sign_out(c: &mut Ctx) {
+    crate::backup::keep(&c.save, Why::SignedOut);
     let old = std::mem::take(&mut c.save);
     let mut fresh = Save { settings: old.settings, updates: old.updates, tutorial_done: old.tutorial_done, ..Save::default() };
     fresh.profile.country = old.profile.country;
@@ -319,6 +345,68 @@ pub fn sign_out(c: &mut Ctx) {
     c.save_now();
     c.toast(tr("signed_out"), ToastKind::Info);
     c.go(Go::Onboard);
+}
+
+/// Brings back the progress of a backup, keeping first a backup of the progress it replaces.
+/// The device stays on its account: the progress brought back goes up to it like any
+/// progress made here (merged with what other devices did since).
+pub fn restore(c: &mut Ctx, path: &std::path::Path) {
+    let Some(mut old) = crate::backup::load(path) else {
+        c.toast(tr("backup_unreadable"), ToastKind::Bad);
+        return;
+    };
+    crate::backup::keep(&c.save, Why::Restored);
+    // the device's own fields stay: settings, update checks, the account and its sync state
+    old.settings = c.save.settings.clone();
+    old.updates = c.save.updates.clone();
+    old.cloud = c.save.cloud.clone();
+    old.online.token = c.save.online.token.clone();
+    old.fix();
+    c.save = old;
+    // a paused match belongs to the progress that was replaced
+    c.drop_suspended();
+    c.save_now();
+    c.toast(tr("backup_done"), ToastKind::Good);
+    c.go(Go::Home);
+}
+
+/// The button that opens the backups.
+fn backups_button(c: &mut Ctx, r: Rect) {
+    if widgets::button(c, "account-backups", r, Btn::new(tr("backups")).icon(Icon::Shield).size(17.0)) {
+        c.push(Overlay::backups());
+    }
+}
+
+/// What the account's answers say when its dialog is no longer open, and, on a calm menu
+/// (`calm`), the reminder to give an account without a password a user name and a password.
+pub fn account_events(c: &mut Ctx, calm: bool) {
+    let open = c.overlays.iter().any(|o| matches!(o, Overlay::Cloud(_)));
+    if !open {
+        match c.online.cloud.set_login {
+            Auth::Done => {
+                c.online.cloud.set_login = Auth::Idle;
+                c.toast(tr("login_saved"), ToastKind::Good);
+            }
+            Auth::Bad | Auth::Taken | Auth::Limited | Auth::Failed => {
+                c.online.cloud.set_login = Auth::Idle;
+                c.toast(tr("login_not_saved"), ToastKind::Bad);
+            }
+            Auth::Idle | Auth::Waiting => {}
+        }
+        if c.online.cloud.sign_in != Auth::Waiting {
+            c.online.cloud.sign_in = Auth::Idle;
+        }
+    }
+    // an account without a password lives on this device only: a reminder, now and then,
+    // once there is progress worth keeping
+    const NUDGE_EVERY: u64 = 4 * 86_400;
+    let s = &c.save;
+    let worth = s.level >= 4 || s.journey.total_stars() >= 6;
+    if calm && s.cloud.login.is_none() && s.online.token.is_some() && worth && c.now.saturating_sub(s.cloud.nudged) >= NUDGE_EVERY && c.g.t > 90.0 {
+        c.save.cloud.nudged = c.now;
+        c.mark();
+        c.push(Overlay::confirm(tr("nudge_title"), tr("nudge_text"), Action::Account));
+    }
 }
 
 /// A user name, a password and a button, in the form's well.
@@ -405,8 +493,9 @@ fn status_line(c: &Ctx) -> (String, Color, bool) {
     }
     match o.cloud.phase {
         Phase::Checking | Phase::Uploading => (tr("cloud_syncing").to_string(), TEXT, true),
-        Phase::Conflict => (tr("cloud_choose").to_string(), BRASS_HI, false),
         Phase::Failed => (tr("cloud_failed").to_string(), BAD, false),
+        // offline, with progress the account does not have yet (safe on this device)
+        _ if o.status != Status::Online && o.cloud.pending(&c.save) => (tr("cloud_pending").to_string(), BRASS_HI, false),
         _ if o.status != Status::Online && c.save.cloud.at == 0 => (tr("offline_error").to_string(), TEXT_DIM, false),
         _ if c.save.cloud.at == 0 => (tr("cloud_never").to_string(), TEXT_DIM, false),
         _ => {
@@ -417,87 +506,89 @@ fn status_line(c: &Ctx) -> (String, Color, bool) {
     }
 }
 
-// ───────────────────────── this device or the cloud ─────────────────────────
+// ───────────────────────── backups ─────────────────────────
 
-pub struct CloudChoice {
-    t: f32,
-    remote: CloudSave,
-    theirs: Option<Summary>,
+/// When a backup was made: how long ago, for the last two days, else the date.
+fn backup_when(now: u64, when: u64) -> String {
+    let ago = now.saturating_sub(when);
+    if ago < 2 * 86_400 { trf("backup_ago", &[&widgets::fmt_dur(ago as i64)]) } else { widgets::fmt_date(when) }
 }
 
-impl CloudChoice {
-    pub fn new(remote: CloudSave, local: &Save) -> CloudChoice {
-        let theirs = crate::cloud::merge(local, &remote.data).map(|s| Summary::of(&s));
-        CloudChoice { t: 0.0, remote, theirs }
+/// The backups of the progress, newest first, each with a button that brings it back.
+pub struct BackupsView {
+    t: f32,
+    list: Vec<Backup>,
+    scroll: crate::ui::Scroll,
+}
+
+impl BackupsView {
+    pub fn new() -> BackupsView {
+        BackupsView { t: 0.0, list: crate::backup::list(), scroll: crate::ui::Scroll::new() }
     }
 
     pub fn update(&mut self, c: &mut Ctx) -> bool {
         self.t += c.g.dt;
-        let (r, close) = widgets::modal(c, "cloud-choice", widgets::on_phone(c, 900.0, 1100.0), widgets::on_phone(c, 640.0, 596.0), tr("cloud_choose"), self.t);
+        let (w, h) = (920.0, widgets::on_phone(c, 760.0, 640.0));
+        let (r, close) = widgets::modal(c, "backups", w, h, tr("backups"), self.t);
         widgets::modal_begin(c, self.t);
-        let lines = c.g.wrap(tr("cloud_choose_text"), 19.0, Style::Regular, r.w - 60.0);
+        let (fs, lines) = c.g.fit_lines(tr("backups_text"), 18.0, Style::Regular, r.w - 40.0, 3);
+        let step = crate::gfx::text::scaled(&c.g, fs) * 1.3;
         for (i, l) in lines.iter().enumerate() {
-            c.g.text(l, r.x + r.w * 0.5, r.y + 22.0 + i as f32 * 27.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular).center());
+            c.g.text(l, r.x + r.w * 0.5, r.y + 16.0 + i as f32 * step, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).center());
         }
-        let gap = 28.0;
-        let bw = (r.w - gap) * 0.5;
-        let by = r.y + 40.0 + lines.len() as f32 * 27.0;
-        let bh = r.y + r.h - by;
-        let mine = Summary::of(&c.save);
-        let here = tr("this_device").to_string();
-        let there = trf("cloud_copy", &[&widgets::fmt_date(self.remote.at)]);
-        let keep_mine = side(c, "cloud-mine", Rect::new(r.x, by, bw, bh), Icon::User, &here, Some(&mine));
-        let theirs = self.theirs.clone();
-        let take_cloud = side(c, "cloud-theirs", Rect::new(r.x + bw + gap, by, bw, bh), Icon::Cloud, &there, theirs.as_ref());
+        let top = r.y + 16.0 + lines.len() as f32 * step + 6.0;
+        let view = Rect::new(r.x, top, r.w, r.y + r.h - top);
+        widgets::well(&mut c.g, view, 12.0);
+        if self.list.is_empty() {
+            c.g.text(tr("backups_none"), view.x + view.w * 0.5, view.y + view.h * 0.5, TextOpts::body(19.0, TEXT_DIM).style(Style::Italic).center());
+        }
+        let row_h = 96.0;
+        let content = self.list.len() as f32 * row_h + 12.0;
+        self.scroll.update(&mut c.ui, view, content, true);
+        c.g.push_clip(view.x, view.y + 4.0, view.w, view.h - 8.0);
+        let mut restore = None;
+        for (i, b) in self.list.iter().enumerate() {
+            let y = view.y + 6.0 + i as f32 * row_h - self.scroll.off;
+            if y + row_h < view.y || y > view.y + view.h {
+                continue;
+            }
+            let mid = y + row_h * 0.5;
+            if i > 0 {
+                widgets::separator(&mut c.g, view.x + 24.0, y, view.w - 48.0);
+            }
+            // when, and why
+            let when = backup_when(c.now, b.when);
+            let head = format!("{when} · {}", b.why.label());
+            let tx = view.x + 28.0;
+            let tw = view.w - 28.0 - 230.0;
+            let hs = c.g.fit(&head, 20.0, Style::Bold, tw);
+            c.g.text(&head, tx, mid - 18.0, TextOpts::body(hs, TEXT).style(Style::Bold).left());
+            // whose, and what it holds
+            let who = match &b.login {
+                Some(u) => trf("account_user", &[u]),
+                None => tr("backup_guest").to_string(),
+            };
+            let s = &b.summary;
+            let what = format!("{who} · {} {} · {} {} · {} · {} {}", tr("cloud_level"), s.level, widgets::fmt_num(s.coins), tr("cloud_coins").to_lowercase(), trf("backup_stars", &[&s.stars]), s.items, tr("stat_collection").to_lowercase());
+            let ws = c.g.fit(&what, 16.0, Style::Regular, tw);
+            c.g.text(&what, tx, mid + 16.0, TextOpts::body(ws, TEXT_DIM).style(Style::Regular).left());
+            let br = Rect::new(view.x + view.w - 24.0 - 200.0, mid - 29.0, 200.0, 58.0);
+            let pressable = mid > view.y && mid < view.y + view.h;
+            if widgets::button(c, ("backup-restore", i), br, Btn::new(tr("backup_restore")).icon(Icon::Refresh).enabled(pressable).size(17.0)) {
+                restore = Some(b.clone());
+            }
+        }
+        c.g.pop_clip();
+        self.scroll.hints(&mut c.g, view, [hexa(0x1b1713, 0.95), hexa(0x17130f, 0.95)], -4.0);
         widgets::modal_end(c);
-        if keep_mine {
-            c.online.cloud_keep_local(self.remote.rev, &mut c.save);
-            return false;
-        }
-        if take_cloud {
-            let remote = self.remote.clone();
-            c.online.cloud.adopt(remote, &mut c.save);
-            return false;
-        }
-        if close {
-            // decide later: asked again at the next sign-in, nothing uploaded meanwhile
-            c.online.cloud.phase = Phase::Idle;
+        if let Some(b) = restore {
+            let when = backup_when(c.now, b.when);
+            let mut text = trf("backup_restore_q", &[&when]);
+            if crate::suspend::paused_mode().is_some() {
+                text = format!("{text} {}", tr("backup_restore_paused"));
+            }
+            c.push(Overlay::confirm(tr("backup_restore_title"), &text, Action::Restore(b.path)));
         }
         !close
     }
-}
-
-/// One of the two progresses with its numbers and a button to keep it.
-fn side(c: &mut Ctx, id: &str, b: Rect, icon: Icon, title: &str, s: Option<&Summary>) -> bool {
-    widgets::well(&mut c.g, b, 12.0);
-    let cx = b.x + b.w * 0.5;
-    // a phone's short screen: the same, tighter
-    let short = c.g.compact();
-    let (iy, ty, ry, rh, step) = if short { (34.0, 74.0, 102.0, 42.0, 46.0) } else { (40.0, 84.0, 112.0, 40.0, 46.0) };
-    c.art.draw_fit(&mut c.g, Art::Icon(icon), cx, b.y + iy, 34.0, BRASS_HI);
-    let fs = c.g.fit(title, 24.0, Style::Display, b.w - 40.0);
-    c.g.text(title, cx, b.y + ty, TextOpts::title(fs));
-    let rw = b.w - 52.0;
-    let rx = b.x + 26.0;
-    let mut y = b.y + ry;
-    match s {
-        Some(s) => {
-            let rows = [
-                (Icon::Star, tr("cloud_level").to_string(), s.level.to_string()),
-                (Icon::Coin, tr("cloud_coins").to_string(), widgets::fmt_num(s.coins)),
-                (Icon::StarOutline, tr("stat_stars").to_string(), s.stars.to_string()),
-                (Icon::Cards, tr("stat_matches").to_string(), s.matches.to_string()),
-                (Icon::Album, tr("stat_collection").to_string(), s.items.to_string()),
-            ];
-            for (icon, label, value) in rows {
-                widgets::stat_row(c, Rect::new(rx, y, rw, rh), icon, &label, &value);
-                y += step;
-            }
-        }
-        None => {
-            c.g.text(tr("cloud_failed"), cx, y + 60.0, TextOpts::body(18.0, BAD).style(Style::Bold).center());
-        }
-    }
-    let br = if short { Rect::new(cx - 130.0, b.y + b.h - 72.0, 260.0, 58.0) } else { Rect::new(cx - 130.0, b.y + b.h - 80.0, 260.0, 62.0) };
-    widgets::button(c, id, br, Btn::new(tr("keep_this")).brass().enabled(s.is_some()).size(19.0))
 }

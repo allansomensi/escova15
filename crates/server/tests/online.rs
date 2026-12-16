@@ -1929,10 +1929,11 @@ async fn invitations_friendly_and_rated() {
     let (pa, pb) = tokio::join!(play_match(&mut a, seat_a, mcfg.target), play_match(&mut b, seat_b, mcfg.target));
     assert_eq!(pa.result.trophy_delta.signum(), -pb.result.trophy_delta.signum());
     assert!(pa.result.trophy_delta != 0 && pb.result.trophy_delta != 0);
-    // one rated match a day for these two, by this test's rule; friendly ones go on
+    // one rated match a day for these two, by this test's rule (a rematch would be another
+    // one: none is offered); friendly ones go on
     let off = |m: &ServerMsg| matches!(m, ServerMsg::InviteOff { .. });
-    a.send(&ClientMsg::Rematch { accept: false }).await;
-    b.recv_until(|m| matches!(m, ServerMsg::RematchOff)).await;
+    a.send(&ClientMsg::Rematch { accept: true }).await;
+    assert_eq!(a.recv_until(|m| matches!(m, ServerMsg::Rematch { .. } | ServerMsg::RematchOff)).await, ServerMsg::RematchOff);
     a.send(&invite("Bruno", true)).await;
     assert!(matches!(a.recv_until(off).await, ServerMsg::InviteOff { why: InviteEnd::Limit, .. }));
     a.send(&invite("Carla", true)).await;
@@ -1941,6 +1942,175 @@ async fn invitations_friendly_and_rated() {
     drop(c);
     assert_eq!(invite_off(&mut a).await, ("Carla".to_string(), InviteEnd::Gone));
 
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rated_rematches_count_against_the_daily_limit_of_a_pair() {
+    use escova_core::protocol::InviteEnd;
+    let file = temp_file("rated-rematch");
+    let cfg = escova_server::Config { invite_ranked_day: 2, rematch_limit: 5, ..test_config(file.clone()) };
+    let tokens = seed(&cfg, &[("Alice", 1000), ("Bruno", 1000)]).await;
+    let server = start(cfg).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, Some(&tokens[0]), "Alice", "BR").await;
+    let mut b = Client::login(addr, Some(&tokens[1]), "Bruno", "PT").await;
+
+    // a rated invitation, then a rematch: the two rated matches these two may play today
+    a.send(&ClientMsg::Invite { name: "Bruno".into(), ranked: true }).await;
+    b.recv_until(|m| matches!(m, ServerMsg::Invited { .. })).await;
+    b.send(&ClientMsg::InviteAnswer { accept: true }).await;
+    let (kind, mcfg, sa, _) = a.match_start().await;
+    let (_, _, sb, _) = b.match_start().await;
+    assert_eq!(kind, MatchKind::Ranked);
+    tokio::join!(play_match(&mut a, sa, mcfg.target), play_match(&mut b, sb, mcfg.target));
+    rematch_offer(&mut a).await;
+    rematch_offer(&mut b).await;
+    a.send(&ClientMsg::Rematch { accept: true }).await;
+    b.send(&ClientMsg::Rematch { accept: true }).await;
+    let (kind, _, sa, _) = a.match_start().await;
+    let (_, _, sb, _) = b.match_start().await;
+    assert_eq!(kind, MatchKind::Ranked);
+    tokio::join!(play_match(&mut a, sa, mcfg.target), play_match(&mut b, sb, mcfg.target));
+
+    // no third one: neither a rematch nor an invitation
+    a.send(&ClientMsg::Rematch { accept: true }).await;
+    assert_eq!(a.recv_until(|m| matches!(m, ServerMsg::Rematch { .. } | ServerMsg::RematchOff)).await, ServerMsg::RematchOff);
+    a.send(&ClientMsg::Invite { name: "Bruno".into(), ranked: true }).await;
+    assert_eq!(invite_off(&mut a).await.1, InviteEnd::Limit);
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn right_passwords_do_not_refill_the_guesses_of_an_address() {
+    let file = temp_file("spray");
+    let server = start(test_config(file.clone())).await.unwrap();
+    let addr = server.addr();
+    let answer = |m: &ServerMsg| matches!(m, ServerMsg::LoginSet { .. } | ServerMsg::Linked { .. } | ServerMsg::Error { .. });
+    let sign_in = |user: &str, pass: &str| ClientMsg::Login { user: user.into(), pass: pass.into() };
+    // the guesser's own account, and someone else's
+    for (name, user, pass) in [("Own", "own", "own password"), ("Vera", "vera", "vera's secret")] {
+        let mut c = Client::login(addr, None, name, "BR").await;
+        c.send(&ClientMsg::SetLogin { user: user.into(), pass: pass.into() }).await;
+        assert!(matches!(c.recv_until(answer).await, ServerMsg::LoginSet { .. }));
+    }
+    // each guess at Vera's password followed by a right sign-in to the guesser's own account:
+    // the right ones do not buy more guesses: the tenth wrong one is the last
+    for i in 0..10 {
+        let mut g = Client::login(addr, None, "Guess", "PT").await;
+        g.send(&sign_in("vera", &format!("guess {i}"))).await;
+        g.expect_error(ErrorCode::BadLogin).await;
+        if i == 9 {
+            break;
+        }
+        let mut g = Client::login(addr, None, "Guess", "PT").await;
+        g.send(&sign_in("own", "own password")).await;
+        assert!(matches!(g.recv_until(answer).await, ServerMsg::Linked { .. }));
+    }
+    let mut g = Client::login(addr, None, "Guess", "PT").await;
+    g.send(&sign_in("vera", "guess 10")).await;
+    g.expect_error(ErrorCode::RateLimited).await;
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+/// A new account from `xff` (as the address the proxy saw): its token, or the error.
+async fn sign_up(addr: std::net::SocketAddr, xff: &str) -> Result<String, ErrorCode> {
+    let mut ws = ws_connect(addr, Some(xff)).await;
+    send_ws(&mut ws, &hello(None, "New", "BR")).await;
+    loop {
+        match next_msg(&mut ws).await.expect("an answer to the greeting") {
+            ServerMsg::Welcome { token, .. } => return Ok(token),
+            ServerMsg::Error { code } => return Err(code),
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn account_creation_is_capped_per_site_and_overall() {
+    let file = temp_file("signups");
+    let cfg = escova_server::Config { new_accounts_per_ip_hour: 2, new_accounts_per_hour: 11, ..test_config(file.clone()) };
+    let server = start(cfg).await.unwrap();
+    let addr = server.addr();
+    // one IPv6 site: each of its networks a few accounts, the site four times one network's
+    let mut first = None;
+    for net in 0..4 {
+        for host in 1..=2 {
+            let token = sign_up(addr, &format!("2001:db8:7:{net}::{host}")).await.expect("a new account");
+            first.get_or_insert(token);
+        }
+        assert_eq!(sign_up(addr, &format!("2001:db8:7:{net}::9")).await, Err(ErrorCode::RateLimited), "one network");
+    }
+    assert_eq!(sign_up(addr, "2001:db8:7:99::1").await, Err(ErrorCode::RateLimited), "the whole site");
+    // another site, and an IPv4 address, are welcome until the hour's accounts run out
+    assert!(sign_up(addr, "2001:db8:8::1").await.is_ok());
+    assert!(sign_up(addr, "198.51.100.20").await.is_ok());
+    assert!(sign_up(addr, "198.51.100.21").await.is_ok());
+    assert_eq!(sign_up(addr, "198.51.100.22").await, Err(ErrorCode::RateLimited), "every address together");
+    // the accounts there still sign in
+    let c = Client::login(addr, first.as_deref(), "New", "BR").await;
+    assert_eq!(Some(c.token), first);
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_file(file);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_table_on_the_local_network_counts_connections_by_their_real_address() {
+    let mut cfg = test_config(temp_file("lan-xff"));
+    cfg.lan = true;
+    cfg.max_conns_per_ip = 2;
+    let server = start(cfg).await.unwrap();
+    let addr = server.addr();
+    // no proxy in front of a table at home: a forwarded-for header changes nothing
+    let mut held = vec![];
+    for xff in ["198.51.100.1", "198.51.100.2"] {
+        let mut ws = ws_connect(addr, Some(xff)).await;
+        send_ws(&mut ws, &ClientMsg::Ping { stamp: 1 }).await;
+        assert_eq!(next_msg(&mut ws).await, Some(ServerMsg::Pong { stamp: 1 }));
+        held.push(ws);
+    }
+    let mut third = ws_connect(addr, Some("198.51.100.3")).await;
+    assert_eq!(next_msg(&mut third).await, Some(ServerMsg::Error { code: ErrorCode::ServerFull }));
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_move_brings_the_match_back_at_once() {
+    use escova_core::card::{Card, Suit};
+    use escova_core::engine::Event;
+    let file = temp_file("bad-move");
+    let server = start(test_config(file.clone())).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, None, "Ana", "BR").await;
+    let mut b = Client::login(addr, None, "Beto", "PT").await;
+    for c in [&mut a, &mut b] {
+        c.send(&ClientMsg::Queue { mode: QueueMode::Ranked }).await;
+    }
+    let (_, _, sa, seats) = a.match_start().await;
+    assert!(seats.iter().all(|s| !s.bot));
+    b.match_start().await;
+    let turn = match a.recv_until(|m| matches!(m, ServerMsg::Game { ev: Event::Turn { .. } })).await {
+        ServerMsg::Game { ev: Event::Turn { player } } => player,
+        m => panic!("{m:?}"),
+    };
+    // the player whose turn it is not plays, then tries a sopro: each refused move is
+    // followed by the match as it stands, so the table recovers at once
+    let waiting = if turn == sa { &mut b } else { &mut a };
+    let moves = [ClientMsg::Play { card: Card::new(1, Suit::Cups), take: vec![] }, ClientMsg::Collect { take: vec![] }];
+    for m in &moves {
+        waiting.send(m).await;
+        waiting.expect_error(ErrorCode::BadMove).await;
+        match waiting.recv().await {
+            ServerMsg::Resume { seat, snap, .. } => {
+                assert_eq!((snap.turn, snap.phase), (turn, Phase::Playing));
+                assert_ne!(seat, turn);
+            }
+            m => panic!("expected the match again, got {m:?}"),
+        }
+    }
     server.shutdown().await.unwrap();
     let _ = std::fs::remove_file(file);
 }

@@ -1,14 +1,21 @@
-//! Sound effects and music, synthesized by `escova-sound` on a background thread at startup
+//! Sound effects and music, synthesized by `escova-sound` on background threads at startup
 //! and played through macroquad's mixer.
+//!
+//! The effects come mixed: each is rendered at its level in the mix (a card on the cloth
+//! sits well under an escova), so they play at the effects volume as they are. The
+//! frequent ones come in several takes; a play picks another take than the last (or the
+//! next step of a rising run) and varies its volume a little, so a deal of forty cards
+//! never sounds like one sample fired forty times.
 
 use std::collections::HashMap;
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 
-use escova_sound::{Ambience, Music, Sfx};
+use escova_sound::{Ambience, Music, Sfx, TakeOrder};
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 
 enum Ready {
-    Sfx(Sfx, Vec<u8>),
+    /// Every take of an effect, as WAV files.
+    Sfx(Sfx, Vec<Vec<u8>>),
     Music(Music, Vec<u8>),
     Ambience(Ambience, Vec<u8>),
 }
@@ -18,11 +25,19 @@ enum Ready {
 const AMBIENCE_LEVEL: f32 = 0.2;
 /// Ambiences kept rendered (each is 3.5 MB): the one playing and the one before.
 const AMBIENCES_KEPT: usize = 2;
+/// Repeats of one effect closer than this (seconds) are merged into one.
+const MERGE: f64 = 0.035;
+
+/// The takes of one effect and the last one played.
+struct Takes {
+    sounds: Vec<Sound>,
+    last: Option<usize>,
+}
 
 pub struct Audio {
-    sfx: HashMap<Sfx, Sound>,
+    sfx: HashMap<Sfx, Takes>,
     music: HashMap<Music, Sound>,
-    rx: Option<Receiver<Ready>>,
+    rx: Receiver<Ready>,
     /// Requested track.
     want: Option<Music>,
     /// Current volume of each track (crossfade).
@@ -34,58 +49,24 @@ pub struct Audio {
     pub amb_vol: f32,
     /// Ducking (0..1) applied to music during big moments.
     duck: f32,
+    /// When each effect was last played.
     last: HashMap<Sfx, f64>,
     time: f64,
+    /// Picks takes and volume spreads (xorshift; no need for more).
+    rng: u64,
     /// The venue's background, rendered when first wanted.
     amb: HashMap<Ambience, Sound>,
     amb_want: Option<Ambience>,
     amb_level: HashMap<Ambience, f32>,
     amb_playing: HashMap<Ambience, bool>,
     amb_rendering: Option<Ambience>,
-    amb_tx: std::sync::mpsc::Sender<Ready>,
+    amb_tx: Sender<Ready>,
+    /// Effects received (loaded or not) and whether the menu music was.
+    sfx_received: usize,
+    menu_received: bool,
     /// The menu music and every effect are ready (the loading screen waits for this; the
     /// match music may still be rendering: music waits for its track).
     pub loaded: bool,
-}
-
-/// Per-sound mix level (every effect is rendered at the same peak; this sets the balance).
-fn mix(s: Sfx) -> f32 {
-    use Sfx::*;
-    match s {
-        UiTap | UiToggle => 0.55,
-        UiBack | UiTab | UiError => 0.5,
-        CardDeal | CardSelect => 0.55,
-        CardFlip => 0.6,
-        CardPlace | Capture | PointWon => 0.75,
-        CardDeselect | ScoreTick => 0.5,
-        Escova | SetteBello => 1.0,
-        InitialEscova => 0.95,
-        YourTurn => 0.7,
-        RoundEnd | Countdown => 0.8,
-        TimerTick => 0.6,
-        TimerWarn => 0.75,
-        Victory => 1.0,
-        Defeat => 0.75,
-        TrophyUp => 0.8,
-        TrophyDown => 0.7,
-        Coin => 0.6,
-        Gem => 0.65,
-        XpGain => 0.55,
-        LevelUp => 1.0,
-        Star => 0.7,
-        Purchase | Claim => 0.8,
-        Unlock => 0.85,
-        ChestLand => 0.8,
-        ChestShake => 0.7,
-        ChestOpen => 1.0,
-        RevealCommon => 0.7,
-        RevealRare => 0.6,
-        RevealEpic => 0.9,
-        RevealLegendary => 1.0,
-        MatchFound => 0.85,
-        Notify | Whoosh => 0.6,
-        ChatPop => 0.7,
-    }
 }
 
 /// Music bed level per track (under the UI).
@@ -96,32 +77,39 @@ fn music_level(m: Music) -> f32 {
     }
 }
 
+/// Effects that duck the music for a moment.
+fn ducks(s: Sfx) -> bool {
+    matches!(s, Sfx::Escova | Sfx::Victory | Sfx::Defeat | Sfx::LevelUp | Sfx::ChestOpen | Sfx::RevealLegendary | Sfx::SetteBello)
+}
+
 impl Audio {
     pub fn new() -> Audio {
         let (tx, rx) = channel();
         let amb_tx = tx.clone();
-        // the match music is only needed once a match starts: it renders on its own thread
-        // while the menu music and the effects (all the loading screen waits for) render
+        // three renders run side by side: the menu music and the effects (all the loading
+        // screen waits for), and the match music, only needed once a match starts
         let battle_tx = tx.clone();
         std::thread::spawn(move || {
             let battle = escova_sound::render_music(Music::Battle);
             let _ = battle_tx.send(Ready::Music(Music::Battle, escova_sound::wav_stereo(&battle)));
         });
+        let sfx_tx = tx.clone();
         std::thread::spawn(move || {
-            // music first for the menu, then the effects
-            let menu = escova_sound::render_music(Music::Menu);
-            let _ = tx.send(Ready::Music(Music::Menu, escova_sound::wav_stereo(&menu)));
             for &s in Sfx::ALL {
-                let pcm = escova_sound::render_sfx(s);
-                if tx.send(Ready::Sfx(s, escova_sound::wav_mono(&pcm))).is_err() {
+                let takes = escova_sound::render_sfx_takes(s).iter().map(|t| escova_sound::wav_mono(t)).collect();
+                if sfx_tx.send(Ready::Sfx(s, takes)).is_err() {
                     return;
                 }
             }
         });
+        std::thread::spawn(move || {
+            let menu = escova_sound::render_music(Music::Menu);
+            let _ = tx.send(Ready::Music(Music::Menu, escova_sound::wav_stereo(&menu)));
+        });
         Audio {
             sfx: HashMap::new(),
             music: HashMap::new(),
-            rx: Some(rx),
+            rx,
             want: None,
             level: HashMap::new(),
             playing: HashMap::new(),
@@ -131,39 +119,45 @@ impl Audio {
             duck: 0.0,
             last: HashMap::new(),
             time: 0.0,
+            rng: 0x9E37_79B9_7F4A_7C15,
             amb: HashMap::new(),
             amb_want: None,
             amb_level: HashMap::new(),
             amb_playing: HashMap::new(),
             amb_rendering: None,
             amb_tx,
+            sfx_received: 0,
+            menu_received: false,
             loaded: false,
         }
     }
 
     /// Uploads rendered sounds (call once per frame from the async main loop).
     pub async fn pump(&mut self) {
-        let Some(rx) = &self.rx else { return };
         let mut got = vec![];
         for _ in 0..6 {
-            match rx.try_recv() {
+            match self.rx.try_recv() {
                 Ok(r) => got.push(r),
-                Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.rx = None;
-                    self.loaded = true;
-                    break;
-                }
+                // `amb_tx` keeps the channel open: it never disconnects
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
             }
         }
         for r in got {
             match r {
-                Ready::Sfx(s, bytes) => {
-                    if let Ok(snd) = load_sound_from_bytes(&bytes).await {
-                        self.sfx.insert(s, snd);
+                Ready::Sfx(s, wavs) => {
+                    self.sfx_received += 1;
+                    let mut sounds = Vec::with_capacity(wavs.len());
+                    for bytes in &wavs {
+                        if let Ok(snd) = load_sound_from_bytes(bytes).await {
+                            sounds.push(snd);
+                        }
+                    }
+                    if !sounds.is_empty() {
+                        self.sfx.insert(s, Takes { sounds, last: None });
                     }
                 }
                 Ready::Music(m, bytes) => {
+                    self.menu_received |= m == Music::Menu;
                     if let Ok(snd) = load_sound_from_bytes(&bytes).await {
                         self.music.insert(m, snd);
                     }
@@ -183,7 +177,8 @@ impl Audio {
                 }
             }
         }
-        if !self.loaded && self.music.contains_key(&Music::Menu) && self.sfx.len() >= Sfx::ALL.len() {
+        // a sound that failed to load does not hold the loading screen
+        if !self.loaded && self.menu_received && self.sfx_received >= Sfx::ALL.len() {
             self.loaded = true;
         }
     }
@@ -192,24 +187,51 @@ impl Audio {
         self.play_vol(s, 1.0);
     }
 
+    /// Next random number in 0..1.
+    fn uni(&mut self) -> f32 {
+        let mut x = self.rng;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.rng = x;
+        (x.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) as f32 / (1u64 << 24) as f32
+    }
+
     /// Plays an effect at a relative volume. Repeats of the same sound within 35 ms are
     /// merged.
     pub fn play_vol(&mut self, s: Sfx, v: f32) {
         if self.sfx_vol <= 0.001 {
             return;
         }
-        let last = self.last.get(&s).copied().unwrap_or(-1.0);
-        if self.time - last < 0.035 {
+        if ducks(s) {
+            self.duck = 1.0;
+        }
+        let since = self.time - self.last.get(&s).copied().unwrap_or(f64::MIN);
+        if since < MERGE {
             return;
         }
         self.last.insert(s, self.time);
-        if let Some(snd) = self.sfx.get(&s) {
-            let vol = (mix(s) * v * self.sfx_vol).clamp(0.0, 1.0);
-            play_sound(snd, PlaySoundParams { looped: false, volume: vol });
-        }
-        if matches!(s, Sfx::Escova | Sfx::Victory | Sfx::Defeat | Sfx::LevelUp | Sfx::ChestOpen | Sfx::RevealLegendary | Sfx::SetteBello) {
-            self.duck = 1.0;
-        }
+        let r = self.uni();
+        let spread = s.volume_spread();
+        let jitter = if spread > 0.0 { 10f32.powf((r * 2.0 - 1.0) * spread / 20.0) } else { 1.0 };
+        let r = self.uni();
+        let Some(t) = self.sfx.get_mut(&s) else { return };
+        let n = t.sounds.len();
+        let k = match s.order() {
+            // any take but the last one
+            TakeOrder::Shuffle => match t.last {
+                Some(last) if n > 1 => (last + 1 + (r * (n - 1) as f32) as usize % (n - 1)) % n,
+                _ => (r * n as f32) as usize % n,
+            },
+            // the next step while the run goes on, from the bottom after a pause
+            TakeOrder::Rising { reset } => match t.last {
+                Some(last) if since < reset as f64 => (last + 1).min(n - 1),
+                _ => 0,
+            },
+        };
+        t.last = Some(k);
+        let vol = (v * self.sfx_vol * jitter).clamp(0.0, 1.0);
+        play_sound(&t.sounds[k], PlaySoundParams { looped: false, volume: vol });
     }
 
     /// Selects the background track (None = silence). Crossfades.

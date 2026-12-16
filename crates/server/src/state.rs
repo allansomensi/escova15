@@ -162,6 +162,10 @@ pub struct State {
     /// Wrong passwords per IP and per user name: (window start, count).
     login_fails: HashMap<IpAddr, (Instant, u32)>,
     login_name_fails: HashMap<String, (Instant, u32)>,
+    /// Accounts created lately, from every address: (window start, count).
+    signups_all: (Instant, u32),
+    /// The answer to `Players` as last built, and when (see [`PLAYERS_FRESH`]).
+    players_cache: Option<(Instant, Message)>,
     /// What each account has used of its budgets: (window start, count). See [`Budget`].
     budgets: HashMap<(Budget, String), (Instant, u32)>,
     /// Joins with a room code that names no room, per IP: (window start, count).
@@ -173,6 +177,8 @@ pub struct State {
     pub shutting_down: bool,
 }
 
+/// How long the answer to `Players` is served again before it is built anew.
+const PLAYERS_FRESH: Duration = Duration::from_secs(1);
 /// Wrong link codes an IP may try per hour.
 const LINK_FAILS_PER_HOUR: u32 = 10;
 /// Wrong passwords an IP may try per hour, and wrong passwords one user name takes per hour
@@ -280,6 +286,8 @@ impl State {
             link_fails: HashMap::new(),
             login_fails: HashMap::new(),
             login_name_fails: HashMap::new(),
+            signups_all: (now, 0),
+            players_cache: None,
             budgets: HashMap::new(),
             room_fails: HashMap::new(),
             arena_cache: std::cell::RefCell::new(None),
@@ -539,8 +547,18 @@ impl State {
                 self.send(cid, &ServerMsg::Arena { info });
             }
             ClientMsg::Players => {
-                let m = self.players_msg();
-                self.send(cid, &m);
+                // the list is built and encoded at most once a second, however many ask: it
+                // sorts everyone online, under the lock every connection waits on
+                let now = Instant::now();
+                let m = match &self.players_cache {
+                    Some((at, m)) if now.duration_since(*at) < PLAYERS_FRESH => m.clone(),
+                    _ => {
+                        let m = encode(&self.players_msg());
+                        self.players_cache = Some((now, m.clone()));
+                        m
+                    }
+                };
+                self.send_raw(cid, m);
             }
             ClientMsg::Invite { name, ranked } => self.invite(token, &name, ranked),
             ClientMsg::InviteCancel => self.invite_cancel(token),
@@ -654,7 +672,8 @@ impl State {
         }))
     }
 
-    /// The password was right: the attempt `login_lookup` counted is taken back.
+    /// The password was right, or could not be checked (too many hashes under way): the
+    /// attempt `login_lookup` counted is taken back.
     pub fn login_ok(&mut self, user: &str, ip: IpAddr) {
         for n in [self.login_fails.get_mut(&ip), self.login_name_fails.get_mut(user)].into_iter().flatten() {
             n.1 = n.1.saturating_sub(1);
@@ -768,16 +787,32 @@ impl State {
         Flow::LoggedIn
     }
 
+    /// Whether `ip` may create an account now; when it may, the account is counted. Besides
+    /// each address (an IPv6 /64), an IPv6 /48 may create a few times as many, and every
+    /// address together `cfg.new_accounts_per_hour`: accounts are never deleted, so many
+    /// addresses (a /48 holds 65 536 networks of /64) must not fill the memory with them.
     fn allow_signup(&mut self, ip: IpAddr) -> bool {
         let now = Instant::now();
-        let e = self.signups.entry(ip).or_insert((now, 0));
-        if now.duration_since(e.0) >= Duration::from_secs(3600) {
-            *e = (now, 0);
+        let hour = Duration::from_secs(3600);
+        let per_ip = self.cfg.new_accounts_per_ip_hour;
+        let site = crate::proxy::site_key(ip);
+        let mut checks = vec![(ip, per_ip)];
+        if site != ip {
+            checks.push((site, per_ip.saturating_mul(4)));
         }
-        if e.1 >= self.cfg.new_accounts_per_ip_hour {
+        let all = &mut self.signups_all;
+        if now.duration_since(all.0) >= hour {
+            *all = (now, 0);
+        }
+        if all.1 >= self.cfg.new_accounts_per_hour
+            || checks.iter().any(|&(key, max)| fails_in_hour(&self.signups, key, now) >= max)
+        {
             return false;
         }
-        e.1 += 1;
+        all.1 += 1;
+        for (key, _) in checks {
+            count_fail(&mut self.signups, key, now);
+        }
         true
     }
 

@@ -1,7 +1,7 @@
 //! WebSocket connections: admission (IP caps, see [`crate::proxy`]), the Hello deadline, rate limiting,
 //! keep-alive pings and the outbound writer task.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -19,6 +19,7 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{Notify, mpsc};
 
 use crate::Shared;
+use crate::listener::Peer;
 use crate::proxy::{client_ip, ip_key};
 use crate::state::{Budget, Flow, encode, error};
 
@@ -36,12 +37,15 @@ const LOGIN_EVERY: Duration = Duration::from_secs(2);
 
 pub async fn ws_route(
     State(app): State<Arc<Shared>>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ConnectInfo(Peer(peer)): ConnectInfo<Peer>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
+    // a table on the local network has no proxy in front: there a forwarded address would
+    // only be one a player made up to get round the per-IP limits
+    let ip = if app.cfg.lan { peer.ip().to_canonical() } else { client_ip(&headers, peer, &app.cfg.trusted_proxies) };
     // per-IP limits count an IPv6 client by its /64
-    let ip = ip_key(client_ip(&headers, peer, &app.cfg.trusted_proxies));
+    let ip = ip_key(ip);
     ws.read_buffer_size(4 * 1024)
         .write_buffer_size(0)
         .max_write_buffer_size(256 * 1024)
@@ -208,7 +212,8 @@ async fn run(app: Arc<Shared>, socket: WebSocket, ip: IpAddr) {
                     }
                     Message::Binary(_) => true,
                     Message::Close(_) => break,
-                    Message::Ping(_) | Message::Pong(_) => false,
+                    // each ping is answered: a flood of them counts like any other
+                    Message::Ping(_) | Message::Pong(_) => !bucket.take(),
                 };
                 if bad && abuse.hit() {
                     tracing::debug!(cid, "too many bad frames");
@@ -351,6 +356,8 @@ fn login(app: &Arc<Shared>, cid: u64, msg: ClientMsg, times: &mut CloudTimes) {
                 let (account, phc) = found.unzip();
                 // with no such user name the work is done all the same (see `auth::verify`)
                 let Some(right) = crate::auth::verify(pass, phc).await else {
+                    // too many hashes under way: not checked, so not counted as wrong
+                    app.lock().login_ok(&user, ip);
                     reply(&error(ErrorCode::RateLimited));
                     return;
                 };

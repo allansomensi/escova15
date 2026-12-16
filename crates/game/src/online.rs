@@ -70,8 +70,17 @@ pub struct Online {
     pub players_online: u32,
     /// The name asked of the server and not answered yet (a paid change of name).
     pub renaming: Option<String>,
+    /// When the change of name was asked (seconds of this session): with no answer for
+    /// `RENAME_WAIT` the screen stops waiting.
+    renaming_at: f64,
+    /// The name last asked for, until the server takes it or refuses it: an acceptance that
+    /// comes after the screen stopped waiting (a slow answer, a dropped connection) is still
+    /// paid for.
+    rename_asked: Option<String>,
     /// How the last change of name ended, until the profile screen reads it.
     pub renamed: Option<bool>,
+    /// Why the last change of name did not go through, for the profile screen to say.
+    pub rename_refused: Option<ErrorCode>,
     pub queued: Option<QueueMode>,
     pub queued_for: f32,
     pub room: Option<RoomInfo>,
@@ -130,10 +139,40 @@ pub struct Online {
     lan: Option<String>,
     /// The identity the table gave this player, for reconnecting to it (never saved).
     lan_token: Option<String>,
+    /// Players in the current (or last) match: what the server says of it must fit them.
+    players_n: usize,
+    /// The stamp of the ping sent after signing in again during a match: the server sends
+    /// the match (or its result) before it answers, so an answer with no match before it
+    /// means the match is gone (the server restarted).
+    probe: Option<u64>,
+    /// The match this player was in is gone from the server (it restarted): nothing more
+    /// will come of it, and the table should say so and leave.
+    pub match_gone: bool,
 }
 
 /// Disconnect after this long without online activity (lets the free server sleep).
 const IDLE_DISCONNECT: f32 = 180.0;
+/// How long a change of name waits for the server's answer (seconds).
+const RENAME_WAIT: f64 = 12.0;
+
+/// Seconds to wait before connecting again after `fails` failed attempts in a row: soon
+/// after a connection that worked dropped, then doubling up to a cap (short during a match,
+/// which the server holds for a while). `jitter` (0 to 1) spreads the attempts of everyone a
+/// server restart dropped at once, so they do not all come back in the same instant.
+fn retry_delay(fails: u32, was_online: bool, in_match: bool, jitter: f32) -> f32 {
+    let first = if was_online { 1.0 } else { 2.0 };
+    let cap = if in_match { 6.0 } else { 15.0 };
+    let base = (first * 2f32.powi(fails.saturating_sub(1).min(8) as i32)).min(cap);
+    base * (0.5 + 0.5 * jitter.clamp(0.0, 1.0))
+}
+
+/// A number from 0 to 1 that differs from call to call (no generator to keep for it).
+fn jitter() -> f32 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    (h.finish() >> 40) as f32 / (1u64 << 24) as f32
+}
 
 impl Online {
     pub fn new() -> Online {
@@ -145,7 +184,10 @@ impl Online {
             me: None,
             players_online: 0,
             renaming: None,
+            renaming_at: 0.0,
+            rename_asked: None,
             renamed: None,
+            rename_refused: None,
             queued: None,
             queued_for: 0.0,
             room: None,
@@ -180,6 +222,9 @@ impl Online {
             pending_auth: None,
             lan: None,
             lan_token: None,
+            players_n: 0,
+            probe: None,
+            match_gone: false,
         }
     }
 
@@ -235,6 +280,8 @@ impl Online {
         self.cloud.on_closed();
         self.status = Status::Offline;
         self.renaming = None;
+        // (the next sign-in may be another account's, whose name is not this request's)
+        self.rename_asked = None;
         self.queued = None;
         self.room = None;
         self.pending = None;
@@ -410,9 +457,34 @@ impl Online {
         if self.lan.is_some() {
             return;
         }
+        if !self.is_online() {
+            // nothing would go out: refused now rather than waited on for ever
+            self.renamed = Some(false);
+            self.rename_refused = Some(ErrorCode::Internal);
+            return;
+        }
         self.send(ClientMsg::SetProfile { name: name.clone(), country: save.profile.country.clone(), look: save.look() });
+        self.rename_asked = Some(name.clone());
         self.renaming = Some(name);
+        self.renaming_at = self.time;
         self.renamed = None;
+        self.rename_refused = None;
+    }
+
+    /// No answer to a change of name (lost with a dropped connection, or a message the server
+    /// turned away): the profile screen stops waiting.
+    fn rename_wait(&mut self) {
+        if self.renaming.is_some() && self.time - self.renaming_at > RENAME_WAIT {
+            self.rename_failed(ErrorCode::Internal);
+        }
+    }
+
+    /// The change of name is not waited on any more: refused (`code`), or with no answer.
+    fn rename_failed(&mut self, code: ErrorCode) {
+        if self.renaming.take().is_some() {
+            self.renamed = Some(false);
+            self.rename_refused = Some(code);
+        }
     }
 
     pub fn cancel_pending(&mut self) {
@@ -436,6 +508,7 @@ impl Online {
         if self.queued.is_some() {
             self.queued_for += dt;
         }
+        self.rename_wait();
         let needed = busy || self.queued.is_some() || self.room.is_some() || self.in_match || self.pending.is_some() || self.inviting();
         // an invitation the server said nothing more about (an older server, a lost message)
         if self.invite_out.as_ref().is_some_and(|i| self.time >= i.until)
@@ -480,13 +553,25 @@ impl Online {
         }
         let mut events = vec![];
         if let Some(n) = &self.net {
+            let playing = self.in_match && !self.hidden;
+            // a move leaves at once; elsewhere what is sent can wait a little (what comes in
+            // never waits), which wakes the phone less often
             n.set_wait(if self.hidden {
                 300
-            } else if kept {
+            } else if playing {
                 5
+            } else if kept {
+                20
             } else {
                 40
             });
+            // during a match a dead connection (a phone moving from Wi-Fi to mobile data) is
+            // found in seconds and the match resumed, instead of a minute of a frozen table
+            if playing {
+                n.set_liveness(4000, 15_000);
+            } else {
+                n.set_liveness(0, crate::net::SILENCE_MS);
+            }
             while let Ok(e) = n.rx.try_recv() {
                 events.push(e);
             }
@@ -506,7 +591,7 @@ impl Online {
                     self.send(hello);
                 }
                 NetEvent::Msg(m) => {
-                    let linked = matches!(m, ServerMsg::Linked { .. });
+                    let linked = matches!(m, ServerMsg::Linked { .. }) && self.cloud.sign_in == crate::cloud::Auth::Waiting;
                     self.handle(m, save);
                     if linked {
                         // what is left came for the account this device just left
@@ -521,7 +606,8 @@ impl Online {
                     self.status = if self.replaced || self.version_mismatch { Status::Offline } else { Status::Failed };
                     self.error = Some(reason);
                     self.fails += 1;
-                    self.retry_in = if was_online { 1.0 } else { (2.0 * self.fails as f32).min(10.0) };
+                    self.probe = None;
+                    self.retry_in = retry_delay(self.fails, was_online, self.in_match, jitter());
                     // queues and rooms do not survive a reconnect
                     if self.queued.is_some() && self.pending.is_none() {
                         self.pending = self.queued.map(Pending::Queue);
@@ -559,6 +645,16 @@ impl Online {
         if self.lan.is_some() && !self.lan_handle(&m) {
             return;
         }
+        if !self.fits(&m) {
+            // a broken (or hostile) server: what does not fit the match is not taken, rather
+            // than let the table index out of range or deal endless cards
+            eprintln!("ignoring a message that does not fit the match of {} players", self.players_n);
+            return;
+        }
+        if matches!(m, ServerMsg::Resume { .. } | ServerMsg::MatchStart { .. } | ServerMsg::MatchOver { .. }) {
+            // the match is there (or its result): the probe has its answer
+            self.probe = None;
+        }
         match m {
             ServerMsg::Welcome { token, me, online, login } => {
                 self.status = Status::Online;
@@ -569,12 +665,23 @@ impl Online {
                 }
                 self.fails = 0;
                 self.players_online = online;
+                if save.online.token.as_deref().is_some_and(|t| t != token) {
+                    // the server did not know this device's account and made a new one: what
+                    // the device knew of the old one's cloud save is not this one's
+                    self.cloud.forget_account(save);
+                }
                 save.online.token = Some(token);
                 save.online.registered = true;
                 self.apply_me(me, save);
                 let mut out = vec![];
                 if self.forfeit_later {
                     out.push(ClientMsg::Forfeit);
+                } else if self.in_match {
+                    // back during a match: its state comes right after this greeting, and
+                    // before the answer to this ping (see `probe`)
+                    let stamp = (self.time * 1000.0) as u64;
+                    self.probe = Some(stamp);
+                    out.push(ClientMsg::Ping { stamp });
                 }
                 self.cloud.on_welcome(&mut out);
                 // a user name and password typed while the connection was coming up
@@ -611,9 +718,21 @@ impl Online {
                     ErrorCode::RateLimited if self.cloud.on_rate_limited(save) => return,
                     _ => {}
                 }
-                if matches!(code, ErrorCode::NameTaken | ErrorCode::BadName) && self.renaming.take().is_some() {
-                    // refused: nothing was charged and the name stays
-                    self.renamed = Some(false);
+                if matches!(code, ErrorCode::NameTaken | ErrorCode::BadName) {
+                    // refused: nothing was charged and the name stays (and a late acceptance
+                    // of this name cannot come any more)
+                    self.rename_asked = None;
+                    if self.renaming.is_some() {
+                        // the profile screen says it, where the player is
+                        self.rename_failed(code);
+                        return;
+                    }
+                }
+                if matches!(code, ErrorCode::RateLimited | ErrorCode::Internal | ErrorCode::NotLogged) && self.renaming.is_some() {
+                    // likely the answer to the change of name (a server error names no
+                    // message): the screen stops waiting, the name asked may still be taken
+                    self.rename_failed(code);
+                    return;
                 }
                 if matches!(code, ErrorCode::RoomNotFound | ErrorCode::RoomFull | ErrorCode::RoomPlaying) {
                     self.pending = None;
@@ -638,6 +757,8 @@ impl Online {
                 self.errors.push_back(ErrorCode::Internal);
             }
             ServerMsg::MatchStart { kind, cfg, seat, seats } => {
+                // (the rules as the server plays them: a server sends them so already)
+                let cfg = cfg.sanitized();
                 self.queued = None;
                 self.invite_out = None;
                 self.invite_in = None;
@@ -645,8 +766,10 @@ impl Online {
                     self.send(ClientMsg::Arena);
                 }
                 self.in_match = true;
+                self.match_gone = false;
                 self.forfeit_later = false;
                 self.seat = Some(seat);
+                self.players_n = seats.len();
                 self.rematch_yes.clear();
                 self.inbox.clear();
                 self.inbox.push_back(MatchMsg::Start { kind, cfg, seat, seats });
@@ -658,9 +781,12 @@ impl Online {
                 self.forfeit_later = false;
             }
             ServerMsg::Resume { kind, cfg, seat, seats, snap, clock } => {
+                let cfg = cfg.sanitized();
                 self.queued = None;
                 self.in_match = true;
+                self.match_gone = false;
                 self.seat = Some(seat);
+                self.players_n = seats.len();
                 self.rematch_yes.clear();
                 self.inbox.push_back(MatchMsg::Resume { kind, cfg, seat, seats, snap: Box::new(snap), clock });
             }
@@ -711,7 +837,13 @@ impl Online {
                     self.send(m);
                 }
             }
-            ServerMsg::CloudSaved { rev, at } => self.cloud.on_saved(rev, at, save),
+            ServerMsg::CloudSaved { rev, at } => {
+                let mut out = vec![];
+                self.cloud.on_saved(rev, at, save, &mut out);
+                for m in out {
+                    self.send(m);
+                }
+            }
             // codes are no longer asked for (signing in with a user name and password took
             // their place)
             ServerMsg::LinkCode { .. } => {}
@@ -720,12 +852,14 @@ impl Online {
                 self.cloud.changed = true;
                 self.cloud.set_login = crate::cloud::Auth::Done;
             }
-            ServerMsg::Linked { token } => {
+            // (a sign-in the player called off, by closing its dialog, does not go through)
+            ServerMsg::Linked { token } if self.cloud.sign_in == crate::cloud::Auth::Waiting => {
                 self.cloud.on_linked(token, save);
                 // sign in again as the linked account
                 self.disconnect();
                 self.ensure(save);
             }
+            ServerMsg::Linked { .. } => {}
             ServerMsg::Invited { from, ranked, secs } => {
                 let key = if ranked { "invite_from_rated" } else { "invite_from_friendly" };
                 crate::attention::request(crate::i18n::tr("notify_invite"), &crate::i18n::trf(key, &[&from.name]));
@@ -749,7 +883,36 @@ impl Online {
             ServerMsg::Pong { stamp } => {
                 let now = (self.time * 1000.0) as u64;
                 self.rtt_ms = Some(now.saturating_sub(stamp) as u32);
+                if self.probe.take() == Some(stamp) && self.in_match {
+                    // signed in again and the server had no match for this player, nor its
+                    // result: it restarted and the match is lost
+                    self.in_match = false;
+                    self.match_gone = true;
+                    self.errors.push_back(ErrorCode::NotInMatch);
+                }
             }
+        }
+    }
+
+    /// Whether a message about a match fits it (or, for a room, is one that can be shown):
+    /// seats and sides in range, counts no larger than the deck. Everything else fits.
+    fn fits(&self, m: &ServerMsg) -> bool {
+        let n = self.players_n;
+        let seat = |s: usize| s < n;
+        match m {
+            ServerMsg::Game { ev } => event_fits(ev, n),
+            ServerMsg::Clock { player, .. } => seat(*player),
+            ServerMsg::Chat { seat: s, .. } | ServerMsg::Said { seat: s, .. } => seat(*s),
+            ServerMsg::Seats { seats } => seats.len() == n,
+            ServerMsg::Rematch { offer } => offer.accepted.len() <= n && offer.accepted.iter().all(|&s| seat(s)),
+            // (a result can come with no match known: one that ended while offline)
+            ServerMsg::MatchOver { result } => result.winner_team < if n == 0 { escova_core::rules::MAX_SIDES } else { escova_core::rules::sides(n) },
+            ServerMsg::Resume { cfg, snap, clock, .. } => {
+                let players = cfg.sanitized().players;
+                snapshot_fits(snap, players) && clock.as_ref().is_none_or(|k| k.player < players)
+            }
+            ServerMsg::Room { room } => room_fits(room),
+            _ => true,
         }
     }
 
@@ -794,8 +957,9 @@ impl Online {
         let mut clean = crate::cloud::fingerprint(save) == save.cloud.hash;
         // the server took the new name: only now it is paid for. The coins paid are progress
         // made here, to upload: the save is no longer the cloud's
-        if self.renaming.is_some() && !me.name.is_empty() && me.name != save.online.name {
+        if (self.renaming.is_some() || self.rename_asked.is_some()) && !me.name.is_empty() && me.name != save.online.name {
             self.renaming = None;
+            self.rename_asked = None;
             self.renamed = Some(save.rename(me.name.clone()));
             clean = false;
         }
@@ -875,21 +1039,47 @@ impl Online {
         }
     }
 
-    /// Cloud save: the player kept this device's progress over the cloud's revision `over`.
-    pub fn cloud_keep_local(&mut self, over: u64, save: &mut Save) {
-        if self.lan.is_some() {
+    /// Cloud save: the game is back on the screen after a while away. Another device may have
+    /// played meanwhile: the account's progress is looked at again (never by taking the
+    /// account back from a device that replaced this one).
+    pub fn cloud_wake(&mut self, save: &Save) {
+        if self.lan.is_some() || self.replaced || self.version_mismatch || save.online.token.is_none() {
             return;
         }
-        if !self.is_online() {
-            // nothing would go out now: the choice waits for the connection
-            self.cloud.keep_local_later(over);
-            self.ensure(save);
-            return;
+        if self.is_online() {
+            let mut out = vec![];
+            self.cloud.refresh(&mut out);
+            for m in out {
+                self.send(m);
+            }
+        } else if self.net.is_none() {
+            self.cloud.wake();
+        }
+    }
+
+    /// Cloud save: sends the progress the account does not have yet, now if the server can
+    /// take it (the game closes, or the phone's app leaves the screen). Whether an answer is
+    /// still awaited.
+    pub fn cloud_flush(&mut self, save: &mut Save) -> bool {
+        if self.lan.is_some() || !self.is_online() {
+            return false;
         }
         let mut out = vec![];
-        self.cloud.keep_local(over, save, &mut out);
+        let busy = self.cloud.flush(save, &mut out);
         for m in out {
             self.send(m);
+        }
+        busy
+    }
+
+    /// Calls off a sign-in still waiting for its answer (its dialog was closed): should the
+    /// answer come, the device stays on its account.
+    pub fn cancel_sign_in(&mut self) {
+        if self.cloud.sign_in == crate::cloud::Auth::Waiting {
+            self.cloud.sign_in = crate::cloud::Auth::Idle;
+            if matches!(self.pending_auth, Some(ClientMsg::Login { .. })) {
+                self.pending_auth = None;
+            }
         }
     }
 
@@ -921,16 +1111,18 @@ impl Online {
     }
 
     /// Leaves the account on this device: the connection closes and everything this session
-    /// knew of the account is forgotten (the caller resets the progress).
+    /// knew of the account is forgotten (the caller keeps a backup of the progress and
+    /// resets it).
     pub fn sign_out(&mut self) {
         self.disconnect();
-        self.cloud.forget_choice();
         self.forfeit_later = false;
         self.status = Status::Offline;
         self.me = None;
         self.players_online = 0;
         self.renaming = None;
+        self.rename_asked = None;
         self.renamed = None;
+        self.rename_refused = None;
         self.queued = None;
         self.room = None;
         self.in_match = false;
@@ -995,4 +1187,124 @@ pub fn invite_end_text(name: &str, why: InviteEnd, mine: bool) -> Option<String>
         (InviteEnd::Limit, _) => return Some(tr("invite_limit").to_string()),
     };
     (!name.is_empty()).then(|| trf(key, &[&name]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reconnecting_backs_off_with_jitter() {
+        // soon after a drop, then doubling, capped (shorter during a match)
+        assert_eq!(retry_delay(1, true, true, 1.0), 1.0);
+        assert_eq!(retry_delay(2, false, true, 1.0), 4.0);
+        assert_eq!(retry_delay(3, false, true, 1.0), 6.0);
+        assert_eq!(retry_delay(5, false, false, 1.0), 15.0);
+        assert_eq!(retry_delay(u32::MAX, false, false, 1.0), 15.0);
+        assert_eq!(retry_delay(1, true, false, 0.0), 0.5);
+        for _ in 0..100 {
+            let j = jitter();
+            assert!((0.0..=1.0).contains(&j));
+        }
+        let spread: std::collections::HashSet<u32> = (0..20).map(|_| (jitter() * 1000.0) as u32).collect();
+        assert!(spread.len() > 1, "the attempts are spread");
+    }
+
+    fn in_match(o: &mut Online, save: &mut Save) {
+        let cfg = MatchConfig::default();
+        let seats = vec![SeatInfo::default(), SeatInfo::default()];
+        o.status = Status::Online;
+        o.handle(ServerMsg::MatchStart { kind: MatchKind::Friendly, cfg, seat: 0, seats }, save);
+        assert!(o.in_match);
+        o.inbox.clear();
+    }
+
+    #[test]
+    fn what_does_not_fit_the_match_is_not_taken() {
+        let mut save = Save::default();
+        let mut o = Online::new();
+        in_match(&mut o, &mut save);
+        let c = escova_core::card::Card::new(1, escova_core::card::Suit::Cups);
+        o.handle(ServerMsg::Game { ev: escova_core::engine::Event::Turn { player: 1 } }, &mut save);
+        o.handle(ServerMsg::Game { ev: escova_core::engine::Event::Turn { player: 2 } }, &mut save);
+        o.handle(ServerMsg::Game { ev: escova_core::engine::Event::Play { player: 0, card: c, taken: vec![c; 500], escova: false, auto: false } }, &mut save);
+        o.handle(ServerMsg::Clock { player: usize::MAX, ms: 1 }, &mut save);
+        o.handle(ServerMsg::Chat { seat: 9, id: 0 }, &mut save);
+        o.handle(ServerMsg::Said { seat: 2, text: "x".into() }, &mut save);
+        o.handle(ServerMsg::Seats { seats: vec![SeatInfo::default(); 7] }, &mut save);
+        o.handle(ServerMsg::Rematch { offer: RematchOffer { accepted: vec![0, 5], ms: 1 } }, &mut save);
+        assert_eq!(o.inbox.len(), 1, "{:?}", o.inbox);
+        assert!(matches!(o.inbox[0], MatchMsg::Game(escova_core::engine::Event::Turn { player: 1 })));
+        // a result for a side the match does not have
+        let result = |winner_team| MatchResult { winner_team, scores: [0; 3], trophy_delta: 0, trophies: 0, forfeit: false, arena: None, early: false };
+        o.handle(ServerMsg::MatchOver { result: result(2) }, &mut save);
+        assert!(o.in_match);
+        o.handle(ServerMsg::MatchOver { result: result(1) }, &mut save);
+        assert!(!o.in_match);
+        // a room whose seats do not hold the player
+        let room = RoomInfo { code: "ABCDE".into(), cfg: MatchConfig::default(), seats: vec![None, None], host: 0, you: 4 };
+        o.handle(ServerMsg::Room { room }, &mut save);
+        assert!(o.room.is_none());
+        // a match whose rules and seats disagree
+        let cfg = MatchConfig { players: 7, ..Default::default() };
+        o.handle(ServerMsg::MatchStart { kind: MatchKind::Friendly, cfg, seat: 0, seats: vec![SeatInfo::default(); 7] }, &mut save);
+        assert!(!o.in_match);
+    }
+
+    #[test]
+    fn a_change_of_name_is_never_waited_on_for_ever() {
+        let mut save = Save { coins: 10 * crate::data::RENAME_PRICE, ..Save::default() };
+        save.online.name = "Ana".into();
+        save.profile.name = "Ana".into();
+        let mut o = Online::new();
+        // offline: refused at once
+        o.request_rename(&save, "Bia".into());
+        assert_eq!((o.renaming.is_some(), o.renamed), (false, Some(false)));
+        o.status = Status::Online;
+        // a server error that names no message ends the wait; the name may still be taken
+        o.request_rename(&save, "Bia".into());
+        assert!(o.renaming.is_some() && o.renamed.is_none());
+        o.handle(ServerMsg::Error { code: ErrorCode::RateLimited }, &mut save);
+        assert_eq!((o.renaming.is_some(), o.renamed.take(), o.rename_refused.take()), (false, Some(false), Some(ErrorCode::RateLimited)));
+        let coins = save.coins;
+        o.handle(ServerMsg::Me { me: PublicProfile { name: "Bia".into(), ..Default::default() } }, &mut save);
+        assert_eq!((o.renamed.take(), save.profile.name.as_str()), (Some(true), "Bia"));
+        assert_eq!(save.coins, coins - crate::data::RENAME_PRICE, "a late acceptance is paid for");
+        // no answer at all: the wait ends
+        o.request_rename(&save, "Carla".into());
+        o.time += RENAME_WAIT + 1.0;
+        o.rename_wait();
+        assert_eq!((o.renaming.is_some(), o.renamed), (false, Some(false)));
+        // a name refused is not charged, nor shown later on the home screen
+        o.status = Status::Online;
+        o.request_rename(&save, "Dora".into());
+        o.handle(ServerMsg::Error { code: ErrorCode::NameTaken }, &mut save);
+        assert_eq!((o.renamed, o.rename_refused), (Some(false), Some(ErrorCode::NameTaken)));
+        assert!(o.errors.is_empty() && o.rename_asked.is_none());
+    }
+
+    #[test]
+    fn a_match_lost_by_a_server_restart_is_noticed() {
+        let mut save = Save::default();
+        let mut o = Online::new();
+        in_match(&mut o, &mut save);
+        // the connection dropped and came back: the server greets, and has no match
+        o.status = Status::LoggingIn;
+        let welcome = || ServerMsg::Welcome { token: "t".into(), me: PublicProfile::default(), online: 1, login: None };
+        o.handle(welcome(), &mut save);
+        let stamp = o.probe.expect("a probe after signing in again during a match");
+        o.handle(ServerMsg::Pong { stamp }, &mut save);
+        assert!(!o.in_match && o.match_gone);
+        // with the match there, the probe's answer means nothing
+        let mut o = Online::new();
+        in_match(&mut o, &mut save);
+        o.handle(welcome(), &mut save);
+        let stamp = o.probe.expect("probe");
+        let mut m = escova_core::engine::Match::new(MatchConfig::default(), 0);
+        m.start_round(&mut escova_core::card::Rng::new(1));
+        let seats = vec![SeatInfo::default(), SeatInfo::default()];
+        o.handle(ServerMsg::Resume { kind: MatchKind::Friendly, cfg: MatchConfig::default(), seat: 0, seats, snap: m.snapshot(Some(0)), clock: None }, &mut save);
+        o.handle(ServerMsg::Pong { stamp }, &mut save);
+        assert!(o.in_match && !o.match_gone);
+    }
 }

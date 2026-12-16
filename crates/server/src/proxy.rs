@@ -158,12 +158,60 @@ pub fn ip_key(ip: IpAddr) -> IpAddr {
     }
 }
 
+/// The wider network an address belongs to, for the limits that must also hold against a
+/// whole site: the /48 of an IPv6 address (a site is usually given one, which holds 65 536
+/// networks of /64), the address itself for IPv4.
+pub fn site_key(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => IpAddr::V6(std::net::Ipv6Addr::from(u128::from(v6) & !((1u128 << 80) - 1))),
+        v4 => v4,
+    }
+}
+
+/// Whether a peer may sit at a table on the local network served at `local`: an address of
+/// a private network (loopback, private, link-local, carrier-grade NAT such as a VPN's, an
+/// IPv6 unique local address), or one in the same network as the table's own address (a /24,
+/// or an IPv6 /64) for local networks that use public addresses. Anything else is a stranger
+/// on the internet who reached the host's open port.
+pub fn is_local_peer(peer: IpAddr, local: Option<IpAddr>) -> bool {
+    let peer = peer.to_canonical();
+    if is_internal(peer) {
+        return true;
+    }
+    let same_net = |a: IpAddr, b: IpAddr| match (a, b) {
+        (IpAddr::V4(a), IpAddr::V4(b)) => a.octets()[..3] == b.octets()[..3],
+        (IpAddr::V6(a), IpAddr::V6(b)) => u128::from(a) >> 64 == u128::from(b) >> 64,
+        _ => false,
+    };
+    local.map(|l| l.to_canonical()).is_some_and(|l| !l.is_unspecified() && same_net(peer, l))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn sites_and_local_peers() {
+        assert_eq!(site_key(ip("2001:db8:1:2:aaaa::1")), ip("2001:db8:1::"));
+        assert_eq!(site_key(ip("2001:db8:1:ffff::1")), site_key(ip("2001:db8:1:2::1")));
+        assert_eq!(site_key(ip("198.51.100.7")), ip("198.51.100.7"));
+        let host = Some(ip("192.168.1.10"));
+        for p in ["192.168.1.20", "10.0.0.3", "127.0.0.1", "169.254.3.4", "100.100.1.1", "fd00::5", "fe80::1", "::ffff:192.168.0.9"] {
+            assert!(is_local_peer(ip(p), host), "{p}");
+        }
+        for p in ["8.8.8.8", "2001:db8::1", "198.51.100.7"] {
+            assert!(!is_local_peer(ip(p), host), "{p}");
+        }
+        // a network with public addresses: the host's own /24 or /64 only
+        assert!(is_local_peer(ip("198.51.100.7"), Some(ip("198.51.100.200"))));
+        assert!(!is_local_peer(ip("198.51.101.7"), Some(ip("198.51.100.200"))));
+        assert!(is_local_peer(ip("2001:db8:0:1::99"), Some(ip("2001:db8:0:1::5"))));
+        assert!(!is_local_peer(ip("2001:db8:0:2::99"), Some(ip("2001:db8:0:1::5"))));
+        assert!(!is_local_peer(ip("198.51.100.7"), Some(ip("0.0.0.0"))));
     }
 
     #[test]

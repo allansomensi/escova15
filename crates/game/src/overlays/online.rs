@@ -21,47 +21,102 @@ use crate::ui::{hid, ToastKind};
 
 use super::Overlay;
 
-/// Connection status shared by the online screens. Returns true while not connected.
+/// The width the words of [`connection_status`] wrap at.
+const STATUS_W: f32 = 540.0;
+
+/// The step between the wrapped lines of [`connection_status`] (they grow with the text size).
+fn status_step(c: &Ctx) -> f32 {
+    crate::gfx::text::scaled(&c.g, 19.0) * 1.35
+}
+
+/// Connection status shared by the online screens: its icon (or spinner) centred at
+/// (`cx`, `y`), the words under it. Returns true while not connected.
 pub fn connection_status(c: &mut Ctx, cx: f32, y: f32) -> bool {
+    let step = status_step(c);
+    let title = |c: &mut Ctx, s: &str, y: f32| {
+        let o = TextOpts::title(26.0);
+        let o = o.size(c.g.fit_o(s, &o, STATUS_W + 40.0));
+        c.g.text(s, cx, y, o);
+    };
     match c.online.status {
         Status::Connecting | Status::LoggingIn => {
             spinner(&mut c.g, cx, y, 22.0, BRASS);
             if c.online.waking() {
                 let secs = c.online.connecting_for as u32;
-                c.g.text(tr("waking_server"), cx, y + 54.0, TextOpts::title(28.0));
-                let lines = c.g.wrap(tr("waking_server_hint"), 19.0, Style::Regular, 560.0);
+                title(c, tr("waking_server"), y + 54.0);
+                let lines = c.g.wrap(tr("waking_server_hint"), 19.0, Style::Regular, STATUS_W);
                 for (i, l) in lines.iter().enumerate() {
-                    c.g.text(l, cx, y + 92.0 + i as f32 * 26.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular).center());
+                    c.g.text(l, cx, y + 90.0 + i as f32 * step, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular).center());
                 }
                 // the free host takes up to about a minute to wake up
                 let t = (secs as f32 / 60.0).min(0.95);
-                widgets::bar_brass(&mut c.g, Rect::new(cx - 200.0, y + 108.0 + lines.len() as f32 * 26.0, 400.0, 12.0), t);
+                widgets::bar_brass(&mut c.g, Rect::new(cx - 200.0, y + 104.0 + lines.len() as f32 * step, 400.0, 12.0), t);
             } else {
-                c.g.text(tr("connecting"), cx, y + 54.0, TextOpts::title(28.0));
+                title(c, tr("connecting"), y + 54.0);
             }
             true
         }
         Status::Failed | Status::Offline if c.online.version_mismatch => {
             // the server no longer takes this version: say so, and where to update
             c.art.draw_fit(&mut c.g, Art::Icon(Icon::Refresh), cx, y, 52.0, BRASS);
-            c.g.text(tr("err_version"), cx, y + 54.0, TextOpts::title(26.0));
-            let lines = c.g.wrap(tr("err_version_hint"), 19.0, Style::Regular, 560.0);
+            title(c, tr("err_version"), y + 54.0);
+            let lines = c.g.wrap(tr("err_version_hint"), 19.0, Style::Regular, STATUS_W);
             for (i, l) in lines.iter().enumerate() {
-                c.g.text(l, cx, y + 90.0 + i as f32 * 26.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular).center());
+                c.g.text(l, cx, y + 90.0 + i as f32 * step, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular).center());
             }
-            let by = y + 120.0 + lines.len() as f32 * 26.0;
+            let by = y + 112.0 + lines.len() as f32 * step;
             if widgets::button(c, "update-game", Rect::new(cx - 130.0, by, 260.0, 56.0), Btn::new(tr("update_game")).brass().icon(Icon::Refresh)) {
                 crate::update::open_update_page();
             }
             true
         }
         Status::Failed | Status::Offline => {
-            c.art.draw_fit(&mut c.g, Art::Icon(Icon::WifiOff), cx, y, 56.0, TEXT_DIM);
-            c.g.text(tr("offline_error"), cx, y + 54.0, TextOpts::title(26.0));
-            c.g.text(tr("retrying"), cx, y + 88.0, TextOpts::body(19.0, TEXT_DIM).center());
+            c.art.draw_fit(&mut c.g, Art::Icon(Icon::WifiOff), cx, y, 52.0, TEXT_DIM);
+            title(c, tr("offline_error"), y + 54.0);
+            c.g.text(tr("retrying"), cx, y + 90.0, TextOpts::body(19.0, TEXT_DIM).center());
             true
         }
         Status::Online => false,
+    }
+}
+
+/// How far [`connection_status`] reaches below its `y` as things stand (0 when connected),
+/// for a dialog that shows nothing else to be just as tall as it needs.
+fn connection_status_h(c: &Ctx) -> f32 {
+    let step = status_step(c);
+    let lines = |key: &'static str| c.g.wrap(tr(key), 19.0, Style::Regular, STATUS_W).len() as f32;
+    match c.online.status {
+        Status::Connecting | Status::LoggingIn if c.online.waking() => 116.0 + lines("waking_server_hint") * step,
+        Status::Connecting | Status::LoggingIn => 72.0,
+        Status::Failed | Status::Offline if c.online.version_mismatch => 112.0 + lines("err_version_hint") * step + 56.0,
+        Status::Failed | Status::Offline => 90.0 + step * 0.5,
+        Status::Online => 0.0,
+    }
+}
+
+/// Where a dialog waiting for the connection draws [`connection_status`] (below the top of
+/// its content), and the height of its Cancel button at the foot.
+const STATUS_TOP: f32 = 44.0;
+const CANCEL_H: f32 = 60.0;
+
+/// The size of a dialog that only waits for the connection: [`connection_status`] (or a
+/// spinner) over a Cancel button, with the dialog's title bar and margins.
+fn compact_size(c: &Ctx) -> (f32, f32) {
+    let (top, bottom) = if c.g.compact() { (72.0, 22.0) } else { (96.0, 28.0) };
+    let status = connection_status_h(c).max(30.0);
+    (660.0, top + STATUS_TOP + status + 40.0 + CANCEL_H + bottom)
+}
+
+/// The line the online menu shows while it is not connected (an icon and words, or `None`
+/// once connected).
+fn offline_line(c: &Ctx) -> Option<(Icon, Color, String)> {
+    match c.online.status {
+        Status::Online => None,
+        Status::Connecting | Status::LoggingIn => Some((Icon::Wifi, BRASS_HI, format!("{}…", if c.online.waking() { tr("waking_server") } else { tr("connecting") }))),
+        Status::Failed | Status::Offline if c.online.version_mismatch => Some((Icon::Refresh, BRASS, tr("err_version").to_string())),
+        // (a session another device took over does not try again on its own)
+        Status::Offline => Some((Icon::WifiOff, BAD, tr("offline_error").to_string())),
+        Status::Failed => Some((Icon::WifiOff, BAD, tr("offline_banner").to_string())),
     }
 }
 
@@ -173,6 +228,25 @@ impl OnlineMenu {
         if widgets::online_pill_button(c, "online-menu", r.x + r.w, r.y + 34.0, Align::Right) {
             c.push(Overlay::players());
         }
+        // not connected: a line between the league and the pill says so, and the modes
+        // below are dimmed (a mode still opens: its screen waits for the connection)
+        let offline = offline_line(c);
+        if let Some((icon, col, s)) = &offline {
+            // (the pill takes at most about 260 units, at the largest text size)
+            let (x0, x1) = (badge.x + badge.w + 24.0, r.x + r.w - 290.0);
+            let o = TextOpts::body(17.0, TEXT).style(Style::Bold).left();
+            let o = o.size(c.g.fit_o(s, &o, (x1 - x0 - 72.0).max(60.0)));
+            let bw = (c.g.measure_o(s, &o) + 72.0).min(x1 - x0);
+            let (bx, by, bh) = ((x0 + x1) * 0.5 - bw * 0.5, r.y + 34.0 - 22.0, 44.0);
+            c.g.rrect(bx, by, bw, bh, bh * 0.5, Fill::v(alpha(*col, 0.16), alpha(*col, 0.08)));
+            c.g.stroke(bx, by, bw, bh, bh * 0.5, 1.0, alpha(*col, 0.5));
+            if c.online.status == Status::Connecting || c.online.status == Status::LoggingIn {
+                spinner(&mut c.g, bx + 30.0, by + bh * 0.5, 9.0, *col);
+            } else {
+                c.art.draw_fit(&mut c.g, Art::Icon(*icon), bx + 30.0, by + bh * 0.5, 22.0, *col);
+            }
+            c.g.text(s, bx + 52.0, by + bh * 0.5, o);
+        }
         // the three ways to play
         let modes: [(&str, &str, Icon); 5] = [
             ("ranked", "ranked_desc", Icon::Laurel),
@@ -194,6 +268,7 @@ impl OnlineMenu {
         for (i, (name, desc, icon)) in modes.iter().enumerate() {
             let card = Rect::new(r.x + i as f32 * (cw + gap), r.y + top, cw, r.h - top - 14.0);
             let resp = widgets::pressable_begin(c, hid(&("online-mode", i)), card, true);
+            c.g.push_alpha(if offline.is_some() { 0.55 + 0.25 * resp.hover_t } else { 1.0 });
             widgets::tile(&mut c.g, card, BRASS, resp.hover_t);
             let cx = card.x + card.w * 0.5;
             c.g.circle(cx, card.y + iy, ir, hexa(0x000000, 0.25));
@@ -219,12 +294,15 @@ impl OnlineMenu {
             let label = if i == 4 { tr("open_room") } else if i == 1 { tr("arena_enter") } else { tr("find_match") };
             let inset = if short { 16.0 } else { 26.0 };
             let br = Rect::new(card.x + inset, card.y + card.h - bh - 22.0 + if short { 6.0 } else { 0.0 }, card.w - inset * 2.0, bh);
-            widgets::draw_button_body(&mut c.g, br, if i == 0 { BtnStyle::Brass } else { BtnStyle::Dark }, resp.press_t, resp.hover_t);
-            let tc = if i == 0 { BtnStyle::Brass.text_color() } else { TEXT };
+            // (the main way to play stands out only while it can be played)
+            let style = if i == 0 && offline.is_none() { BtnStyle::Brass } else { BtnStyle::Dark };
+            widgets::draw_button_body(&mut c.g, br, style, resp.press_t, resp.hover_t);
+            let tc = style.text_color();
             // a narrow tile (a phone's 16:9 screen) shrinks its label to fit
             let o = TextOpts::caps(17.0, tc);
             let fs = if short { c.g.fit_o(label, &o, br.w - 20.0) } else { 17.0 };
             c.g.text(label, br.x + br.w * 0.5, br.y + br.h * 0.5, TextOpts { size: fs, ..o });
+            c.g.pop();
             widgets::pressable_end(c);
             if resp.clicked {
                 pick = Some(i);
@@ -304,11 +382,19 @@ impl Search {
             QueueMode::Trio => tr("trio"),
             QueueMode::Arena => tr("online_arena"),
         };
-        let (r, close) = widgets::modal(c, "search", 820.0, 560.0, title, self.t);
+        // not connected: a smaller dialog, with only the status and the way out
+        let online = c.online.status == Status::Online;
+        let (w, h) = if online { (820.0, 560.0) } else { compact_size(c) };
+        let (w, h) = (c.ui.smooth(hid("search-w"), w, 14.0), c.ui.smooth(hid("search-h"), h, 14.0));
+        let (r, close) = widgets::modal(c, "search", w, h, title, self.t);
         widgets::modal_begin(c, self.t);
         let cx = r.x + r.w * 0.5;
         let cy = r.y + 150.0;
-        if !connection_status(c, cx, cy - 30.0) {
+        if !online {
+            connection_status(c, cx, r.y + STATUS_TOP);
+        } else {
+            // (it comes in as the dialog grows to its full size)
+            c.g.push_alpha(((h - 420.0) / 140.0).clamp(0.0, 1.0));
             // my portrait facing an empty seat that slowly turns
             let look = c.save.look();
             widgets::avatar(c, cx - 160.0, cy, 150.0, &look, true);
@@ -322,9 +408,10 @@ impl Search {
             let secs = c.online.queued_for as i64;
             c.g.text(tr("searching"), cx, cy + 128.0, TextOpts::title(30.0));
             c.g.text(&format!("{}:{:02}", secs / 60, secs % 60), cx, cy + 166.0, TextOpts::label(22.0).color(TEXT_DIM));
+            widgets::online_pill(c, cx, r.y + r.h - 106.0, Align::Center);
+            c.g.pop();
         }
-        widgets::online_pill(c, cx, r.y + r.h - 106.0, Align::Center);
-        let stop = widgets::button(c, "search-cancel", Rect::new(cx - 120.0, r.y + r.h - 64.0, 240.0, 64.0), Btn::new(tr("cancel")).wine().size(20.0));
+        let stop = widgets::button(c, "search-cancel", Rect::new(cx - 120.0, r.y + r.h - CANCEL_H, 240.0, CANCEL_H), Btn::new(tr("cancel")).size(20.0));
         widgets::modal_end(c);
         if close || stop {
             c.online.cancel_queue();
@@ -393,25 +480,38 @@ impl RoomView {
             return false;
         }
         let title = if self.lan { tr("lan_table") } else { tr("private_room") };
-        let (r, close) = widgets::modal(c, "room", 1060.0, widgets::on_phone(c, 660.0, 600.0), title, self.t);
+        // waiting for the server's answer, or for the connection: then a smaller dialog, with
+        // only the status and the way out
+        let wait = c.online.room.is_none() && (self.waiting || c.online.has_pending() || c.online.status != Status::Online);
+        let small = c.online.room.is_none() && c.online.status != Status::Online;
+        let full = (1060.0, widgets::on_phone(c, 660.0, 600.0));
+        let (w, h) = if small { compact_size(c) } else { full };
+        let (w, h) = (c.ui.smooth(hid("room-w"), w, 14.0), c.ui.smooth(hid("room-h"), h, 14.0));
+        let (r, close) = widgets::modal(c, "room", w, h, title, self.t);
         widgets::modal_begin(c, self.t);
         let mut leave = close;
-        if c.online.room.is_some() {
-            if self.room(c, r) {
-                c.online.leave_room();
-                leave = self.lan;
+        if wait {
+            let sy = if small { r.y + STATUS_TOP } else { r.y + r.h * 0.4 };
+            if !connection_status(c, r.x + r.w * 0.5, sy) {
+                spinner(&mut c.g, r.x + r.w * 0.5, sy, 24.0, BRASS);
             }
-        } else if self.waiting || c.online.has_pending() || c.online.status != Status::Online {
-            if !connection_status(c, r.x + r.w * 0.5, r.y + r.h * 0.34) {
-                spinner(&mut c.g, r.x + r.w * 0.5, r.y + r.h * 0.4, 24.0, BRASS);
-            }
-            if widgets::button(c, "room-cancel", Rect::new(r.x + r.w * 0.5 - 120.0, r.y + r.h - 64.0, 240.0, 64.0), Btn::new(tr("cancel")).wine().size(20.0)) {
+            if widgets::button(c, "room-cancel", Rect::new(r.x + r.w * 0.5 - 120.0, r.y + r.h - CANCEL_H, 240.0, CANCEL_H), Btn::new(tr("cancel")).size(20.0)) {
                 c.online.cancel_pending();
                 self.waiting = false;
                 leave = true;
             }
         } else {
-            self.lobby(c, r);
+            // (it comes in as the dialog grows to its full size)
+            c.g.push_alpha(((h - full.1 + 120.0) / 120.0).clamp(0.0, 1.0));
+            if c.online.room.is_some() {
+                if self.room(c, r) {
+                    c.online.leave_room();
+                    leave = self.lan;
+                }
+            } else {
+                self.lobby(c, r);
+            }
+            c.g.pop();
         }
         widgets::modal_end(c);
         if leave {

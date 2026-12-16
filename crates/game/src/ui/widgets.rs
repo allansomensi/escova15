@@ -70,12 +70,14 @@ pub struct Btn<'a> {
     pub sub: Option<&'a str>,
     /// Price: coin + amount (drawn instead of `sub`).
     pub cost: Option<String>,
+    /// The usual price of a piece on offer, struck through before `cost`.
+    pub was: Option<String>,
     pub sound: bool,
 }
 
 impl<'a> Btn<'a> {
     pub fn new(label: &'a str) -> Btn<'a> {
-        Btn { label, style: BtnStyle::Dark, icon: None, art: None, size: 0.0, enabled: true, pulse: false, sub: None, cost: None, sound: true }
+        Btn { label, style: BtnStyle::Dark, icon: None, art: None, size: 0.0, enabled: true, pulse: false, sub: None, cost: None, was: None, sound: true }
     }
     pub fn style(mut self, s: BtnStyle) -> Self {
         self.style = s;
@@ -112,6 +114,11 @@ impl<'a> Btn<'a> {
     }
     pub fn cost(mut self, amount: i64) -> Self {
         self.cost = Some(fmt_num(amount));
+        self
+    }
+    /// A price cut: `amount` is the usual price, struck through before the [`Btn::cost`].
+    pub fn was(mut self, amount: i64) -> Self {
+        self.was = Some(fmt_num(amount));
         self
     }
 }
@@ -200,9 +207,19 @@ fn draw_button(c: &mut Ctx, r: Rect, b: &Btn, resp: &Resp) {
     }
     if let Some(amount) = &b.cost {
         let s2 = size * 0.92;
-        let w = c.g.measure(amount, s2, Style::Black) + s2 * 1.35;
+        // the usual price, smaller and struck through, before the coin
+        let sw = b.was.as_ref().map_or(0.0, |was| c.g.measure(was, s2 * 0.8, Style::Bold) + s2 * 0.5);
+        let w = sw + c.g.measure(amount, s2, Style::Black) + s2 * 1.35;
         let x0 = cx - w * 0.5;
-        let y2 = cy + dy + size * 0.6;
+        // a price-only button carries the price on its centre line
+        let y2 = cy + dy + if b.label.is_empty() && !has_icon { 0.0 } else { size * 0.6 };
+        if let Some(was) = &b.was {
+            let ww = c.g.measure(was, s2 * 0.8, Style::Bold);
+            let ink = alpha(tc, 0.6);
+            c.g.text(was, x0, y2, TextOpts::body(s2 * 0.8, ink).left());
+            c.g.rrect_rot(x0 + ww * 0.5, y2, ww + 4.0, 1.4, 0.7, -0.12, ink);
+        }
+        let x0 = x0 + sw;
         c.art.draw_fit(&mut c.g, Art::Coin, x0 + s2 * 0.55, y2, s2 * 1.1, WHITE);
         c.g.text(amount, x0 + s2 * 1.35, y2, TextOpts::body(s2, tc).style(Style::Black));
     } else if let Some(sub) = b.sub {
@@ -339,7 +356,7 @@ pub fn modal(c: &mut Ctx, id: &str, w: f32, h: f32, title: &str, t: f32) -> (Rec
     let cx = c.g.w * 0.5;
     let cy = c.g.h * 0.5;
     let r = Rect::new(cx - w * 0.5, cy - h * 0.5, w, h);
-    c.ui.next_zoom = crate::touch::dialog_zoom(c.g.s, c.g.dpi, c.g.w, c.g.h, w, h);
+    zoom_for(c, w, h);
     modal_begin(c, t);
     panel(&mut c.g, r);
     let mut close = false;
@@ -370,9 +387,12 @@ pub fn on_phone(c: &Ctx, desktop: f32, phone: f32) -> f32 {
 }
 
 /// A dialog of `w × h` that draws its own panel: on a phone, the next [`modal_begin`] draws it
-/// as large as the screen lets it (as [`modal`] does).
+/// as large as the screen lets it (as [`modal`] does). Where it lands is noted for the toasts.
 pub fn zoom_for(c: &mut Ctx, w: f32, h: f32) {
-    c.ui.next_zoom = crate::touch::dialog_zoom(c.g.s, c.g.dpi, c.g.w, c.g.h, w, h);
+    let z = crate::touch::dialog_zoom(c.g.s, c.g.dpi, c.g.w, c.g.h, w, h);
+    c.ui.next_zoom = z;
+    let (zw, zh) = (w * z, h * z);
+    c.ui.dialog_at(Rect::new((c.g.w - zw) * 0.5, (c.g.h - zh) * 0.5, zw, zh));
 }
 
 /// Same transform as [`modal`] so content can be drawn inside it: pair with [`modal_end`].
@@ -434,17 +454,31 @@ pub fn coins(c: &mut Ctx, id: &str, x: f32, cy: f32, value: i64, size: f32) -> f
     size * 1.45 + w
 }
 
+/// Radius of the [`dot`] showing `n`.
+pub fn dot_radius(n: u32) -> f32 {
+    if n > 9 { 13.0 } else { 11.0 }
+}
+
 /// Small notification marker, with an optional number.
 pub fn dot(g: &mut Gfx, cx: f32, cy: f32, n: u32) {
     let k = 1.0 + ((g.t * 2.6).sin() * 0.5 + 0.5) * 0.06;
     g.push_scale(k, cx, cy);
-    let r = if n > 9 { 13.0 } else { 11.0 };
+    let r = dot_radius(n);
     g.circle(cx, cy + 2.0, r + 1.0, hexa(0x000000, 0.4));
     g.circle(cx, cy, r, Fill::v(hex(0xb83a40), hex(0x7a1c24)));
     g.ring(cx, cy, r - 0.5, 1.2, alpha(BRASS_HI, 0.8));
     let s = if n == 0 { "!".to_string() } else if n > 99 { "99+".to_string() } else { n.to_string() };
     g.text(&s, cx, cy, TextOpts::label(if n > 9 { 12.0 } else { 14.0 }).no_shadow());
     g.pop();
+}
+
+/// A quiet "new" marker: a small brass bead with a soft glow, for where many things are new
+/// at once and a [`dot`] each would shout.
+pub fn soft_dot(g: &mut Gfx, cx: f32, cy: f32) {
+    let k = 0.75 + 0.25 * ((g.t * 1.8).sin() * 0.5 + 0.5);
+    g.glow(cx, cy, 14.0, alpha(BRASS_HI, 0.22 * k));
+    g.circle(cx, cy + 1.0, 5.0, hexa(0x000000, 0.4));
+    g.circle(cx, cy, 4.5, Fill::v(BRASS_HI, BRASS));
 }
 
 /// Formats an integer with thin separators: 12 345.
@@ -928,19 +962,22 @@ fn tab(c: &mut Ctx, hid_: u64, r: Rect, label: &str, icon: Option<Icon>, selecte
     let col = mix(mix(TEXT_DIM, TEXT, resp.hover_t), BRASS_HI, s);
     let mut o = TextOpts::caps(17.0, col);
     let iw = if icon.is_some() { 26.0 } else { 0.0 };
+    // the badge follows the label, clear of its last letter, and the two are centered together
+    let br = dot_radius(badge);
+    let bw = if badge > 0 { br * 2.0 + 8.0 } else { 0.0 };
     let tw0 = c.g.measure_o(label, &o);
-    if tw0 + iw > p.w - 28.0 {
-        o.size = (17.0 * (p.w - 28.0 - iw) / tw0).max(11.0);
+    if tw0 + iw + bw > p.w - 28.0 {
+        o.size = (17.0 * (p.w - 28.0 - iw - bw) / tw0).max(11.0);
     }
     let tw = c.g.measure_o(label, &o);
     let cy = p.y + p.h * 0.5 + press;
-    let x0 = p.x + p.w * 0.5 - (tw + iw) * 0.5;
+    let x0 = p.x + p.w * 0.5 - (tw + iw + bw) * 0.5;
     if let Some(ic) = icon {
         c.art.draw_fit(&mut c.g, Art::Icon(ic), x0 + 10.0, cy, 20.0, col);
     }
     c.g.text(label, x0 + iw + tw * 0.5, cy, o);
     if badge > 0 {
-        dot(&mut c.g, x0 + iw + tw + 14.0, cy - 10.0, badge);
+        dot(&mut c.g, x0 + iw + tw + 8.0 + br, cy - 1.0, badge);
     }
     if resp.clicked && !selected {
         c.ui.sound(UiSound::Tab);
@@ -1064,17 +1101,39 @@ pub fn rating(c: &mut Ctx, x: f32, cy: f32, n: i32, size: f32, align_right: bool
 
 // ───────────────────────── toasts ─────────────────────────
 
+/// The toasts, stacked under the top bar. With a dialog open they keep off it: above it, or
+/// else below it, or else at the foot of the screen (a phone's dialog fills it), never on its
+/// frame.
 pub fn draw_toasts(c: &mut Ctx) {
     let toasts = c.ui.toasts.clone();
-    let mut y = 120.0;
+    if toasts.is_empty() {
+        return;
+    }
+    let (fs, h, step) = (20.0, 50.0, 60.0);
+    let show = |t: &super::Toast| (out_cubic(t.t / 0.25).min(1.0) * (1.0 - smooth((t.t - (t.dur - 0.35)) / 0.35))).max(0.0);
+    let stack = toasts.iter().map(|t| step * show(t)).sum::<f32>() - (step - h);
+    let widest = toasts.iter().map(|t| c.g.measure(&t.text, fs, Style::Bold).min(c.g.w - 200.0) + 84.0).fold(0.0, f32::max);
+    let (gw, gh) = (c.g.w, c.g.h);
+    let top = 95.0;
+    let clear = |d: Rect, y0: f32| y0 + stack + 6.0 <= d.y || y0 >= d.y + d.h + 6.0 || (gw - widest) * 0.5 >= d.x + d.w || (gw + widest) * 0.5 <= d.x;
+    let y0 = match c.ui.dialog {
+        Some(d) if !clear(d, top) => {
+            if d.y - 10.0 - stack >= 6.0 {
+                d.y - 10.0 - stack
+            } else if d.y + d.h + 10.0 + stack <= gh - 6.0 {
+                d.y + d.h + 10.0
+            } else {
+                gh - 14.0 - stack
+            }
+        }
+        _ => top,
+    };
+    let mut y = y0 + h * 0.5;
     for t in &toasts {
         let a_in = out_cubic(t.t / 0.25);
-        let a_out = 1.0 - smooth((t.t - (t.dur - 0.35)) / 0.35);
-        let a = a_in.min(1.0) * a_out;
-        let fs = 20.0;
+        let a = show(t);
         let tw = c.g.measure(&t.text, fs, Style::Bold).min(c.g.w - 200.0);
         let w = tw + 84.0;
-        let h = 50.0;
         let cx = c.g.w * 0.5;
         let yy = y - (1.0 - a_in.min(1.0)) * 16.0;
         let (col, icon) = match t.kind {
@@ -1083,7 +1142,7 @@ pub fn draw_toasts(c: &mut Ctx) {
             ToastKind::Bad => (BAD, Icon::Warning),
             ToastKind::Reward => (GOLD, Icon::Sparkle),
         };
-        c.g.push_alpha(a.max(0.0));
+        c.g.push_alpha(a);
         c.g.soft_rect(cx - w * 0.5, yy - h * 0.5 + 6.0, w, h, 10.0, 14.0, hexa(0x000000, 0.5));
         c.g.rrect(cx - w * 0.5, yy - h * 0.5, w, h, 10.0, Fill::v(PANEL_TOP, PANEL_BOTTOM));
         c.g.stroke(cx - w * 0.5, yy - h * 0.5, w, h, 10.0, 1.2, alpha(BRASS, 0.6));
@@ -1091,7 +1150,7 @@ pub fn draw_toasts(c: &mut Ctx) {
         c.art.draw_fit(&mut c.g, Art::Icon(icon), cx - w * 0.5 + 34.0, yy, 26.0, col);
         c.g.text(&t.text, cx - w * 0.5 + 58.0, yy, TextOpts::body(fs, TEXT));
         c.g.pop();
-        y += 60.0 * a.max(0.0);
+        y += step * a;
     }
 }
 

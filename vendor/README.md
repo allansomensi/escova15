@@ -5,8 +5,9 @@ Patched copies of two crates the game uses through macroquad, taken in through
 
 ## quad-snd
 
-quad-snd 0.2.8 with a Windows output that reopens itself: see
-[`quad-snd/README.md`](quad-snd/README.md).
+quad-snd 0.2.8 with a Windows output that reopens itself, and a Linux (ALSA) output that
+plays silence instead of panicking when there is no sound device and recovers when the
+device stops answering: see [`quad-snd/README.md`](quad-snd/README.md).
 
 ## miniquad
 

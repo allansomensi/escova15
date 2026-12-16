@@ -3,10 +3,11 @@
 use escova_core::ai::Level;
 use escova_core::card::{Card, Rng, Suit};
 use escova_core::engine::{Event, Match, MatchConfig, Phase};
-use escova_core::protocol::{ClientMsg, MatchResult, RematchOffer, SeatInfo};
+use escova_core::protocol::{ClientMsg, ErrorCode, MatchResult, RematchOffer, SeatInfo};
 
 use crate::app::Ctx;
 use crate::online::MatchMsg;
+use crate::ui::ToastKind;
 
 /// What the scene receives.
 #[derive(Clone, Debug)]
@@ -53,10 +54,16 @@ pub struct Local {
     /// Counts every change to the match (a deal or a move), so the scene knows when to keep
     /// a paused copy.
     pub moves: u32,
+    /// How each computer player plays and how quickly (neutral when empty).
+    pub styles: Vec<(escova_core::ai::Style, f32)>,
+    /// How long the computer player whose turn it is takes over this move.
+    wait: Option<f32>,
 }
 
 pub struct OnlineDrv {
     pub seat: usize,
+    /// Players at this table: a match of another size is not this table's.
+    pub players: usize,
     pub lost: bool,
     /// The server sent the result: the match is over, nothing to reconnect to.
     pub over: bool,
@@ -65,14 +72,14 @@ pub struct OnlineDrv {
 impl Driver {
     pub fn local(cfg: MatchConfig, me: usize, levels: Vec<Level>, seed: u64, dealer: usize, timer: bool) -> Driver {
         let m = Match::new(cfg, dealer);
-        Driver::Local(Box::new(Local { m, me, levels, rng: Rng::new(seed), out: vec![], think: 0.0, script: vec![], started: false, ready_for_next: false, clock: None, timer, moves: 0 }))
+        Driver::Local(Box::new(Local { m, me, levels, rng: Rng::new(seed), out: vec![], think: 0.0, script: vec![], started: false, ready_for_next: false, clock: None, timer, moves: 0, styles: vec![], wait: None }))
     }
 
     /// The tutorial: a stacked first deal that teaches a capture, the sette bello and an
     /// escova, then normal play against an easy opponent.
     pub fn tutorial() -> Driver {
         let cfg = MatchConfig { players: 2, target: 1, sevens: false, hand_size: 3 };
-        let mut d = Local { m: Match::new(cfg, 1), me: 0, levels: vec![Level::Easy, Level::Easy], rng: Rng::new(15), out: vec![], think: 0.0, script: vec![], started: true, ready_for_next: false, clock: None, timer: false, moves: 0 };
+        let mut d = Local { m: Match::new(cfg, 1), me: 0, levels: vec![Level::Easy, Level::Easy], rng: Rng::new(15), out: vec![], think: 0.0, script: vec![], started: true, ready_for_next: false, clock: None, timer: false, moves: 0, styles: vec![], wait: None };
         let c = |rank: u8, suit: Suit| Card { rank, suit };
         let mut ev = d.m.start_round(&mut d.rng);
         // replace the random deal by the lesson
@@ -104,7 +111,7 @@ impl Driver {
 
     /// A paused offline match, picked up where it stopped.
     pub fn restore(s: &crate::suspend::Suspended) -> Driver {
-        Driver::Local(Box::new(Local { m: s.m.clone(), me: s.me, levels: s.levels.clone(), rng: s.rng.clone(), out: vec![], think: 0.0, script: vec![], started: true, ready_for_next: false, clock: None, timer: s.timer, moves: 0 }))
+        Driver::Local(Box::new(Local { m: s.m.clone(), me: s.me, levels: s.levels.clone(), rng: s.rng.clone(), out: vec![], think: 0.0, script: vec![], started: true, ready_for_next: false, clock: None, timer: s.timer, moves: 0, styles: vec![], wait: None }))
     }
 
     /// The offline match and its generator (None online).
@@ -115,8 +122,15 @@ impl Driver {
         }
     }
 
-    pub fn online(seat: usize) -> Driver {
-        Driver::Online(OnlineDrv { seat, lost: false, over: false })
+    pub fn as_local_mut(&mut self) -> Option<&mut Local> {
+        match self {
+            Driver::Local(l) => Some(l),
+            Driver::Online(_) => None,
+        }
+    }
+
+    pub fn online(seat: usize, players: usize) -> Driver {
+        Driver::Online(OnlineDrv { seat, players, lost: false, over: false })
     }
 
     pub fn is_online(&self) -> bool {
@@ -139,6 +153,13 @@ impl Driver {
                             o.over = true;
                             v.push(In::Over(r));
                         }
+                        resume @ MatchMsg::Resume { .. } if !matches!(&resume, MatchMsg::Resume { seats, .. } if seats.len() == o.players) => {
+                            // a match of another size (another match than this table's, or
+                            // a broken server): a table of its own is built for it
+                            c.online.inbox.push_front(resume);
+                            v.push(In::NewMatch);
+                            break;
+                        }
                         MatchMsg::Resume { seat, seats, snap, clock, .. } => {
                             o.seat = seat;
                             v.push(In::Resume(snap, seats));
@@ -157,6 +178,24 @@ impl Driver {
                             break;
                         }
                     }
+                }
+                // a move the server turned down is said here, where it was made (the server
+                // sends the match as it stands with it, and the table takes that at once)
+                if let Some(i) = c.online.errors.iter().position(|e| *e == ErrorCode::BadMove) {
+                    c.online.errors.remove(i);
+                    c.toast(crate::online::error_text(ErrorCode::BadMove), ToastKind::Bad);
+                }
+                // the server lost the match (it restarted while the connection was down):
+                // nothing more comes of it, so the table is left instead of waiting for ever
+                if c.online.match_gone && !o.over {
+                    c.online.match_gone = false;
+                    if let Some(i) = c.online.errors.iter().position(|e| *e == ErrorCode::NotInMatch) {
+                        c.online.errors.remove(i);
+                    }
+                    c.toast(crate::i18n::tr("match_gone"), ToastKind::Bad);
+                    // (no match waits in the inbox: this goes back to the menus)
+                    v.push(In::NewMatch);
+                    return v;
                 }
                 // the connection dropped while the match runs: the reconnecting screen (with
                 // its way out) until it is back; moves made meanwhile would go nowhere. The
@@ -268,6 +307,30 @@ impl Driver {
     }
 }
 
+/// How long a computer player takes over a move, like a person would: the last card of a
+/// hand goes down at once, a table with many ways to take makes them think, and now and
+/// then they stop to weigh it a little longer. Derived from the match, not from its random
+/// numbers, so the deal stays the same with a fixed seed.
+fn think_time(m: &Match, p: usize, level: Level, tempo: f32, moves: u32) -> f32 {
+    let hand = m.hands.get(p).map(Vec::as_slice).unwrap_or(&[]);
+    let ways: usize = hand.iter().map(|&c| escova_core::rules::find_captures(c, &m.table).len()).sum();
+    // a stable pseudo-random number in 0..1 for this move
+    let h = (moves.wrapping_mul(0x9E37_79B9) ^ (p as u32).wrapping_mul(0x85EB_CA6B)).wrapping_mul(0xC2B2_AE35);
+    let r = (h >> 8) as f32 / (1u32 << 24) as f32;
+    let mut t = 0.45 + level.index() as f32 * 0.08 + r * 0.35;
+    if hand.len() <= 1 {
+        // nothing to choose
+        t *= 0.6;
+    } else {
+        t += ways.min(6) as f32 * 0.1;
+        // a long look at a busy table, once in a while
+        if ways >= 3 && r > 0.85 {
+            t += 0.7;
+        }
+    }
+    (t * tempo).clamp(0.3, 2.4)
+}
+
 impl Local {
     /// Events of a move already applied to the match that the scene has not seen yet.
     pub fn pending(&self) -> bool {
@@ -293,6 +356,7 @@ impl Local {
         }
         if !idle {
             self.think = 0.0;
+            self.wait = None;
             return vec![];
         }
         match self.m.phase {
@@ -314,9 +378,11 @@ impl Local {
                 }
                 self.think += dt;
                 let level = self.levels.get(p).copied().unwrap_or(Level::Medium);
-                let wait = 0.55 + level.index() as f32 * 0.12 + (self.m.round as f32 * 0.37 + p as f32).sin().abs() * 0.35;
+                let (style, tempo) = self.styles.get(p).copied().unwrap_or((escova_core::ai::Style::NEUTRAL, 1.0));
+                let wait = *self.wait.get_or_insert_with(|| think_time(&self.m, p, level, tempo, self.moves));
                 if self.think >= wait {
                     self.think = 0.0;
+                    self.wait = None;
                     // the sopro first; the card is played on the next thought (the tutorial's
                     // scripted rival plays its lines only)
                     if self.script.is_empty()
@@ -332,7 +398,7 @@ impl Local {
                     } else if let Some(card) = crate::debug::forgetful().then(|| self.m.hands[p].iter().copied().find(|&k| !escova_core::rules::find_captures(k, &self.m.table).is_empty())).flatten() {
                         (card, vec![])
                     } else {
-                        self.m.ai_move(level, &mut self.rng)
+                        self.m.ai_move_styled(level, &style, &mut self.rng)
                     };
                     if let Ok(ev) = self.m.play(p, mv.0, &mv.1, false) {
                         self.push(ev);

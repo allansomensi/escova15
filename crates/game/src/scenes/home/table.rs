@@ -9,7 +9,7 @@ use macroquad::prelude::*;
 use super::{top_right, Page, TOP};
 use crate::app::Ctx;
 use crate::assets::Art;
-use crate::data::{self, Item, JOURNEY, TABLES};
+use crate::data::{self, Item, TABLES};
 use crate::gfx::*;
 use crate::i18n::{tr, trf, trn, up};
 use crate::overlays::{Action, Overlay, OnlineMenu, PracticeSetup, ProfileView, StageInfo};
@@ -77,6 +77,39 @@ pub struct TablePage {
     t: f32,
 }
 
+/// The player's league as a small ringed medal: a rim of the league's metal around dark
+/// enamel (the higher leagues' own color), the division's numeral struck in it, the
+/// Settebello's seven. The league's medallion is too like the coin of the currency at this
+/// size (the Coins league's is a gold coin).
+fn league_medal(c: &mut Ctx, cx: f32, cy: f32, d: f32, league: League) {
+    let tier = league.tier.index();
+    let (hi, lo) = match tier {
+        0 => (hex(0xd3bd8e), hex(0x4a3b1f)),
+        t => data::tier_metal(t - 1),
+    };
+    let enamel = match tier {
+        4 => hex(0x1d2b4e),
+        5 => hex(0x4e1822),
+        6 => hex(0x12422f),
+        _ => hex(0x1c1713),
+    };
+    let r = d * 0.5;
+    c.g.circle(cx, cy + d * 0.05, r + 0.5, hexa(0x000000, 0.45));
+    c.g.circle(cx, cy, r, Fill::v(hi, lo));
+    c.g.ring(cx, cy, r - 0.6, 1.0, alpha(lighten(hi, 0.25), 0.7));
+    let er = r * 0.72;
+    c.g.circle(cx, cy, er, Fill::v(lighten(enamel, 0.1), darken(enamel, 0.25)));
+    c.g.ring(cx, cy, er, 1.0, alpha(darken(lo, 0.35), 0.9));
+    let numeral = match league.division {
+        0 => "7",
+        1 => "I",
+        2 => "II",
+        _ => "III",
+    };
+    let fs = c.g.fit(numeral, d * 0.46, Style::Display, er * 1.6);
+    c.g.text(numeral, cx, cy, TextOpts::body(fs, lighten(hi, 0.1)).style(Style::Display).center());
+}
+
 /// Maps a point given in a card's own coordinates to the screen.
 #[derive(Clone, Copy)]
 struct Frame {
@@ -120,13 +153,15 @@ impl TablePage {
         let tw = w - 44.0;
         let th = h - ty - 20.0;
         let rail = 26.0;
-        c.g.soft_rect(tx - 4.0, ty + 14.0, tw + 8.0, th, 110.0, 40.0, hexa(0x000000, 0.65));
-        c.g.rrect(tx, ty, tw, th, 110.0, Fill::v(lighten(def.rail, 0.14), darken(def.rail, 0.25)));
+        // (the shadow's middle lies under the table, and the rail's under the felt: neither
+        // is shaded)
+        c.g.shadow(tx - 4.0, ty + 14.0, tw + 8.0, th, 110.0, 40.0, 110.0 * 0.3 + 18.0, hexa(0x000000, 0.65));
+        c.g.rrect_band(tx, ty, tw, th, 110.0, 110.0 - 86.0 * std::f32::consts::FRAC_1_SQRT_2 + 6.0, Fill::v(lighten(def.rail, 0.14), darken(def.rail, 0.25)));
         c.g.rrect(tx + 3.0, ty + 2.0, tw - 6.0, 2.0, 1.0, hexa(0xffe8c0, 0.12));
         c.g.stroke(tx + rail * 0.5, ty + rail * 0.5, tw - rail, th - rail, 96.0, 1.2, alpha(BRASS, 0.65));
         c.g.felt_round(tx + rail, ty + rail, tw - rail * 2.0, th - rail * 2.0, 86.0, &def.felt);
         c.g.stroke(tx + rail, ty + rail, tw - rail * 2.0, th - rail * 2.0, 86.0, 3.0, hexa(0x000000, 0.25));
-        let still = c.fx.reduce_motion;
+        let still = c.fx.still();
         self.lamp(c, Rect::new(tx + rail, ty + rail, tw - rail * 2.0, th - rail * 2.0), still);
         c.g.push_alpha(a);
         // logo: over the felt, or on a phone's short screen in the top bar, between the
@@ -210,10 +245,9 @@ impl TablePage {
         let fs = c.g.fit(&name, 21.0, Style::Bold, if ranked { 190.0 } else { 230.0 });
         c.g.text(&name, chip.x + 74.0, cy - 12.0, TextOpts::body(fs, TEXT).style(Style::Bold).left());
         if ranked {
-            // the league's emblem after the name
+            // the league's medal after the name
             let nw = c.g.measure(&name, fs, Style::Bold);
-            let tier = League::of(c.save.online.trophies).tier.index() as u8;
-            c.art.draw(&mut c.g, Art::League(tier), chip.x + 74.0 + nw + 18.0, cy - 12.0, 28.0, WHITE);
+            league_medal(c, chip.x + 74.0 + nw + 18.0, cy - 12.0, 28.0, League::of(c.save.online.trophies));
         }
         let (have, need) = c.save.xp_progress();
         let max = c.save.level >= data::MAX_LEVEL;
@@ -266,6 +300,10 @@ impl TablePage {
             None
         };
         let badges = c.save.badges();
+        // every card keeps room for as many lines of status as the longest needs, so their
+        // titles stand at one height across the fan
+        let status: Vec<(f32, Vec<String>)> = CARDS.iter().map(|&k| self.status(c, k, cw)).collect();
+        let rows = status.iter().map(|s| s.1.len()).max().unwrap_or(1);
         let mut order: Vec<usize> = vec![0, 4, 1, 3, 2];
         if let Some(hi) = hit {
             order.retain(|&i| i != hi);
@@ -281,7 +319,7 @@ impl TablePage {
             let f0 = rest[i];
             let up_dir = vec2(f0.sin, -f0.cos);
             // at rest each card breathes on its own beat
-            let bob = if c.fx.reduce_motion { 0.0 } else { (self.t * 1.1 + i as f32 * 0.9).sin() * 3.0 * (1.0 - lift) };
+            let bob = if c.fx.still() { 0.0 } else { (self.t * 1.1 + i as f32 * 0.9).sin() * 3.0 * (1.0 - lift) };
             let pos = vec2(f0.cx, f0.cy) + up_dir * (lift * 26.0 - resp.press_t * 6.0 + bob);
             let f = Frame::new(pos.x, pos.y, f0.rot * (1.0 - 0.35 * lift));
             let k = enter(i, self.t).clamp(0.0, 1.0);
@@ -291,7 +329,7 @@ impl TablePage {
                 Card::Collection => badges.collection,
                 _ => 0,
             };
-            self.draw_card(c, card, f, cw, ch, lift, badge);
+            self.draw_card(c, card, f, (cw, ch), lift, badge, (&status[i], rows));
             c.g.pop();
             if resp.clicked {
                 c.ui.sound(crate::ui::UiSound::Tap);
@@ -327,7 +365,7 @@ impl TablePage {
                     tr("journey_done").to_string()
                 } else {
                     let i = c.save.journey.next_stage();
-                    trf("next_opponent", &[&JOURNEY[i].name])
+                    trf("next_opponent", &[&crate::data::stage_name(i)])
                 }
             }
             Card::Quick => {
@@ -358,18 +396,38 @@ impl TablePage {
         }
     }
 
-    /// Draws a menu card: ivory stock, a fine double border, suit indices in two corners,
-    /// an engraved emblem, the title and a line of status.
+    /// A card's status laid out for a card `w` wide: one line, a little smaller if need be,
+    /// else two. (size, lines)
+    fn status(&self, c: &Ctx, card: Card, w: f32) -> (f32, Vec<String>) {
+        let sub = self.subtitle(c, card);
+        let width = w - 44.0;
+        if c.g.measure(&sub, 17.0 * 0.85, Style::Italic) <= width {
+            (c.g.fit(&sub, 17.0, Style::Italic, width), vec![sub])
+        } else {
+            c.g.fit_lines(&sub, 17.0, Style::Italic, width, 2)
+        }
+    }
+
+    /// Draws a menu card `size` (w, h): ivory stock, a fine double border, suit indices in two
+    /// corners, an engraved emblem, the title and its status, laid out by `status` (size and
+    /// lines) in room for `rows` lines.
+    ///
+    /// The card is laid out from its foot up, as tall as it is: the status sits above the
+    /// lower index, clear of it and of the inner border, then the rule and the title; the
+    /// emblem takes what is left above them (smaller on a phone's card).
     #[allow(clippy::too_many_arguments)]
-    fn draw_card(&self, c: &mut Ctx, card: Card, f: Frame, w: f32, h: f32, lift: f32, badge: u32) {
+    fn draw_card(&self, c: &mut Ctx, card: Card, f: Frame, size: (f32, f32), lift: f32, badge: u32, status: (&(f32, Vec<String>), usize)) {
+        let (w, h) = size;
+        let ((ss, lines), rows) = (status.0, status.1.max(1));
+        let hh = h * 0.5;
         let rot = f.rot;
         let main = card == Card::Journey;
         let ink = card.ink();
         // shadow, a warm halo when raised
         let sh = f.p(6.0 + lift * 6.0, 12.0 + lift * 14.0);
-        c.g.soft_rect_rot(sh.x, sh.y, w, h, 14.0, rot, 18.0 + lift * 10.0, hexa(0x000000, 0.5 - lift * 0.1));
+        c.g.shadow_rot(sh.x, sh.y, w, h, 14.0, rot, 18.0 + lift * 10.0, 18.0 + lift * 14.0, hexa(0x000000, 0.5 - lift * 0.1));
         if lift > 0.01 {
-            c.g.soft_rect_rot(f.cx, f.cy, w + 18.0, h + 18.0, 20.0, rot, 22.0, hexa(0xf3dfa2, 0.16 * lift));
+            c.g.shadow_rot(f.cx, f.cy, w + 18.0, h + 18.0, 20.0, rot, 22.0, 17.0, hexa(0xf3dfa2, 0.16 * lift));
         }
         c.g.rrect_rot(f.cx, f.cy, w, h, 14.0, rot, Fill::v(PAPER_TOP, PAPER_BOTTOM));
         // border: gilded for the main card
@@ -385,48 +443,52 @@ impl TablePage {
         c.art.draw_rot(&mut c.g, Art::Icon(card.suit()), p.x, p.y, 24.0, rot, alpha(ink, 0.85));
         let p = f.p(w * 0.5 - 30.0, h * 0.5 - 32.0);
         c.art.draw_rot(&mut c.g, Art::Icon(card.suit()), p.x, p.y, 24.0, rot + std::f32::consts::PI, alpha(ink, 0.85));
-        // emblem
-        let e = f.p(0.0, -36.0);
-        c.g.circle(e.x, e.y, 58.0, alpha(ink, 0.06));
-        c.g.ring(e.x, e.y, 58.0, 1.2, alpha(ink, 0.5));
-        c.g.ring(e.x, e.y, 52.0, 0.7, alpha(ink, 0.3));
-        for k in 0..4 {
-            let a = rot + k as f32 * std::f32::consts::FRAC_PI_2;
-            let d = vec2(a.cos(), a.sin()) * 58.0;
-            c.g.rrect_rot(e.x + d.x, e.y + d.y, 6.0, 6.0, 0.5, a + std::f32::consts::FRAC_PI_4, alpha(ink, 0.6));
+        // the status: its lines end above the band of the lower index (32 from the foot, 24
+        // tall), in the room kept for `rows` of them, the lines it has in the middle of it
+        let row_h = crate::gfx::text::scaled(&c.g, 17.0) + 2.0;
+        let foot = hh - 32.0 - 12.0 - 5.0;
+        let top = foot - rows as f32 * row_h;
+        let lh = crate::gfx::text::scaled(&c.g, *ss) + 2.0;
+        let first = top + (rows as f32 * row_h - lines.len() as f32 * lh) * 0.5 + lh * 0.5;
+        for (k, l) in lines.iter().enumerate() {
+            let sp = f.p(0.0, first + k as f32 * lh);
+            c.g.text(l, sp.x, sp.y, TextOpts::body(*ss, TEXT_MUTED).style(Style::Italic).center().rot(rot));
         }
-        c.art.draw_rot(&mut c.g, Art::Icon(card.icon()), e.x, e.y, 58.0, rot, ink);
-        // title
-        let title = card.title();
-        let fs = c.g.fit(title, 27.0, Style::Display, w - 30.0);
-        let tp = f.p(0.0, 62.0);
-        c.g.text(title, tp.x, tp.y, TextOpts::body(fs, TEXT_DARK).style(Style::Display).center().rot(rot));
         // small rule
-        let rp = f.p(0.0, 88.0);
+        let ry = top - 9.0;
+        let rp = f.p(0.0, ry);
         c.g.rrect_rot(rp.x, rp.y, 6.0, 6.0, 0.5, rot + std::f32::consts::FRAC_PI_4, alpha(ink, 0.6));
         for s in [-1.0f32, 1.0] {
-            let lp = f.p(s * 26.0, 88.0);
+            let lp = f.p(s * 26.0, ry);
             c.g.rrect_rot(lp.x, lp.y, 30.0, 1.0, 0.5, rot, alpha(ink, 0.4));
         }
-        // status line
-        let sub = self.subtitle(c, card);
-        // a long status takes two lines (the second clear of the corner index)
-        let one = if c.g.measure(&sub, 17.0 * 0.85, Style::Italic) <= w - 76.0 { Some(c.g.fit(&sub, 17.0, Style::Italic, w - 76.0)) } else { None };
-        let (ss, lines) = match one {
-            Some(fs) => (fs, vec![sub]),
-            None => c.g.fit_lines(&sub, 17.0, Style::Italic, w - 84.0, 2),
-        };
-        let lh = crate::gfx::text::scaled(&c.g, ss) + 2.0;
-        for (k, l) in lines.iter().enumerate() {
-            let sp = f.p(0.0, 112.0 - (lines.len() - 1) as f32 * lh * 0.35 + k as f32 * lh);
-            c.g.text(l, sp.x, sp.y, TextOpts::body(ss, TEXT_MUTED).style(Style::Italic).center().rot(rot));
+        // title (its descenders clear of the rule)
+        let title = card.title();
+        let fs = c.g.fit(title, 27.0, Style::Display, w - 30.0);
+        let tfs = crate::gfx::text::scaled(&c.g, fs);
+        let ty = ry - 9.0 - tfs * 0.6;
+        let tp = f.p(0.0, ty);
+        c.g.text(title, tp.x, tp.y, TextOpts::body(fs, TEXT_DARK).style(Style::Display).center().rot(rot));
+        // emblem: in the room between the top index (and the main card's "continue") and the
+        // title, at most its full size
+        let (et, eb) = (-hh + 42.0, ty - tfs * 0.36 - 12.0);
+        let er = ((eb - et) * 0.5 - 4.0).clamp(20.0, 58.0);
+        let e = f.p(0.0, (et + eb) * 0.5);
+        c.g.circle(e.x, e.y, er, alpha(ink, 0.06));
+        c.g.ring(e.x, e.y, er, 1.2, alpha(ink, 0.5));
+        c.g.ring(e.x, e.y, er - 6.0, 0.7, alpha(ink, 0.3));
+        for k in 0..4 {
+            let a = rot + k as f32 * std::f32::consts::FRAC_PI_2;
+            let d = vec2(a.cos(), a.sin()) * er;
+            c.g.rrect_rot(e.x + d.x, e.y + d.y, 6.0, 6.0, 0.5, a + std::f32::consts::FRAC_PI_4, alpha(ink, 0.6));
         }
+        c.art.draw_rot(&mut c.g, Art::Icon(card.icon()), e.x, e.y, er, rot, ink);
         if main {
             let cp = f.p(0.0, -h * 0.5 + 30.0);
             c.g.text(&up(tr("continue")), cp.x, cp.y, TextOpts::body(13.0, hex(0x7a2430)).style(Style::Black).center().rot(rot));
         }
         // now and then a gleam crosses the main card, as if it caught the lamp
-        if main && rot.abs() < 0.002 && !c.fx.reduce_motion {
+        if main && rot.abs() < 0.002 && !c.fx.still() {
             const EVERY: f32 = 7.0;
             const SWEEP: f32 = 1.2;
             let u = ((self.t - 2.0).rem_euclid(EVERY)) / SWEEP;
@@ -457,6 +519,11 @@ impl TablePage {
         let sw = (r.w - gap * (n - 1) as f32) / n as f32;
         let mut claim = None;
         let mut reroll = None;
+        // the first replacement of the day is free, the next ones cost coins
+        let replace_label = match c.save.reroll_price() {
+            Some(p) if p > 0 => format!("{} · {}", tr("replace"), widgets::fmt_num(p)),
+            _ => tr("replace").to_string(),
+        };
         for (i, q) in quests.iter().enumerate() {
             let Some(kind) = q.kind else { continue };
             let s = Rect::new(r.x + i as f32 * (sw + gap), r.y, sw, r.h);
@@ -479,15 +546,21 @@ impl TablePage {
             let right_w = if q.claimed {
                 48.0
             } else if done {
-                120.0
+                // the claim button as wide as its word, so the challenge keeps its line
+                (c.g.measure_o(tr("claim"), &TextOpts::caps(15.0, TEXT).track(0.08)) + 30.0).clamp(92.0, 130.0)
             } else {
-                let replace = if c.save.daily.rerolls < 1 { c.g.measure(tr("replace"), 13.0, Style::Bold) + 36.0 } else { 0.0 };
+                let replace = if c.save.reroll_price().is_some() { c.g.measure(&replace_label, 13.0, Style::Bold) + 36.0 } else { 0.0 };
                 (aw + 40.0).max(replace).max(84.0)
             };
-            let avail = s.w - 64.0 - right_w - 24.0;
+            let avail = s.w - 64.0 - right_w - 18.0;
             let ink = if q.claimed { TEXT_MUTED } else { TEXT_DARK };
-            // long challenges take two lines rather than shrinking
-            let (fs, lines) = c.g.fit_lines(&text, 17.0, Style::Bold, avail, 2);
+            // a challenge a little too long for its line gives up a tenth of its size; a long
+            // one takes two lines rather than shrinking more
+            let (fs, lines) = if c.g.measure(&text, 17.0 * 0.9, Style::Bold) <= avail {
+                (c.g.fit(&text, 17.0, Style::Bold, avail), vec![text.clone()])
+            } else {
+                c.g.fit_lines(&text, 17.0, Style::Bold, avail, 2)
+            };
             if let [one] = lines.as_slice() {
                 c.g.text(one, tx, icy - 14.0, TextOpts::body(fs, ink).style(Style::Bold).left());
             } else {
@@ -513,12 +586,12 @@ impl TablePage {
             } else {
                 c.art.draw_fit(&mut c.g, Art::Coin, rx - aw * 0.5 - 6.0, icy - 6.0, 22.0, WHITE);
                 c.g.text(&amount, rx - aw * 0.5 + 8.0, icy - 6.0, TextOpts::body(18.0, hex(0x5a3a14)).style(Style::Black).left());
-                if c.save.daily.rerolls < 1 {
-                    let lw = c.g.measure(tr("replace"), 13.0, Style::Bold) + 18.0;
+                if c.save.reroll_price().is_some() {
+                    let lw = c.g.measure(&replace_label, 13.0, Style::Bold) + 18.0;
                     let resp = c.ui.interact(hid(&("quest-reroll", i)), Rect::new(rx - lw * 0.5 - 4.0, icy + 8.0, lw + 8.0, 24.0), true);
                     let col = mix(TEXT_MUTED, hex(0x7a2430), resp.hover_t);
                     c.art.draw_fit(&mut c.g, Art::Icon(Icon::Refresh), rx - lw * 0.5 + 7.0, icy + 20.0, 14.0, col);
-                    c.g.text(tr("replace"), rx - lw * 0.5 + 18.0, icy + 20.0, TextOpts::body(13.0, col).style(Style::Bold).left());
+                    c.g.text(&replace_label, rx - lw * 0.5 + 18.0, icy + 20.0, TextOpts::body(13.0, col).style(Style::Bold).left());
                     if resp.clicked {
                         c.ui.sound(crate::ui::UiSound::Tap);
                         reroll = Some(i);
@@ -531,7 +604,15 @@ impl TablePage {
             crate::overlays::claim_feedback(c, tr("daily_challenges"), at, list);
         }
         if let Some(i) = reroll {
-            c.push(Overlay::confirm(tr("replace_challenge"), tr("replace_challenge_text"), Action::RerollQuest(i)));
+            match c.save.reroll_price() {
+                Some(p) if p > c.save.coins => c.toast(tr("replace_no_coins"), crate::ui::ToastKind::Info),
+                Some(0) => c.push(Overlay::confirm(tr("replace_challenge"), tr("replace_challenge_text"), Action::RerollQuest(i))),
+                Some(p) => {
+                    let text = crate::i18n::trf("replace_challenge_paid", &[&widgets::fmt_num(p)]);
+                    c.push(Overlay::confirm(tr("replace_challenge"), &text, Action::RerollQuest(i)));
+                }
+                None => {}
+            }
         }
     }
 }

@@ -156,8 +156,19 @@ cron pings, uptime monitors): they break the free-tier rules and are not needed.
 * **Backup**: `pg_dump "$DATABASE_URL" -t accounts > backup.sql`.
 * **Capacity**: 2000 connections in total, 8 per client IP, 30 new accounts per IP per
   hour. An IPv6 client counts by its /64 network (one subscriber usually holds a whole
-  /64), so rotating addresses does not get around any per-IP limit. Memory use is small (tens of MB for thousands of accounts), well inside the 512 MB
-  of the free plan.
+  /64), so rotating addresses does not get around any per-IP limit; an IPv6 /48 (a whole
+  site) may create four times as many accounts, and all addresses together 3000 an hour
+  (`new_accounts_per_hour`), since accounts are never deleted. Memory use is small (tens of
+  MB for thousands of accounts), well inside the 512 MB of the free plan.
+* **Connections** (`listener.rs`): TCP has no Nagle delay, so a move leaves at once. Every
+  connection must send its request within 20 s (a page, or the switch to a WebSocket), and
+  one on which the server has written nothing for the idle timeout (plus 30 s) is closed, so
+  sockets opened and left silent cannot hold the connection slots. Pings count against the
+  message rate limit like any other message. The `Players` list is built at most once a
+  second, however many ask for it.
+* **Local network tables** (`lan`): only peers on a private network, or in the host's own
+  /24 or /64, may connect; anyone else who reaches an open port is turned away.
+  `X-Forwarded-For` is ignored there (there is no proxy in front).
 * **Client IP** (for the per-IP limits): proxies *append* to `X-Forwarded-For`, so its
   left entries are whatever the client sent and cannot be trusted. The server starts from
   the TCP peer and walks the header from the right while the current hop is one of our
@@ -245,8 +256,10 @@ for interpretation, the server behaves as follows.
   that plus an animation grace computed from the batch, so start the countdown once the
   batch is animated. On expiry the server plays for the player (`Play.auto = true`). Bots
   move after the grace plus 0.9–1.8 s and have no clock.
-* A wrong or illegal `Play` gets `Error{BadMove}` and changes nothing. `Play`, `Chat`
-  and `Forfeit` outside a match get `Error{NotInMatch}`.
+* A wrong or illegal `Play` (or `Collect`) gets `Error{BadMove}` and changes nothing; the
+  match as it stands follows at once (`Resume`, as after a reconnection), so a client whose
+  table had drifted (a move sent just as the clock ran out) recovers without waiting.
+  `Play`, `Chat` and `Forfeit` outside a match get `Error{NotInMatch}`.
 * The sopro: when the previous player laid a card that made 15 with table cards
   (`Snapshot.forgotten` after a reconnection; otherwise the last `Play` had an empty `taken`
   although a capture existed), the player in turn may send `Collect{take}` before `Play`:
@@ -323,8 +336,9 @@ for interpretation, the server behaves as follows.
   in another invitation), `Gone` (nobody online has that name) and `Limit`.
 * Inviting while in a queue, a room or a match answers `Error{Busy}`; an account may send
   20 invitations in ten minutes (`RateLimited`). The same two players may play 5 ranked
-  matches by invitation a day (`Limit`), so friends cannot farm the rating between
-  themselves; friendly ones are not limited.
+  matches by agreement a day (`Limit`), so friends cannot farm the rating between
+  themselves: a rematch of a ranked match counts as one of them; friendly ones are not
+  limited.
 * A friendly match by invitation has no room: leaving it is a forfeit at once, as in
   Ranked, and when it ends the usual rematch offer follows.
 * Invitations added messages without a new protocol number: a client that does not know

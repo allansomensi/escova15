@@ -160,12 +160,8 @@ impl PracticeSetup {
             c.save.practice.hand = h;
             c.mark();
         }
-        // rewards note
-        let note = tr("practice_rewards");
-        let nw = c.g.measure(note, 19.0, Style::Regular) + 36.0;
-        let nx = r.x + r.w * 0.5 - nw * 0.5;
-        c.art.draw_fit(&mut c.g, Art::Coin, nx + 12.0, oy + note_y, 26.0, WHITE);
-        c.g.text(note, nx + 36.0, oy + note_y, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular));
+        // what the match is played for: nothing but the usual coins, or a stake
+        stake_choice(c, r, oy + note_y - if short { 18.0 } else { 26.0 }, short);
         let play = tr("play");
         let go = widgets::button(c, "pr-go", Rect::new(r.x + r.w * 0.5 - 170.0, r.y + r.h - bh, 340.0, bh), Btn::new(play).felt().icon(Icon::Play).size(24.0));
         if go {
@@ -176,6 +172,61 @@ impl PracticeSetup {
         }
         None
     }
+}
+
+/// The stake of a quick match: a row of choices, from playing for nothing to the highest
+/// stake, the ones not open yet locked, and what a win returns and a loss costs below.
+fn stake_choice(c: &mut Ctx, r: Rect, y: f32, short: bool) {
+    let level = Level::ALL[(c.save.practice.level as usize).min(3)];
+    let players = c.save.practice.players.clamp(2, 4);
+    let cur = c.save.practice.stake;
+    let n = data::STAKES.len() + 1;
+    let mut labels = vec![tr("stake_none").to_string()];
+    labels.extend(data::STAKES.iter().map(|(s, _)| widgets::fmt_num(*s)));
+    let refs: Vec<&str> = labels.iter().map(|l| l.as_str()).collect();
+    let sel = data::STAKES.iter().position(|(s, _)| *s == cur).map_or(0, |i| i + 1);
+    let lw = c.g.measure(&up(tr("stake")), 14.0, Style::Black) + 24.0;
+    let rw = (r.w * 0.78).min(760.0);
+    let x = r.x + r.w * 0.5 - (rw + lw) * 0.5;
+    let rh = if short { 42.0 } else { 46.0 };
+    c.g.text(&up(tr("stake")), x, y + rh * 0.5, TextOpts::caps(14.0, TEXT_DIM).left().track(0.14));
+    let row = Rect::new(x + lw, y, rw, rh);
+    if let Some(i) = widgets::segmented(c, "pr-stake", row, &refs, sel) {
+        let pick = if i == 0 { 0 } else { data::STAKES[i - 1].0 };
+        match data::STAKES.iter().find(|(s, _)| *s == pick) {
+            Some(&(_, lv)) if c.save.level < lv => c.toast(crate::i18n::trf("stake_level", &[&lv]), crate::ui::ToastKind::Info),
+            Some(_) if c.save.coins < pick => c.toast(tr("stake_coins"), crate::ui::ToastKind::Info),
+            _ => {
+                c.save.practice.stake = pick;
+                c.mark();
+            }
+        }
+    }
+    // the stakes not open yet: a lock over the number
+    let cw = row.w / n as f32;
+    for (i, (stake, lv)) in data::STAKES.iter().enumerate() {
+        if c.save.level < *lv || c.save.coins < *stake {
+            let cx = row.x + cw * (i as f32 + 1.5);
+            c.g.rrect(cx - cw * 0.5 + 3.0, row.y + 3.0, cw - 6.0, row.h - 6.0, 6.0, hexa(0x000000, 0.45));
+            c.art.draw_fit(&mut c.g, Art::Icon(Icon::Lock), cx, row.y + row.h * 0.5, 18.0, alpha(TEXT_DIM, 0.8));
+        }
+    }
+    // what it pays
+    let ny = y + rh + if short { 22.0 } else { 30.0 };
+    let note = if cur > 0 {
+        let win = data::stake_payout(cur, level, players);
+        crate::i18n::trf("stake_note", &[&widgets::fmt_num(win), &widgets::fmt_num(cur)])
+    } else {
+        // what a win pays at this level (the escovas, a run of wins and the day's first win
+        // add to it)
+        let i = level.index();
+        crate::i18n::trf("win_pays", &[&crate::progress::WIN_COINS[i], &crate::progress::WIN_XP[i]])
+    };
+    let fs = c.g.fit(&note, 18.0, Style::Regular, r.w - 60.0);
+    let nw = c.g.measure(&note, fs, Style::Regular) + 36.0;
+    let nx = r.x + r.w * 0.5 - nw * 0.5;
+    c.art.draw_fit(&mut c.g, Art::Coin, nx + 12.0, ny, 24.0, WHITE);
+    c.g.text(&note, nx + 36.0, ny, TextOpts::body(fs, if cur > 0 { BRASS_HI } else { TEXT_DIM }).style(Style::Regular));
 }
 
 impl PracticeSetup {
@@ -324,12 +375,16 @@ pub fn hand_choice(c: &mut Ctx, id: &str, r: Rect, players: usize, hand: usize) 
         let hi = HANDS.iter().position(|&h| h == hand).unwrap_or(0);
         return widgets::segmented(c, id, r, &["3", "9", "10"], hi).map(|i| HANDS[i]);
     }
+    // the same control, with 3 chosen and the pairs' hands dimmed: a tap on them says why
+    if widgets::segmented(c, id, r, &["3", "9", "10"], 0).is_some_and(|i| i > 0) {
+        c.toast(tr("hands_pairs_only"), crate::ui::ToastKind::Info);
+    }
+    let third = r.w / 3.0;
     let rad = (r.h * 0.18).min(10.0);
-    c.g.rrect(r.x, r.y, r.w, r.h, rad, hexa(0x000000, 0.22));
-    c.g.stroke(r.x, r.y, r.w, r.h, rad, 1.0, alpha(BRASS, 0.16));
-    let note = tr("cards_each_fixed");
-    let fs = c.g.fit(note, 16.0, Style::Regular, r.w - 24.0);
-    c.g.text(note, r.x + r.w * 0.5, r.y + r.h * 0.5, TextOpts::body(fs, TEXT_FAINT).style(Style::Regular).center());
+    c.g.rrect(r.x + third + 2.0, r.y + 2.0, r.w - third - 4.0, r.h - 4.0, rad, hexa(0x0b0806, 0.55));
+    for k in 1..3 {
+        c.art.draw_fit(&mut c.g, crate::assets::Art::Icon(Icon::Lock), r.x + third * (k as f32 + 0.5) + 20.0, r.y + r.h * 0.5, 14.0, alpha(TEXT_FAINT, 0.9));
+    }
     None
 }
 
@@ -372,8 +427,9 @@ impl StageInfo {
         c.g.text(&stage_label, cx, card.y + 32.0, TextOpts::caps(14.0, TEXT_MUTED));
         let look = Look { avatar: data::stage_portrait(self.i), frame: st.frame, card_back: 0, level: (venue as u16 * 3 + 2).min(60) };
         widgets::avatar(c, cx, card.y + 150.0, 170.0, &look, true);
-        let fs = c.g.fit(st.name, 32.0, Style::Display, card.w - 30.0);
-        c.g.text(st.name, cx, card.y + 266.0, TextOpts::body(fs, TEXT_DARK).style(Style::Display).center());
+        let name = data::stage_name(self.i);
+        let fs = c.g.fit(name, 32.0, Style::Display, card.w - 30.0);
+        c.g.text(name, cx, card.y + 266.0, TextOpts::body(fs, TEXT_DARK).style(Style::Display).center());
         c.g.text(level_name(st.level), cx, card.y + 302.0, TextOpts::body(19.0, BRASS_LO).style(Style::Italic).center());
         pips(&mut c.g, cx, card.y + 330.0, st.level.index() + 1, 4);
         if !st.guest.is_empty() {
@@ -443,6 +499,194 @@ impl StageInfo {
             return false;
         }
         !close
+    }
+}
+
+// ───────────────────────── visitors and secret masters ─────────────────────────
+
+/// Who waits on the Journey's map besides its forty: the day's visitor or a secret master.
+#[derive(Clone, Copy, Debug)]
+pub enum Guest {
+    Visitor(crate::progress::Visitor),
+    Hidden(data::Hidden),
+}
+
+/// The card of a visitor or a secret master: who they are, what the match asks and pays.
+pub struct Encounter {
+    t: f32,
+    who: Guest,
+}
+
+impl Encounter {
+    pub fn new(who: Guest) -> Encounter {
+        Encounter { t: 0.0, who }
+    }
+
+    pub fn update(&mut self, c: &mut Ctx) -> bool {
+        self.t += c.g.dt;
+        let short = c.g.compact();
+        let (venue, look, name, level, quote) = match self.who {
+            Guest::Visitor(v) => {
+                let i = v.stage.min(JOURNEY.len() - 1);
+                let venue = (i / STAGES_PER_VENUE) as u8;
+                let look = Look { avatar: data::stage_portrait(i), frame: JOURNEY[i].frame, card_back: 0, level: (venue as u16 * 3 + 2).min(60) };
+                (venue, look, data::stage_name(i), JOURNEY[i].level, data::character_quote(i))
+            }
+            Guest::Hidden(h) => {
+                let look = Look { avatar: h.portrait(), frame: h.frame(), card_back: 0, level: 60 };
+                (h.venue(), look, h.name(), h.level(), h.quote())
+            }
+        };
+        let title = match self.who {
+            Guest::Visitor(_) => tr("res_visit"),
+            Guest::Hidden(_) => tr("hidden_badge"),
+        };
+        let (r, close) = widgets::modal(c, "encounter", 900.0, if short { 560.0 } else { 600.0 }, title, self.t);
+        widgets::modal_begin(c, self.t);
+
+        // the character on a paper card, their words at its foot
+        let card = Rect::new(r.x, r.y + 6.0, 300.0, r.h - 12.0);
+        widgets::sheet(&mut c.g, card, 12.0);
+        let cx = card.x + card.w * 0.5;
+        c.art.draw(&mut c.g, Art::Venue(venue), cx, card.y + card.h * 0.5, card.w * 0.86, alpha(WHITE, 0.08));
+        c.g.text(&up(&data::venue_name(venue)), cx, card.y + 32.0, TextOpts::caps(14.0, TEXT_MUTED).track(0.12));
+        widgets::avatar(c, cx, card.y + 150.0, 170.0, &look, true);
+        let fs = c.g.fit(name, 32.0, Style::Display, card.w - 30.0);
+        c.g.text(name, cx, card.y + 266.0, TextOpts::body(fs, TEXT_DARK).style(Style::Display).center());
+        c.g.text(level_name(level), cx, card.y + 302.0, TextOpts::body(19.0, BRASS_LO).style(Style::Italic).center());
+        pips(&mut c.g, cx, card.y + 330.0, level.index() + 1, 4);
+        let quote = format!("“{quote}”");
+        let (qs, lines) = c.g.fit_lines(&quote, 18.0, Style::Italic, card.w - 44.0, 4);
+        let step = crate::gfx::text::scaled(&c.g, qs) * 1.3;
+        let qy = card.y + card.h - 40.0 - (lines.len() as f32 - 1.0) * step;
+        widgets::ornament(&mut c.g, cx, qy - 30.0, 120.0, alpha(BRASS_LO, 0.6));
+        for (k, l) in lines.iter().enumerate() {
+            c.g.text(l, cx, qy + k as f32 * step, TextOpts::body(qs, BRASS_LO).style(Style::Italic).center());
+        }
+
+        let ox = r.x + 330.0;
+        let ow = r.w - 330.0;
+        let bh = widgets::on_phone(c, 76.0, 66.0);
+        let (enabled, label, go) = match self.who {
+            Guest::Visitor(v) => {
+                self.visitor(c, v, ox, ow, r);
+                (true, tr("play"), Go::Visitor(v.stage))
+            }
+            Guest::Hidden(h) => {
+                let here = h.present(&c.save.journey, &crate::clock::now());
+                self.hidden(c, h, here, ox, ow, r);
+                (here, if here { tr("play") } else { tr("locked") }, Go::Hidden(h))
+            }
+        };
+        let play = widgets::button(
+            c,
+            "encounter-go",
+            Rect::new(ox + ow * 0.5 - 150.0, r.y + r.h - bh, 300.0, bh),
+            Btn::new(label).felt().icon(if enabled { Icon::Play } else { Icon::Lock }).enabled(enabled).pulse(enabled).size(26.0),
+        );
+        widgets::modal_end(c);
+        if play && enabled {
+            c.go(go);
+            return false;
+        }
+        !close
+    }
+
+    /// Text wrapped to `w` in at most `max` lines from `at` (left-aligned, shrunk to fit if
+    /// need be); returns where the next line would go.
+    fn para(c: &mut Ctx, text: &str, at: Vec2, w: f32, o: TextOpts, max: usize) -> f32 {
+        let (fs, lines) = c.g.fit_lines(text, o.size, o.style, w, max);
+        let step = crate::gfx::text::scaled(&c.g, fs) * 1.32;
+        for (k, l) in lines.iter().enumerate() {
+            c.g.text(l, at.x, at.y + k as f32 * step, TextOpts { size: fs, ..o }.left());
+        }
+        at.y + lines.len() as f32 * step
+    }
+
+    /// The day's visitor: what brings them, the challenge, and what it pays.
+    fn visitor(&self, c: &mut Ctx, v: crate::progress::Visitor, ox: f32, ow: f32, r: Rect) {
+        let now = crate::progress::now();
+        let open = c.save.visitor_open(now);
+        Self::para(c, tr("visit_intro"), vec2(ox, r.y + 22.0), ow, TextOpts::body(18.0, TEXT_DIM).style(Style::Italic), 3);
+        // the challenge, in a well, with a check once met today
+        let sy = r.y + 128.0;
+        widgets::section(c, ox, sy, tr("visit_challenge"), ow);
+        let row = Rect::new(ox, sy + 26.0, ow, 72.0);
+        widgets::well(&mut c.g, row, 10.0);
+        let pop = out_cubic((self.t - 0.12) / 0.3).clamp(0.0, 1.0);
+        c.g.push_alpha(pop);
+        let icon = if open { Icon::Target } else { Icon::Check };
+        c.art.draw_fit(&mut c.g, Art::Icon(icon), ox + 38.0, row.y + row.h * 0.5, 34.0, if open { BRASS_HI } else { hex(0x7fe0a8) });
+        let task = v.task.text();
+        let fs = c.g.fit(&task, 22.0, Style::Bold, ow - 90.0);
+        c.g.text(&task, ox + 72.0, row.y + row.h * 0.5, TextOpts::body(fs, TEXT).style(Style::Bold));
+        c.g.pop();
+        c.art.draw_fit(&mut c.g, Art::Icon(Icon::Hourglass), ox + 12.0, row.y + row.h + 30.0, 18.0, TEXT_DIM);
+        let short = trf("visit_short", &[&crate::progress::Visitor::TARGET]);
+        let fs = c.g.fit(&short, 17.0, Style::Regular, ow - 40.0);
+        c.g.text(&short, ox + 30.0, row.y + row.h + 30.0, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).left());
+        // the prize, or that it was taken today
+        let py = r.y + 318.0;
+        widgets::section(c, ox, py, tr("visit_prize"), ow);
+        if open {
+            let (coins, xp) = v.reward();
+            c.art.draw_fit(&mut c.g, Art::Coin, ox + 26.0, py + 52.0, 38.0, WHITE);
+            let n = widgets::fmt_num(coins);
+            c.g.text(&n, ox + 54.0, py + 52.0, TextOpts::label(28.0).left().color(BRASS_HI));
+            let nw = c.g.measure(&n, 28.0, Style::Black);
+            let xp = trf("res_xp_gain", &[&xp]);
+            c.g.text(&xp, ox + 54.0 + nw + 28.0, py + 52.0, TextOpts::label(24.0).left().color(TEXT));
+        } else {
+            Self::para(c, tr("visit_done"), vec2(ox, py + 40.0), ow, TextOpts::body(18.0, TEXT_DIM).style(Style::Regular), 3);
+        }
+    }
+
+    /// A secret master: their story, the prize of the first win, how long they stay.
+    fn hidden(&self, c: &mut Ctx, h: data::Hidden, here: bool, ox: f32, ow: f32, r: Rect) {
+        let short = c.g.compact();
+        let end = Self::para(c, h.story(), vec2(ox, r.y + 22.0), ow, TextOpts::body(18.0, TEXT).style(Style::Regular), if short { 6 } else { 7 });
+        let py = end.max(r.y + 236.0) + 22.0;
+        let beaten = c.save.journey.hidden_beaten.contains(&(h.index() as u8));
+        widgets::section(c, ox, py, tr("hidden_prize"), ow);
+        let prize = h.prize();
+        let iy = py + 66.0;
+        c.g.push_alpha(if beaten { 0.55 } else { 1.0 });
+        c.art.draw_fit(&mut c.g, Art::Coin, ox + 26.0, iy, 38.0, WHITE);
+        let n = widgets::fmt_num(h.coins());
+        c.g.text(&n, ox + 54.0, iy, TextOpts::label(28.0).left().color(BRASS_HI));
+        let bx = ox + 54.0 + c.g.measure(&n, 28.0, Style::Black) + 70.0;
+        if !beaten {
+            c.g.glow(bx, iy, 70.0, hexa(0xffe0a0, 0.06 + 0.04 * (self.t * 2.2).sin()));
+        }
+        super::draw_item(c, prize, bx, iy, 76.0);
+        let tw = ox + ow - (bx + 50.0);
+        let pname = prize.name();
+        let fs = c.g.fit(&pname, 19.0, Style::Bold, tw);
+        c.g.text(&pname, bx + 50.0, iy - 12.0, TextOpts::body(fs, BRASS_HI).style(Style::Bold).left());
+        let rarity = prize.rarity();
+        let fs = c.g.fit(rarity.name(), 15.0, Style::Italic, tw);
+        c.g.text(rarity.name(), bx + 50.0, iy + 14.0, TextOpts::body(fs, rarity.color()).style(Style::Italic).left());
+        c.g.pop();
+        // what is left to know: already won, how long they stay, or that they are gone
+        let note = if !here {
+            tr("hidden_gone").to_string()
+        } else {
+            let until = match h {
+                data::Hidden::Ghost => Some(tr("hidden_until_one")),
+                data::Hidden::Lady => Some(tr("hidden_until_midnight")),
+                data::Hidden::Stranger => None,
+            };
+            let mut s = if beaten { tr("hidden_won").to_string() } else { trf("hidden_full_match", &[&15]) };
+            if let Some(u) = until {
+                s = format!("{s} · {u}");
+            }
+            s
+        };
+        let ny = iy + 62.0;
+        let icon = if !here { Icon::Lock } else if beaten { Icon::Check } else { Icon::Clock };
+        c.art.draw_fit(&mut c.g, Art::Icon(icon), ox + 12.0, ny, 18.0, TEXT_DIM);
+        let fs = c.g.fit(&note, 17.0, Style::Regular, ow - 40.0);
+        c.g.text(&note, ox + 30.0, ny, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).left());
     }
 }
 

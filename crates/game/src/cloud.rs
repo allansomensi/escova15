@@ -1,16 +1,42 @@
 //! Cloud save: the progress of the online account, kept on the server so that it follows the
-//! player to another computer.
+//! player to every device, and never lost on the way.
 //!
 //! The upload is the save file without what belongs to the device (settings, update checks,
 //! this sync state and the account token), deflated and in base64; the server keeps it
-//! opaque, with a revision number. A device uploads on top of the revision it last saw: when
-//! someone else uploaded in between, the server answers with the newer save and the player
-//! chooses which one to keep (unless only one side changed, which is settled without asking).
+//! opaque, with a revision number, and stores an upload only on top of the revision it holds.
+//!
+//! **Merging, never choosing.** Each device keeps, besides its progress, the progress of the
+//! last revision it agreed on with the account (the *base*, [`CloudMeta::base`], never
+//! uploaded). When the account moved on meanwhile (another device uploaded) and this device
+//! has progress of its own, the two are merged ([`crate::merge`]): what each side did since
+//! the base is kept, the merged progress replaces this device's and goes up on top of the
+//! account's revision. No player is ever asked which progress to keep. A fresh install takes
+//! the account's progress as it is; a device that played before it ever synced (signing in to
+//! an account it never knew) merges without a base, joining both sides and keeping the larger
+//! of every number, so nothing is lost and nothing counted twice. Whatever this device had
+//! before its progress is replaced or merged is kept as a backup first ([`crate::backup`]),
+//! which Settings can bring back.
+//!
+//! **Uploads that lose their answer.** An upload whose answer never comes (a connection that
+//! drops, a game closed right after) may still be stored: each upload carries its own number,
+//! and the progress the server keeps lists the numbers of the uploads it descends from (its
+//! lineage, which a merge on another device carries on). The uploads sent and not answered
+//! are kept in the save ([`CloudMeta::sent`]); when the account's progress turns out to hold
+//! one of them, that upload becomes the base, so this device's own progress is never taken
+//! for someone else's and counted twice. An answer is taken only when it can be told which
+//! upload it answers (otherwise the account's progress is looked at again). Uploads go out
+//! every few seconds while there are changes (the server takes one per 20 s per connection),
+//! are tried again with a growing wait after a failure, and once more when the phone's app
+//! leaves the screen or the game closes. A match on the table is never disturbed: the
+//! account's progress waits for the end of it (and for the menus) to be merged. The account's
+//! progress is looked at when the game starts and when it comes back to the screen after a
+//! while away; an answer about an older revision than the one this device knows (one
+//! overtaken by a newer answer) is checked again before anything is taken from it.
 //!
 //! The account becomes portable once it has a user name and a password (`SetLogin`).
 //! Another device signs in with them (`Login`): it then plays with the account's token and
-//! its progress. When that device had progress of its own, the player chooses which one to
-//! keep; a fresh install simply takes the account's.
+//! its progress, merged with whatever it had (see above). Signing out keeps a backup of the
+//! progress on the device, and is only offered once the account holds all of it.
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -18,6 +44,7 @@ use escova_core::protocol::{CLOUD_MAX, ClientMsg, CloudSave};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::merge::{self, Side};
 use crate::save::Save;
 
 /// What this device knows of the cloud save (stored in the save file, never uploaded).
@@ -34,12 +61,54 @@ pub struct CloudMeta {
     pub hash: u64,
     /// When the matching revision was uploaded (unix seconds).
     pub at: u64,
+    /// The progress of revision `rev`, packed as the server keeps it: the last progress this
+    /// device and the account agreed on, the base of the next merge (empty: not known, as in
+    /// a save from before merges).
+    pub base: String,
+    /// Uploads sent whose answer never came, oldest first: the server may hold one of them.
+    pub sent: Vec<Sent>,
+    /// When the player last changed one of their choices on this device (deck, avatar,
+    /// table…; unix seconds), and a fingerprint of the choices then: when both sides of a
+    /// merge changed the same choice, the newer one stays.
+    pub chose: u64,
+    pub choices: u64,
+    /// When the player of an account without a password was last reminded to give it one.
+    pub nudged: u64,
+}
+
+/// An upload whose answer has not come.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sent {
+    /// Its number, in the lineage of what it holds (see [`Lineage`]).
+    pub id: u64,
+    /// The revision it was sent on top of.
+    pub on: u64,
+    /// What was sent.
+    pub data: String,
+    /// The fingerprint of the progress it holds.
+    pub hash: u64,
 }
 
 /// Top-level save fields that stay on the device.
 const LOCAL_FIELDS: [&str; 3] = ["settings", "updates", "cloud"];
+/// Where an upload keeps its [`Lineage`] (a key no version's save has).
+const LINEAGE: &str = "_sync";
+/// Upload numbers a lineage keeps (the latest ones: only recent uploads are looked for).
+const IDS_KEPT: usize = 32;
+/// Unanswered uploads kept (older ones could no longer be stored).
+const SENT_KEPT: usize = 4;
 /// Largest progress JSON accepted from the server (it inflates from at most `CLOUD_MAX`).
 const MAX_JSON: usize = 1 << 20;
+
+/// What an upload carries besides the progress: the numbers of the uploads whose progress it
+/// holds (its own last), and when its choices were made.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lineage {
+    pub ids: Vec<u64>,
+    pub chose: u64,
+}
 
 /// The progress part of the save as JSON (object keys sorted, so equal progress gives equal
 /// text).
@@ -57,13 +126,13 @@ fn progress(save: &Save) -> Option<Value> {
 
 /// The fingerprint of a progress. The day's challenges are left out: they roll over at the
 /// first start of each day, before the cloud is asked, and that alone must not count as a
-/// change (it would set this device against the progress another one uploaded meanwhile).
-/// Real progress on them always comes with something else that changed (a match played,
-/// coins claimed), and the challenges travel with the progress all the same.
+/// change. Real progress on them always comes with something else that changed (a match
+/// played, coins claimed), and the challenges travel with the progress all the same.
 fn hash_of(v: &Value) -> u64 {
     let mut v = v.clone();
     if let Some(o) = v.as_object_mut() {
         o.remove("daily");
+        o.remove(LINEAGE);
     }
     serde_json::to_string(&v).map_or(0, |j| fnv(j.as_bytes()))
 }
@@ -73,19 +142,25 @@ fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// The progress to upload and its fingerprint. When it would not fit, the match history
-/// (the least valuable part) is left out; None if it still does not fit.
-pub fn pack(save: &Save) -> Option<(String, u64)> {
+/// The progress to upload, with its lineage, and its fingerprint. When it would not fit, the
+/// match history (the least valuable part) is left out; None if it still does not fit.
+fn pack_with(save: &Save, lineage: &Lineage) -> Option<(String, u64)> {
     let mut v = progress(save)?;
-    let json = serde_json::to_string(&v).ok()?;
     let hash = hash_of(&v);
-    let enc = |json: &str| B64.encode(miniz_oxide::deflate::compress_to_vec(json.as_bytes(), 9));
-    let mut data = enc(&json);
+    v.as_object_mut()?.insert(LINEAGE.into(), serde_json::to_value(lineage).ok()?);
+    let enc = |v: &Value| serde_json::to_string(v).ok().map(|json| B64.encode(miniz_oxide::deflate::compress_to_vec(json.as_bytes(), 9)));
+    let mut data = enc(&v)?;
     if data.len() > CLOUD_MAX {
         v.as_object_mut()?.remove("history");
-        data = enc(&serde_json::to_string(&v).ok()?);
+        data = enc(&v)?;
     }
     (data.len() <= CLOUD_MAX).then_some((data, hash))
+}
+
+/// The progress to upload and its fingerprint (with no lineage).
+#[cfg(test)]
+pub fn pack(save: &Save) -> Option<(String, u64)> {
+    pack_with(save, &Lineage::default())
 }
 
 /// The fingerprint of the progress as it is now.
@@ -101,12 +176,29 @@ fn unpack(data: &str) -> Option<Value> {
     v.is_object().then_some(v)
 }
 
+/// The lineage of an uploaded progress (empty for one uploaded before lineages).
+fn lineage_of(v: &Value) -> Lineage {
+    v.get(LINEAGE).and_then(|l| serde_json::from_value(l.clone()).ok()).unwrap_or_default()
+}
+
+/// The lineage of a packed progress.
+pub fn lineage(data: &str) -> Lineage {
+    unpack(data).map(|v| lineage_of(&v)).unwrap_or_default()
+}
+
 /// This device's save with its progress replaced by an uploaded one (settings, update
 /// checks, sync state and token stay). None if the upload cannot be read.
-pub fn merge(local: &Save, data: &str) -> Option<Save> {
+pub fn replace(local: &Save, data: &str) -> Option<Save> {
+    read(local, data).map(|(s, _)| s)
+}
+
+/// An uploaded progress in this device's save (see [`replace`]), and its lineage.
+fn read(local: &Save, data: &str) -> Option<(Save, Lineage)> {
     let mut v = unpack(data)?;
+    let lineage = lineage_of(&v);
     let mine = serde_json::to_value(local).ok()?;
     let o = v.as_object_mut()?;
+    o.remove(LINEAGE);
     for k in LOCAL_FIELDS {
         o.insert(k.to_string(), mine.get(k).cloned().unwrap_or(Value::Null));
     }
@@ -121,7 +213,24 @@ pub fn merge(local: &Save, data: &str) -> Option<Save> {
     // their own field, as when loading the save from disk
     let mut save: Save = serde_json::from_value(v.clone()).unwrap_or_else(|_| crate::save::salvage(v));
     save.fix();
-    Some(save)
+    Some((save, lineage))
+}
+
+/// The fingerprint of the player's choices (never 0).
+fn choice_sig(s: &Save) -> u64 {
+    let p = &s.profile;
+    let v = serde_json::json!([p.name, p.country, p.avatar, p.frame, p.back, p.deck, p.spanish_decks, p.table, p.fx, s.practice, s.tour.team, s.tour.hand]);
+    fnv(v.to_string().as_bytes()) | 1
+}
+
+/// A number for an upload, different every time.
+fn new_id() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    h.write_u64(COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    h.finish() | 1
 }
 
 /// A few numbers to tell two progresses apart.
@@ -141,7 +250,7 @@ impl Summary {
 }
 
 /// A save that holds nothing worth keeping (a fresh install).
-fn is_fresh(s: &Save) -> bool {
+pub fn is_fresh(s: &Save) -> bool {
     // the tutorial, which every new player goes through, counts as a match but is no progress
     let tutorial = s.history.iter().filter(|h| h.mode == crate::progress::Mode::Tutorial.key()).count() as u32;
     s.cloud.rev == 0 && s.stats.matches <= tutorial && s.journey.total_stars() == 0 && s.level <= 1
@@ -155,9 +264,7 @@ pub enum Phase {
     Checking,
     Uploading,
     Synced,
-    /// Both sides changed: waiting for the player's choice.
-    Conflict,
-    /// The server could not read or write the save, or it does not fit.
+    /// The server could not read or write the save, or it does not fit (tried again later).
     Failed,
 }
 
@@ -177,54 +284,80 @@ pub enum Auth {
     Done,
 }
 
+/// This device's progress was replaced or merged with the account's: the app keeps a backup
+/// of what it was and tells the player.
+pub struct News {
+    /// The progress before.
+    pub before: Box<Save>,
+    /// Replaced by the account's (a fresh install signing in) rather than merged.
+    pub replaced: bool,
+}
+
 /// How long a password message waits for its answer.
 const AUTH_WAIT: f32 = 15.0;
 
 /// Seconds between two uploads (the server allows one per 20 s per connection).
 const PUT_SPACING: f32 = 21.0;
 /// How often the progress is looked at for changes while connected.
-const CHECK_EVERY: f32 = 60.0;
+const CHECK_EVERY: f32 = 15.0;
 /// Wait before asking again for a save after the server said "too soon".
 const GET_RETRY: f32 = 6.0;
 /// How long an upload waits for its answer before it is sent again.
 const SEND_WAIT: f32 = 45.0;
-/// While offline with changes to upload, how often to connect for them.
-const RECONNECT_EVERY: f32 = 600.0;
+/// Waits before trying again after the server could not keep or read the save (then the
+/// last one, until it works).
+const RETRY_WAITS: [f32; 6] = [20.0, 40.0, 80.0, 160.0, 320.0, 600.0];
+/// While offline with changes to upload, the waits between connections made for them.
+const RECONNECT_WAITS: [f32; 5] = [45.0, 90.0, 180.0, 360.0, 600.0];
+/// How often the player's choices are looked at for a change.
+const CHOICES_EVERY: f32 = 2.0;
 
 pub struct Sync {
     pub phase: Phase,
-    /// Fingerprint of the upload in flight.
+    /// The upload in flight on this connection (its number).
     sending: Option<u64>,
-    /// An upload waiting for the spacing, on top of this revision.
-    queued: Option<u64>,
+    /// `CloudGet`s sent on this connection that have not been answered, and for how long the
+    /// last one has waited.
+    asking: u32,
+    ask_for: f32,
+    /// An upload waits for the spacing (or for the answer in flight).
+    queued: bool,
     since_put: f32,
     check_in: f32,
     /// Countdown to asking again for the cloud's save.
     get_in: Option<f32>,
-    /// Countdown to the next connection made just for the sync.
+    /// After a failure: countdown to trying again, and the failures in a row.
+    retry_in: Option<f32>,
+    fails: u32,
+    /// Countdown to the next connection made just for the sync, and how many were made in a
+    /// row without the progress getting through.
     connect_in: f32,
+    connects: u32,
     /// Looked at the cloud since the game started (once at launch, even with nothing to
     /// upload, to pick up progress made elsewhere).
     looked: bool,
     /// A server answer kept until no match or search is on.
     held: Option<Option<CloudSave>>,
-    /// The cloud's save when both sides changed (taken by the app, which asks the player).
-    pub conflict: Option<CloudSave>,
-    /// The progress was just replaced by the cloud's (the app reloads the screens).
-    pub adopted: bool,
+    /// The account answered with an older revision of this device's own progress, and was
+    /// asked again (a second such answer means it lost its latest revisions).
+    rechecked: bool,
+    /// The progress was replaced or merged (taken by the app).
+    pub news: Option<News>,
     /// The sync state in the save changed (to be written to disk).
     pub changed: bool,
+    /// An upload's record is in the save: written to disk at once, before its answer can
+    /// come (a game closed right after must still know it).
+    pub store_now: bool,
     /// Setting the user name and password of this account.
     pub set_login: Auth,
     /// Signing in to an account with its user name and password.
     pub sign_in: Auth,
     /// How long a password message has been waiting for its answer.
     auth_wait: f32,
-    /// A match is on the table (online or not): changes from the cloud wait.
+    /// A match is on the table (online or not), or a scene is loading: changes from the
+    /// cloud wait.
     pub hold: bool,
-    /// The player chose this device's progress over the cloud's revision: kept until that
-    /// upload is stored, so a dropped connection does not ask again.
-    keep_over: Option<u64>,
+    choices_in: f32,
 }
 
 impl Sync {
@@ -232,21 +365,27 @@ impl Sync {
         Sync {
             phase: Phase::Idle,
             sending: None,
-            queued: None,
+            asking: 0,
+            ask_for: 0.0,
+            queued: false,
             since_put: PUT_SPACING,
             check_in: CHECK_EVERY,
             get_in: None,
+            retry_in: None,
+            fails: 0,
             connect_in: 4.0,
+            connects: 0,
             looked: false,
             held: None,
-            conflict: None,
-            adopted: false,
+            rechecked: false,
+            news: None,
             changed: false,
+            store_now: false,
             set_login: Auth::Idle,
             sign_in: Auth::Idle,
             auth_wait: 0.0,
             hold: false,
-            keep_over: None,
+            choices_in: 0.0,
         }
     }
 
@@ -254,19 +393,30 @@ impl Sync {
     pub fn on_welcome(&mut self, out: &mut Vec<ClientMsg>) {
         self.looked = true;
         self.sending = None;
-        self.queued = None;
+        self.asking = 0;
+        self.queued = false;
         self.since_put = PUT_SPACING;
+        self.get_in = None;
+        self.retry_in = None;
+        self.ask(out);
+    }
+
+    fn ask(&mut self, out: &mut Vec<ClientMsg>) {
+        self.asking += 1;
+        self.ask_for = 0.0;
         self.phase = Phase::Checking;
         out.push(ClientMsg::CloudGet);
     }
 
-    /// The connection closed.
+    /// The connection closed: what was in flight gets no answer on it (an upload may still
+    /// be stored; see [`CloudMeta::sent`]).
     pub fn on_closed(&mut self) {
         if matches!(self.phase, Phase::Checking | Phase::Uploading) {
             self.phase = Phase::Idle;
         }
         self.sending = None;
-        self.queued = None;
+        self.asking = 0;
+        self.queued = false;
         self.get_in = None;
         for a in [&mut self.set_login, &mut self.sign_in] {
             if *a == Auth::Waiting {
@@ -292,120 +442,224 @@ impl Sync {
     /// The cloud's save (an answer to `CloudGet`, or to an upload that came too late).
     /// `busy`: a match or a search is on, so the progress must not change under it.
     pub fn on_cloud(&mut self, remote: Option<CloudSave>, save: &mut Save, busy: bool, out: &mut Vec<ClientMsg>) {
-        self.sending = None;
+        if self.asking > 0 {
+            self.asking -= 1;
+        } else {
+            self.sending = None;
+        }
         if busy || self.hold {
-            self.held = Some(remote);
+            // the newest answer waits (one about an older revision is no news)
+            let older = matches!((&self.held, &remote), (Some(Some(h)), Some(r)) if r.rev < h.rev);
+            if !older {
+                self.held = Some(remote);
+            }
             return;
         }
         self.settle(remote, save, out);
     }
 
     fn settle(&mut self, remote: Option<CloudSave>, save: &mut Save, out: &mut Vec<ClientMsg>) {
+        let Some(r) = remote else {
+            // nothing kept yet (a new account, or one signed in to before it ever synced):
+            // this progress becomes the account's
+            if save.cloud.rev != 0 && !self.rechecked {
+                // (it held a revision of this device's: an answer overtaken by a newer one,
+                // or an account that lost its progress; asked again to tell which)
+                self.rechecked = true;
+                self.ask(out);
+                return;
+            }
+            self.rechecked = false;
+            if save.cloud.rev != 0 || !save.cloud.base.is_empty() {
+                // (the account no longer holds what this device last agreed with it)
+                save.cloud.rev = 0;
+                save.cloud.base.clear();
+                save.cloud.hash = 0;
+            }
+            save.cloud.sent.retain(|s| s.on == 0);
+            self.changed = true;
+            self.upload(save, out);
+            return;
+        };
+        let Some((theirs, lineage)) = read(save, &r.data) else {
+            self.failed();
+            return;
+        };
         let dirty = fingerprint(save) != save.cloud.hash;
-        match remote {
-            // nothing kept yet (an account signed in to before it ever synced): this progress
-            // becomes the account's
-            None => self.upload(0, save, out),
-            Some(r) if r.rev == save.cloud.rev => {
-                if dirty {
-                    self.upload(r.rev, save, out);
-                } else {
-                    self.phase = Phase::Synced;
-                }
-            }
-            Some(r) => {
-                // the same progress on both sides (signing in again) is no choice either
-                let same = || merge(save, &r.data).is_some_and(|m| fingerprint(&m) == fingerprint(save));
-                if self.keep_over == Some(r.rev) && dirty && !is_fresh(save) {
-                    // the choice made before the connection dropped
-                    self.upload(r.rev, save, out);
-                } else if !dirty || is_fresh(save) || same() {
-                    self.adopt(r, save);
-                } else {
-                    self.phase = Phase::Conflict;
-                    self.conflict = Some(r);
-                }
-            }
-        }
-    }
-
-    /// Replaces the progress with the cloud's.
-    pub fn adopt(&mut self, r: CloudSave, save: &mut Save) {
-        match merge(save, &r.data) {
-            Some(mut new) => {
-                new.cloud.rev = r.rev;
-                new.cloud.at = r.at;
-                new.cloud.hash = fingerprint(&new);
-                *save = new;
-                self.adopted = true;
-                self.changed = true;
-                self.phase = Phase::Synced;
-            }
-            None => self.phase = Phase::Failed,
-        }
-    }
-
-    /// The player kept this device's progress over the cloud's revision `over`.
-    pub fn keep_local(&mut self, over: u64, save: &mut Save, out: &mut Vec<ClientMsg>) {
-        self.keep_over = Some(over);
-        self.upload(over, save, out);
-    }
-
-    /// Signed out: a choice made for the account no longer stands.
-    pub fn forget_choice(&mut self) {
-        self.keep_over = None;
-    }
-
-    /// The same choice made while offline: it is sent once the cloud's save is looked at again.
-    pub fn keep_local_later(&mut self, over: u64) {
-        self.keep_over = Some(over);
-        self.phase = Phase::Idle;
-    }
-
-    fn upload(&mut self, base: u64, save: &Save, out: &mut Vec<ClientMsg>) {
-        if self.since_put < PUT_SPACING {
-            self.queued = Some(base);
-            self.phase = Phase::Uploading;
+        // an upload of this device that the account holds (stored, or merged into what it
+        // holds by another device) though its answer never came: it is the base
+        let mine = save.cloud.sent.iter().rev().find(|s| lineage.ids.contains(&s.id)).cloned();
+        // an older revision than the one this device agreed on: an answer overtaken by a
+        // newer one, or an account that lost its latest revisions (asked again to tell which)
+        let behind = r.rev < save.cloud.rev && mine.is_none();
+        if behind && !self.rechecked {
+            self.rechecked = true;
+            self.ask(out);
             return;
         }
-        match pack(save) {
-            Some((data, hash)) => {
-                self.queued = None;
-                self.sending = Some(hash);
-                self.since_put = 0.0;
-                self.phase = Phase::Uploading;
-                out.push(ClientMsg::CloudPut { base, data });
+        self.rechecked = false;
+        // the others sent on top of an older revision can no longer be stored
+        let before_sent = save.cloud.sent.len();
+        save.cloud.sent.retain(|s| s.on >= r.rev && mine.as_ref().is_none_or(|m| m.id != s.id));
+        self.changed |= save.cloud.sent.len() != before_sent;
+        if r.rev == save.cloud.rev && mine.is_none() {
+            // the account holds what this device last agreed with it
+            if save.cloud.base.is_empty() {
+                save.cloud.base = r.data;
+                self.changed = true;
             }
-            None => self.phase = Phase::Failed,
+            if dirty {
+                self.upload(save, out);
+            } else {
+                self.synced();
+            }
+            return;
+        }
+        let before = save.clone();
+        let replaced = is_fresh(save) && mine.is_none();
+        let mut new = if replaced {
+            // a fresh install takes the account's progress as it is
+            theirs.clone()
+        } else {
+            // the account went back to an older revision (it lost the latest ones): one this
+            // device's progress grew from (its lineage is in the base's) is the base, and all
+            // of this progress goes up again; another one, and nothing tells what each side
+            // did, so nothing is taken from either
+            let own = lineage.ids.last().is_some_and(|id| self::lineage(&save.cloud.base).ids.contains(id));
+            let base = match &mine {
+                _ if behind && own => Some(theirs.clone()),
+                _ if behind => None,
+                Some(m) => replace(save, &m.data),
+                None if !save.cloud.base.is_empty() => replace(save, &save.cloud.base),
+                // (this device's progress is still the one of its revision)
+                None if !dirty => Some(save.clone()),
+                None => None,
+            };
+            merge::merge(base.as_ref(), Side { save, chose: save.cloud.chose }, Side { save: &theirs, chose: lineage.chose })
+        };
+        new.cloud = save.cloud.clone();
+        new.cloud.rev = r.rev;
+        new.cloud.at = r.at;
+        new.cloud.hash = fingerprint(&theirs);
+        new.cloud.base = r.data;
+        new.cloud.chose = save.cloud.chose.max(lineage.chose);
+        new.cloud.choices = choice_sig(&new);
+        let moved = progress(&new) != progress(save);
+        *save = new;
+        self.changed = true;
+        if moved {
+            self.note(before, replaced);
+        }
+        if fingerprint(save) != save.cloud.hash {
+            self.upload(save, out);
+        } else {
+            self.synced();
         }
     }
 
-    /// The upload was stored as revision `rev`.
-    pub fn on_saved(&mut self, rev: u64, at: u64, save: &mut Save) {
-        self.keep_over = None;
-        if let Some(hash) = self.sending.take() {
-            save.cloud.hash = hash;
+    /// Tells the app that the progress changed under it (the first change of a frame keeps
+    /// its `before`, the older one).
+    fn note(&mut self, before: Save, replaced: bool) {
+        match &mut self.news {
+            Some(n) => n.replaced |= replaced,
+            None => self.news = Some(News { before: Box::new(before), replaced }),
         }
-        save.cloud.rev = rev;
-        save.cloud.at = at;
+    }
+
+    fn synced(&mut self) {
         self.phase = Phase::Synced;
+        self.fails = 0;
+        self.retry_in = None;
+        self.connects = 0;
+    }
+
+    fn failed(&mut self) {
+        self.phase = Phase::Failed;
+        self.retry_in = Some(RETRY_WAITS[(self.fails as usize).min(RETRY_WAITS.len() - 1)]);
+        self.fails += 1;
+    }
+
+    /// Sends the progress on top of the revision this device knows (or waits for the
+    /// spacing, the answer in flight, or a held answer).
+    fn upload(&mut self, save: &mut Save, out: &mut Vec<ClientMsg>) {
+        self.phase = Phase::Uploading;
+        if self.sending.is_some() || self.asking > 0 || self.held.is_some() || self.since_put < PUT_SPACING {
+            self.queued = true;
+            return;
+        }
+        // its lineage: the base's, the unanswered uploads (whose progress it holds) and itself
+        let id = new_id();
+        let mut ids = lineage(&save.cloud.base).ids;
+        ids.extend(save.cloud.sent.iter().map(|s| s.id));
+        ids.push(id);
+        let mut seen = std::collections::HashSet::new();
+        let mut ids: Vec<u64> = ids.into_iter().rev().filter(|i| seen.insert(*i)).take(IDS_KEPT).collect();
+        ids.reverse();
+        let Some((data, hash)) = pack_with(save, &Lineage { ids, chose: save.cloud.chose }) else {
+            self.failed();
+            return;
+        };
+        let on = save.cloud.rev;
+        save.cloud.sent.push(Sent { id, on, data: data.clone(), hash });
+        while save.cloud.sent.len() > SENT_KEPT {
+            save.cloud.sent.remove(0);
+        }
         self.changed = true;
+        self.store_now = true;
+        self.queued = false;
+        self.sending = Some(id);
+        self.since_put = 0.0;
+        out.push(ClientMsg::CloudPut { base: on, data });
+    }
+
+    /// An upload was stored as revision `rev`.
+    pub fn on_saved(&mut self, rev: u64, at: u64, save: &mut Save, out: &mut Vec<ClientMsg>) {
+        self.sending = None;
+        // the upload it answers: the one sent on top of the revision before (when it is not
+        // the only one, the account's progress tells)
+        let mut on = save.cloud.sent.iter().filter(|s| s.on + 1 == rev);
+        match (on.next().cloned(), on.next()) {
+            (Some(s), None) => {
+                save.cloud.rev = rev;
+                save.cloud.at = at;
+                save.cloud.hash = s.hash;
+                save.cloud.base = s.data;
+                save.cloud.sent.clear();
+                self.changed = true;
+                self.synced();
+                if fingerprint(save) != save.cloud.hash {
+                    // (played on meanwhile)
+                    self.queued = true;
+                }
+            }
+            // about something settled already
+            _ if rev <= save.cloud.rev => {}
+            _ => self.ask(out),
+        }
     }
 
     /// The server could not read or keep the save.
     pub fn on_unavailable(&mut self) {
-        self.phase = Phase::Failed;
-        self.sending = None;
+        if self.asking > 0 {
+            self.asking -= 1;
+        } else {
+            self.sending = None;
+        }
+        self.failed();
     }
 
     /// The server turned a request down as too soon. True when it was a cloud request
     /// (tried again a little later).
-    pub fn on_rate_limited(&mut self, save: &Save) -> bool {
-        if self.sending.take().is_some() {
+    pub fn on_rate_limited(&mut self, save: &mut Save) -> bool {
+        if let Some(id) = self.sending.take() {
+            // (turned down before the store: it holds nothing of it)
+            save.cloud.sent.retain(|s| s.id != id);
+            self.changed = true;
             self.since_put = 0.0;
-            self.queued = Some(save.cloud.rev);
+            self.queued = true;
             true
-        } else if self.phase == Phase::Checking {
+        } else if self.asking > 0 {
+            self.asking -= 1;
             self.get_in = Some(GET_RETRY);
             true
         } else {
@@ -425,6 +679,19 @@ impl Sync {
         } else {
             self.auth_wait = 0.0;
         }
+        // when the player changes a choice (for a merge where both sides changed it)
+        self.choices_in -= dt;
+        if self.choices_in <= 0.0 {
+            self.choices_in = CHOICES_EVERY;
+            let sig = choice_sig(save);
+            if sig != save.cloud.choices {
+                if save.cloud.choices != 0 {
+                    save.cloud.chose = crate::progress::now();
+                }
+                save.cloud.choices = sig;
+                self.changed = true;
+            }
+        }
         if !online {
             return;
         }
@@ -435,54 +702,93 @@ impl Sync {
             *t -= dt;
             if *t <= 0.0 {
                 self.get_in = None;
-                out.push(ClientMsg::CloudGet);
+                self.ask(out);
+            }
+        }
+        if let Some(t) = self.retry_in.as_mut() {
+            *t -= dt;
+            if *t <= 0.0 {
+                self.retry_in = None;
+                if self.phase == Phase::Failed && self.asking == 0 && self.sending.is_none() {
+                    // look again: the answer says whether to upload
+                    self.ask(out);
+                }
+            }
+        }
+        if self.asking > 0 {
+            self.ask_for += dt;
+            if self.ask_for >= SEND_WAIT {
+                // no answer (the server may drop one when the connection is slow): ask again
+                self.asking = 0;
+                self.ask(out);
             }
         }
         if self.sending.is_some() && self.since_put >= SEND_WAIT {
-            // no answer to the upload (its "too soon" may have been taken for a sign-in's):
-            // send it again
+            // no answer to the upload: send it again (should both be stored, the account's
+            // lineage tells which one holds what)
             self.sending = None;
-            self.queued = Some(self.keep_over.unwrap_or(save.cloud.rev));
+            self.queued = true;
         }
-        if let Some(base) = self.queued
-            && self.since_put >= PUT_SPACING
-        {
-            self.upload(base, save, out);
+        if self.queued && self.since_put >= PUT_SPACING && self.sending.is_none() && self.asking == 0 && self.held.is_none() {
+            self.upload(save, out);
         }
         self.check_in -= dt;
         if self.check_in <= 0.0 {
             self.check_in = CHECK_EVERY;
-            // (after a failure too: the server may keep it now)
-            if matches!(self.phase, Phase::Synced | Phase::Failed) && save.cloud.rev > 0 && fingerprint(save) != save.cloud.hash {
-                self.upload(save.cloud.rev, save, out);
+            if self.phase == Phase::Synced && !self.queued && fingerprint(save) != save.cloud.hash {
+                self.upload(save, out);
             }
         }
     }
 
+    /// Sends what is waiting now if the server can take it (the game is closing, or the
+    /// phone's app leaves the screen). Whether an answer is still awaited.
+    pub fn flush(&mut self, save: &mut Save, out: &mut Vec<ClientMsg>) -> bool {
+        let ready = matches!(self.phase, Phase::Synced | Phase::Uploading) && self.held.is_none() && self.sending.is_none() && self.asking == 0;
+        if ready && self.since_put >= PUT_SPACING && fingerprint(save) != save.cloud.hash {
+            self.upload(save, out);
+        }
+        self.busy()
+    }
+
+    /// An answer is awaited.
+    pub fn busy(&self) -> bool {
+        self.sending.is_some() || self.asking > 0
+    }
+
     /// Per frame while not connected: true when it is time to connect for the sync (players
-    /// with an account): soon after launch, then every few minutes while there
-    /// are changes to upload.
+    /// with an account): soon after launch, then, while there are changes to upload, after
+    /// longer and longer waits.
     pub fn wants_connection(&mut self, dt: f32, save: &Save) -> bool {
         self.connect_in -= dt;
         if self.connect_in > 0.0 {
             return false;
         }
-        self.connect_in = RECONNECT_EVERY;
-        save.online.token.is_some()
-            && (!self.looked || save.cloud.rev == 0 || fingerprint(save) != save.cloud.hash)
+        let want = save.online.token.is_some() && (!self.looked || save.cloud.rev == 0 || !save.cloud.sent.is_empty() || fingerprint(save) != save.cloud.hash);
+        self.connect_in = if want { RECONNECT_WAITS[(self.connects as usize).min(RECONNECT_WAITS.len() - 1)] } else { RECONNECT_WAITS[RECONNECT_WAITS.len() - 1] };
+        self.connects += u32::from(want);
+        want
+    }
+
+    /// The game is back after a while away while not connected: connect soon to look at the
+    /// account's progress (another device may have played meanwhile).
+    pub fn wake(&mut self) {
+        self.looked = false;
+        self.connect_in = 0.0;
+        self.connects = 0;
     }
 
     /// Asks again now (the player pressed "sync").
     pub fn refresh(&mut self, out: &mut Vec<ClientMsg>) {
-        if !matches!(self.phase, Phase::Checking | Phase::Uploading | Phase::Conflict) && self.held.is_none() {
-            self.phase = Phase::Checking;
-            out.push(ClientMsg::CloudGet);
+        if !self.busy() && self.held.is_none() {
+            self.retry_in = None;
+            self.ask(out);
         }
     }
 
     /// Signed in with a user name and a password: the next sign-in uses `token`. A fresh
-    /// install then takes the account's progress; a device with progress of its own asks which
-    /// one to keep (see [`Sync::settle`]).
+    /// install then takes the account's progress; a device with progress of its own merges
+    /// it with the account's (see [`Sync::settle`]).
     pub fn on_linked(&mut self, token: String, save: &mut Save) {
         self.sign_in = Auth::Done;
         if save.online.token.as_deref() == Some(token.as_str()) {
@@ -490,254 +796,32 @@ impl Sync {
             return;
         }
         save.online.token = Some(token);
-        save.cloud = CloudMeta::default();
-        self.keep_over = None;
-        self.changed = true;
-        self.phase = Phase::Idle;
+        self.forget_account(save);
     }
 
-    /// Whether everything this device has is in the account: nothing waiting to be sent, no
-    /// choice pending. Signing out is safe only then.
+    /// The device plays with another account now: what it knew of the cloud belonged to
+    /// the one before (its progress is merged with the new one's at the next look).
+    pub fn forget_account(&mut self, save: &mut Save) {
+        let c = &save.cloud;
+        save.cloud = CloudMeta { chose: c.chose, choices: c.choices, nudged: c.nudged, ..Default::default() };
+        self.changed = true;
+        self.phase = Phase::Idle;
+        self.queued = false;
+        self.held = None;
+        self.retry_in = None;
+    }
+
+    /// Whether everything this device has is in the account: nothing waiting to be sent or
+    /// answered. Signing out is offered only then.
     pub fn settled(&self, save: &Save) -> bool {
-        self.phase == Phase::Synced && self.held.is_none() && self.queued.is_none() && save.cloud.rev > 0 && fingerprint(save) == save.cloud.hash
+        self.phase == Phase::Synced && self.held.is_none() && !self.queued && !self.busy() && save.cloud.rev > 0 && fingerprint(save) == save.cloud.hash
+    }
+
+    /// Progress made here that the account does not have yet.
+    pub fn pending(&self, save: &Save) -> bool {
+        save.online.token.is_some() && fingerprint(save) != save.cloud.hash
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::data::Item;
-
-    fn played() -> Save {
-        let mut s = Save { coins: 4321, level: 17, ..Default::default() };
-        s.stats.matches = 80;
-        s.online.token = Some("a".repeat(32));
-        s.settings.music = 0.25;
-        s
-    }
-
-    #[test]
-    fn password_answers_go_to_the_message_that_waits() {
-        let mut save = Save::default();
-        let mut sync = Sync::new();
-        // nothing was asked: an error is not about a password
-        assert!(!sync.on_auth_error(Auth::Bad));
-        sync.set_login = Auth::Waiting;
-        assert!(sync.on_auth_error(Auth::Taken));
-        assert_eq!((sync.set_login, sync.sign_in), (Auth::Taken, Auth::Idle));
-        // signing in takes the account's token
-        sync.sign_in = Auth::Waiting;
-        sync.on_linked("0123456789abcdef0123456789abcdef".into(), &mut save);
-        assert_eq!(sync.sign_in, Auth::Done);
-        assert_eq!(save.online.token.as_deref(), Some("0123456789abcdef0123456789abcdef"));
-        // no answer in time, or a dropped connection, ends the wait
-        sync.sign_in = Auth::Waiting;
-        let mut out = vec![];
-        sync.tick(AUTH_WAIT - 1.0, &mut save, true, true, &mut out);
-        assert_eq!(sync.sign_in, Auth::Waiting);
-        sync.tick(1.5, &mut save, true, true, &mut out);
-        assert_eq!(sync.sign_in, Auth::Failed);
-        sync.set_login = Auth::Waiting;
-        sync.on_closed();
-        assert_eq!(sync.set_login, Auth::Failed);
-    }
-
-    #[test]
-    fn pack_and_merge_keep_device_fields() {
-        let src = played();
-        let (data, hash) = pack(&src).unwrap();
-        assert_eq!(hash, fingerprint(&src));
-        let mut here = Save::default();
-        here.settings.music = 0.9;
-        here.online.token = Some("b".repeat(32));
-        here.cloud.rev = 3;
-        let got = merge(&here, &data).unwrap();
-        assert_eq!((got.coins, got.level, got.stats.matches), (4321, 17, 80));
-        assert_eq!(got.settings.music, 0.9);
-        assert_eq!(got.online.token, here.online.token);
-        assert_eq!(got.cloud.rev, 3);
-        // settings and the token are not part of the fingerprint
-        let mut other = src.clone();
-        other.settings.music = 0.5;
-        other.online.token = None;
-        other.cloud.rev = 9;
-        assert_eq!(fingerprint(&other), hash);
-        other.coins += 1;
-        assert_ne!(fingerprint(&other), hash);
-        assert!(merge(&here, "not base64!").is_none());
-        assert!(merge(&here, &B64.encode(b"garbage")).is_none());
-    }
-
-    #[test]
-    fn a_full_save_fits() {
-        let mut s = played();
-        s.owned.extend(Item::all());
-        s.fresh.extend(Item::all());
-        for st in s.journey.stars.iter_mut() {
-            *st = 3;
-        }
-        for c in s.journey.cleared.iter_mut() {
-            *c = true;
-        }
-        for i in 0..30u32 {
-            s.history.push_back(crate::save::MatchRecord {
-                when: 1_790_000_000 + u64::from(i) * 7919,
-                mode: "ranked".into(),
-                opponent: format!("Player {}", i * 37),
-                won: i % 3 != 0,
-                scores: [i % 21, 21 - i % 7],
-                trophies: i as i32 * 13 - 100,
-            });
-        }
-        let (data, _) = pack(&s).unwrap();
-        assert!(data.len() <= CLOUD_MAX, "{}", data.len());
-    }
-
-    fn cloud(rev: u64, s: &Save) -> CloudSave {
-        CloudSave { rev, at: 1000 + rev, data: pack(s).unwrap().0 }
-    }
-
-    #[test]
-    fn sync_settles_without_asking_when_one_side_changed() {
-        let mut sync = Sync::new();
-        let mut out = vec![];
-        // nothing in the cloud: upload
-        let mut s = played();
-        sync.on_welcome(&mut out);
-        assert_eq!(out.pop(), Some(ClientMsg::CloudGet));
-        sync.on_cloud(None, &mut s, false, &mut out);
-        assert!(matches!(out.pop(), Some(ClientMsg::CloudPut { base: 0, .. })));
-        sync.on_saved(1, 1001, &mut s);
-        assert_eq!((s.cloud.rev, s.cloud.hash), (1, fingerprint(&s)));
-
-        // unchanged on both sides: nothing to do
-        sync.on_cloud(Some(cloud(1, &s)), &mut s, false, &mut out);
-        assert!(out.is_empty());
-        assert_eq!(sync.phase, Phase::Synced);
-
-        // only the cloud changed: take it
-        let mut newer = s.clone();
-        newer.coins = 9999;
-        sync.on_cloud(Some(cloud(2, &newer)), &mut s, false, &mut out);
-        assert!(sync.adopted && out.is_empty());
-        assert_eq!((s.coins, s.cloud.rev), (9999, 2));
-        assert_eq!(s.cloud.hash, fingerprint(&s));
-
-        // only this device changed: upload (after the spacing)
-        s.coins += 5;
-        sync.on_cloud(Some(cloud(2, &newer)), &mut s, false, &mut out);
-        assert!(out.is_empty(), "too soon after the last upload");
-        sync.tick(PUT_SPACING, &mut s, true, false, &mut out);
-        assert!(matches!(out.pop(), Some(ClientMsg::CloudPut { base: 2, .. })));
-    }
-
-    #[test]
-    fn sync_asks_when_both_changed_and_holds_during_a_match() {
-        let mut sync = Sync::new();
-        let mut out = vec![];
-        let mut s = played();
-        s.cloud.rev = 4;
-        s.cloud.hash = fingerprint(&s);
-        s.coins += 1;
-        let mut theirs = played();
-        theirs.level = 30;
-        // during a match the answer waits
-        sync.on_cloud(Some(cloud(5, &theirs)), &mut s, true, &mut out);
-        assert_eq!(sync.conflict, None);
-        sync.tick(0.1, &mut s, true, false, &mut out);
-        assert_eq!(sync.phase, Phase::Conflict);
-        let r = sync.conflict.take().unwrap();
-        sync.keep_local(r.rev, &mut s, &mut out);
-        assert!(matches!(out.pop(), Some(ClientMsg::CloudPut { base: 5, .. })));
-        assert_eq!(s.level, 17);
-
-        // a fresh install takes the cloud's progress without asking
-        let mut fresh = Save::default();
-        sync.on_cloud(Some(cloud(5, &theirs)), &mut fresh, false, &mut out);
-        assert_eq!(fresh.level, 30);
-    }
-
-    #[test]
-    fn keeping_this_device_survives_a_dropped_connection() {
-        let mut sync = Sync::new();
-        let mut out = vec![];
-        let mut s = played();
-        s.cloud.rev = 4;
-        s.cloud.hash = fingerprint(&s);
-        s.coins += 1;
-        let mut theirs = played();
-        theirs.level = 30;
-        // chosen while offline: nothing goes out, and the next look at the cloud uploads
-        sync.keep_local_later(5);
-        sync.on_closed();
-        sync.on_welcome(&mut out);
-        out.clear();
-        sync.on_cloud(Some(cloud(5, &theirs)), &mut s, false, &mut out);
-        assert_eq!(sync.conflict, None);
-        assert!(matches!(out.pop(), Some(ClientMsg::CloudPut { base: 5, .. })));
-        assert_eq!(s.level, 17);
-        // stored: the choice is spent
-        sync.on_saved(6, 0, &mut s);
-        assert_eq!(sync.keep_over, None);
-    }
-
-    #[test]
-    fn a_refused_request_is_tried_again() {
-        let mut sync = Sync::new();
-        let mut out = vec![];
-        let mut s = played();
-        sync.on_welcome(&mut out);
-        out.clear();
-        assert!(sync.on_rate_limited(&s));
-        sync.tick(GET_RETRY + 0.1, &mut s, true, false, &mut out);
-        assert_eq!(out, vec![ClientMsg::CloudGet]);
-        // an upload turned down goes again after the spacing
-        sync.on_cloud(None, &mut s, false, &mut out);
-        out.clear();
-        assert!(sync.on_rate_limited(&s));
-        sync.tick(1.0, &mut s, true, false, &mut out);
-        assert!(out.is_empty());
-        sync.tick(PUT_SPACING, &mut s, true, false, &mut out);
-        assert!(matches!(out.pop(), Some(ClientMsg::CloudPut { base: 0, .. })));
-        // not ours
-        sync.on_saved(1, 5, &mut s);
-        assert!(!sync.on_rate_limited(&s));
-    }
-
-    #[test]
-    fn signing_in_asks_which_progress_to_keep() {
-        let mut theirs = played();
-        theirs.coins = 1;
-        // a device with progress of its own: the player chooses
-        let mut sync = Sync::new();
-        let mut out = vec![];
-        let mut s = played();
-        sync.on_linked("c".repeat(32), &mut s);
-        assert_eq!(s.online.token.as_deref(), Some(&*"c".repeat(32)));
-        sync.on_welcome(&mut out);
-        sync.on_cloud(Some(cloud(7, &theirs)), &mut s, false, &mut out);
-        assert_eq!(sync.phase, Phase::Conflict);
-        assert_eq!(s.coins, 4321, "nothing is replaced before the choice");
-        assert!(!sync.settled(&s));
-        // a fresh install takes the account's progress
-        let mut sync = Sync::new();
-        let mut fresh = Save::default();
-        sync.on_linked("c".repeat(32), &mut fresh);
-        sync.on_cloud(Some(cloud(7, &theirs)), &mut fresh, false, &mut out);
-        assert_eq!((fresh.coins, fresh.cloud.rev), (1, 7));
-        assert!(sync.adopted && sync.settled(&fresh));
-        // the same progress as the account's: nothing to choose
-        let mut sync = Sync::new();
-        let mut same = theirs.clone();
-        sync.on_linked("d".repeat(32), &mut same);
-        sync.on_cloud(Some(cloud(3, &theirs)), &mut same, false, &mut out);
-        assert_eq!((sync.phase, same.cloud.rev), (Phase::Synced, 3));
-        // an account that never synced takes this device's progress
-        let mut sync = Sync::new();
-        let mut mine = played();
-        out.clear();
-        sync.on_linked("e".repeat(32), &mut mine);
-        sync.on_cloud(None, &mut mine, false, &mut out);
-        assert!(matches!(out.pop(), Some(ClientMsg::CloudPut { base: 0, .. })));
-    }
-}
+mod tests;

@@ -4,6 +4,11 @@
 //! yours, the settebello, a forgotten 15, the score after a round, a word on their turn and
 //! a parting line with the result. The texts live in `strings_talk.rs`.
 //!
+//! The Journey's characters from a place with its own turns of phrase (the Naples café, the
+//! Serra Gaúcha, the Rio carnival, Buenos Aires) use them now and then, the easy-going ones
+//! more than the formal ones (`strings_region.rs`); the secret masters mostly speak in their
+//! own words (`strings_hidden.rs`).
+//!
 //! So that it sounds like people and not a machine: every persona has several wordings for
 //! each moment, dealt like a shuffled deck (none comes back before the others have been said,
 //! across matches too), the players do not all speak at once, and small talk waits for a
@@ -14,32 +19,36 @@ use std::collections::HashMap;
 
 use escova_core::card::Rng;
 
-use super::{Mode, Table};
+use super::{Character, Mode, Table};
 use crate::app::Ctx;
-use crate::data::{self, Cue, Persona};
+use crate::data::{self, Cue, Persona, Region, Voice};
 
 /// Seconds after a line before another one may come (the big moments do not wait).
 const PAUSE: f32 = 3.0;
 /// Seconds of quiet before a player thinks aloud on their turn.
 const SMALL_TALK_PAUSE: f32 = 16.0;
 
-/// The wordings not said yet of a persona's moment, and the last one said.
+/// How often a secret master says one of their own wordings rather than their persona's.
+const OWN_WORDS: f32 = 0.75;
+
+/// The wordings not said yet of a voice's moment, and the last one said.
 type Deck = (Vec<usize>, Option<usize>);
 
 thread_local! {
-    static DECKS: RefCell<HashMap<(Persona, Cue), Deck>> = RefCell::new(HashMap::new());
+    static DECKS: RefCell<HashMap<(Voice, Cue), Deck>> = RefCell::new(HashMap::new());
 }
 
-/// Draws a wording for a persona and moment: all of them, in a shuffled order, before any
+/// Draws a wording for a voice and moment: all of them, in a shuffled order, before any
 /// comes back, and never the same one twice in a row.
-fn draw(rng: &mut Rng, p: Persona, cue: Cue) -> &'static str {
-    let n = data::line_count(p, cue);
+fn draw(rng: &mut Rng, v: impl Into<Voice>, cue: Cue) -> &'static str {
+    let v = v.into();
+    let n = data::line_count(v, cue);
     if n == 0 {
         return "";
     }
-    let v = DECKS.with(|d| {
+    let k = DECKS.with(|d| {
         let mut d = d.borrow_mut();
-        let (deck, last) = d.entry((p, cue)).or_default();
+        let (deck, last) = d.entry((v, cue)).or_default();
         if deck.is_empty() {
             deck.extend(0..n);
             rng.shuffle(deck);
@@ -48,11 +57,11 @@ fn draw(rng: &mut Rng, p: Persona, cue: Cue) -> &'static str {
                 deck.swap(0, n - 1);
             }
         }
-        let v = deck.pop().unwrap_or(0);
-        *last = Some(v);
-        v
+        let k = deck.pop().unwrap_or(0);
+        *last = Some(k);
+        k
     });
-    data::line(p, cue, v)
+    data::line(v, cue, k)
 }
 
 impl Table {
@@ -61,15 +70,50 @@ impl Table {
         !self.is_online() && self.mode != Mode::Tutorial
     }
 
-    /// How a seat talks, if it is a computer player who talks.
-    fn persona(&self, seat: usize) -> Option<Persona> {
+    /// How a seat talks (and plays), if it is a computer player who talks.
+    pub(super) fn persona(&self, seat: usize) -> Option<Persona> {
         if !self.talks() || seat == self.me || !self.seats.get(seat).is_some_and(|s| s.bot) {
             return None;
         }
-        match self.journey_stage() {
-            Some(stage) if self.character_seats().contains(&seat) => Some(data::stage_persona(stage)),
+        match self.character() {
+            Some(Character::Stage(stage)) if self.character_seats().contains(&seat) => Some(data::stage_persona(stage)),
+            Some(Character::Hidden(h)) if self.character_seats().contains(&seat) => Some(h.persona()),
             _ => self.seats.get(seat).map(|s| Persona::of_name(&s.name)),
         }
+    }
+
+    /// How a seat plays its cards and how quickly, if it is a computer player who talks.
+    pub(super) fn manner(&self, seat: usize) -> Option<(escova_core::ai::Style, f32)> {
+        let p = self.persona(seat)?;
+        let style = match self.character() {
+            Some(Character::Hidden(h)) if self.is_character(seat) => h.style(),
+            _ => p.style(),
+        };
+        Some((style, p.tempo()))
+    }
+
+    /// A wording of `seat` for a moment: their persona's, now and then their place's, and
+    /// for a secret master mostly their own.
+    fn wording(&self, rng: &mut Rng, seat: usize, p: Persona, cue: Cue) -> &'static str {
+        let ch = if self.is_character(seat) { self.character() } else { None };
+        let (own, region) = match ch {
+            Some(Character::Hidden(h)) => (Some(Voice::Hidden(h)), h.region()),
+            Some(Character::Stage(i)) => (None, Region::of_venue((i / data::STAGES_PER_VENUE) as u8)),
+            None => (None, None),
+        };
+        if let Some(v) = own
+            && data::line_count(v, cue) > 0
+            && rng.unit() < OWN_WORDS
+        {
+            return draw(rng, v, cue);
+        }
+        if let Some(r) = region
+            && data::line_count(Voice::Region(r), cue) > 0
+            && rng.unit() < p.regional()
+        {
+            return draw(rng, Voice::Region(r), cue);
+        }
+        draw(rng, p, cue)
     }
 
     /// The computer players against the local player.
@@ -103,7 +147,7 @@ impl Table {
         let Some(p) = self.persona(seat) else { return };
         let quiet = self.time - self.talk_last;
         let wait = match cue {
-            Cue::Hello => 0.0,
+            Cue::Hello | Cue::Revenge | Cue::Again => 0.0,
             Cue::Think => SMALL_TALK_PAUSE,
             Cue::Lead | Cue::Behind => PAUSE * 2.0,
             _ => PAUSE,
@@ -111,7 +155,7 @@ impl Table {
         if quiet < wait || c.fx.rng.unit() > chance {
             return;
         }
-        let text = draw(&mut c.fx.rng, p, cue);
+        let text = self.wording(&mut c.fx.rng, seat, p, cue);
         if text.is_empty() {
             return;
         }
@@ -120,10 +164,29 @@ impl Table {
     }
 
     /// The match starts: the Journey character always greets, elsewhere often someone does.
+    /// Someone met before often remembers how the last match went.
     pub(super) fn talk_hello(&mut self, c: &mut Ctx) {
-        if let Some(seat) = self.rival_voice(c) {
-            let chance = if self.is_character(seat) { 1.0 } else { 0.7 };
-            self.speak(c, seat, Cue::Hello, 0.0, chance);
+        let Some(seat) = self.rival_voice(c) else { return };
+        let ch = self.is_character(seat);
+        let memory = self.seats.get(seat).and_then(|s| c.save.rivals.get(&s.name)).copied();
+        if let Some(r) = memory
+            && c.fx.rng.unit() < if ch { 0.8 } else { 0.55 }
+        {
+            self.speak(c, seat, if r.last_won { Cue::Revenge } else { Cue::Again }, 0.0, 1.0);
+        } else {
+            self.speak(c, seat, Cue::Hello, 0.0, if ch { 1.0 } else { 0.7 });
+        }
+    }
+
+    /// The match is over: the computer players against the player remember it.
+    pub(super) fn remember_rivals(&self, c: &mut Ctx, won: bool) {
+        if !self.talks() {
+            return;
+        }
+        for seat in self.rivals() {
+            if let Some(s) = self.seats.get(seat) {
+                c.save.met_rival(&s.name, won);
+            }
         }
     }
 
@@ -187,7 +250,7 @@ impl Table {
     pub(super) fn talk_parting(&mut self, c: &mut Ctx, won: bool) {
         let Some(seat) = self.rival_voice(c) else { return };
         let Some(p) = self.persona(seat) else { return };
-        let text = draw(&mut c.fx.rng, p, if won { Cue::Lose } else { Cue::Win });
+        let text = self.wording(&mut c.fx.rng, seat, p, if won { Cue::Lose } else { Cue::Win });
         self.parting = Some((seat, text)).filter(|p| !p.1.is_empty());
     }
 }

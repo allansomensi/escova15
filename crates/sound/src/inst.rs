@@ -326,32 +326,6 @@ pub fn fm(out: &mut [f32], p: &Fm, amp: f32) {
     }
 }
 
-/// Electric-piano style tone (FM 1:1 with a touch of 14:1 tine).
-pub fn epiano(out: &mut [f32], f: f32, amp: f32, hold: usize, rng: &mut Rng) {
-    let rel = 0.9;
-    let n = (hold + samples(rel)).min(out.len());
-    let mut env = Adsr::new(0.003, 1.2, 0.0, rel);
-    let ic = f / SR;
-    let (mut pc, mut pm, mut pt) = (Phasor::at(rng.uni()), Phasor::default(), Phasor::default());
-    let mut idx = 1.6 / TAU;
-    let ik = tau_coef(0.5);
-    let mut tine = 0.6 / TAU;
-    let tk = tau_coef(0.03);
-    let tine_n = samples(0.3);
-    for (i, o) in out[..n].iter_mut().enumerate() {
-        if i == hold {
-            env.release();
-        }
-        let mut m = pm.sine(ic) * idx;
-        if i < tine_n {
-            m += pt.sine(ic * 14.0) * tine;
-            tine *= tk;
-        }
-        *o += sin_t(pc.tick(ic) + m) * env.next() * amp;
-        idx *= ik;
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Brass
 

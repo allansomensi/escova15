@@ -20,18 +20,18 @@ use crate::app::Ctx;
 use crate::assets::Art;
 use crate::data::{self, Item, Kind, Rarity};
 use crate::gfx::*;
-use crate::i18n::tr;
+use crate::i18n::{tr, trn};
 use crate::progress::Reward;
 use crate::ui::anim::*;
 use crate::ui::widgets::{self, Btn};
 
 pub use album::Album;
 pub use arena::ArenaView;
-pub use cloud::{CloudChoice, CloudView};
+pub use cloud::{account_events, BackupsView, CloudView};
 pub use invite::InviteView;
 pub use leagues::LeagueRoad;
 pub use online::{connection_status, OnlineMenu, RoomView, Search};
-pub use play::{hand_choice, PracticeSetup, StageInfo, VenueUnlock};
+pub use play::{hand_choice, Encounter, Guest, PracticeSetup, StageInfo, VenueUnlock};
 pub use players::PlayersView;
 pub use profile::{equipped, medal, ItemView, ProfileView};
 pub use settings::SettingsView;
@@ -49,12 +49,13 @@ pub enum Overlay {
     Room(Box<RoomView>),
     Practice(Box<PracticeSetup>),
     Stage(Box<StageInfo>),
+    Encounter(Box<Encounter>),
     Venue(Box<VenueUnlock>),
     Info(Box<InfoView>),
     Leagues(Box<LeagueRoad>),
     Album(Box<Album>),
     Cloud(Box<CloudView>),
-    CloudChoice(Box<CloudChoice>),
+    Backups(Box<BackupsView>),
     Players(Box<PlayersView>),
     Invite(Box<InviteView>),
 }
@@ -79,8 +80,9 @@ impl Overlay {
     pub fn sign_in() -> Overlay {
         Overlay::Cloud(Box::new(CloudView::sign_in()))
     }
-    pub fn cloud_choice(remote: escova_core::protocol::CloudSave, local: &crate::save::Save) -> Overlay {
-        Overlay::CloudChoice(Box::new(CloudChoice::new(remote, local)))
+    /// The backups of the progress (from the account dialog).
+    pub fn backups() -> Overlay {
+        Overlay::Backups(Box::new(BackupsView::new()))
     }
     pub fn players() -> Overlay {
         Overlay::Players(Box::new(PlayersView::new()))
@@ -106,19 +108,20 @@ impl Overlay {
             Overlay::Room(o) => o.update(c),
             Overlay::Practice(o) => o.update(c),
             Overlay::Stage(o) => o.update(c),
+            Overlay::Encounter(o) => o.update(c),
             Overlay::Album(o) => o.update(c),
             Overlay::Venue(o) => o.update(c),
             Overlay::Info(o) => o.update(c),
             Overlay::Leagues(o) => o.update(c),
             Overlay::Cloud(o) => o.update(c),
-            Overlay::CloudChoice(o) => o.update(c),
+            Overlay::Backups(o) => o.update(c),
             Overlay::Players(o) => o.update(c),
             Overlay::Invite(o) => o.update(c),
         }
     }
 
     pub fn online_busy(&self) -> bool {
-        matches!(self, Overlay::Online(_) | Overlay::Arena(_) | Overlay::Search(_) | Overlay::Room(_) | Overlay::Cloud(_) | Overlay::CloudChoice(_) | Overlay::Players(_) | Overlay::Invite(_))
+        matches!(self, Overlay::Online(_) | Overlay::Arena(_) | Overlay::Search(_) | Overlay::Room(_) | Overlay::Cloud(_) | Overlay::Players(_) | Overlay::Invite(_))
     }
 }
 
@@ -201,12 +204,11 @@ pub fn item_tile(c: &mut Ctx, it: Item, r: Rect, hover: f32) {
     c.g.rrect(r.x + 12.0, r.y + 6.0, r.w - 24.0, 2.0, 1.0, Fill::h(alpha(rar.color(), 0.0), rar.color()));
     c.g.rrect(r.x + r.w * 0.5, r.y + 6.0, r.w * 0.5 - 12.0, 2.0, 1.0, Fill::h(rar.color(), alpha(rar.color(), 0.0)));
     let size = r.w.min(r.h - 52.0) * 0.86;
-    if !owned {
-        c.g.push_alpha(0.55);
-    }
+    // a piece not owned yet is drawn whole (a deck's fanned cards would show through each
+    // other if it were faded), under a dark veil that greys it; what is written stays clear
     draw_item(c, it, r.x + r.w * 0.5, r.y + (r.h - 50.0) * 0.5 + 6.0, size);
     if !owned {
-        c.g.pop();
+        c.g.rrect(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0, 9.0, hexa(0x24201c, 0.52 - hover * 0.12));
     }
     let name = it.name();
     let fs = c.g.fit(&name, 16.0, Style::Bold, r.w - 16.0);
@@ -221,11 +223,23 @@ pub fn item_tile(c: &mut Ctx, it: Item, r: Rect, hover: f32) {
         c.g.text(tr("owned"), r.x + r.w * 0.5, sy, TextOpts::caps(12.0, TEXT_FAINT));
     } else if let Some(price) = c.save.price_of(it, c.now) {
         let s = widgets::fmt_num(price);
-        let w = c.g.measure(&s, 16.0, Style::Black);
-        let x0 = r.x + r.w * 0.5 - (w + 22.0) * 0.5;
+        let pw = c.g.measure(&s, 16.0, Style::Black) + 22.0;
+        // what is still missing, muted after the price, when the tile has room for it
+        let missing = (price - c.save.coins).max(0);
+        let short = (missing > 0).then(|| trn("coins_short", missing as u64, &[&widgets::fmt_num(missing)]));
+        let short = short.and_then(|t| {
+            let fs = c.g.fit(&t, 13.0, Style::Bold, r.w - 16.0 - pw - 18.0);
+            (fs >= 10.5).then_some((t, fs))
+        });
+        let sw = short.as_ref().map_or(0.0, |(t, fs)| c.g.measure(t, *fs, Style::Bold) + 18.0);
+        let x0 = r.x + r.w * 0.5 - (pw + sw) * 0.5;
         c.art.draw_fit(&mut c.g, Art::Coin, x0 + 8.0, sy, 18.0, WHITE);
-        let col = if c.save.coins >= price { BRASS_HI } else { TEXT_DIM };
+        let col = if missing == 0 { BRASS_HI } else { TEXT_DIM };
         c.g.text(&s, x0 + 22.0, sy, TextOpts::body(16.0, col).style(Style::Black).left());
+        if let Some((t, fs)) = short {
+            c.g.text("·", x0 + pw + 9.0, sy, TextOpts::body(13.0, TEXT_FAINT).center());
+            c.g.text(&t, x0 + pw + 18.0, sy, TextOpts::body(fs, TEXT_FAINT).left());
+        }
     } else {
         c.art.draw_fit(&mut c.g, Art::Icon(Icon::Lock), r.x + r.w * 0.5, sy, 16.0, TEXT_FAINT);
     }
@@ -335,6 +349,13 @@ pub enum Action {
     Replace(Box<crate::scenes::Go>),
     /// Leave the account on this device.
     SignOut,
+    /// Sign in to another account (user name, password), from a device whose own progress
+    /// goes into it.
+    SignIn(String, String),
+    /// Bring back a backup of the progress.
+    Restore(std::path::PathBuf),
+    /// Open the account dialog (to give the account a user name and a password).
+    Account,
 }
 
 impl Action {
@@ -346,6 +367,9 @@ impl Action {
             Action::Update(_) => tr("download"),
             Action::Replace(_) => tr("play"),
             Action::SignOut => tr("sign_out"),
+            Action::SignIn(..) => tr("login_in_btn"),
+            Action::Restore(_) => tr("backup_restore"),
+            Action::Account => tr("account_create"),
             _ => tr("confirm"),
         }
     }
@@ -353,11 +377,23 @@ impl Action {
     /// Text of the button that closes without acting.
     fn dismiss(&self) -> &'static str {
         match self {
-            Action::Update(_) => tr("later"),
+            Action::Update(_) | Action::Account => tr("later"),
+            Action::SignOut => tr("stay_signed_in"),
             _ => tr("cancel"),
         }
     }
+
+    /// Whether it gives something up (the account on this device, a paused match, the
+    /// progress as it is): the safe answer is then the main button, and this one waits a
+    /// moment before it can be pressed.
+    fn danger(&self) -> bool {
+        matches!(self, Action::SignOut | Action::Replace(_) | Action::Restore(_))
+    }
 }
+
+/// How long a confirmation's button that gives something up waits before it can be pressed:
+/// the tap that opened the dialog, or a second one right after, never reaches it.
+const ARM: f32 = 1.2;
 
 pub struct Confirm {
     pub title: String,
@@ -370,18 +406,34 @@ impl Confirm {
     fn update(&mut self, c: &mut Ctx) -> bool {
         self.t += c.g.dt;
         // as tall as its text: a short question is not lost in an empty box
-        let w = 600.0;
+        let w = if self.text.len() > 160 { 680.0 } else { 600.0 };
         let lines = c.g.wrap(&self.text, 21.0, Style::Regular, w - 64.0 - 40.0);
         let chrome = if c.g.compact() { 72.0 + 22.0 } else { 96.0 + 28.0 };
-        let h = (chrome + 30.0 + lines.len() as f32 * 30.0 + 36.0 + 66.0).clamp(260.0, 340.0);
+        let h = (chrome + 30.0 + lines.len() as f32 * 30.0 + 36.0 + 66.0).clamp(260.0, 470.0);
         let (r, close) = widgets::modal(c, "confirm", w, h, &self.title, self.t);
         widgets::modal_begin(c, self.t);
         for (i, l) in lines.iter().enumerate() {
             c.g.text(l, r.x + r.w * 0.5, r.y + 30.0 + i as f32 * 30.0, TextOpts::body(21.0, TEXT).style(Style::Regular).center());
         }
-        let bw = 220.0;
-        let no = widgets::button(c, "confirm-no", Rect::new(r.x + r.w * 0.5 - bw - 10.0, r.y + r.h - 64.0, bw, 62.0), Btn::new(self.action.dismiss()).size(18.0));
-        let yes = widgets::button(c, "confirm-yes", Rect::new(r.x + r.w * 0.5 + 10.0, r.y + r.h - 64.0, bw, 62.0), Btn::new(self.action.verb()).brass().size(18.0));
+        let bw = 240.0;
+        let left = Rect::new(r.x + r.w * 0.5 - bw - 10.0, r.y + r.h - 64.0, bw, 62.0);
+        let right = Rect::new(r.x + r.w * 0.5 + 10.0, r.y + r.h - 64.0, bw, 62.0);
+        let (yes, no) = if self.action.danger() {
+            // the safe answer is the main button, on the right; the other one, on the left,
+            // fills up before it can be pressed
+            let no = widgets::button(c, "confirm-no", right, Btn::new(self.action.dismiss()).brass().size(18.0));
+            let armed = self.t >= ARM;
+            let yes = widgets::button(c, "confirm-yes", left, Btn::new(self.action.verb()).wine().enabled(armed).size(18.0));
+            if !armed {
+                let k = (self.t / ARM).clamp(0.0, 1.0);
+                c.g.rrect(left.x + 10.0, left.y + left.h + 5.0, (left.w - 20.0) * k, 3.0, 1.5, alpha(BRASS, 0.7));
+            }
+            (yes && armed, no)
+        } else {
+            let no = widgets::button(c, "confirm-no", left, Btn::new(self.action.dismiss()).size(18.0));
+            let yes = widgets::button(c, "confirm-yes", right, Btn::new(self.action.verb()).brass().size(18.0));
+            (yes, no)
+        };
         widgets::modal_end(c);
         if yes {
             perform(c, self.action.clone());
@@ -409,6 +461,9 @@ pub fn perform(c: &mut Ctx, a: Action) {
             }
         }
         Action::SignOut => cloud::sign_out(c),
+        Action::SignIn(user, pass) => c.online.sign_in(&c.save, user, pass),
+        Action::Restore(path) => cloud::restore(c, &path),
+        Action::Account => c.push(Overlay::cloud()),
     }
 }
 
@@ -460,6 +515,8 @@ impl InfoView {
             }
         }
         c.g.pop_clip();
+        // the text fades into the paper where more of it waits
+        self.scroll.hints(&mut c.g, Rect::new(view.x + 7.0, view.y + 8.0, view.w - 14.0, view.h - 16.0), [PAPER_TOP, PAPER_BOTTOM], -10.0);
         widgets::modal_end(c);
         !close
     }

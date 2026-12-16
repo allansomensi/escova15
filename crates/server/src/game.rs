@@ -539,13 +539,25 @@ impl State {
         let Some((mut g, seat)) = self.take_game(token) else {
             return;
         };
-        if take.len() > MAX_TAKE || self.apply_play(&mut g, seat, card, &take, false).is_err() {
-            self.fail(token, ErrorCode::BadMove);
-        }
+        let id = g.id;
+        let bad = take.len() > MAX_TAKE || self.apply_play(&mut g, seat, card, &take, false).is_err();
         if g.m.phase == Phase::GameOver {
             self.finish_game(g, None);
         } else {
             self.games.insert(g.id, g);
+        }
+        if bad {
+            self.refused_move(token, id);
+        }
+    }
+
+    /// A move the server turned down: the player's table no longer shows the match as it is
+    /// (a move sent as the turn's clock ran out, a desync). Besides the error, the match as it
+    /// stands goes to them at once, as on a reconnect, so the table recovers without waiting.
+    fn refused_move(&mut self, token: &str, id: u64) {
+        self.fail(token, ErrorCode::BadMove);
+        if let Some(&cid) = self.sessions.get(token) {
+            self.game_resume(cid, token, id, false);
         }
     }
 
@@ -555,11 +567,18 @@ impl State {
         let Some((mut g, seat)) = self.take_game(token) else {
             return;
         };
-        match (take.len() <= MAX_TAKE).then(|| g.m.collect(seat, &take)) {
-            Some(Ok(evs)) => self.game_events(&g, &evs),
-            _ => self.fail(token, ErrorCode::BadMove),
+        let id = g.id;
+        let bad = match (take.len() <= MAX_TAKE).then(|| g.m.collect(seat, &take)) {
+            Some(Ok(evs)) => {
+                self.game_events(&g, &evs);
+                false
+            }
+            _ => true,
+        };
+        self.games.insert(id, g);
+        if bad {
+            self.refused_move(token, id);
         }
-        self.games.insert(g.id, g);
     }
 
     pub fn game_ready(&mut self, token: &str, id: u64) {

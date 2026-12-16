@@ -14,6 +14,7 @@ pub mod game;
 pub mod invite;
 pub mod lan;
 pub mod leaderboard;
+pub mod listener;
 pub mod lobby;
 pub mod proxy;
 pub mod rematch;
@@ -151,17 +152,13 @@ pub async fn start(mut cfg: Config) -> Result<Server, String> {
         .map_err(|e| format!("cannot bind {}:{}: {e}", cfg.bind, cfg.port))?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
     let (stop, stopped) = oneshot::channel::<()>();
-    let app = web::router(shared.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    let app = web::router(shared.clone()).into_make_service_with_connect_info::<listener::Peer>();
+    // (no Nagle delay, a cap on connections, and none kept that has nothing to say)
+    let listener = listener::Guarded::new(listener, &cfg);
     let serve = tokio::spawn(async move {
         let graceful = async {
             let _ = stopped.await;
         };
-        // small messages (a move, a card) go out at once instead of waiting to be merged
-        // with the next one (Nagle's algorithm), which can hold them back for tens of ms
-        use axum::serve::ListenerExt;
-        let listener = listener.tap_io(|tcp| {
-            let _ = tcp.set_nodelay(true);
-        });
         if let Err(e) = axum::serve(listener, app)
             .with_graceful_shutdown(graceful)
             .await

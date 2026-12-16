@@ -1,7 +1,7 @@
 //! Portraits of the Journey's opponents and visiting guests: a head-and-shoulders character on
 //! the enamel field of the avatars, dressed for the venue and era they belong to (a waiter's
 //! apron in the Naples café, a captain's cap at the harbor, masks at the carnival, tailcoats
-//! at the opera, a crown in the hall of masters).
+//! at the opera, a crown in the hall of masters), and the three secret masters after them.
 //!
 //! Same canvas as the avatars: viewBox 200×200, an opaque disc of radius 100, the face inside
 //! radius 64 so the frame (radius 78 to 97) never covers it; shoulders run under the frame.
@@ -12,8 +12,12 @@ use crate::avatars::{field, hairline, Tex};
 use crate::kit::f;
 use crate::leagues::mix;
 
-/// Opponents (40, in Journey order) then guests (10).
-pub const PORTRAIT_COUNT: u16 = 50;
+/// Opponents (40, in Journey order), guests (10), then the secret masters (3).
+pub const PORTRAIT_COUNT: u16 = 53;
+
+/// The first of the secret masters' portraits: the lodge's ghost, the caped stranger and the
+/// lady of the settebello.
+pub const HIDDEN_BASE: u16 = 50;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Hair {
@@ -63,6 +67,8 @@ enum Neck {
     Pearls,
     Ruff,
     Ermine,
+    /// A dark cape clasped at the throat, its collar standing up.
+    Cape,
 }
 
 // extras
@@ -77,6 +83,10 @@ const SHADES: u16 = 128;
 const LIPS: u16 = 256;
 const OLD: u16 = 512;
 const GOATEE: u16 = 1024;
+/// Pale and see-through, misty at the shoulders: the lodge's ghost.
+const GHOST: u16 = 2048;
+/// A gold coin worn as a brooch.
+const COIN: u16 = 4096;
 
 struct P {
     bg: &'static str,
@@ -183,9 +193,15 @@ const ALL: [P; PORTRAIT_COUNT as usize] = [
     p(NIGHT, 2, DARK, H::Short, T::Conductor, "#1c2a48", "#1c2a48", "#d9b04a", K::Tie, MUST),
     p(OPERA, 1, BLACK, H::Slick, T::Fedora, "#2a2a30", "#3a3a44", "#a8302a", K::Scarf, GLASSES),
     p(MASTERS, 1, WHITE, H::Short, T::Beret, "#2a2a3a", "#4a3a2a", "#d9b04a", K::Scarf, BEARD | OLD),
+    // secret masters: the old player by the lodge's fire, in his hat and neckerchief; the
+    // stranger of the harbour in a dark cape; the lady of the settebello, a gold coin at her throat
+    p(LODGE, 0, WHITE, H::Short, T::Fedora, "#5a5650", "#4a4a52", "#9a3a32", K::Kerchief, MUST | OLD | GHOST),
+    p(HARBOR, 2, DARK, H::Long, T::Fedora, "#1a1616", "#1c2028", "#8a1e26", K::Cape, GOATEE),
+    p("#5a1a1e", 1, BLACK, H::Bun, T::Tiara, "#e0b84a", "#7a1424", "#e0b84a", K::Pearls, EARRING | LIPS | FLOWER | COIN),
 ];
 
-/// Portrait `id` (0..40: the Journey's opponents in order; 40..50: its guests).
+/// Portrait `id` (0..40: the Journey's opponents in order; 40..50: its guests; 50..53: the
+/// secret masters).
 pub fn svg(id: u16) -> String {
     let p = &ALL[(id % PORTRAIT_COUNT) as usize];
     let mut d = String::new();
@@ -230,8 +246,20 @@ pub fn svg(id: u16) -> String {
         }
         let _ = write!(b, r##"<circle cx="{}" cy="{}" r="2.6" fill="#f6d65a"/>"##, f(at.0), f(at.1));
     }
+    if p.x & COIN != 0 {
+        // the settebello's coin, pinned below the pearls
+        b.push_str(r##"<circle cx="100" cy="176" r="8.5" fill="#e0b84a" stroke="#8a6a1e" stroke-width="1.4"/><circle cx="100" cy="176" r="5.2" fill="none" stroke="#fff0b8" stroke-width="1.1" opacity=".8"/><circle cx="100" cy="176" r="2" fill="#b8202a"/>"##);
+    }
     // a little larger than drawn, cut to the disc
-    let ch = b.split_off(start);
+    let mut ch = b.split_off(start);
+    if p.x & GHOST != 0 {
+        // see-through, washed in a cold light, the shoulders lost in mist
+        d.push_str(r##"<linearGradient id="pg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dff0ff" stop-opacity="0"/><stop offset=".45" stop-color="#cfe6ff" stop-opacity=".16"/><stop offset=".78" stop-color="#d8ecff" stop-opacity=".5"/><stop offset="1" stop-color="#eef6ff" stop-opacity=".95"/></linearGradient>"##);
+        ch = format!(r##"<g opacity=".84">{ch}</g><rect x="0" y="0" width="200" height="220" fill="url(#pg)"/>"##);
+        for (x, y, rx) in [(58.0, 176.0, 34.0), (104.0, 188.0, 44.0), (150.0, 172.0, 30.0)] {
+            let _ = write!(ch, r##"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="#f2f8ff" opacity=".45"/>"##, f(x), f(y), f(rx), f(rx * 0.32));
+        }
+    }
     d.push_str(r##"<clipPath id="pk"><circle cx="100" cy="100" r="99.5"/></clipPath>"##);
     let _ = write!(b, r##"<g clip-path="url(#pk)"><g transform="translate(100 122) scale(1.16) translate(-100 -122)">{ch}</g></g>"##);
     hairline(&mut b);
@@ -296,6 +324,15 @@ fn neck(b: &mut String, p: &P) {
             } else {
                 b.push_str(r##"<circle cx="100" cy="176" r="4" fill="#1f1a1a"/><circle cx="100" cy="192" r="4" fill="#1f1a1a"/>"##);
             }
+        }
+        K::Cape => {
+            // the cape over the shoulders, its red lining showing at the collar, a clasp
+            let dk = mix(p.coat, "#000000", 0.35);
+            let _ = write!(b, r##"<path d="M22 206C24 166 58 148 100 146C142 148 176 166 178 206Z" fill="{dk}"/>"##);
+            let _ = write!(b, r##"<path d="M86 150L66 118L72 156Z" fill="{a}"/><path d="M114 150L134 118L128 156Z" fill="{a}"/>"##);
+            let _ = write!(b, r##"<path d="M84 150L64 116L60 124L74 162Z" fill="{dk}"/><path d="M116 150L136 116L140 124L126 162Z" fill="{dk}"/>"##);
+            shirt(b);
+            b.push_str(r##"<circle cx="100" cy="158" r="4.2" fill="#d9b04a" stroke="#7a5a1e" stroke-width="1.2"/>"##);
         }
         K::Ermine => {
             let _ = write!(b, r##"<path d="M40 182Q70 156 100 160Q130 156 160 182L166 200Q100 176 34 200Z" fill="{a}"/>"##);
