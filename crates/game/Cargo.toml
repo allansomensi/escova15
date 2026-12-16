@@ -36,6 +36,9 @@ sys-locale = "0.3"
 # cloud saves: the progress JSON, deflated and in base64
 miniz_oxide = "0.8"
 base64 = "0.22"
+# the seals on the save, the backups and the account's progress (see src/seal.rs); the
+# library the TLS connections already use
+ring = "0.17"
 # gamepads (Xbox / PlayStation / generic), turned into the keys the game knows
 gilrs = "0.11"
 
@@ -49,3 +52,8 @@ libc = "0.2"
 
 [build-dependencies]
 winresource = "0.1"
+
+[features]
+# the automation hooks for screenshots and QA (see src/debug.rs: a demo profile, matches won
+# at once, the computer playing, another server...): off in the builds players get
+qa = []

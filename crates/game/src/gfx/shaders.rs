@@ -21,46 +21,50 @@ void main() {
 }
 "#;
 
-/// Filled rounded rectangle. uv = local position (points, relative to the center),
-/// prm = (half width, half height, corner radius, edge softness).
+/// Rounded rectangles: fills, outlines and glows, and text, in one material so that they
+/// batch. uv = local position (points, relative to the center), prm = (half width, half
+/// height, corner radius, edge softness). An outline gives its thickness as a softness below
+/// -1 (`-1 - thickness`, the band lying inside the edge, smoothed by `Aa`); a glow gives its
+/// radius below -1 (`-1 - radius`) and adds its light to what is under it. Text gives a half
+/// width of -1: uv are then texture coordinates in the glyph atlas, which the shapes have
+/// bound too (they don't read it). The colour is premultiplied (blended with One,
+/// OneMinusSrcAlpha): a glow's alpha of 0 covers nothing.
 pub const SHAPE: &str = r#"#version 100
 precision highp float;
 varying lowp vec4 v_color;
 varying highp vec2 v_uv;
 varying highp vec4 v_prm;
-float sd(vec2 p, vec2 b, float r) {
-    vec2 q = abs(p) - b + vec2(r);
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
-}
-void main() {
-    float d = sd(v_uv, v_prm.xy, v_prm.z);
-    float f = max(v_prm.w, 0.0001);
-    float a = 1.0 - smoothstep(-f, f, d);
-    gl_FragColor = vec4(v_color.rgb, v_color.a * a);
-}
-"#;
-
-/// Rounded rectangle outline. prm = (half width, half height, radius, thickness);
-/// the band lies inside the shape edge.
-pub const STROKE: &str = r#"#version 100
-precision highp float;
-varying lowp vec4 v_color;
-varying highp vec2 v_uv;
-varying highp vec4 v_prm;
 uniform float Aa;
+uniform sampler2D Texture;
 float sd(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + vec2(r);
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 void main() {
-    float d = sd(v_uv, v_prm.xy, v_prm.z);
-    float a = (1.0 - smoothstep(-Aa, Aa, d)) * smoothstep(-Aa, Aa, d + v_prm.w);
-    gl_FragColor = vec4(v_color.rgb, v_color.a * a);
+    if (v_prm.x < -0.5) {
+        vec4 t = v_color * texture2D(Texture, v_uv);
+        gl_FragColor = vec4(t.rgb * t.a, t.a);
+        return;
+    }
+    bool glow = v_prm.z < -0.5;
+    float d = sd(v_uv, v_prm.xy, glow ? -v_prm.z - 1.0 : v_prm.z);
+    float a;
+    if (v_prm.w < -0.5) {
+        a = (1.0 - smoothstep(-Aa, Aa, d)) * smoothstep(-Aa, Aa, d - v_prm.w - 1.0);
+    } else {
+        float f = max(v_prm.w, 0.0001);
+        a = 1.0 - smoothstep(-f, f, d);
+    }
+    a *= v_color.a;
+    gl_FragColor = vec4(v_color.rgb * a, glow ? 0.0 : a);
 }
 "#;
 
 /// Textured card with rounded corners, a fine border and soft edge shading.
 /// uv = texture coordinates, prm = (local x, local y, half width, half height) in points.
+/// The card's soft shadow is drawn by this material too, with the card's texture bound, so
+/// that a card and its shadow batch: uv = local position, prm = (half width, half height,
+/// corner radius, -softness), as [`SHAPE`] draws it.
 pub const CARD: &str = r#"#version 100
 precision highp float;
 varying lowp vec4 v_color;
@@ -76,6 +80,12 @@ float sd(vec2 p, vec2 b, float r) {
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 void main() {
+    if (v_prm.w < 0.0) {
+        float f = -v_prm.w;
+        float s = 1.0 - smoothstep(-f, f, sd(v_uv, v_prm.xy, v_prm.z));
+        gl_FragColor = vec4(v_color.rgb, v_color.a * s);
+        return;
+    }
     float w = v_prm.z;
     float d = sd(v_prm.xy, v_prm.zw, w * 0.14);
     float a = 1.0 - smoothstep(-Aa, Aa, d);

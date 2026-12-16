@@ -50,9 +50,14 @@ fn path() -> std::path::PathBuf {
     crate::save::data_dir().join("match.json")
 }
 
+/// What the seal of the paused match is for (see [`crate::seal`]).
+const SEAL: &str = "match";
+
 /// The paused match, if there is one that this version can read.
 pub fn load() -> Option<Suspended> {
     let s = std::fs::read_to_string(path()).ok()?;
+    // (only a match the game wrote: one changed by hand, or not sealed, is not resumed)
+    let crate::seal::Opened::Good(s) = crate::seal::open(SEAL, &s) else { return None };
     let m: Suspended = serde_json::from_str(&s).ok()?;
     let ok = m.version == VERSION && !m.mode.online() && m.mode != Mode::Tutorial && m.m.cfg == m.cfg && m.seats.len() == m.cfg.players && m.levels.len() == m.cfg.players && m.me < m.cfg.players
         && m.m.phase == Phase::Playing
@@ -127,7 +132,7 @@ fn write(json: &str, generation: u64, seq: u64) -> std::io::Result<()> {
     WRITTEN.store(seq, Ordering::SeqCst);
     std::fs::create_dir_all(crate::save::data_dir())?;
     let tmp = path().with_extension("json.tmp");
-    std::fs::write(&tmp, json)?;
+    std::fs::write(&tmp, crate::seal::seal(SEAL, json))?;
     let done = std::fs::rename(&tmp, path());
     CHANGES.fetch_add(1, Ordering::SeqCst);
     done

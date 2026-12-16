@@ -293,6 +293,15 @@ impl Match {
         dealt
     }
 
+    /// Whether a card was played in the match (a deal plays none).
+    pub fn begun(&self) -> bool {
+        // each card played leaves the deck and the hands, which a new deal of the round
+        // only moves between them
+        let table = if self.cfg.has_table_cards() { 4 } else { 0 };
+        let held = self.deck.len() + self.hands.iter().map(Vec::len).sum::<usize>();
+        self.round > 1 || (self.round == 1 && held + table < new_deck().len())
+    }
+
     /// Validates a move without applying it.
     pub fn validate(&self, player: usize, card: Card, take: &[Card]) -> Result<(), PlayError> {
         if self.phase != Phase::Playing {

@@ -368,10 +368,26 @@ impl JourneyPage {
             }
             let solid = if n == N - 1 { top + OVERLAP } else { top };
             let (y0, y1) = (solid * k - off, (top + BAND) * k - off);
-            c.g.rrect(-2.0, y0, w + 4.0, y1 - y0, 0.0, Fill::v(lit(solid, ground(n)), lit(top + BAND, ground(n))));
+            // the region's art is opaque between its faded bands, and the band above it lies
+            // under the blend drawn for the region above: once the art has faded in, only a
+            // thin strip along the edge of its opaque part is left to paint (a third of a
+            // low-end phone's frame went to ground no one saw)
+            let covered = self.shown[n] > 0.0 && self.t - self.shown[n] >= 0.45 && c.g.opacity() >= 0.999 && c.art.has(Art::Region(n as u8));
+            if covered {
+                let (a, b) = ((top + OVERLAP - 12.0).max(solid), top + OVERLAP + 12.0);
+                c.g.rrect(-2.0, a * k - off, w + 4.0, (b - a) * k, 0.0, Fill::v(lit(a, ground(n)), lit(b, ground(n))));
+            } else {
+                c.g.rrect(-2.0, y0, w + 4.0, y1 - y0, 0.0, Fill::v(lit(solid, ground(n)), lit(top + BAND, ground(n))));
+            }
             let below = if n == 0 { ground(0) } else { ground(n - 1) };
             let foot = if n == 0 { h } else { 0.0 };
-            c.g.rrect(-2.0, y1, w + 4.0, OVERLAP * k + foot, 0.0, Fill::v(lit(top + BAND, ground(n)), lit(top + REGION_H, below)));
+            if n == 0 && covered {
+                // the foot of the map: its art is opaque to its bottom edge
+                let a = top + REGION_H - 12.0;
+                c.g.rrect(-2.0, a * k - off, w + 4.0, 12.0 * k + foot, 0.0, lit(top + REGION_H, below));
+            } else {
+                c.g.rrect(-2.0, y1, w + 4.0, OVERLAP * k + foot, 0.0, Fill::v(lit(top + BAND, ground(n)), lit(top + REGION_H, below)));
+            }
         }
         // the sky above the summit
         let top9 = region_top(N - 1) * k - off;
@@ -1095,6 +1111,11 @@ impl JourneyPage {
         let open = c.save.visitor_open(c.now);
         let list: Vec<Guest> = guests.iter().map(|g| g.0).filter(|g| !matches!(g, Guest::Visitor(_)) || open).collect();
         let small = if c.g.compact() { 15.0 } else { 13.0 };
+        // stacked up from the foot of the screen, closer together where four would run into
+        // the venue's card (a phone's short screen)
+        let ph = 58.0;
+        let room = h - 26.0 - (TOP + 18.0 + CARD_H + 12.0);
+        let step = if list.len() > 1 { ((room - ph) / (list.len() - 1) as f32).clamp(ph + 4.0, ph + 12.0) } else { ph + 12.0 };
         let mut called = None;
         for (n, &g) in list.iter().enumerate() {
             let (look, top, below, ink) = match g {
@@ -1113,8 +1134,7 @@ impl JourneyPage {
             let to = to.size(c.g.fit_o(&top, &to, 380.0));
             let bo = bo.size(c.g.fit_o(&below, &bo, 380.0));
             let pw = c.g.measure_o(&top, &to).max(c.g.measure_o(&below, &bo)) + 106.0;
-            let ph = 58.0;
-            let r = Rect::new(22.0, h - 26.0 - ph - n as f32 * (ph + 12.0), pw, ph);
+            let r = Rect::new(22.0, h - 26.0 - ph - n as f32 * step, pw, ph);
             let id = hid(&("journey-pill", n));
             let resp = widgets::pressable_begin(c, id, r, true);
             c.g.soft_rect(r.x, r.y + 4.0, r.w, r.h, ph * 0.5, 12.0, hexa(0x000000, 0.45));

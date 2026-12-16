@@ -1328,22 +1328,22 @@ async fn postgres_store_end_to_end() {
             // cloud saves: the first upload and a stale one
             let is_cloud =
                 |m: &ServerMsg| matches!(m, ServerMsg::Cloud { .. } | ServerMsg::CloudSaved { .. });
-            p.send(&ClientMsg::CloudPut { base: 0, data: "AAAA".into() }).await;
+            p.send(&ClientMsg::CloudPut { base: 0, data: "s1.AAAA".into() }).await;
             assert!(matches!(p.recv_until(is_cloud).await, ServerMsg::CloudSaved { rev: 1, .. }));
             let mut q = Client::login(server.addr(), Some(&token), "ignored", "BR").await;
-            q.send(&ClientMsg::CloudPut { base: 0, data: "BBBB".into() }).await;
+            q.send(&ClientMsg::CloudPut { base: 0, data: "s1.BBBB".into() }).await;
             let ServerMsg::Cloud { save: Some(s) } = q.recv_until(is_cloud).await else {
                 panic!("stale upload accepted")
             };
-            assert_eq!((s.rev, s.data.as_str()), (1, "AAAA"));
+            assert_eq!((s.rev, s.data.as_str()), (1, "s1.AAAA"));
             let mut p = Client::login(server.addr(), Some(&token), "ignored", "BR").await;
-            p.send(&ClientMsg::CloudPut { base: 1, data: "CCCC".into() }).await;
+            p.send(&ClientMsg::CloudPut { base: 1, data: "s1.CCCC".into() }).await;
             assert!(matches!(p.recv_until(is_cloud).await, ServerMsg::CloudSaved { rev: 2, .. }));
             p.send(&ClientMsg::CloudGet).await;
             let ServerMsg::Cloud { save: Some(s) } = p.recv_until(is_cloud).await else {
                 panic!("no cloud save")
             };
-            assert_eq!((s.rev, s.data.as_str()), (2, "CCCC"));
+            assert_eq!((s.rev, s.data.as_str()), (2, "s1.CCCC"));
             server.shutdown().await.unwrap();
             (admin_schema, token, trophies)
         }
@@ -1435,7 +1435,9 @@ async fn rematch_and_reactions() {
     // an offer for both; one declines and it is off for the other too
     let oa = rematch_offer(&mut a).await;
     let ob = rematch_offer(&mut b).await;
-    assert!(oa.accepted.is_empty() && oa.ms > 0 && oa.ms <= 30_000);
+    // open for the whole window once the results show: after the last round's summary (given
+    // as long as the one between rounds, 2 s here), not counted from the last move
+    assert!(oa.accepted.is_empty() && oa.ms > 31_000 && oa.ms <= 32_000, "{}", oa.ms);
     assert_eq!(oa.accepted, ob.accepted);
     a.send(&ClientMsg::Rematch { accept: true }).await;
     assert_eq!(rematch_offer(&mut b).await.accepted, vec![sa]);
@@ -1618,13 +1620,13 @@ async fn cloud_save_and_device_link() {
     let mut a = Client::login(addr, None, "Vera", "BR").await;
     a.send(&ClientMsg::CloudGet).await;
     assert_eq!(a.recv_until(is_cloud).await, ServerMsg::Cloud { save: None });
-    a.send(&ClientMsg::CloudPut { base: 0, data: "AAAA".into() }).await;
+    a.send(&ClientMsg::CloudPut { base: 0, data: "s1.AAAA".into() }).await;
     let ServerMsg::CloudSaved { rev, at } = a.recv_until(is_cloud).await else {
         panic!("upload refused")
     };
     assert_eq!(rev, 1);
     // uploads are spaced out per connection
-    a.send(&ClientMsg::CloudPut { base: 1, data: "BBBB".into() }).await;
+    a.send(&ClientMsg::CloudPut { base: 1, data: "s1.BBBB".into() }).await;
     a.expect_error(ErrorCode::RateLimited).await;
 
     // a second device signs in to the same account with a one-time code
@@ -1647,13 +1649,13 @@ async fn cloud_save_and_device_link() {
     let mut b = Client::login(addr, Some(&a.token), "Phone", "BR").await;
     assert_eq!(b.me.name, "Vera");
     b.send(&ClientMsg::CloudGet).await;
-    let first = CloudSave { rev: 1, at, data: "AAAA".into() };
+    let first = CloudSave { rev: 1, at, data: "s1.AAAA".into() };
     assert_eq!(b.recv_until(is_cloud).await, ServerMsg::Cloud { save: Some(first.clone()) });
-    b.send(&ClientMsg::CloudPut { base: 0, data: "CCCC".into() }).await;
+    b.send(&ClientMsg::CloudPut { base: 0, data: "s1.CCCC".into() }).await;
     assert_eq!(b.recv_until(is_cloud).await, ServerMsg::Cloud { save: Some(first) });
 
     let mut c = Client::login(addr, Some(&a.token), "Vera", "BR").await;
-    c.send(&ClientMsg::CloudPut { base: 1, data: "DDDD".into() }).await;
+    c.send(&ClientMsg::CloudPut { base: 1, data: "s1.DDDD".into() }).await;
     assert!(matches!(c.recv_until(is_cloud).await, ServerMsg::CloudSaved { rev: 2, .. }));
 
     // wrong guesses run out, per IP (the reused code above was the first)
@@ -1667,14 +1669,21 @@ async fn cloud_save_and_device_link() {
 
     // oversized or malformed uploads are not stored
     let mut e = Client::login(addr, None, "Big", "PT").await;
-    e.send(&ClientMsg::CloudPut { base: 0, data: "A".repeat(CLOUD_MAX + 1) }).await;
+    e.send(&ClientMsg::CloudPut { base: 0, data: format!("s1.{}", "A".repeat(CLOUD_MAX)) }).await;
     e.send(&ClientMsg::CloudGet).await;
     assert_eq!(e.recv_until(is_cloud).await, ServerMsg::Cloud { save: None });
     let mut e = Client::login(addr, Some(&e.token.clone()), "Big", "PT").await;
-    e.send(&ClientMsg::CloudPut { base: 0, data: "not base64!".into() }).await;
+    e.send(&ClientMsg::CloudPut { base: 0, data: "s1.not base64!".into() }).await;
     e.send(&ClientMsg::Ping { stamp: 7 }).await;
     e.recv_until(|m| matches!(m, ServerMsg::Pong { .. })).await;
-    let full = ClientMsg::CloudPut { base: 0, data: "A".repeat(CLOUD_MAX) };
+    // nor one the game did not mark as signed (from a client of someone's own)
+    let mut e = Client::login(addr, Some(&e.token.clone()), "Big", "PT").await;
+    e.send(&ClientMsg::CloudPut { base: 0, data: "AAAA".into() }).await;
+    e.send(&ClientMsg::Ping { stamp: 8 }).await;
+    e.recv_until(|m| matches!(m, ServerMsg::Pong { .. })).await;
+    e.send(&ClientMsg::CloudGet).await;
+    assert_eq!(e.recv_until(is_cloud).await, ServerMsg::Cloud { save: None });
+    let full = ClientMsg::CloudPut { base: 0, data: format!("s1.{}", "A".repeat(CLOUD_MAX - 3)) };
     let mut f = Client::login(addr, None, "Full", "PT").await;
     f.send(&full).await;
     assert!(matches!(f.recv_until(is_cloud).await, ServerMsg::CloudSaved { rev: 1, .. }));

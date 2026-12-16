@@ -71,15 +71,51 @@ pub mod fill {
         }
     }
 
-    /// The area of a quad given by its corners, in points.
+    /// The area of the part of a convex quad (corners in order, in points) that lies on the
+    /// screen: what the graphics card shades of it.
     pub fn quad_area(p: [(f32, f32); 4]) -> f32 {
+        let (sw, sh) = (macroquad::prelude::screen_width(), macroquad::prelude::screen_height());
+        // clipped against each edge of the screen in turn (Sutherland–Hodgman; a quad clipped
+        // by four edges keeps at most eight corners)
+        let (mut poly, mut n) = ([(0.0f32, 0.0f32); 8], 4);
+        poly[..4].copy_from_slice(&p);
+        let edges: [(usize, f32, bool); 4] = [(0, 0.0, true), (0, sw, false), (1, 0.0, true), (1, sh, false)];
+        for (axis, at, keep_above) in edges {
+            let inside = |q: (f32, f32)| {
+                let v = if axis == 0 { q.0 } else { q.1 };
+                if keep_above { v >= at } else { v <= at }
+            };
+            let (mut out, mut m) = ([(0.0f32, 0.0f32); 8], 0);
+            for i in 0..n {
+                let (a, b) = (poly[i], poly[(i + 1) % n]);
+                if inside(a) && m < 8 {
+                    out[m] = a;
+                    m += 1;
+                }
+                if inside(a) != inside(b) && m < 8 {
+                    let (va, vb) = if axis == 0 { (a.0, b.0) } else { (a.1, b.1) };
+                    let t = (at - va) / (vb - va);
+                    out[m] = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+                    m += 1;
+                }
+            }
+            (poly, n) = (out, m);
+            if n == 0 {
+                return 0.0;
+            }
+        }
         let mut a = 0.0;
-        for i in 0..4 {
-            let (x0, y0) = p[i];
-            let (x1, y1) = p[(i + 1) % 4];
+        for i in 0..n {
+            let (x0, y0) = poly[i];
+            let (x1, y1) = poly[(i + 1) % n];
             a += x0 * y1 - x1 * y0;
         }
         (a * 0.5).abs()
+    }
+
+    /// [`quad_area`] of an upright rectangle from `a` to `b` (points).
+    pub fn rect_area(a: (f32, f32), b: (f32, f32)) -> f32 {
+        quad_area([a, (b.0, a.1), b, (a.0, b.1)])
     }
 
     /// The pixels counted since the last call.
@@ -155,10 +191,12 @@ pub struct Gfx {
     stack: Vec<Xf>,
     cur: Xf,
     mat: Mat,
+    /// Fills, outlines, glows and text: one material (see [`shaders::SHAPE`]), so they batch.
     m_shape: Material,
-    m_stroke: Material,
+    /// The texture shapes are drawn with, which they don't read: the first page of the
+    /// glyph atlas, so that text and the shapes around it are one batch.
+    shape_tex: Texture2D,
     m_card: Material,
-    m_add: Material,
     m_backdrop: Material,
     m_felt: Material,
     m_masked: Material,
@@ -195,6 +233,10 @@ struct WrapKey {
     text_scale: u32,
 }
 
+/// The `prm` of a flat-coloured triangle drawn by the shapes' material (see
+/// [`shaders::SHAPE`]): at uv (0, 0), deep inside a rectangle of no softness.
+const SOLID: Vec4 = Vec4::new(1.0e4, 1.0e4, 0.0, 0.0);
+
 fn alpha_blend() -> PipelineParams {
     PipelineParams {
         color_blend: Some(BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::OneMinusValue(BlendValue::SourceAlpha))),
@@ -217,9 +259,11 @@ fn load(frag: &str, params: PipelineParams, uniforms: &[(&str, UniformType)]) ->
 
 impl Gfx {
     pub fn new(fonts: Fonts) -> Gfx {
-        let additive = PipelineParams {
-            color_blend: Some(BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::One)),
-            alpha_blend: Some(BlendState::new(Equation::Add, BlendFactor::Zero, BlendFactor::One)),
+        // premultiplied colour: a shape covers what is under it as alpha blending does, and a
+        // glow, which covers nothing (alpha 0), adds its light to it; both in one draw call
+        let premultiplied = PipelineParams {
+            color_blend: Some(BlendState::new(Equation::Add, BlendFactor::One, BlendFactor::OneMinusValue(BlendValue::SourceAlpha))),
+            alpha_blend: Some(BlendState::new(Equation::Add, BlendFactor::One, BlendFactor::OneMinusValue(BlendValue::SourceAlpha))),
             ..Default::default()
         };
         let mut g = Gfx {
@@ -236,10 +280,9 @@ impl Gfx {
             stack: vec![],
             cur: Xf::ID,
             mat: Mat::Default,
-            m_shape: load(shaders::SHAPE, alpha_blend(), &[]),
-            m_stroke: load(shaders::STROKE, alpha_blend(), &[("Aa", UniformType::Float1)]),
+            m_shape: load(shaders::SHAPE, premultiplied, &[("Aa", UniformType::Float1)]),
+            shape_tex: fonts.first_page(),
             m_card: load(shaders::CARD, alpha_blend(), &[("Aa", UniformType::Float1), ("Edge", UniformType::Float1), ("Gloss", UniformType::Float1), ("Screen", UniformType::Float2)]),
-            m_add: load(shaders::SHAPE, additive, &[]),
             m_backdrop: load(
                 shaders::BACKDROP,
                 alpha_blend(),
@@ -306,7 +349,7 @@ impl Gfx {
         self.mat = Mat::Default;
         gl_use_default_material();
         let aa = 0.75 / self.dpi;
-        self.m_stroke.set_uniform("Aa", aa);
+        self.m_shape.set_uniform("Aa", aa);
         self.m_card.set_uniform("Aa", aa);
         self.m_masked.set_uniform("Aa", aa);
         self.m_card.set_uniform("Edge", 1.0f32);
@@ -380,16 +423,16 @@ impl Gfx {
     }
 
     fn use_mat(&mut self, m: Mat) {
+        // outlines and glows are shapes (see [`shaders::SHAPE`])
+        let m = if matches!(m, Mat::Stroke | Mat::Additive) { Mat::Shape } else { m };
         if self.mat == m {
             return;
         }
         self.mat = m;
         match m {
             Mat::Default => gl_use_default_material(),
-            Mat::Shape => gl_use_material(&self.m_shape),
-            Mat::Stroke => gl_use_material(&self.m_stroke),
+            Mat::Shape | Mat::Stroke | Mat::Additive => gl_use_material(&self.m_shape),
             Mat::Card => gl_use_material(&self.m_card),
-            Mat::Additive => gl_use_material(&self.m_add),
             Mat::Backdrop => gl_use_material(&self.m_backdrop),
             Mat::Felt => gl_use_material(&self.m_felt),
             Mat::Masked => gl_use_material(&self.m_masked),
@@ -404,6 +447,7 @@ impl Gfx {
             fill::add(mat as usize, a * self.dpi * self.dpi);
         }
         self.use_mat(mat);
+        let tex = tex.or(if self.mat == Mat::Shape { Some(&self.shape_tex) } else { None });
         let gl = unsafe { get_internal_gl() }.quad_gl;
         gl.texture(tex);
         gl.draw_mode(DrawMode::Triangles);
@@ -421,6 +465,12 @@ impl Gfx {
     /// so a large outline does not shade every pixel it encloses.
     #[allow(clippy::too_many_arguments)]
     fn sdf_frame(&mut self, mat: Mat, cx: f32, cy: f32, hw: f32, hh: f32, rot: f32, margin: f32, p2: f32, p3: f32, fill: Fill, hole: f32) {
+        self.sdf_frame_on(mat, None, cx, cy, hw, hh, rot, margin, p2, p3, fill, hole);
+    }
+
+    /// [`Self::sdf_frame`] with `tex` bound (a card's shadow, drawn with the card).
+    #[allow(clippy::too_many_arguments)]
+    fn sdf_frame_on(&mut self, mat: Mat, tex: Option<&Texture2D>, cx: f32, cy: f32, hw: f32, hh: f32, rot: f32, margin: f32, p2: f32, p3: f32, fill: Fill, hole: f32) {
         if self.cur.alpha <= 0.002 {
             return;
         }
@@ -429,7 +479,16 @@ impl Gfx {
         let m = margin * k;
         let c = self.pt(cx, cy);
         let (sn, cs) = rot.sin_cos();
-        let prm = vec4(phw, phh, p2 * k, p3 * k);
+        let mut prm = vec4(phw, phh, p2 * k, p3 * k);
+        // what kind of shape the one material draws (see [`shaders::SHAPE`]): an outline gives
+        // its thickness as a softness below -1, a glow its radius below -1
+        match mat {
+            Mat::Stroke => prm.w = -(prm.w.max(0.0) + 1.0),
+            Mat::Additive => prm.z = -(prm.z.max(0.0) + 1.0),
+            // a card's shadow (see [`shaders::CARD`]): its softness below 0
+            Mat::Card => prm.w = -prm.w.max(0.001),
+            _ => {}
+        }
         let (ow, oh) = (phw + m, phh + m);
         // the fill's corner colors, blended for any point of the quad
         let at = |lx: f32, ly: f32| {
@@ -450,11 +509,14 @@ impl Gfx {
         // a hole only pays off when it is large
         if hole <= 0.0 || iw * ih < 0.25 * phw * phh || iw < 8.0 || ih < 8.0 {
             let v = std::array::from_fn(|i| vert(self, outer[i].0, outer[i].1, fill.0[i]));
-            self.emit(mat, None, &v);
+            self.emit(mat, tex, &v);
             return;
         }
         let inner = [(-iw, -ih), (iw, -ih), (iw, ih), (-iw, ih)];
-        fill::add(mat as usize, 4.0 * (ow * oh - iw * ih) * self.dpi * self.dpi);
+        if fill::on() {
+            let corners = |pts: [(f32, f32); 4]| pts.map(|(lx, ly)| (c.x + lx * cs - ly * sn, c.y + lx * sn + ly * cs));
+            fill::add(mat as usize, (fill::quad_area(corners(outer)) - fill::quad_area(corners(inner))) * self.dpi * self.dpi);
+        }
         let v: [Vertex; 8] = std::array::from_fn(|i| {
             if i < 4 { vert(self, outer[i].0, outer[i].1, fill.0[i]) } else { vert(self, inner[i - 4].0, inner[i - 4].1, at(inner[i - 4].0, inner[i - 4].1)) }
         });
@@ -464,8 +526,9 @@ impl Gfx {
             idx[e as usize * 6..e as usize * 6 + 6].copy_from_slice(&[a, b, 4 + b, a, 4 + b, 4 + a]);
         }
         self.use_mat(mat);
+        let tex = tex.or(if self.mat == Mat::Shape { Some(&self.shape_tex) } else { None });
         let gl = unsafe { get_internal_gl() }.quad_gl;
-        gl.texture(None);
+        gl.texture(tex);
         gl.draw_mode(DrawMode::Triangles);
         gl.geometry(&v, &idx);
     }
@@ -524,6 +587,14 @@ impl Gfx {
     #[allow(clippy::too_many_arguments)]
     pub fn shadow_rot(&mut self, cx: f32, cy: f32, w: f32, h: f32, r: f32, rot: f32, soft: f32, covered: f32, c: Color) {
         self.sdf_frame(Mat::Shape, cx, cy, w * 0.5, h * 0.5, rot, soft, r.min(w * 0.5).min(h * 0.5), soft, Fill::solid(c), covered + soft);
+    }
+
+    /// [`Self::shadow_rot`] of a card drawn next with [`Self::card_quad`] and the texture `tex`:
+    /// drawn by the cards' own material, with their texture, so that a card and its shadow
+    /// are one batch, and a pile of backs one draw call.
+    #[allow(clippy::too_many_arguments)]
+    pub fn card_shadow(&mut self, tex: &Texture2D, cx: f32, cy: f32, w: f32, h: f32, r: f32, rot: f32, soft: f32, covered: f32, c: Color) {
+        self.sdf_frame_on(Mat::Card, Some(tex), cx, cy, w * 0.5, h * 0.5, rot, soft, r.min(w * 0.5).min(h * 0.5), soft, Fill::solid(c), covered + soft);
     }
 
     /// Soft shadow under a rotated card-like rectangle.
@@ -606,9 +677,17 @@ impl Gfx {
         }
         let v = std::array::from_fn(|i| {
             let s = self.pt(p[i].0, p[i].1);
-            Vertex { position: vec3(s.x, s.y, 0.0), uv: vec2(0.0, 0.0), color: self.col(cols[i]), normal: Vec4::ZERO }
+            Vertex { position: vec3(s.x, s.y, 0.0), uv: vec2(0.0, 0.0), color: self.col(cols[i]), normal: SOLID }
         });
-        self.emit(Mat::Default, None, &v);
+        self.emit(Mat::Shape, None, &v);
+    }
+
+    /// A flat quad (corners in screen points) drawn by the shapes' material, so that it
+    /// batches with them.
+    fn solid(&mut self, p: [Vec2; 4], col: Color) {
+        let col: [u8; 4] = col.into();
+        let v = p.map(|s| Vertex { position: vec3(s.x, s.y, 0.0), uv: Vec2::ZERO, color: col, normal: SOLID });
+        self.emit(Mat::Shape, None, &v);
     }
 
     /// Circular arc (progress rings). Angles in radians, 0 = right, clockwise.
@@ -616,15 +695,13 @@ impl Gfx {
     pub fn arc(&mut self, cx: f32, cy: f32, r: f32, thick: f32, a0: f32, a1: f32, c: Color) {
         let segs = (((a1 - a0).abs() * r * self.s * self.cur.a / 6.0).ceil() as usize).clamp(6, 160);
         let col = alpha(c, self.cur.alpha);
-        self.use_mat(Mat::Default);
         let (ri, ro) = (r - thick * 0.5, r + thick * 0.5);
         for i in 0..segs {
             let t0 = a0 + (a1 - a0) * i as f32 / segs as f32;
             let t1 = a0 + (a1 - a0) * (i + 1) as f32 / segs as f32;
             let p = |a: f32, rr: f32| self.pt(cx + a.cos() * rr, cy + a.sin() * rr);
-            let (p0, p1, p2, p3) = (p(t0, ri), p(t0, ro), p(t1, ro), p(t1, ri));
-            draw_triangle(p0, p1, p2, col);
-            draw_triangle(p0, p2, p3, col);
+            let q = [p(t0, ri), p(t0, ro), p(t1, ro), p(t1, ri)];
+            self.solid(q, col);
         }
     }
 
@@ -635,15 +712,13 @@ impl Gfx {
         }
         let segs = ((rx.max(ry) * self.s * self.cur.a / 3.0).ceil() as usize).clamp(10, 48);
         let col = alpha(c, c.a * self.cur.alpha);
-        self.use_mat(Mat::Default);
         let h = thick * 0.5;
-        let p = |a: f32, d: f32| self.pt(cx + a.cos() * (rx + d), cy + a.sin() * (ry + d));
         for i in 0..segs {
             let t0 = i as f32 / segs as f32 * std::f32::consts::TAU;
             let t1 = (i + 1) as f32 / segs as f32 * std::f32::consts::TAU;
-            let (p0, p1, p2, p3) = (p(t0, -h), p(t0, h), p(t1, h), p(t1, -h));
-            draw_triangle(p0, p1, p2, col);
-            draw_triangle(p0, p2, p3, col);
+            let p = |a: f32, d: f32| self.pt(cx + a.cos() * (rx + d), cy + a.sin() * (ry + d));
+            let q = [p(t0, -h), p(t0, h), p(t1, h), p(t1, -h)];
+            self.solid(q, col);
         }
     }
 
@@ -658,7 +733,12 @@ impl Gfx {
         self.use_mat(Mat::Default);
         let p = self.pt(cx, cy);
         let (pw, ph) = (self.len(w), self.len(h));
-        fill::add(fill::IMAGE, pw * ph * self.dpi * self.dpi);
+        if fill::on() {
+            let (sn, cs) = rot.sin_cos();
+            let corner = |lx: f32, ly: f32| (p.x + lx * cs - ly * sn, p.y + lx * sn + ly * cs);
+            let (hx, hy) = (pw * 0.5, ph * 0.5);
+            fill::add(fill::IMAGE, fill::quad_area([corner(-hx, -hy), corner(hx, -hy), corner(hx, hy), corner(-hx, hy)]) * self.dpi * self.dpi);
+        }
         draw_texture_ex(
             tex,
             p.x - pw * 0.5,
@@ -769,6 +849,18 @@ impl Gfx {
 
     /// Full-screen backdrop: dark wood with a warm lamp light. `accent.a` = grain strength.
     pub fn backdrop(&mut self, top: Color, bottom: Color, accent: Color) {
+        self.backdrop_shaded(top, bottom, accent, None);
+    }
+
+    /// [`Self::backdrop`] behind something opaque: the rounded rectangle at (x, y), `w` × `h`
+    /// (design units, corners of radius `r`) hides the room, which is shaded only around it
+    /// (beside a table that fills the screen, a few hundredths of it instead of all of it).
+    #[allow(clippy::too_many_arguments)]
+    pub fn backdrop_around(&mut self, top: Color, bottom: Color, accent: Color, x: f32, y: f32, w: f32, h: f32, r: f32) {
+        self.backdrop_shaded(top, bottom, accent, Some((x, y, w, h, r)));
+    }
+
+    fn backdrop_shaded(&mut self, top: Color, bottom: Color, accent: Color, hole: Option<(f32, f32, f32, f32, f32)>) {
         self.use_mat(Mat::Backdrop);
         self.m_backdrop.set_uniform("Top", vec4(top.r, top.g, top.b, 1.0));
         self.m_backdrop.set_uniform("Bottom", vec4(bottom.r, bottom.g, bottom.b, 1.0));
@@ -776,20 +868,53 @@ impl Gfx {
         self.m_backdrop.set_uniform("Detail", self.detail());
         self.m_backdrop.set_uniform("Size", vec2(self.w, self.h));
         let (sw, sh) = (screen_width(), screen_height());
+        // the parts of the screen to shade, in points: all of it, or the frame around the
+        // hole (its sides, and squares behind its rounded corners)
+        let mut parts = [(0.0, 0.0, sw, sh); 8];
+        let mut count = 1;
+        if let Some((x, y, w, h, r)) = hole {
+            let (a, b) = (self.pt(x, y), self.pt(x + w, y + h));
+            // a pixel inside its edge, which is smoothed
+            let px = 1.0 / self.dpi;
+            let (x0, y0, x1, y1) = (a.x + px, a.y + px, b.x - px, b.y - px);
+            let rr = self.len(r).max(0.0) + px;
+            if x1 - x0 > 2.0 * rr && y1 - y0 > 2.0 * rr {
+                parts = [
+                    (0.0, 0.0, sw, y0),
+                    (0.0, y1, sw, sh),
+                    (0.0, y0, x0, y1),
+                    (x1, y0, sw, y1),
+                    (x0, y0, x0 + rr, y0 + rr),
+                    (x1 - rr, y0, x1, y0 + rr),
+                    (x0, y1 - rr, x0 + rr, y1),
+                    (x1 - rr, y1 - rr, x1, y1),
+                ];
+                count = 8;
+            }
+        }
         let col = [255, 255, 255, 255];
-        let n = Vec4::ZERO;
-        let v = [
-            Vertex { position: vec3(0.0, 0.0, 0.0), uv: vec2(0.0, 0.0), color: col, normal: n },
-            Vertex { position: vec3(sw, 0.0, 0.0), uv: vec2(1.0, 0.0), color: col, normal: n },
-            Vertex { position: vec3(sw, sh, 0.0), uv: vec2(1.0, 1.0), color: col, normal: n },
-            Vertex { position: vec3(0.0, sh, 0.0), uv: vec2(0.0, 1.0), color: col, normal: n },
-        ];
-        fill::add(Mat::Backdrop as usize, sw * sh * self.dpi * self.dpi);
+        let corner = |x: f32, y: f32| Vertex { position: vec3(x, y, 0.0), uv: vec2(x / sw.max(1.0), y / sh.max(1.0)), color: col, normal: Vec4::ZERO };
+        let mut v = [corner(0.0, 0.0); 32];
+        let mut idx = [0u16; 48];
+        let mut m = 0;
+        for &(x0, y0, x1, y1) in &parts[..count] {
+            let (x0, y0, x1, y1) = (x0.clamp(0.0, sw), y0.clamp(0.0, sh), x1.clamp(0.0, sw), y1.clamp(0.0, sh));
+            if x1 <= x0 || y1 <= y0 {
+                continue;
+            }
+            v[m * 4..m * 4 + 4].copy_from_slice(&[corner(x0, y0), corner(x1, y0), corner(x1, y1), corner(x0, y1)]);
+            let k = (m * 4) as u16;
+            idx[m * 6..m * 6 + 6].copy_from_slice(&[k, k + 1, k + 2, k, k + 2, k + 3]);
+            fill::add(Mat::Backdrop as usize, (x1 - x0) * (y1 - y0) * self.dpi * self.dpi);
+            m += 1;
+        }
         // uniforms change per call: flush before and after
-        let gl = unsafe { get_internal_gl() }.quad_gl;
-        gl.texture(None);
-        gl.draw_mode(DrawMode::Triangles);
-        gl.geometry(&v, &[0, 1, 2, 0, 2, 3]);
+        if m > 0 {
+            let gl = unsafe { get_internal_gl() }.quad_gl;
+            gl.texture(None);
+            gl.draw_mode(DrawMode::Triangles);
+            gl.geometry(&v[..m * 4], &idx[..m * 6]);
+        }
         self.use_mat(Mat::Default);
     }
 
@@ -806,7 +931,9 @@ impl Gfx {
         self.m_felt.set_uniform("Radius", r.min(w.min(h) * 0.5));
         self.m_felt.set_uniform("Aa", 0.75 / (self.len(1.0) * self.dpi).max(0.01));
         let (a, b) = (self.pt(x, y), self.pt(x + w, y + h));
-        fill::add(Mat::Felt as usize, (b.x - a.x).abs() * (b.y - a.y).abs() * self.dpi * self.dpi);
+        if fill::on() {
+            fill::add(Mat::Felt as usize, fill::rect_area((a.x.min(b.x), a.y.min(b.y)), (a.x.max(b.x), a.y.max(b.y))) * self.dpi * self.dpi);
+        }
         let col = self.col(WHITE);
         let n = Vec4::ZERO;
         let v = [
@@ -858,7 +985,7 @@ impl Gfx {
 
     /// Draws text; returns its width in design units.
     pub fn text(&mut self, s: &str, x: f32, y: f32, o: TextOpts) -> f32 {
-        self.use_mat(Mat::Default);
+        self.use_mat(Mat::Shape);
         text::draw(self, s, x, y, &o)
     }
 
@@ -975,7 +1102,18 @@ impl Gfx {
         }
         #[cfg(debug_assertions)]
         crate::debug::squeezed(s, max_w / w);
-        (o.size * max_w / w).max(o.size * 0.45)
+        // as in `fit`: shrink on until the scaled text really fits
+        let mut o = *o;
+        let floor = o.size * 0.45;
+        o.size = (o.size * max_w / w).max(floor);
+        for _ in 0..3 {
+            let m = self.measure_o(s, &o);
+            if m <= max_w || o.size <= floor {
+                break;
+            }
+            o.size = (o.size * max_w / m).max(floor);
+        }
+        o.size
     }
 
     /// Largest size ≤ `size` at which `s` fits in `max_w`.
@@ -986,6 +1124,16 @@ impl Gfx {
         }
         #[cfg(debug_assertions)]
         crate::debug::squeezed(s, max_w / w);
-        (size * max_w / w).max(size * 0.45)
+        // the player's text size grows small text more than large (see `text::scaled`), so
+        // a size scaled down in proportion can still come out too wide: shrink on until not
+        let mut fs = (size * max_w / w).max(size * 0.45);
+        for _ in 0..3 {
+            let m = self.measure(s, fs, style);
+            if m <= max_w || fs <= size * 0.45 {
+                break;
+            }
+            fs = (fs * max_w / m).max(size * 0.45);
+        }
+        fs
     }
 }

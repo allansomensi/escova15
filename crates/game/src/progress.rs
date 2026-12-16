@@ -287,7 +287,9 @@ fn rng_for(s: &Save) -> Rng {
 impl Save {
     /// Adds (or removes, if negative) coins; earnings count for the statistics.
     pub fn add_coins(&mut self, n: i64) {
-        self.coins = (self.coins + n).max(0);
+        // (a debt left by a merge, the same coins spent on two devices, is paid back first:
+        // it is never wiped out, and nothing takes the balance below zero otherwise)
+        self.coins = (self.coins + n).max(self.coins.min(0));
         if n > 0 {
             self.stats.coins_earned += n;
         }
@@ -455,8 +457,15 @@ impl Save {
         if self.daily.day > d && self.daily.day - d <= 2 && self.daily.quests.len() == 3 {
             return;
         }
+        // nor is a day already dealt dealt again (a clock moved forward and back would deal
+        // the same day's challenges and first-win bonus over and over): the later day's stay
+        // until a day not yet dealt comes
+        if self.daily.quests.len() == 3 && self.daily.dealt.contains(&d) {
+            return;
+        }
         let mut rng = Rng::new(d.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ self.profile.created);
         self.daily.day = d;
+        self.daily.note_dealt(d);
         self.daily.rerolls = 0;
         self.daily.first_win = false;
         self.daily.deal = self.deal_pick(t);
@@ -955,6 +964,16 @@ impl Save {
         r
     }
 
+    /// An offline match left once cards were played in it (left, or replaced by another
+    /// match): the runs of wins end, as a lost match would end them, so that leaving can never
+    /// keep one going. Nothing else is recorded.
+    pub fn left_match(&mut self, mode: Mode) {
+        self.stats.streak = 0;
+        if mode.level() == Some(Level::Master) {
+            self.stats.master_streak = 0;
+        }
+    }
+
     /// A tournament match given up (left, or replaced by another match): a lost match in
     /// the Cup or in the Arena. Nothing else is recorded.
     pub fn tour_forfeit(&mut self, mode: Mode, scores: [u32; 2]) {
@@ -1135,6 +1154,18 @@ mod tests {
         s.refresh_daily(t + 9 * 86_400);
         s.refresh_daily(t);
         assert_eq!(s.daily.day, day_of(t));
+        // the clock moved forward and back again: today is not dealt a second time (else
+        // moving it would deal the same challenges and first-win bonus over and over)
+        s.daily.first_win = true;
+        s.refresh_daily(t + 12 * 86_400);
+        assert!(!s.daily.first_win);
+        s.daily.first_win = true;
+        s.refresh_daily(t);
+        assert_eq!(s.daily.day, day_of(t + 12 * 86_400), "today was dealt already");
+        assert!(s.daily.first_win);
+        // a day not dealt yet comes: dealt
+        s.refresh_daily(t + 86_400 * 3 / 2 + 3 * 86_400);
+        assert_eq!(s.daily.day, day_of(t + 86_400 * 3 / 2 + 3 * 86_400));
     }
 
     /// The tutorial pays once, and counts for nothing in the statistics.
@@ -1314,6 +1345,28 @@ mod tests {
     }
 
     /// A run of wins pays more, up to a cap, and the day's first win pays once.
+    #[test]
+    fn leaving_a_match_begun_ends_the_runs_of_wins() {
+        use escova_core::engine::{Match, MatchConfig};
+        let mut m = Match::new(MatchConfig { players: 2, target: 15, sevens: false, hand_size: 3 }, 1);
+        assert!(!m.begun(), "nothing dealt yet");
+        let mut rng = escova_core::card::Rng::new(7);
+        m.start_round(&mut rng);
+        assert!(!m.begun(), "a deal plays nothing");
+        let p = m.turn;
+        let card = m.hands[p][0];
+        let take: Vec<_> = escova_core::rules::find_captures(card, &m.table).first().map(|ix| ix.iter().map(|&i| m.table[i]).collect()).unwrap_or_default();
+        m.play(p, card, &take, false).unwrap();
+        assert!(m.begun());
+        let mut s = Save::default();
+        s.stats.streak = 4;
+        s.stats.master_streak = 2;
+        s.left_match(Mode::Practice(Level::Hard));
+        assert_eq!((s.stats.streak, s.stats.master_streak), (0, 2));
+        s.left_match(Mode::Practice(Level::Master));
+        assert_eq!(s.stats.master_streak, 0);
+    }
+
     #[test]
     fn streaks_and_first_win() {
         let mut s = Save::default();

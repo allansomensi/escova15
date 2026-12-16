@@ -208,7 +208,7 @@ impl CloudView {
             c.online.cloud.sign_in = Auth::Idle;
         }
         if let Some((user, pass)) = go {
-            if crate::cloud::is_fresh(&c.save) {
+            if crate::cloud::nothing_to_combine(&c.save) {
                 c.online.sign_in(&c.save, user, pass);
             } else {
                 // this device's progress goes into the account, and its guest account (no
@@ -347,24 +347,26 @@ pub fn sign_out(c: &mut Ctx) {
     c.go(Go::Onboard);
 }
 
-/// Brings back the progress of a backup, keeping first a backup of the progress it replaces.
-/// The device stays on its account: the progress brought back goes up to it like any
-/// progress made here (merged with what other devices did since).
+/// Brings back from a backup of this account what the progress is missing (see
+/// [`crate::merge::recover`]), keeping first a backup of the progress as it was. The coins,
+/// the day's challenges, the tournaments and a match paused stay as they are.
 pub fn restore(c: &mut Ctx, path: &std::path::Path) {
-    let Some(mut old) = crate::backup::load(path) else {
+    let Some(old) = crate::backup::load(path) else {
         c.toast(tr("backup_unreadable"), ToastKind::Bad);
         return;
     };
+    if old.online.token != c.save.online.token {
+        // (another account's progress: it comes back by signing in to that account)
+        c.toast(tr("backup_other_account"), ToastKind::Bad);
+        return;
+    }
+    let new = crate::merge::recover(&c.save, &old);
+    if crate::merge::progress(&new) == crate::merge::progress(&c.save) {
+        c.toast(tr("backup_nothing"), ToastKind::Info);
+        return;
+    }
     crate::backup::keep(&c.save, Why::Restored);
-    // the device's own fields stay: settings, update checks, the account and its sync state
-    old.settings = c.save.settings.clone();
-    old.updates = c.save.updates.clone();
-    old.cloud = c.save.cloud.clone();
-    old.online.token = c.save.online.token.clone();
-    old.fix();
-    c.save = old;
-    // a paused match belongs to the progress that was replaced
-    c.drop_suspended();
+    c.save = new;
     c.save_now();
     c.toast(tr("backup_done"), ToastKind::Good);
     c.go(Go::Home);
@@ -511,7 +513,9 @@ fn status_line(c: &Ctx) -> (String, Color, bool) {
 /// When a backup was made: how long ago, for the last two days, else the date.
 fn backup_when(now: u64, when: u64) -> String {
     let ago = now.saturating_sub(when);
-    if ago < 2 * 86_400 { trf("backup_ago", &[&widgets::fmt_dur(ago as i64)]) } else { widgets::fmt_date(when) }
+    // whole minutes under an hour: the seconds of a backup's age are only noise
+    let dur = if ago < 3600 { format!("{}m", (ago / 60).max(1)) } else { widgets::fmt_dur(ago as i64) };
+    if ago < 2 * 86_400 { trf("backup_ago", &[&dur]) } else { widgets::fmt_date(when) }
 }
 
 /// The backups of the progress, newest first, each with a button that brings it back.
@@ -569,10 +573,17 @@ impl BackupsView {
                 None => tr("backup_guest").to_string(),
             };
             let s = &b.summary;
-            let what = format!("{who} · {} {} · {} {} · {} · {} {}", tr("cloud_level"), s.level, widgets::fmt_num(s.coins), tr("cloud_coins").to_lowercase(), trf("backup_stars", &[&s.stars]), s.items, tr("stat_collection").to_lowercase());
+            let what = format!("{who} · {} {} · {} {} · {} · {}", tr("cloud_level"), s.level, widgets::fmt_num(s.coins), tr("cloud_coins").to_lowercase(), trf("backup_stars", &[&s.stars]), trf("backup_items", &[&s.items]));
             let ws = c.g.fit(&what, 16.0, Style::Regular, tw);
             c.g.text(&what, tx, mid + 16.0, TextOpts::body(ws, TEXT_DIM).style(Style::Regular).left());
             let br = Rect::new(view.x + view.w - 24.0 - 200.0, mid - 29.0, 200.0, 58.0);
+            // (another account's progress comes back by signing in to that account)
+            if b.token != c.save.online.token {
+                let note = tr("backup_other_account_short");
+                let ns = c.g.fit(note, 15.0, Style::Italic, br.w);
+                c.g.text(note, br.x + br.w * 0.5, mid, TextOpts::body(ns, TEXT_FAINT).style(Style::Italic).center());
+                continue;
+            }
             let pressable = mid > view.y && mid < view.y + view.h;
             if widgets::button(c, ("backup-restore", i), br, Btn::new(tr("backup_restore")).icon(Icon::Refresh).enabled(pressable).size(17.0)) {
                 restore = Some(b.clone());
@@ -583,10 +594,7 @@ impl BackupsView {
         widgets::modal_end(c);
         if let Some(b) = restore {
             let when = backup_when(c.now, b.when);
-            let mut text = trf("backup_restore_q", &[&when]);
-            if crate::suspend::paused_mode().is_some() {
-                text = format!("{text} {}", tr("backup_restore_paused"));
-            }
+            let text = trf("backup_restore_q", &[&when]);
             c.push(Overlay::confirm(tr("backup_restore_title"), &text, Action::Restore(b.path)));
         }
         !close

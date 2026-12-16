@@ -189,6 +189,7 @@ fn both_sides_changed_merges_after_the_match() {
     // a fresh install takes the cloud's progress as it is
     let mut sync = Sync::new();
     let mut fresh = Save::default();
+    fresh.online.token = theirs.online.token.clone();
     sync.on_cloud(Some(cloud(5, &theirs)), &mut fresh, false, &mut out);
     assert_eq!(fresh.stats.matches, 85);
     assert!(sync.news.take().is_some_and(|n| n.replaced));
@@ -221,6 +222,7 @@ fn an_upload_whose_answer_was_lost_is_not_counted_twice() {
     assert!(s.cloud.sent.len() == 1 && s.cloud.sent[0].on == 4);
     // and another device that merged it into its own counts it once too
     let mut other = replace(&Save::default(), &data).unwrap();
+    other.online.token = Some("a".repeat(32));
     other.stats.matches += 3;
     let ids = lineage(&data).ids;
     let (merged_there, _) = pack_with(&other, &Lineage { ids: [ids, vec![99]].concat(), chose: 0 }).unwrap();
@@ -296,21 +298,54 @@ fn a_refused_request_is_tried_again() {
     let mut s = played();
     sync.on_welcome(&mut out);
     out.clear();
-    assert!(sync.on_rate_limited(&mut s));
+    assert!(sync.on_rate_limited());
     sync.tick(GET_RETRY + 0.1, &mut s, true, false, &mut out);
     assert_eq!(out, vec![ClientMsg::CloudGet]);
     // an upload turned down goes again after the spacing
     out.clear();
     sync.on_cloud(None, &mut s, false, &mut out);
     out.clear();
-    assert!(sync.on_rate_limited(&mut s));
+    assert!(sync.on_rate_limited());
     sync.tick(1.0, &mut s, true, false, &mut out);
     assert!(out.is_empty());
     sync.tick(PUT_SPACING, &mut s, true, false, &mut out);
-    assert!(matches!(out.pop(), Some(ClientMsg::CloudPut { base: 0, .. })));
-    // not ours
+    let Some(ClientMsg::CloudPut { base: 0, data }) = out.pop() else { panic!("sent again") };
+    // "stored as 1": the first upload may have been stored after all (the "too soon" may
+    // have been about something else), so the account's progress tells which one it is
     sync.on_saved(1, 5, &mut s, &mut out);
-    assert!(!sync.on_rate_limited(&mut s));
+    assert_eq!(out.pop(), Some(ClientMsg::CloudGet));
+    sync.on_cloud(Some(CloudSave { rev: 1, at: 5, data }), &mut s, false, &mut out);
+    assert_eq!((s.cloud.rev, sync.phase), (1, Phase::Synced));
+    assert!(s.cloud.sent.is_empty());
+    // not ours
+    assert!(!sync.on_rate_limited());
+}
+
+/// The server's "too soon" names no message: one about an invitation or a room code that
+/// comes while an upload is on its way does not make the upload's own progress, once the
+/// account holds it, count twice.
+#[test]
+fn a_too_soon_about_something_else_does_not_count_an_upload_twice() {
+    let mut sync = Sync::new();
+    let mut out = vec![];
+    let mut s = synced_at(played(), 3);
+    s.coins += 100;
+    s.stats.matches += 1;
+    sync.on_welcome(&mut out);
+    out.clear();
+    sync.on_cloud(Some(CloudSave { rev: 3, at: 1003, data: s.cloud.base.clone() }), &mut s, false, &mut out);
+    let Some(ClientMsg::CloudPut { base: 3, data }) = out.pop() else { panic!("an upload") };
+    // an invitation turned down as too soon, while the upload is on its way
+    assert!(sync.on_rate_limited());
+    // the upload was stored all the same
+    sync.on_saved(4, 1004, &mut s, &mut out);
+    // a match played meanwhile; the account's progress, when it comes, is this device's own
+    s.coins += 7;
+    s.stats.matches += 1;
+    if out.pop() == Some(ClientMsg::CloudGet) {
+        sync.on_cloud(Some(CloudSave { rev: 4, at: 1004, data }), &mut s, false, &mut out);
+    }
+    assert_eq!((s.coins, s.stats.matches, s.cloud.rev), (4321 + 107, 82, 4));
 }
 
 #[test]
@@ -374,18 +409,26 @@ fn signing_in_merges_with_the_account() {
     let mut theirs = played();
     theirs.owned.insert(Item::new(Kind::Back, 6));
     theirs.coins = 1;
+    // (the account's progress, signed for it)
+    theirs.online.token = Some("c".repeat(32));
     // a device with progress of its own: both, nothing asked
     let mut sync = Sync::new();
     let mut out = vec![];
     let mut s = played();
     s.owned.insert(Item::new(Kind::Avatar, 5));
+    let own = s.clone();
     sync.on_linked("c".repeat(32), &mut s);
     assert_eq!(s.online.token.as_deref(), Some(&*"c".repeat(32)));
     sync.on_welcome(&mut out);
     out.clear();
     sync.on_cloud(Some(cloud(7, &theirs)), &mut s, false, &mut out);
     assert!(s.owns(Item::new(Kind::Back, 6)) && s.owns(Item::new(Kind::Avatar, 5)));
-    assert_eq!(s.coins, 4321, "without a base, the larger balance");
+    // (a progress of its own, never the account's: both count, from a new player's, whose
+    // first coins count once)
+    assert_eq!(s.stats.matches, own.stats.matches + theirs.stats.matches);
+    let want = crate::merge::merge(Some(&Save::default()), Side { save: &own, chose: 0 }, Side { save: &theirs, chose: 0 });
+    assert_eq!(s.coins, want.coins);
+    assert!(s.coins < own.coins + theirs.coins, "the new player's first coins count once");
     assert!(sync.news.take().is_some_and(|n| !n.replaced));
     assert!(matches!(out.pop(), Some(ClientMsg::CloudPut { base: 7, .. })));
     assert!(!sync.settled(&s));
@@ -401,7 +444,7 @@ fn signing_in_merges_with_the_account() {
     // the same progress as the account's: nothing to change
     let mut sync = Sync::new();
     let mut same = theirs.clone();
-    sync.on_linked("d".repeat(32), &mut same);
+    sync.on_linked("c".repeat(32), &mut same);
     sync.on_cloud(Some(cloud(3, &theirs)), &mut same, false, &mut out);
     assert_eq!((sync.phase, same.cloud.rev), (Phase::Synced, 3));
     assert!(sync.news.is_none());
@@ -632,4 +675,92 @@ fn two_devices_converge_and_lose_nothing() {
     }
     // (the rough network did its part)
     assert!(merges > 50 && lost > 10, "{merges} merges, {lost} answers lost");
+}
+
+/// Opening the account dialog connects, which makes a guest account and uploads a fresh
+/// install's empty progress at once: signing in from there still has nothing to combine (no
+/// "combine progress?" question for a new player), while a device that played has.
+#[test]
+fn a_fresh_install_whose_guest_account_synced_has_nothing_to_combine() {
+    let mut sync = Sync::new();
+    let mut out = vec![];
+    let mut s = Save::default();
+    s.online.token = Some("f".repeat(32));
+    sync.on_welcome(&mut out);
+    sync.on_cloud(None, &mut s, false, &mut out);
+    assert!(matches!(out.pop(), Some(ClientMsg::CloudPut { base: 0, .. })));
+    sync.on_saved(1, 1001, &mut s, &mut out);
+    assert_eq!(s.cloud.rev, 1);
+    assert!(!is_fresh(&s));
+    assert!(nothing_to_combine(&s));
+    assert!(!nothing_to_combine(&played()));
+}
+
+#[test]
+fn the_account_s_progress_is_taken_only_as_the_game_made_it() {
+    let mut theirs = synced_at(played(), 4);
+    theirs.coins = 50;
+    theirs.stats.matches += 5;
+    let take = |data: String| {
+        let mut sync = Sync::new();
+        let mut out = vec![];
+        let mut s = synced_at(played(), 4);
+        s.stats.matches += 1;
+        sync.on_cloud(Some(CloudSave { rev: 5, at: 2005, data }), &mut s, false, &mut out);
+        (s, out, sync.phase)
+    };
+    let packed = |v: &Value, mark: &str| format!("{mark}{}", B64.encode(miniz_oxide::deflate::compress_to_vec(v.to_string().as_bytes(), 9)));
+    // signed for this account: merged
+    let (s, _, _) = take(cloud(5, &theirs).data);
+    assert_eq!(s.stats.matches, 86);
+    // signed for another account: nothing taken, this progress goes up in its place
+    let mut other = theirs.clone();
+    other.online.token = Some("b".repeat(32));
+    other.coins = 999_999;
+    let (s, out, _) = take(cloud(5, &other).data);
+    assert_eq!((s.coins, s.stats.matches), (4321, 81));
+    assert!(matches!(out.last(), Some(ClientMsg::CloudPut { base: 5, .. })));
+    // the coins changed, the signature kept: not taken
+    let mut v = unpack(&cloud(5, &theirs).data).unwrap();
+    v["coins"] = 999_999.into();
+    let (s, _, _) = take(packed(&v, CLOUD_SIGNED));
+    assert_eq!(s.coins, 4321);
+    // the signature taken off: not taken
+    v.as_object_mut().unwrap().remove(SIGNED);
+    let (s, _, _) = take(packed(&v, CLOUD_SIGNED));
+    assert_eq!(s.coins, 4321);
+    // stored before signatures (by a version without them, through a server that took such
+    // uploads): it is taken
+    let (s, _, _) = take(packed(&v, ""));
+    assert!(s.coins > 4321);
+    // a build from the sources takes only its own, and replaces nothing
+    let mine = synced_at(played(), 4);
+    assert!(read_remote(&mine, &cloud(5, &theirs).data, false).is_ok());
+    assert_eq!(read_remote(&mine, &cloud(5, &other).data, false).err(), Some(Refused::NotThisBuild));
+    assert_eq!(read_remote(&mine, &packed(&v, ""), false).err(), Some(Refused::NotThisBuild));
+    assert_eq!(read_remote(&mine, &packed(&v, ""), true).err(), None);
+}
+
+#[test]
+fn an_older_progress_of_this_device_sent_again_changes_nothing() {
+    // the account (or a server that is not the game's) sends back an upload this device grew
+    // from as a newer revision: it holds nothing new, and nothing is taken from it (not the
+    // coins spent since, which it still had)
+    let mut sync = Sync::new();
+    let mut out = vec![];
+    let mut s = synced_at(played(), 3);
+    s.coins += 100;
+    sync.on_welcome(&mut out);
+    out.clear();
+    sync.on_cloud(Some(CloudSave { rev: 3, at: 1003, data: s.cloud.base.clone() }), &mut s, false, &mut out);
+    let Some(ClientMsg::CloudPut { base: 3, data: first }) = out.pop() else { panic!("an upload") };
+    sync.on_saved(4, 1004, &mut s, &mut out);
+    assert_eq!(s.cloud.rev, 4);
+    s.coins -= 400;
+    s.stats.matches += 1;
+    let before = (s.coins, s.stats.matches);
+    let mut sync = Sync::new();
+    sync.on_cloud(Some(CloudSave { rev: 9, at: 1009, data: first }), &mut s, false, &mut out);
+    assert_eq!((s.coins, s.stats.matches), before);
+    assert_eq!(s.cloud.rev, 9);
 }

@@ -15,7 +15,8 @@ use crate::engine::{Event, MatchConfig, Snapshot};
 /// 5: the sopro (`Collect`, `Event::Collect`, `Snapshot::forgotten`). Invitations (`Invite`,
 ///    `Invited`) came later without a new number: a client that does not know them never
 ///    answers one, and it runs out.
-pub const PROTOCOL_VERSION: u32 = 5;
+/// 6: cloud saves are signed by the game ([`CLOUD_SIGNED`]); the server stores no other.
+pub const PROTOCOL_VERSION: u32 = 6;
 /// Seconds per move in online matches.
 pub const TURN_SECONDS: u32 = 20;
 /// Largest accepted client frame, in bytes.
@@ -28,6 +29,10 @@ pub const REMATCH_SECONDS: u32 = 30;
 pub const INVITE_SECONDS: u32 = 30;
 /// Largest cloud save the server keeps (characters of base64, about 9 KB compressed).
 pub const CLOUD_MAX: usize = 12_000;
+/// What a cloud save's data starts with since the game signs them (protocol 6). The server
+/// stores no other since, so one without it was stored before, by a version that did not
+/// sign (`.` is not a base64 letter: no older upload starts with it).
+pub const CLOUD_SIGNED: &str = "s1.";
 /// Largest frame a `CloudPut` may use (the other messages stay under `MAX_FRAME`).
 pub const CLOUD_FRAME: usize = CLOUD_MAX + 256;
 /// Letters of a device link code and how long it lasts.
@@ -391,9 +396,14 @@ pub struct CloudSave {
     pub data: String,
 }
 
-/// Whether `data` can be stored as a cloud save: base64, not empty, not too long.
+/// Whether `data` can be stored as a cloud save: [`CLOUD_SIGNED`] then base64, not empty,
+/// not too long. (The server cannot check the signature, only that the game put one: an
+/// upload without it, from a client of its own, is not stored.)
 pub fn valid_cloud_data(data: &str) -> bool {
-    !data.is_empty() && data.len() <= CLOUD_MAX && data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    let Some(body) = data.strip_prefix(CLOUD_SIGNED) else {
+        return false;
+    };
+    !body.is_empty() && data.len() <= CLOUD_MAX && body.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
 }
 
 /// A user name as typed: lower case, None unless it has [`LOGIN_MIN`] to [`LOGIN_MAX`]
@@ -695,10 +705,13 @@ mod tests {
         assert_eq!(clean_link_code(" ABCD EFGH ").as_deref(), Some("ABCDEFGH"));
         assert_eq!(clean_link_code("ABCDEFG"), None);
         assert_eq!(clean_link_code("ABCDEFG0"), None, "0 and O are not in the alphabet");
-        assert!(valid_cloud_data("eJzLSM3JyQcABiwCFQ=="));
+        assert!(valid_cloud_data("s1.eJzLSM3JyQcABiwCFQ=="));
+        assert!(!valid_cloud_data("eJzLSM3JyQcABiwCFQ=="), "not marked as signed");
         assert!(!valid_cloud_data(""));
-        assert!(!valid_cloud_data("not base64!"));
-        assert!(!valid_cloud_data(&"A".repeat(CLOUD_MAX + 1)));
+        assert!(!valid_cloud_data("s1."));
+        assert!(!valid_cloud_data("s1.not base64!"));
+        assert!(!valid_cloud_data(&format!("s1.{}", "A".repeat(CLOUD_MAX))));
+        assert!(valid_cloud_data(&format!("s1.{}", "A".repeat(CLOUD_MAX - 3))));
     }
 
     #[test]

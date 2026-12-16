@@ -132,13 +132,16 @@ fn theme_for(c: &Ctx, venue: u8) -> u16 {
 
 pub fn build(c: &mut Ctx, go: Go) -> Scene {
     // a new offline match takes the place of the paused one; a paused tournament match
-    // given up that way counts as lost
+    // given up that way counts as lost, and any other one begun ends the runs of wins
     if go.new_offline() {
-        if let Some(s) = crate::suspend::load()
-            && s.mode.tournament()
-        {
-            c.save.tour_forfeit(s.mode, s.score());
-            c.mark();
+        if let Some(s) = crate::suspend::load() {
+            if s.mode.tournament() {
+                c.save.tour_forfeit(s.mode, s.score());
+                c.mark();
+            } else if s.m.begun() {
+                c.save.left_match(s.mode);
+                c.mark();
+            }
         }
         c.drop_suspended();
     }

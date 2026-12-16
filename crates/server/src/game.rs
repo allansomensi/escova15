@@ -65,6 +65,8 @@ pub struct Game {
     bot_at: Option<Instant>,
     /// The next round starts at this instant unless everybody is ready earlier.
     round_at: Option<Instant>,
+    /// When the match is over: the instant its last moves are done animating on the clients.
+    pub(crate) over_at: Option<Instant>,
     /// Since when no attached human is connected.
     empty_since: Option<Instant>,
     /// Rematches played in a row before this match by the same players.
@@ -265,6 +267,7 @@ impl State {
             deadline: None,
             bot_at: None,
             round_at: None,
+            over_at: None,
             empty_since: None,
             rematch_round: 0,
             arena_event: if kind == MatchKind::Arena { escova_core::protocol::arena_event(self.arena_now()).0 } else { 0 },
@@ -325,7 +328,8 @@ impl State {
                 }
             }
             Phase::RoundOver => g.round_at = Some(now + grace + self.cfg.round_ready_timeout),
-            Phase::WaitingStart | Phase::GameOver => {}
+            Phase::GameOver => g.over_at = Some(now + grace),
+            Phase::WaitingStart => {}
         }
     }
 

@@ -17,6 +17,42 @@ pub fn set_cap(fps: u32) {
     MAX_FPS.store(fps, Ordering::Relaxed);
 }
 
+/// Whether the window is out of the player's sight or attention: minimized, hidden behind
+/// others (macOS), or another window has the keyboard (Linux and Windows report that the
+/// same way). Few frames are drawn then: a match still plays out, less smoothly.
+#[derive(Default)]
+pub struct Away {
+    sub: Option<usize>,
+    away: bool,
+}
+
+/// The window events [`Away`] reads.
+struct WindowEvents(Option<bool>);
+
+impl macroquad::miniquad::EventHandler for WindowEvents {
+    fn update(&mut self) {}
+    fn draw(&mut self) {}
+    fn window_minimized_event(&mut self) {
+        self.0 = Some(true);
+    }
+    fn window_restored_event(&mut self) {
+        self.0 = Some(false);
+    }
+}
+
+impl Away {
+    /// Call once a frame (the events queued for it are drained here).
+    pub fn update(&mut self) -> bool {
+        let sub = *self.sub.get_or_insert_with(macroquad::input::utils::register_input_subscriber);
+        let mut e = WindowEvents(None);
+        macroquad::input::utils::repeat_all_miniquad_input(&mut e, sub);
+        if let Some(away) = e.0 {
+            self.away = away;
+        }
+        self.away
+    }
+}
+
 /// Refresh rates a steady run of frames is recognised as.
 const RATES: [f32; 12] = [30.0, 48.0, 50.0, 60.0, 72.0, 75.0, 90.0, 100.0, 120.0, 144.0, 165.0, 240.0];
 /// Frames in a row that must agree before the step is taken from the rate.

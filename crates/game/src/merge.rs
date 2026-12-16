@@ -8,9 +8,10 @@
 //!
 //! * counters that only grow by play (matches, wins, escovas, seconds played…): the base
 //!   plus what each side added;
-//! * the coins, which are spent as well as earned: the base plus each side's difference,
-//!   never below zero (a purchase on one device and a win on the other both count; no coin
-//!   is made twice, none is lost);
+//! * the coins, which are spent as well as earned: the base plus each side's difference (a
+//!   purchase on one device and a win on the other both count; no coin is made twice, none
+//!   is lost). The same coins spent on two devices leave the balance below zero: a debt,
+//!   paid back by the next coins earned, before anything else can be bought;
 //! * sets (pieces owned, stages cleared, secrets, milestones, leagues rewarded, hints,
 //!   countries met, secret masters met and beaten…): everything either side has; the pieces
 //!   not looked at yet lose the ones looked at on either side (a piece bought on both sides
@@ -26,8 +27,10 @@
 //! * the server's own numbers (trophies, ranked wins and losses): the later ones;
 //! * the day's challenges, when both sides are on the same day: each one's progress from
 //!   both, claimed if claimed on either; otherwise the later day's;
-//! * the Cup and the Arena under way: the one that went further (a newer one over an older
-//!   one);
+//! * the same Cup or Arena played on both sides apart from each other (two devices offline):
+//!   the run that did worse, the one that can end with fewer wins, and what the other one
+//!   paid is taken back, so a match lost on one device is never a second chance on the
+//!   other; of two different ones, the newer one;
 //! * the computer rivals: the matches against each added up, the last result from the side
 //!   that played last.
 //!
@@ -37,11 +40,12 @@
 //! secret master's first defeat, a level, the same Cup round or Arena. The merge takes the
 //! second payment back, so nothing is paid twice.
 //!
-//! Without a base (a device that played before it ever synced signs in to an account), there
-//! is no telling what each side did: every set is joined, every best kept, and every number
-//! takes the larger side, the coins included. Nothing earned on either side is lost, and
-//! nothing is counted twice (the two may well be copies of the same progress, as when a
-//! device signs in again to the account it left).
+//! A device that played on its own before it ever synced, signing in to an account, merges
+//! with a new player's progress as the base (see [`crate::cloud`]). Without any base (a
+//! device that synced before merges kept one, or an account that lost its latest revisions),
+//! there is no telling what each side did: every set is joined, every best kept, and every
+//! number takes the larger side, the coins included. Nothing earned on either side is lost,
+//! and nothing is counted twice (the two may well be copies of the same progress).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -49,7 +53,7 @@ use serde::Serialize;
 
 use crate::data::{self, JOURNEY};
 use crate::save::{Daily, Journey, MatchRecord, OnlineSave, PracticeCfg, Profile, Quest, Record, Records, Rival, Save, Stats};
-use crate::tour::{Arena, Cup, Tournaments};
+use crate::tour::{Arena, Cup, Run, Tournaments};
 
 /// One side of a merge: its progress, and when its player last changed one of their choices
 /// (unix seconds, 0 when not known).
@@ -142,7 +146,13 @@ pub fn merge(base: Option<&Save>, local: Side, remote: Side) -> Save {
         Some(b) => level_coins(b.level, s.level) - level_coins(b.level, l.level) - level_coins(b.level, r.level),
         None => 0,
     };
-    s.coins = (count(b.map(|b| b.coins), l.coins, r.coins) + levels - m.twice.coins + m.twice.refund).max(0);
+    // (below zero when both sides spent the same coins: a debt, which the next coins earned
+    // pay back)
+    let coins = match b {
+        Some(b) => l.coins.saturating_add(r.coins).saturating_sub(b.coins),
+        None => l.coins.max(r.coins),
+    };
+    s.coins = coins + levels - m.twice.coins + m.twice.refund;
     s.stats.coins_earned = (s.stats.coins_earned + levels - m.twice.coins).max(0);
     s.stats.quests_done = s.stats.quests_done.saturating_sub(m.twice.quests);
     s.stats.items_bought = s.stats.items_bought.saturating_sub(m.twice.bought);
@@ -154,6 +164,30 @@ pub fn merge(base: Option<&Save>, local: Side, remote: Side) -> Save {
     for k in 0..3 {
         s.tour.arena_medals[k] = s.tour.arena_medals[k].saturating_sub(m.twice.medals[k]);
     }
+    s.fix();
+    s
+}
+
+/// What a backup of this same account brings back into the current progress: whatever it
+/// has that the current one is missing and that is never spent or played again (pieces,
+/// Journey stages, stars and secrets, secret masters met, achievement tiers and star
+/// milestones as claimed, records, countries met, hints). The coins, the experience, the
+/// counters, the day's challenges, the tournaments, the server's numbers, the computer
+/// rivals, the choices and the match paused stay as they are: bringing back a backup never
+/// gives back coins spent or a match lost since, and never pays a reward twice.
+pub fn recover(current: &Save, backup: &Save) -> Save {
+    let mut s = merge(None, Side { save: current, chose: u64::MAX }, Side { save: backup, chose: 0 });
+    let c = current;
+    (s.coins, s.level, s.xp) = (c.coins, c.level, c.xp);
+    s.profile = c.profile.clone();
+    s.stats = c.stats.clone();
+    s.daily = c.daily.clone();
+    s.tour = c.tour.clone();
+    s.online = c.online.clone();
+    s.rivals = c.rivals.clone();
+    s.history = c.history.clone();
+    s.practice = c.practice.clone();
+    s.fresh = c.fresh.clone();
     s.fix();
     s
 }
@@ -209,7 +243,7 @@ fn same<T: Serialize>(a: &T, b: &T) -> bool {
 
 /// A save's progress: the save without what belongs to the device (settings, update checks,
 /// the sync state, the account's token).
-fn progress(s: &Save) -> Option<serde_json::Value> {
+pub fn progress(s: &Save) -> Option<serde_json::Value> {
     let mut v = serde_json::to_value(s).ok()?;
     let o = v.as_object_mut()?;
     for k in ["settings", "updates", "cloud"] {
@@ -420,6 +454,15 @@ fn rivals(m: &M) -> BTreeMap<String, Rival> {
 // ───────────────────────── the day's challenges ─────────────────────────
 
 fn daily(m: &mut M) -> Daily {
+    let mut d = daily_of(m);
+    // (a day dealt on either side is dealt)
+    for &day in m.l.daily.dealt.iter().chain(&m.r.daily.dealt) {
+        d.note_dealt(day);
+    }
+    d
+}
+
+fn daily_of(m: &mut M) -> Daily {
     let (bs, ls, rs) = (m.b, m.l, m.r);
     let (l, r) = (&ls.daily, &rs.daily);
     // another day: the later one's (the earlier day is over)
@@ -512,8 +555,10 @@ fn tour(m: &mut M) -> Tournaments {
     let (bs, ls, rs) = (m.b, m.l, m.r);
     let (b, l, r) = (bs.map(|b| &b.tour), &ls.tour, &rs.tour);
     let mut t = l.clone();
-    t.cup = cup(m, b.map(|b| &b.cup), &l.cup, &r.cup);
-    t.arena = arena(m, b.map(|b| &b.arena), &l.arena, &r.arena);
+    let cups = forks(m, false);
+    let arenas = forks(m, true);
+    t.cup = slot(b.map(|b| &b.cup), &l.cup, &r.cup, &cups, Cup::run);
+    t.arena = slot(b.map(|b| &b.arena), &l.arena, &r.arena, &arenas, Arena::run);
     for i in 0..4 {
         t.cups_played[i] = count(b.map(|b| b.cups_played[i]), l.cups_played[i], r.cups_played[i]);
         t.cups_won[i] = count(b.map(|b| b.cups_won[i]), l.cups_won[i], r.cups_won[i]);
@@ -524,80 +569,133 @@ fn tour(m: &mut M) -> Tournaments {
         t.online_podiums[i] = l.online_podiums[i].max(r.online_podiums[i]);
     }
     t.arenas = count(b.map(|b| b.arenas), l.arenas, r.arenas);
-    t.arena_best_place = [l.arena_best_place, r.arena_best_place].into_iter().filter(|&p| p > 0).min().unwrap_or(0);
+    let better = |p: u8, q: u8| p > 0 && (q == 0 || p < q);
+    t.arena_best_place = if better(r.arena_best_place, l.arena_best_place) { r.arena_best_place } else { l.arena_best_place };
+    // a best set by a run that was dropped does not stand: the other side's does
+    for f in cups.iter().chain(&arenas).filter(|f| f.ended) {
+        let (own, other) = if f.remote { (r, l) } else { (l, r) };
+        let tier = f.drop.tier.min(3) as usize;
+        if !f.drop.arena && own.cup_best[tier] == f.drop.best && other.cup_best[tier] < f.drop.best {
+            t.cup_best[tier] = other.cup_best[tier];
+        }
+        if f.drop.arena && own.arena_best_place == f.drop.best && better(f.drop.best, other.arena_best_place) {
+            t.arena_best_place = other.arena_best_place;
+        }
+    }
+    t.ended = ended(&l.ended, &r.ended, &cups, &arenas);
     t.online_arena_best = l.online_arena_best.max(r.online_arena_best);
     t.team = pick(b.map(|b| &b.team), &l.team, &r.team, m.remote_chose);
     t.hand = pick(b.map(|b| &b.hand), &l.hand, &r.hand, m.remote_chose);
     t
 }
 
-/// The matches the player won in a Cup.
-fn cup_wins(c: &Cup) -> usize {
-    c.alive.iter().skip(1).filter(|a| a.contains(&0)).count()
+/// The same Cup or Arena played on both sides apart from each other: the run kept, and the
+/// one dropped, whose payments are taken back.
+struct Fork {
+    keep: Run,
+    drop: Run,
+    /// The dropped run is the remote side's.
+    remote: bool,
+    /// The dropped run ended since the base (it paid its end, and may have set a best).
+    ended: bool,
 }
 
-fn cup(m: &mut M, b: Option<&Option<Cup>>, l: &Option<Cup>, r: &Option<Cup>) -> Option<Cup> {
-    match b {
-        Some(b) if same(b, l) => return r.clone(),
-        Some(b) if same(b, r) => return l.clone(),
-        // (without a base, nothing tells what each side did: no payment is taken back)
-        None if same(l, r) => return l.clone(),
-        _ => {}
+/// Every run of one kind (Cups or Arenas) a side knows: the ones that ended, and the one
+/// under way.
+fn runs(t: &Tournaments, arena: bool) -> Vec<Run> {
+    let slot = if arena { t.arena.as_ref().map(Arena::run) } else { t.cup.as_ref().map(Cup::run) };
+    let mut v: Vec<Run> = t.ended.iter().filter(|r| r.arena == arena).copied().collect();
+    if let Some(s) = slot {
+        v.retain(|r| r.started != s.started);
+        v.push(s);
     }
-    match (l, r) {
-        (Some(x), Some(y)) if x.tier == y.tier && x.started == y.started => {
-            // the same Cup played on both sides: the one that went further, and the rounds
-            // the other won were paid on both
-            let key = |c: &Cup| (cup_wins(c), c.finished(), c.ties.len());
-            let (keep, drop) = if key(y) > key(x) { (y, x) } else { (x, y) };
-            let Some(b) = b else { return Some(keep.clone()) };
-            let base = b.as_ref().filter(|c| c.tier == x.tier && c.started == x.started);
-            m.twice.coins += (drop.coins - base.map_or(0, |c| c.coins)).max(0);
-            if drop.finished() && keep.finished() && !base.is_some_and(|c| c.finished()) && drop.won() && keep.won() {
-                let tier = x.tier.min(3) as usize;
-                m.twice.xp += u64::from(crate::tour::CUP_XP[tier]);
-                m.twice.cups_won[tier] += 1;
+    v
+}
+
+/// Of two runs of the same Cup or Arena, the one kept is the worse: the one that can end
+/// with fewer wins (its wins, and the matches it has left), then the one further along,
+/// then the one with the smaller points difference. A match lost on one device is never
+/// played again on the other: whatever one does on the second, it ends no better than the
+/// first could.
+fn worse(r: &Run) -> (u32, std::cmp::Reverse<u32>, i64) {
+    (r.reach(), std::cmp::Reverse(r.played), r.diff)
+}
+
+/// The Cups (or Arenas) both sides played apart from each other since the base. What the
+/// dropped run paid since the base is taken back.
+fn forks(m: &mut M, arena: bool) -> Vec<Fork> {
+    let (lr, rr) = (runs(&m.l.tour, arena), runs(&m.r.tour, arena));
+    let br = m.b.map(|b| runs(&b.tour, arena));
+    let mut out = vec![];
+    for x in &lr {
+        let Some(y) = rr.iter().find(|y| y.started == x.started) else { continue };
+        // (without a base, nothing tells what each side was paid: nothing is taken back)
+        let base = br.as_ref().map(|br| br.iter().find(|b| b.started == x.started).copied().unwrap_or_default());
+        // (the same on both sides: unchanged, or copies; else both played the same since the
+        // base, and it was paid on each)
+        if x == y && base.is_none_or(|b| b == *x) {
+            continue;
+        }
+        let (keep, drop, remote) = if worse(y) < worse(x) { (y, x, false) } else { (x, y, true) };
+        let ended = drop.over && base.is_some_and(|b| !b.over);
+        if let Some(base) = base {
+            let tw = &mut m.twice;
+            tw.coins += (drop.coins - base.coins).max(0);
+            let tier = drop.tier.min(3) as usize;
+            if drop.champion && !base.champion {
+                tw.xp += u64::from(crate::tour::CUP_XP[tier]);
+                tw.cups_won[tier] += 1;
             }
-            Some(keep.clone())
-        }
-        // two different Cups: the newer one (the older one's rounds were paid as they came)
-        (Some(x), Some(y)) => {
-            let newer = if y.started > x.started { y } else { x };
-            Some(newer.clone())
-        }
-        (x, y) => x.clone().or_else(|| y.clone()),
-    }
-}
-
-fn arena(m: &mut M, b: Option<&Option<Arena>>, l: &Option<Arena>, r: &Option<Arena>) -> Option<Arena> {
-    match b {
-        Some(b) if same(b, l) => return r.clone(),
-        Some(b) if same(b, r) => return l.clone(),
-        None if same(l, r) => return l.clone(),
-        _ => {}
-    }
-    match (l, r) {
-        (Some(x), Some(y)) if x.level == y.level && x.started == y.started => {
-            let key = |a: &Arena| (a.round(), a.over);
-            let (keep, drop) = if key(y) > key(x) { (y, x) } else { (x, y) };
-            let Some(b) = b else { return Some(keep.clone()) };
-            let base = b.as_ref().filter(|a| a.level == x.level && a.started == x.started);
-            // it paid when it ended: if it ended on both sides, it paid twice
-            if drop.over && keep.over && !base.is_some_and(|a| a.over) {
-                m.twice.coins += drop.coins();
-                m.twice.arenas += 1;
-                if let Some(medal) = crate::tour::arena_medal(drop.place()) {
-                    m.twice.medals[medal as usize] += 1;
+            if drop.arena && ended {
+                tw.arenas += 1;
+                if let Some(medal) = drop.medal {
+                    tw.medals[medal.min(2) as usize] += 1;
                 }
             }
-            Some(keep.clone())
         }
-        (Some(x), Some(y)) => {
-            let newer = if y.started > x.started { y } else { x };
-            Some(newer.clone())
-        }
-        (x, y) => x.clone().or_else(|| y.clone()),
+        out.push(Fork { keep: *keep, drop: *drop, remote, ended });
     }
+    out
+}
+
+/// The Cup (or Arena) under way: a side's run that a fork dropped leaves; of two different
+/// ones, the newer (the older one's rounds were paid as they came).
+fn slot<T: Clone + Serialize>(b: Option<&Option<T>>, l: &Option<T>, r: &Option<T>, forks: &[Fork], run: fn(&T) -> Run) -> Option<T> {
+    match b {
+        Some(b) if same(b, l) => return r.clone(),
+        Some(b) if same(b, r) => return l.clone(),
+        None if same(l, r) => return l.clone(),
+        _ => {}
+    }
+    let dropped = |x: &T, remote: bool| {
+        let x = run(x);
+        forks.iter().any(|f| f.remote == remote && f.drop == x)
+    };
+    let l = l.as_ref().filter(|x| !dropped(x, false)).map(|x| (run(x).started, x));
+    let r = r.as_ref().filter(|x| !dropped(x, true)).map(|x| (run(x).started, x));
+    match (l, r) {
+        (Some(x), Some(y)) => Some(if y.0 > x.0 { y.1 } else { x.1 }.clone()),
+        (x, y) => x.or(y).map(|x| x.1.clone()),
+    }
+}
+
+/// The Cups and Arenas that ended, from both sides: of one played on both, the run kept
+/// (if it ended).
+fn ended(l: &[Run], r: &[Run], cups: &[Fork], arenas: &[Fork]) -> Vec<Run> {
+    let mut v: Vec<Run> = vec![];
+    for x in l.iter().chain(r) {
+        if v.iter().any(|y| y.arena == x.arena && y.started == x.started) {
+            continue;
+        }
+        let fork = cups.iter().chain(arenas).find(|f| f.keep.arena == x.arena && f.keep.started == x.started);
+        match fork {
+            Some(f) if f.keep.over => v.push(f.keep),
+            Some(_) => {}
+            None => v.push(*x),
+        }
+    }
+    crate::tour::keep_ended(&mut v);
+    v
 }
 
 #[cfg(test)]

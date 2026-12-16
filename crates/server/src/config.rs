@@ -62,7 +62,8 @@ pub struct Config {
     /// Minimum time between two chat messages (quick phrases or typed) of the same player.
     pub chat_interval: Duration,
     /// How long the players of a finished ranked, duo or trio match have to agree on a
-    /// rematch.
+    /// rematch, once the results show (after the last moves and the last round's summary,
+    /// allowed `round_ready_timeout`).
     pub rematch_window: Duration,
     /// Rematches in a row the same players may play (keeps ranked from being farmed
     /// between friends).

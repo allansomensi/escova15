@@ -82,7 +82,9 @@ impl Nav {
     /// Moves the focus for this frame's keys. `pointer` = the mouse moved or clicked;
     /// `typing` = a text field has the keyboard. Returns the keys it used up.
     pub(super) fn step(&mut self, keys: &[KeyCode], shift: bool, mouse: Vec2, pointer: bool, typing: bool) -> Vec<KeyCode> {
-        self.prev = std::mem::take(&mut self.cands);
+        // (the two lists trade places, keeping their room: no allocation every frame)
+        std::mem::swap(&mut self.prev, &mut self.cands);
+        self.cands.clear();
         self.rect = self.rect_next.take();
         self.hold = std::mem::take(&mut self.hold_next);
         self.claim_h = std::mem::take(&mut self.claim_h_next);

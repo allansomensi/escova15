@@ -142,6 +142,11 @@ impl Fonts {
         Fonts { faces: faces(), atlas: RefCell::new(Atlas { glyphs: HashMap::new(), pages: vec![Page::new()], cell: vec![] }) }
     }
 
+    /// The atlas's first page, which is never replaced (see [`Self::begin_frame`]).
+    pub(super) fn first_page(&self) -> Texture2D {
+        self.atlas.borrow().pages[0].tex.clone()
+    }
+
     /// Call at the start of every frame, before anything is drawn. An atlas that has grown
     /// past its pages starts over here, while no text waits to be drawn from it.
     pub fn begin_frame(&mut self) {
@@ -270,8 +275,11 @@ impl Fonts {
                 let (u0, v0, u1, v1) = (tx as f32 * k, ty as f32 * k, (tx + g.w) as f32 * k, (ty + g.h) as f32 * k);
                 let quad = [(corner(0.0, 0.0), u0, v0), (corner(w, 0.0), u1, v0), (corner(w, h), u1, v1), (corner(0.0, h), u0, v1)];
                 let col = if natural && emoji::svg(ch).is_some() { Color::new(1.0, 1.0, 1.0, color.a) } else { color };
-                let v = quad.map(|((px, py), u, v)| Vertex::new(px, py, 0.0, u, v, col));
-                super::fill::add(super::fill::TEXT, w * h * dpi * dpi);
+                // drawn by the shapes' material (see [`super::shaders::SHAPE`]): prm.x = -1
+                let v = quad.map(|((px, py), u, v)| Vertex { normal: vec4(-1.0, 0.0, 0.0, 0.0), ..Vertex::new(px, py, 0.0, u, v, col) });
+                if super::fill::on() {
+                    super::fill::add(super::fill::TEXT, super::fill::quad_area(quad.map(|(p, _, _)| p)) * dpi * dpi);
+                }
                 gl.texture(Some(&self.atlas.borrow().pages[page as usize].tex));
                 gl.geometry(&v, &[0, 1, 2, 0, 2, 3]);
             }

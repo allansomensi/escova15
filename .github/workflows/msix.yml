@@ -15,6 +15,9 @@
 #
 # On a version tag (release.yml starts it there) the package is also attached to the tag's
 # GitHub release.
+#
+# The repository secret ESCOVA_SEAL_KEY (see builds.yml) seals the players' saves: a version
+# tag does not build without it.
 
 name: MSIX
 
@@ -62,7 +65,12 @@ jobs:
           IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
           PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
           PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+          ESCOVA_SEAL_KEY: ${{ secrets.ESCOVA_SEAL_KEY }}
         run: |
+          if (-not $env:ESCOVA_SEAL_KEY -and $env:GITHUB_REF -like "refs/tags/v*") {
+            Write-Output "::error::The secret ESCOVA_SEAL_KEY is not set: a release without it could not open its players' saves"
+            exit 1
+          }
           $params = @{ OutDir = "out" }
           if ($env:IDENTITY_NAME -and $env:PUBLISHER -and $env:PUBLISHER_DISPLAY_NAME) {
             $params.IdentityName = $env:IDENTITY_NAME.Trim()

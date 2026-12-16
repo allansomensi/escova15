@@ -664,6 +664,21 @@ impl Table {
         self.draw_cards(c);
         self.draw_hud(c);
         let can_play = self.can_play();
+        // ESCOVA_AUTOPLAY plays the player's cards online too (two games against a local
+        // server play whole matches by themselves)
+        if can_play && self.is_online() && !c.online.simulated && crate::debug::autoplay() && self.sel_hand.is_none() {
+            let hand: Vec<Card> = self.hands[self.me].iter().filter_map(|&i| self.spr[i].card).collect();
+            let table: Vec<Card> = self.table.iter().filter_map(|&i| self.spr[i].card).collect();
+            let mut rng = escova_core::card::Rng::new(self.time.to_bits() as u64);
+            let mv = escova_core::ai::choose(&hand, &table, escova_core::ai::Level::Easy, None, &mut rng);
+            let card = hand.get(mv.hand_idx).copied();
+            let take: Vec<Card> = mv.capture.unwrap_or_default().into_iter().filter_map(|k| table.get(k).copied()).collect();
+            if let Some(h) = self.hands[self.me].iter().copied().find(|&i| card.is_some() && self.spr[i].card == card) {
+                self.sel_hand = Some(h);
+                self.sel_table = self.table.iter().copied().filter(|&i| self.spr[i].card.is_some_and(|x| take.contains(&x))).collect();
+                self.commit(c);
+            }
+        }
         self.handle_input(c, can_play);
         self.draw_actions(c, can_play);
         self.draw_banners(c);

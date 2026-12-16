@@ -122,8 +122,10 @@ impl PracticeSetup {
         let p = c.save.practice.clone();
         let short = c.g.compact();
         // tile height, avatar (centre, size), name, pips; the options; the button's height
-        let (th, av, ay, ny, py) = if short { (176.0, 88.0, 64.0, 132.0, 157.0) } else { (220.0, 112.0, 82.0, 166.0, 198.0) };
-        let (oy, note_y, bh) = if short { (r.y + 236.0, 104.0, 62.0) } else { (r.y + 292.0, 124.0, 72.0) };
+        // (a phone's short screen: everything a little tighter, so what a win pays stays
+        // clear of the Play button)
+        let (th, av, ay, ny, py) = if short { (168.0, 86.0, 62.0, 127.0, 151.0) } else { (220.0, 112.0, 82.0, 166.0, 198.0) };
+        let (oy, note_y, bh) = if short { (r.y + 228.0, 104.0, 58.0) } else { (r.y + 292.0, 124.0, 72.0) };
         c.g.text(tr("practice_hint"), r.x + r.w * 0.5, r.y + 6.0, TextOpts::body(19.0, TEXT_DIM).style(Style::Italic).center());
         // opponents by strength
         let gap = 18.0;
@@ -202,17 +204,20 @@ fn stake_choice(c: &mut Ctx, r: Rect, y: f32, short: bool) {
             }
         }
     }
-    // the stakes not open yet: a lock over the number
+    // the stakes not open yet: dimmed, a lock beside the number (as the hands' choice has)
     let cw = row.w / n as f32;
+    let o = TextOpts::caps((row.h * 0.36).min(19.0), TEXT_DIM).track(0.06);
     for (i, (stake, lv)) in data::STAKES.iter().enumerate() {
         if c.save.level < *lv || c.save.coins < *stake {
             let cx = row.x + cw * (i as f32 + 1.5);
             c.g.rrect(cx - cw * 0.5 + 3.0, row.y + 3.0, cw - 6.0, row.h - 6.0, 6.0, hexa(0x000000, 0.45));
-            c.art.draw_fit(&mut c.g, Art::Icon(Icon::Lock), cx, row.y + row.h * 0.5, 18.0, alpha(TEXT_DIM, 0.8));
+            let half = c.g.measure_o(&labels[i + 1], &o) * 0.5;
+            let lx = (cx + half + 14.0).min(cx + cw * 0.5 - 12.0);
+            c.art.draw_fit(&mut c.g, Art::Icon(Icon::Lock), lx, row.y + row.h * 0.5, 14.0, alpha(TEXT_FAINT, 0.9));
         }
     }
     // what it pays
-    let ny = y + rh + if short { 22.0 } else { 30.0 };
+    let ny = y + rh + if short { 18.0 } else { 30.0 };
     let note = if cur > 0 {
         let win = data::stake_payout(cur, level, players);
         crate::i18n::trf("stake_note", &[&widgets::fmt_num(win), &widgets::fmt_num(cur)])
@@ -382,8 +387,12 @@ pub fn hand_choice(c: &mut Ctx, id: &str, r: Rect, players: usize, hand: usize) 
     let third = r.w / 3.0;
     let rad = (r.h * 0.18).min(10.0);
     c.g.rrect(r.x + third + 2.0, r.y + 2.0, r.w - third - 4.0, r.h - 4.0, rad, hexa(0x0b0806, 0.55));
-    for k in 1..3 {
-        c.art.draw_fit(&mut c.g, crate::assets::Art::Icon(Icon::Lock), r.x + third * (k as f32 + 0.5) + 20.0, r.y + r.h * 0.5, 14.0, alpha(TEXT_FAINT, 0.9));
+    // the lock just past each number ("10" is wider than "9"), as the stakes have it
+    let o = TextOpts::caps((r.h * 0.36).min(19.0), TEXT_DIM).track(0.06);
+    for (k, l) in [(1, "9"), (2, "10")] {
+        let cx = r.x + third * (k as f32 + 0.5);
+        let lx = cx + c.g.measure_o(l, &o) * 0.5 + 14.0;
+        c.art.draw_fit(&mut c.g, crate::assets::Art::Icon(Icon::Lock), lx, r.y + r.h * 0.5, 14.0, alpha(TEXT_FAINT, 0.9));
     }
     None
 }
@@ -459,12 +468,12 @@ impl StageInfo {
             c.g.text(g, ox + 66.0, y + 32.0, TextOpts::body(fs, TEXT).style(Style::Bold));
             c.g.pop();
         }
-        // rewards
-        let ry = r.y + 300.0;
+        // rewards (the hint under them clear of the Play button)
+        let ry = r.y + 290.0;
         widgets::section(c, ox, ry, if cleared { tr("replay_rewards") } else { tr("first_win_rewards") }, ow);
         let coins = crate::progress::journey_win_coins(self.i) + if cleared { 0 } else { st.coins };
-        c.art.draw_fit(&mut c.g, Art::Coin, ox + 26.0, ry + 50.0, 38.0, WHITE);
-        c.g.text(&widgets::fmt_num(coins), ox + 54.0, ry + 50.0, TextOpts::label(28.0).left().color(BRASS_HI));
+        c.art.draw_fit(&mut c.g, Art::Coin, ox + 26.0, ry + 48.0, 38.0, WHITE);
+        c.g.text(&widgets::fmt_num(coins), ox + 54.0, ry + 48.0, TextOpts::label(28.0).left().color(BRASS_HI));
         let last = self.i == JOURNEY.len() - 1;
         if last {
             // the prize only this stage gives, next to the coins
@@ -484,7 +493,7 @@ impl StageInfo {
             c.g.text(hint, bx + 46.0, ry + 70.0, TextOpts::body(fs, TEXT_DIM).style(Style::Italic).left());
         } else {
             let fs = c.g.fit(tr("stars_bonus_hint"), 18.0, Style::Bold, ow);
-            c.g.text(tr("stars_bonus_hint"), ox, ry + 100.0, TextOpts::body(fs, TEXT_DIM).left());
+            c.g.text(tr("stars_bonus_hint"), ox, ry + 92.0, TextOpts::body(fs, TEXT_DIM).left());
         }
         let label = if unlocked { tr("play") } else { tr("locked") };
         let go = widgets::button(
@@ -541,7 +550,9 @@ impl Encounter {
             Guest::Visitor(_) => tr("res_visit"),
             Guest::Hidden(_) => tr("hidden_badge"),
         };
-        let (r, close) = widgets::modal(c, "encounter", 900.0, if short { 560.0 } else { 600.0 }, title, self.t);
+        // (on a computer, taller with the larger text sizes: the story keeps its size)
+        let h = if short { 560.0 } else { 600.0 + (c.g.text_scale - 1.0) * 200.0 };
+        let (r, close) = widgets::modal(c, "encounter", 900.0, h, title, self.t);
         widgets::modal_begin(c, self.t);
 
         // the character on a paper card, their words at its foot
@@ -569,12 +580,12 @@ impl Encounter {
         let bh = widgets::on_phone(c, 76.0, 66.0);
         let (enabled, label, go) = match self.who {
             Guest::Visitor(v) => {
-                self.visitor(c, v, ox, ow, r);
+                self.visitor(c, v, ox, ow, r, bh);
                 (true, tr("play"), Go::Visitor(v.stage))
             }
             Guest::Hidden(h) => {
                 let here = h.present(&c.save.journey, &crate::clock::now());
-                self.hidden(c, h, here, ox, ow, r);
+                self.hidden(c, h, here, ox, ow, Rect::new(r.x, r.y, r.w, r.h - bh));
                 (here, if here { tr("play") } else { tr("locked") }, Go::Hidden(h))
             }
         };
@@ -604,7 +615,7 @@ impl Encounter {
     }
 
     /// The day's visitor: what brings them, the challenge, and what it pays.
-    fn visitor(&self, c: &mut Ctx, v: crate::progress::Visitor, ox: f32, ow: f32, r: Rect) {
+    fn visitor(&self, c: &mut Ctx, v: crate::progress::Visitor, ox: f32, ow: f32, r: Rect, bh: f32) {
         let now = crate::progress::now();
         let open = c.save.visitor_open(now);
         Self::para(c, tr("visit_intro"), vec2(ox, r.y + 22.0), ow, TextOpts::body(18.0, TEXT_DIM).style(Style::Italic), 3);
@@ -625,8 +636,8 @@ impl Encounter {
         let short = trf("visit_short", &[&crate::progress::Visitor::TARGET]);
         let fs = c.g.fit(&short, 17.0, Style::Regular, ow - 40.0);
         c.g.text(&short, ox + 30.0, row.y + row.h + 30.0, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).left());
-        // the prize, or that it was taken today
-        let py = r.y + 318.0;
+        // the prize, or that it was taken today (clear of the Play button below it)
+        let py = (r.y + r.h - bh - 100.0).min(r.y + 318.0);
         widgets::section(c, ox, py, tr("visit_prize"), ow);
         if open {
             let (coins, xp) = v.reward();
@@ -641,15 +652,35 @@ impl Encounter {
         }
     }
 
-    /// A secret master: their story, the prize of the first win, how long they stay.
+    /// A secret master: their story, the prize of the first win, how long they stay. `r` is
+    /// the room above the Play button.
     fn hidden(&self, c: &mut Ctx, h: data::Hidden, here: bool, ox: f32, ow: f32, r: Rect) {
         let short = c.g.compact();
-        let end = Self::para(c, h.story(), vec2(ox, r.y + 22.0), ow, TextOpts::body(18.0, TEXT).style(Style::Regular), if short { 6 } else { 7 });
-        let py = end.max(r.y + 236.0) + 22.0;
         let beaten = c.save.journey.hidden_beaten.contains(&(h.index() as u8));
+        // what is left to know, just above the Play button: already won, how long they stay,
+        // or that they are gone (each part a line of its own, never shrunk small)
+        let note: Vec<String> = if !here {
+            c.g.fit_lines(tr("hidden_gone"), 17.0, Style::Regular, ow - 40.0, 2).1
+        } else {
+            let until = match h {
+                data::Hidden::Ghost => Some(tr("hidden_until_one")),
+                data::Hidden::Lady => Some(tr("hidden_until_midnight")),
+                data::Hidden::Stranger => None,
+            };
+            let first = if beaten { tr("hidden_won").to_string() } else { trf("hidden_full_match", &[&15]) };
+            std::iter::once(first).chain(until.map(str::to_string)).collect()
+        };
+        let nstep = crate::gfx::text::scaled(&c.g, 17.0) * 1.35;
+        let ny = r.y + r.h - 26.0 - (note.len() as f32 - 1.0) * nstep;
+        // the prize sits on the note; the story gets the lines left above it
+        let py_max = ny - 128.0;
+        let sstep = crate::gfx::text::scaled(&c.g, 18.0) * 1.32;
+        let lines = (((py_max - 12.0 - (r.y + 22.0)) / sstep) as usize).clamp(3, if short { 6 } else { 7 });
+        let end = Self::para(c, h.story(), vec2(ox, r.y + 22.0), ow, TextOpts::body(18.0, TEXT).style(Style::Regular), lines);
+        let py = (end + 22.0).max(py_max);
         widgets::section(c, ox, py, tr("hidden_prize"), ow);
         let prize = h.prize();
-        let iy = py + 66.0;
+        let iy = py + 62.0;
         c.g.push_alpha(if beaten { 0.55 } else { 1.0 });
         c.art.draw_fit(&mut c.g, Art::Coin, ox + 26.0, iy, 38.0, WHITE);
         let n = widgets::fmt_num(h.coins());
@@ -667,26 +698,13 @@ impl Encounter {
         let fs = c.g.fit(rarity.name(), 15.0, Style::Italic, tw);
         c.g.text(rarity.name(), bx + 50.0, iy + 14.0, TextOpts::body(fs, rarity.color()).style(Style::Italic).left());
         c.g.pop();
-        // what is left to know: already won, how long they stay, or that they are gone
-        let note = if !here {
-            tr("hidden_gone").to_string()
-        } else {
-            let until = match h {
-                data::Hidden::Ghost => Some(tr("hidden_until_one")),
-                data::Hidden::Lady => Some(tr("hidden_until_midnight")),
-                data::Hidden::Stranger => None,
-            };
-            let mut s = if beaten { tr("hidden_won").to_string() } else { trf("hidden_full_match", &[&15]) };
-            if let Some(u) = until {
-                s = format!("{s} · {u}");
-            }
-            s
-        };
-        let ny = iy + 62.0;
+        let ny = ny.max(iy + 58.0);
         let icon = if !here { Icon::Lock } else if beaten { Icon::Check } else { Icon::Clock };
         c.art.draw_fit(&mut c.g, Art::Icon(icon), ox + 12.0, ny, 18.0, TEXT_DIM);
-        let fs = c.g.fit(&note, 17.0, Style::Regular, ow - 40.0);
-        c.g.text(&note, ox + 30.0, ny, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).left());
+        for (k, l) in note.iter().enumerate() {
+            let fs = c.g.fit(l, 17.0, Style::Regular, ow - 40.0);
+            c.g.text(l, ox + 30.0, ny + k as f32 * nstep, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).left());
+        }
     }
 }
 

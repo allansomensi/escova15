@@ -145,7 +145,6 @@ impl TablePage {
         self.t += c.g.dt;
         let (w, h) = (c.g.w, c.g.h);
         // the room and the table
-        c.g.backdrop(hex(0x3a281c), hex(0x120c09), hexa(0xffffff, 0.06));
         let theme = self.theme(c);
         let def = &TABLES[theme];
         let tx = 22.0;
@@ -153,6 +152,8 @@ impl TablePage {
         let tw = w - 44.0;
         let th = h - ty - 20.0;
         let rail = 26.0;
+        // (the room is shaded only where it shows, around the table)
+        c.g.backdrop_around(hex(0x3a281c), hex(0x120c09), hexa(0xffffff, 0.06), tx, ty, tw, th, 110.0);
         // (the shadow's middle lies under the table, and the rail's under the felt: neither
         // is shaded)
         c.g.shadow(tx - 4.0, ty + 14.0, tw + 8.0, th, 110.0, 40.0, 110.0 * 0.3 + 18.0, hexa(0x000000, 0.65));
@@ -511,8 +512,11 @@ impl TablePage {
     /// Today's challenges: three paper slips with progress, reward and claim.
     fn challenges(&mut self, c: &mut Ctx, r: Rect) {
         let left = secs_to_reset(c.now);
+        // the small print a little larger on a phone, and the replace link easier to hit
+        let phone = c.g.compact();
+        let small = if phone { 14.5 } else { 13.0 };
         let label = format!("{}  ·  {}", up(tr("daily_challenges")), trf("resets_in", &[&widgets::fmt_dur(left)]));
-        c.g.text(&label, r.x + r.w * 0.5, r.y - 22.0, TextOpts::caps(13.0, alpha(BRASS_HI, 0.85)).track(0.14));
+        c.g.text(&label, r.x + r.w * 0.5, r.y - 22.0, TextOpts::caps(small, alpha(BRASS_HI, 0.85)).track(0.14));
         let quests = c.save.daily.quests.clone();
         let n = quests.len().max(1);
         let gap = 18.0;
@@ -549,7 +553,7 @@ impl TablePage {
                 // the claim button as wide as its word, so the challenge keeps its line
                 (c.g.measure_o(tr("claim"), &TextOpts::caps(15.0, TEXT).track(0.08)) + 30.0).clamp(92.0, 130.0)
             } else {
-                let replace = if c.save.reroll_price().is_some() { c.g.measure(&replace_label, 13.0, Style::Bold) + 36.0 } else { 0.0 };
+                let replace = if c.save.reroll_price().is_some() { c.g.measure(&replace_label, small, Style::Bold) + 36.0 } else { 0.0 };
                 (aw + 40.0).max(replace).max(84.0)
             };
             let avail = s.w - 64.0 - right_w - 18.0;
@@ -575,7 +579,7 @@ impl TablePage {
             if t > 0.0 {
                 c.g.rrect(tx, icy + 10.0, (bw * t).max(6.0), 6.0, 3.0, Fill::h(hex(0xb48a3c), hex(0xd8b45e)));
             }
-            c.g.text(&format!("{}/{}", q.progress.min(q.target), q.target), tx + bw, icy + 26.0, TextOpts::body(13.0, TEXT_MUTED).style(Style::Bold).right());
+            c.g.text(&format!("{}/{}", q.progress.min(q.target), q.target), tx + bw, icy + 26.0, TextOpts::body(small, TEXT_MUTED).style(Style::Bold).right());
             let rx = s.x + s.w - right_w * 0.5 - 12.0;
             if q.claimed {
                 c.art.draw_fit(&mut c.g, Art::Icon(Icon::Check), rx, icy, 28.0, hex(0x2e6a3a));
@@ -587,11 +591,12 @@ impl TablePage {
                 c.art.draw_fit(&mut c.g, Art::Coin, rx - aw * 0.5 - 6.0, icy - 6.0, 22.0, WHITE);
                 c.g.text(&amount, rx - aw * 0.5 + 8.0, icy - 6.0, TextOpts::body(18.0, hex(0x5a3a14)).style(Style::Black).left());
                 if c.save.reroll_price().is_some() {
-                    let lw = c.g.measure(&replace_label, 13.0, Style::Bold) + 18.0;
-                    let resp = c.ui.interact(hid(&("quest-reroll", i)), Rect::new(rx - lw * 0.5 - 4.0, icy + 8.0, lw + 8.0, 24.0), true);
+                    let lw = c.g.measure(&replace_label, small, Style::Bold) + 18.0;
+                    let th = if phone { 38.0 } else { 24.0 };
+                    let resp = c.ui.interact(hid(&("quest-reroll", i)), Rect::new(rx - lw * 0.5 - 4.0, icy + 20.0 - th * 0.5, lw + 8.0, th), true);
                     let col = mix(TEXT_MUTED, hex(0x7a2430), resp.hover_t);
                     c.art.draw_fit(&mut c.g, Art::Icon(Icon::Refresh), rx - lw * 0.5 + 7.0, icy + 20.0, 14.0, col);
-                    c.g.text(&replace_label, rx - lw * 0.5 + 18.0, icy + 20.0, TextOpts::body(13.0, col).style(Style::Bold).left());
+                    c.g.text(&replace_label, rx - lw * 0.5 + 18.0, icy + 20.0, TextOpts::body(small, col).style(Style::Bold).left());
                     if resp.clicked {
                         c.ui.sound(crate::ui::UiSound::Tap);
                         reroll = Some(i);

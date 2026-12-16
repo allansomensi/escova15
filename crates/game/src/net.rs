@@ -18,15 +18,18 @@ pub const DEFAULT_URL: &str = match option_env!("ESCOVA_SERVER_URL") {
     None => "wss://escova15.onrender.com/ws",
 };
 
-/// Server address in use: runtime override (ESCOVA_SERVER env var or settings) or the
-/// default.
+/// Server address in use: the default, or (in a build from the sources) a runtime override,
+/// the `ESCOVA_SERVER` env var or the settings. An official build talks only to the server it
+/// was built for: another one could hand it progress the game never made (the account's
+/// progress from before signatures is taken unsigned, see [`crate::cloud`]).
 pub fn server_url(setting: &str) -> String {
-    if let Ok(u) = std::env::var("ESCOVA_SERVER")
-        && !u.is_empty() {
+    if crate::debug::hooks() {
+        if let Some(u) = crate::debug::var("ESCOVA_SERVER") {
             return u;
         }
-    if !setting.trim().is_empty() {
-        return secure_url(setting.trim());
+        if !setting.trim().is_empty() {
+            return secure_url(setting.trim());
+        }
     }
     DEFAULT_URL.to_string()
 }

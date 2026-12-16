@@ -244,10 +244,12 @@ visitor), each also paused and resumed to its end.
 
 **Left as is**
 
-- Without a common base (the first sync of two devices that never synced, or a server
+- Without a common base (a device that synced before merges kept a base, or a server
   rollback to an upload from an older version), coins take the larger balance, so what the
-  poorer side spent can come back. Losing nothing was preferred to being exact.
-- Two devices that together spend more than the account holds stop at 0 coins.
+  poorer side spent can come back. Losing nothing was preferred to being exact. (Fixed in
+  the fourth pass for the common case, a device that played on its own signing in.)
+- Two devices that together spend more than the account holds stop at 0 coins. (Fixed in
+  the fourth pass: it was a way to buy twice with the same coins.)
 - The secret masters keep to the device's clock, which the player can change.
 
 **Performance** (fill: screens of pixels shaded per frame at 1920×1080, lowest quality;
@@ -259,6 +261,109 @@ outlines are no longer drawn)
 | Home | 6.29 | 3.52 |
 | Match | 6.92 | 4.14 |
 | Journey map | 7.98 | 7.41 |
+
+### Fourth pass: farming with two devices, and saves changed by hand
+
+Combining the progress of several devices without asking raised one question: can it be
+used to farm coins or experience? Five ways could, and one more came from the save file.
+
+**Fixed**
+
+- The same Cup or Arena run played on two devices paid twice, and a lost run on one could
+  be won on the other. Every finished run is now kept (`tour.ended`, the last six of each
+  kind), and when two devices played the same run the merge keeps the worse one (fewer
+  wins plus rounds left, then more matches played, then the worse score) and takes back
+  what the other paid: its coins, the champion's experience and the cup won, the Arena's
+  medal.
+- The same coins spent on two devices bought two things. The balance is now the sum of
+  both sides' changes since the common base, and may go below zero: a debt that the next
+  winnings pay back. The counter shows it in red, and a message says why.
+- A device that played on its own before signing in counted the new player's first coins
+  and the tutorial's reward twice. Such a merge now uses the new player's save as its base.
+- Restoring a backup put old coins back after they were spent. Recovering now brings back
+  only what the progress is missing (items, stars, chests), never coins, levels or stats,
+  and only from a backup of the same account.
+- Turning the clock back dealt the same day's challenges again. The days already dealt are
+  kept (`daily.dealt`).
+- The save was plain JSON: changing the coins in a text editor gave coins, which then went
+  up to the account. The save, its backup copy, the paused match and the backups are now
+  sealed (ChaCha20-Poly1305 under a key derived from the build's secret, with the purpose
+  as associated data so that one file never opens as another). A file that does not open
+  is set aside and gives nothing but the settings and the sign-in; a signed-in player gets
+  the progress back from the account.
+- The account's progress is signed for the account (HMAC-SHA256 over the progress, the
+  account's token and the purpose). One signed for another account, by another build, or
+  with anything changed is not taken, and the device's own progress goes up in its place.
+  Protocol 6 marks signed uploads (`s1.`) and the server stores no other, so an unmarked
+  one can only come from a version before signatures: it is still taken, once, so that
+  nobody loses the progress they had.
+- The key comes with the official builds only (`ESCOVA_SEAL_KEY`, a secret of the release
+  workflows, which refuse to build a release without it). It is kept masked in the program,
+  never as one of its texts. A build made from the sources has a key anyone can read, keeps
+  its own folder (`escova15-dev`) and never takes or replaces an official build's progress.
+- The QA hooks worked in the released game: `ESCOVA_DEMO` gave a rich profile,
+  `ESCOVA_OVERLAY=result` won any match at once. The official builds now keep only the
+  hooks that change how the game is shown, and talk only to the server they were built for
+  (a server of one's own could serve progress from "before signatures").
+
+- A run of wins could be kept by leaving a match about to be lost (or pausing it and
+  starting another): the streak pays up to half again on every win. Leaving a match once
+  cards were played in it now ends the runs of wins, as a loss would, and the question
+  before leaving says so.
+- A "too many requests" answer about something else (an invitation, a room code) made the
+  game forget an upload the server may have stored, and the progress then counted twice.
+  The upload is now kept and sent again.
+- A new install signing in was asked to combine progress it did not have (the throwaway
+  account its first connection made had synced). It is no longer asked.
+- The rematch offer ran out while the last moves and the results were still being shown.
+  Its 30 seconds now start when the results are on screen.
+
+**Polish**
+
+- Phone layouts: the Play button of an offline match no longer covers its note, the
+  secret master and visitor dialogs lay out upwards from their button at any text size, the
+  encounter pills on the map close up instead of covering the venue card, the Ranked button
+  clears the leagues strip, and the daily challenges and results read larger.
+- Locks on locked choices sit beside the number instead of over it. Pieces won from a stage
+  or a secret master get the Journey button that venue pieces had.
+- Wording in all five languages: achievement names and descriptions made consistent,
+  plurals fixed, venue names no longer repeated, French in "vous" throughout.
+
+**Performance** (fill: screens of pixels shaded per frame; draws: GL draw calls; LOW,
+1920×1080)
+
+| | Fill before | after | Draws before | after |
+|---|---|---|---|---|
+| Home | 3.45 | 2.65 | 126 | 53 |
+| Journey map | 3.82 | 3.04 | 184 | 69 |
+| Match 1 vs 1 | 4.11 | 3.16 | 130 | 22 |
+| Results | 5.93 | 4.74 | 160 | 31 |
+| Settings | 6.51 | 4.67 | 251 | 81 |
+| Achievements | 7.01 | 5.11 | 562 | 165 |
+
+- Shapes, outlines, glows and text share one shader and one premultiplied-alpha pipeline,
+  and a card draws its own shadows, so they batch: 2 to 6 times fewer draw calls (each one
+  costs CPU on weak Android drivers).
+- An open dialog no longer shades what its panel hides; the table's backdrop is shaded only
+  around the table.
+- The Journey map caches its road samples: 95% less memory allocated per frame.
+- A desktop window that is minimized or in the background is held to 30 frames a second
+  (10 on a calm screen).
+- On LOW, lamp and window lights on the map hold steady (their halos blinked on and off).
+- Left: icons in one atlas (they are most of the remaining draw calls) and card faces sized
+  to the screen (about 67 MB of textures at any size).
+
+**Left as is**
+
+- A save written by a version before seals (0.2.8 and older) is not taken as it is: it
+  cannot be told from one written by hand. Its progress comes back from the account; a
+  player who never signed in starts again (the old file is kept beside the new one).
+- Someone who takes the official program apart can find its key, as with any game that
+  keeps its progress on the player's machine. The ranking, which other players see, is the
+  server's own.
+- Copying the whole save folder back (to undo a purchase) works offline. Once the device
+  syncs, the account's progress undoes it.
+- The clock can still be moved forward for the daily challenges and the secret masters.
 
 ## Performance
 

@@ -11,11 +11,12 @@
 //! has progress of its own, the two are merged ([`crate::merge`]): what each side did since
 //! the base is kept, the merged progress replaces this device's and goes up on top of the
 //! account's revision. No player is ever asked which progress to keep. A fresh install takes
-//! the account's progress as it is; a device that played before it ever synced (signing in to
-//! an account it never knew) merges without a base, joining both sides and keeping the larger
-//! of every number, so nothing is lost and nothing counted twice. Whatever this device had
-//! before its progress is replaced or merged is kept as a backup first ([`crate::backup`]),
-//! which Settings can bring back.
+//! the account's progress as it is; a device that played on its own before it ever synced
+//! (signing in to an account it never knew) merges from a new player's progress as the base:
+//! everything played on either side counts, and the new player's gifts (the first coins, the
+//! tutorial's reward) once. Whatever this device had before its progress is replaced or
+//! merged is kept as a backup first ([`crate::backup`]), from which Settings recovers what
+//! the progress would be missing ([`crate::merge::recover`]).
 //!
 //! **Uploads that lose their answer.** An upload whose answer never comes (a connection that
 //! drops, a game closed right after) may still be stored: each upload carries its own number,
@@ -40,7 +41,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use escova_core::protocol::{CLOUD_MAX, ClientMsg, CloudSave};
+use escova_core::protocol::{CLOUD_MAX, CLOUD_SIGNED, ClientMsg, CloudSave};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -142,19 +143,73 @@ fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// The progress to upload, with its lineage, and its fingerprint. When it would not fit, the
-/// match history (the least valuable part) is left out; None if it still does not fit.
+/// Where an upload carries its signature: the game's, for this account (see
+/// [`crate::seal::sign`]). The account's progress is taken only with it.
+const SIGNED: &str = "_seal";
+/// What the signature of an upload is for.
+const SEAL: &str = "cloud";
+
+/// The progress to upload, with its lineage and the game's signature for this account, and
+/// its fingerprint. When it would not fit, the match history (the least valuable part) is
+/// left out; None if it still does not fit.
 fn pack_with(save: &Save, lineage: &Lineage) -> Option<(String, u64)> {
     let mut v = progress(save)?;
     let hash = hash_of(&v);
     v.as_object_mut()?.insert(LINEAGE.into(), serde_json::to_value(lineage).ok()?);
-    let enc = |v: &Value| serde_json::to_string(v).ok().map(|json| B64.encode(miniz_oxide::deflate::compress_to_vec(json.as_bytes(), 9)));
-    let mut data = enc(&v)?;
+    let who = save.online.token.as_deref().unwrap_or("");
+    let enc = |v: &mut Value| {
+        let o = v.as_object_mut()?;
+        o.remove(SIGNED);
+        let sig = crate::seal::sign(SEAL, who, &serde_json::to_string(o).ok()?);
+        o.insert(SIGNED.into(), sig.into());
+        let json = serde_json::to_string(v).ok()?;
+        Some(format!("{CLOUD_SIGNED}{}", B64.encode(miniz_oxide::deflate::compress_to_vec(json.as_bytes(), 9))))
+    };
+    let mut data = enc(&mut v)?;
     if data.len() > CLOUD_MAX {
         v.as_object_mut()?.remove("history");
-        data = enc(&v)?;
+        data = enc(&mut v)?;
     }
     (data.len() <= CLOUD_MAX).then_some((data, hash))
+}
+
+/// Why the account's progress was not taken.
+#[derive(Debug, PartialEq, Eq)]
+enum Refused {
+    /// It cannot be read.
+    Unreadable,
+    /// It was not made by the game for this account: signed by a build from the sources or
+    /// for another account, or made up.
+    NotOurs,
+    /// This is a build from the sources, and the progress is not its own (an official
+    /// build's, or one from before signatures): it is not this build's to take or replace.
+    NotThisBuild,
+}
+
+/// Whether this build takes the account's progress from the official builds (and from before
+/// signatures), and replaces one it cannot trust. A build from the sources keeps to its own.
+fn official() -> bool {
+    crate::seal::official() || cfg!(test)
+}
+
+/// The account's progress as the server sent it, if the game made it for this account.
+fn read_remote(local: &Save, data: &str, official: bool) -> Result<(Save, Lineage), Refused> {
+    let mut v = unpack(data).ok_or(Refused::Unreadable)?;
+    let o = v.as_object_mut().ok_or(Refused::Unreadable)?;
+    let signed = match o.remove(SIGNED) {
+        Some(Value::String(sig)) => {
+            serde_json::to_string(o).is_ok_and(|text| crate::seal::verify(SEAL, local.online.token.as_deref().unwrap_or(""), &text, &sig))
+        }
+        _ => false,
+    };
+    // (one stored before signatures, by a version without them: the server stores no other
+    // since, so it is the game's)
+    let before_signatures = !data.starts_with(CLOUD_SIGNED);
+    match (signed, before_signatures, official) {
+        (true, _, _) | (false, true, true) => read(local, data).ok_or(Refused::Unreadable),
+        (false, _, false) => Err(Refused::NotThisBuild),
+        (false, false, true) => Err(Refused::NotOurs),
+    }
 }
 
 /// The progress to upload and its fingerprint (with no lineage).
@@ -170,7 +225,7 @@ pub fn fingerprint(save: &Save) -> u64 {
 
 /// Reads an uploaded progress.
 fn unpack(data: &str) -> Option<Value> {
-    let raw = B64.decode(data).ok()?;
+    let raw = B64.decode(data.strip_prefix(CLOUD_SIGNED).unwrap_or(data)).ok()?;
     let json = miniz_oxide::inflate::decompress_to_vec_with_limit(&raw, MAX_JSON).ok()?;
     let v: Value = serde_json::from_slice(&json).ok()?;
     v.is_object().then_some(v)
@@ -199,6 +254,7 @@ fn read(local: &Save, data: &str) -> Option<(Save, Lineage)> {
     let mine = serde_json::to_value(local).ok()?;
     let o = v.as_object_mut()?;
     o.remove(LINEAGE);
+    o.remove(SIGNED);
     for k in LOCAL_FIELDS {
         o.insert(k.to_string(), mine.get(k).cloned().unwrap_or(Value::Null));
     }
@@ -254,6 +310,13 @@ pub fn is_fresh(s: &Save) -> bool {
     // the tutorial, which every new player goes through, counts as a match but is no progress
     let tutorial = s.history.iter().filter(|h| h.mode == crate::progress::Mode::Tutorial.key()).count() as u32;
     s.cloud.rev == 0 && s.stats.matches <= tutorial && s.journey.total_stars() == 0 && s.level <= 1
+}
+
+/// Whether signing in to an account would bring nothing of this device's into it: a fresh
+/// install, even one whose guest account already holds its (empty) progress, as opening the
+/// account dialog connects, makes a guest account and uploads at once.
+pub fn nothing_to_combine(s: &Save) -> bool {
+    is_fresh(&Save { cloud: CloudMeta::default(), ..s.clone() })
 }
 
 /// Where the sync stands, for the screens.
@@ -481,9 +544,32 @@ impl Sync {
             self.upload(save, out);
             return;
         };
-        let Some((theirs, lineage)) = read(save, &r.data) else {
-            self.failed();
-            return;
+        let (theirs, lineage) = match read_remote(save, &r.data, official()) {
+            Ok(x) => x,
+            Err(Refused::Unreadable) => {
+                self.failed();
+                return;
+            }
+            Err(Refused::NotThisBuild) => {
+                // (a build from the sources signed in to an account the official builds keep)
+                eprintln!("the account's progress (revision {}) is not this build's: it is left as it is", r.rev);
+                self.failed();
+                return;
+            }
+            Err(Refused::NotOurs) => {
+                // nothing in it is taken: this device's progress takes its place (on top of
+                // its revision), and stays as it is
+                eprintln!("the account's progress (revision {}) was not made by the game for this account: it is not taken", r.rev);
+                self.rechecked = false;
+                save.cloud.rev = r.rev;
+                save.cloud.at = r.at;
+                save.cloud.base.clear();
+                save.cloud.hash = 0;
+                save.cloud.sent.clear();
+                self.changed = true;
+                self.upload(save, out);
+                return;
+            }
         };
         let dirty = fingerprint(save) != save.cloud.hash;
         // an upload of this device that the account holds (stored, or merged into what it
@@ -527,12 +613,21 @@ impl Sync {
             // did, so nothing is taken from either
             let own = lineage.ids.last().is_some_and(|id| self::lineage(&save.cloud.base).ids.contains(id));
             let base = match &mine {
-                _ if behind && own => Some(theirs.clone()),
+                // (the account's progress is this device's base, or an older one: it holds
+                // nothing this device does not have, whatever revision it comes as)
+                _ if own => Some(theirs.clone()),
                 _ if behind => None,
                 Some(m) => replace(save, &m.data),
                 None if !save.cloud.base.is_empty() => replace(save, &save.cloud.base),
                 // (this device's progress is still the one of its revision)
                 None if !dirty => Some(save.clone()),
+                // a progress that never was this account's (a device that played on its own
+                // before signing in): both grew from a new player's, so everything played on
+                // each side counts, and the new player's gifts (the first coins, the
+                // tutorial's reward) count once
+                None if save.cloud.rev == 0 => Some(Save::default()),
+                // (a progress that was the account's, from before merges kept a base: the two
+                // may be copies of each other)
                 None => None,
             };
             merge::merge(base.as_ref(), Side { save, chose: save.cloud.chose }, Side { save: &theirs, chose: lineage.chose })
@@ -650,11 +745,13 @@ impl Sync {
 
     /// The server turned a request down as too soon. True when it was a cloud request
     /// (tried again a little later).
-    pub fn on_rate_limited(&mut self, save: &mut Save) -> bool {
-        if let Some(id) = self.sending.take() {
-            // (turned down before the store: it holds nothing of it)
-            save.cloud.sent.retain(|s| s.id != id);
-            self.changed = true;
+    pub fn on_rate_limited(&mut self) -> bool {
+        if self.sending.take().is_some() {
+            // (most likely turned down before the store; but the server's "too soon" names no
+            // message, and one about something else, an invitation or a room code, may come
+            // while the upload is stored all the same: its record stays among the unanswered
+            // ones, so the account's progress is never taken for someone else's when it holds
+            // it, and counted twice)
             self.since_put = 0.0;
             self.queued = true;
             true

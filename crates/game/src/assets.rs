@@ -600,6 +600,11 @@ impl ArtCache {
         let _ = self.req.send((art, b));
     }
 
+    /// Whether some texture of `art` is ready (without asking for one).
+    pub fn has(&self, art: Art) -> bool {
+        self.map.get(&art).is_some_and(|e| e.tex.is_some())
+    }
+
     /// Returns the best texture available for `art` (requesting a sharper one if needed).
     pub fn get(&mut self, art: Art, px: f32) -> Option<&Texture2D> {
         self.want(art, px);
