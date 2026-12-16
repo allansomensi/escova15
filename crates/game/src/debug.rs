@@ -24,13 +24,17 @@
 //!   masters keep to it).
 //!   Use it with `ESCOVA_DATA_DIR` pointing to a scratch folder.
 //! * `ESCOVA_WINDOW=1920x1080` — window size at start (Store screenshots).
-//! * `ESCOVA_AUTOPLAY=1` — the computer plays the player's cards in local matches.
+//! * `ESCOVA_AUTOPLAY=1` — the computer plays the player's cards (local and online matches).
 //! * `ESCOVA_TARGET=n` — the points `practice` plays to (`1`: the match ends with the round).
 //! * `ESCOVA_SOPRO=1` — the computer rivals lay their capturing cards without capturing.
 //! * `ESCOVA_SEED=n` — the deal, the opponents and the dealer of local matches (the same
 //!   match every run).
 //! * `ESCOVA_PERF=1` — print frame times (average, worst, frames over 20 ms) every 120 frames.
 //! * `ESCOVA_FIT_LOG=1` — print texts that had to shrink a lot to fit their box.
+//!
+//! The official builds (see [`crate::seal`]) keep only the hooks that change how the game is
+//! shown ([`SHOWN`]): the others would hand out progress (a made-up profile, a match won at
+//! once, the computer playing for the player), and are for builds made from the sources.
 
 use escova_core::ai::Level;
 use escova_core::engine::MatchConfig;
@@ -200,7 +204,19 @@ pub fn squeezed(s: &str, ratio: f32) {
     }
 }
 
+/// The hooks an official build keeps: they change how the game is shown, never what it gives.
+const SHOWN: [&str; 8] = ["ESCOVA_WINDOW", "ESCOVA_TOUCH", "ESCOVA_TEXT", "ESCOVA_CONTRAST", "ESCOVA_PERF", "ESCOVA_FIT_LOG", "ESCOVA_DESIGN_H", "ESCOVA_KEYBOARD_HEIGHT"];
+
+/// The hooks are on (a build from the sources).
+pub fn hooks() -> bool {
+    !crate::seal::official()
+}
+
+/// A hook's value, if it is set (and this build keeps it).
 pub fn var(k: &str) -> Option<String> {
+    if !hooks() && !SHOWN.contains(&k) {
+        return None;
+    }
     std::env::var(k).ok().filter(|v| !v.is_empty())
 }
 
@@ -409,13 +425,13 @@ impl Debug {
                 "players" => Overlay::players(),
                 "cloud" => {
                     // a sync a few hours ago (`ESCOVA_LOGIN=name`: signed in to that account)
-                    c.save.cloud.login = std::env::var("ESCOVA_LOGIN").ok();
+                    c.save.cloud.login = var("ESCOVA_LOGIN");
                     c.save.cloud.at = c.now.saturating_sub(3 * 3600 + 840);
                     Overlay::cloud()
                 }
                 "backups" => {
                     // (a scratch folder only: three made-up backups when it has none)
-                    if std::env::var("ESCOVA_DATA_DIR").is_ok() && crate::backup::list().is_empty() {
+                    if var("ESCOVA_DATA_DIR").is_some() && crate::backup::list().is_empty() {
                         let mut s = c.save.clone();
                         let dir = crate::backup::dir();
                         for (k, why) in [crate::backup::Why::SignedOut, crate::backup::Why::Merged, crate::backup::Why::Restored].into_iter().enumerate() {
@@ -427,7 +443,7 @@ impl Debug {
                     Overlay::backups()
                 }
                 "sign_out" => {
-                    let user = std::env::var("ESCOVA_LOGIN").unwrap_or_else(|_| "vera".into());
+                    let user = var("ESCOVA_LOGIN").unwrap_or_else(|| "vera".into());
                     let text = crate::i18n::trf("sign_out_q", &[&user]);
                     Overlay::confirm(crate::i18n::tr("sign_out_title"), &text, Action::SignOut)
                 }

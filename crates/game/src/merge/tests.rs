@@ -265,6 +265,8 @@ fn changes() -> Vec<Change> {
         c("tour.online_arena_best", |s| s.tour.online_arena_best += 5),
         c("tour.team", |s| s.tour.team = !s.tour.team),
         c("tour.hand", |s| s.tour.hand = 4),
+        c("daily.dealt", |s| s.daily.note_dealt(19_990)),
+        c("tour.ended", |s| s.tour.ended.push(Run { started: T, over: true, played: 2, wins: 1, best: 2, ..Default::default() })),
         c("rivals", |s| {
             s.met_rival("Rui", false);
             played(s);
@@ -407,15 +409,31 @@ fn play_on_both_sides_adds_up() {
 }
 
 #[test]
-fn spending_on_both_sides_never_goes_below_zero() {
+fn the_same_coins_spent_on_both_sides_leave_a_debt() {
     let mut base = veteran();
-    base.coins = 100;
+    let (a, b) = (shop_item(&base, 0), shop_item(&base, 1));
+    // (enough for either, not for both)
+    base.coins = base.price_of(a, T).unwrap().max(base.price_of(b, T).unwrap()) + 1;
     let mut l = base.clone();
-    l.coins = 10;
+    assert!(l.buy(a, T + 1));
     let mut r = base.clone();
-    r.coins = 20;
-    r.stats.matches += 1;
-    assert_eq!(merged(Some(&base), &l, &r).coins, 0);
+    assert!(r.buy(b, T + 2));
+    let (pa, pb) = (base.coins - l.coins, base.coins - r.coins);
+    assert!(pa + pb > base.coins, "the two buys cost more than there was");
+    let m = merged(Some(&base), &l, &r);
+    // both pieces, both paid: what was spent twice is owed
+    assert!(m.owns(a) && m.owns(b));
+    assert_eq!(m.coins, base.coins - pa - pb);
+    assert!(m.coins < 0);
+    // the next coins earned pay it back first; nothing takes it deeper, nothing wipes it out
+    let mut s = m.clone();
+    s.add_coins(10);
+    assert_eq!(s.coins, m.coins + 10);
+    s.add_coins(-50);
+    assert_eq!(s.coins, m.coins + 10);
+    assert!(!s.buy(shop_item(&s, 0), T + 3), "nothing is bought on credit");
+    s.add_coins(-s.coins + 5);
+    assert_eq!(s.coins, 5);
 }
 
 #[test]
@@ -691,6 +709,157 @@ fn the_same_arena_ended_on_both_sides_pays_once() {
     assert_eq!(m.tour.arena_medals.iter().sum::<u32>(), base.tour.arena_medals.iter().sum::<u32>() + u32::from(crate::tour::arena_medal(a.place()).is_some()));
 }
 
+/// A Cup at its first round on the base, and a side that plays it on (`results`: the
+/// player's results, won or lost, in order).
+fn cup_base() -> Save {
+    let mut base = veteran();
+    base.tour.start_cup(Cup::new(2, 0, Entrant::default(), 11, T - 600));
+    base
+}
+
+fn cup_play(s: &Save, results: &[bool], t: u64) -> Save {
+    let mut s = s.clone();
+    for (k, &won) in results.iter().enumerate() {
+        s.record_match(Mode::Cup(Level::Hard), &if won { win(1) } else { loss() }, t + k as u64);
+    }
+    s
+}
+
+#[test]
+fn a_cup_lost_on_one_device_is_not_won_on_the_other() {
+    let base = cup_base();
+    let lost = cup_play(&base, &[true, false], T + 100);
+    let champion = cup_play(&base, &[true, true, true, true], T + 200);
+    let (cl, cc) = (lost.tour.cup.as_ref().unwrap(), champion.tour.cup.as_ref().unwrap());
+    assert!(cl.finished() && !cl.won() && cc.won());
+    for m in [merged(Some(&base), &lost, &champion), merged(Some(&base), &champion, &lost)] {
+        // the Cup is the one lost; what the title run paid for the Cup is taken back (its
+        // matches, played, still count)
+        assert_eq!(m.tour.cup.as_ref().unwrap().run(), cl.run());
+        assert_eq!(m.coins, lost.coins + champion.coins - base.coins - cc.coins);
+        assert_eq!(m.tour.cups_won, base.tour.cups_won);
+        assert_eq!(m.tour.cup_best[2], lost.tour.cup_best[2]);
+        assert_eq!(m.stats.matches, lost.stats.matches + champion.stats.matches - base.stats.matches);
+        assert_eq!(m.tour.ended.iter().filter(|r| !r.arena).count(), 1);
+    }
+    // the title on one side, still playing on the other: the title (nothing lost on either)
+    let going = cup_play(&base, &[true, true], T + 300);
+    let m = merged(Some(&base), &going, &champion);
+    assert!(m.tour.cup.as_ref().unwrap().won());
+    let cg = going.tour.cup.as_ref().unwrap();
+    assert_eq!(m.coins, going.coins + champion.coins - base.coins - cg.coins);
+    assert_eq!(m.tour.cups_won[2], base.tour.cups_won[2] + 1);
+}
+
+#[test]
+fn a_cup_lost_and_put_away_on_one_device_is_not_won_on_the_other() {
+    let base = cup_base();
+    // knocked out here, and a new Cup started; the title over there, and a new Cup too
+    let mut lost = cup_play(&base, &[false], T + 100);
+    lost.tour.start_cup(Cup::new(0, 0, Entrant::default(), 5, T + 150));
+    let mut champion = cup_play(&base, &[true, true, true, true], T + 200);
+    let title = champion.tour.cup.as_ref().unwrap().coins;
+    champion.tour.start_cup(Cup::new(1, 0, Entrant::default(), 6, T + 250));
+    for m in [merged(Some(&base), &lost, &champion), merged(Some(&base), &champion, &lost)] {
+        assert_eq!(m.coins, lost.coins + champion.coins - base.coins - title);
+        assert_eq!(m.tour.cups_won, base.tour.cups_won);
+        assert_eq!(m.tour.cup.as_ref().unwrap().started, T + 250, "the newer Cup is the one under way");
+        let kept = m.tour.ended.iter().find(|r| r.started == T - 600).unwrap();
+        assert_eq!((kept.wins, kept.champion), (0, false));
+    }
+}
+
+#[test]
+fn an_arena_played_on_two_devices_keeps_the_worse_run() {
+    let mut base = veteran();
+    base.tour.arena = Some(Arena::new(1, 0, Entrant::default(), 9, T - 600));
+    let play = |s: &Save, results: &[bool], t: u64| {
+        let mut s = s.clone();
+        for (k, &won) in results.iter().enumerate() {
+            s.record_match(Mode::Arena(Level::Medium), &if won { win(1) } else { loss() }, t + k as u64);
+        }
+        s
+    };
+    // three losses then the rest here; seven wins there, and three wins so far elsewhere
+    let bad = play(&base, &[false, false, false, true, true, true, true], T + 100);
+    let good = play(&base, &[true; 7], T + 200);
+    let short = play(&base, &[true, true, true], T + 300);
+    let (ab, ag) = (bad.tour.arena.as_ref().unwrap(), good.tour.arena.as_ref().unwrap());
+    assert!(ab.over && ag.over);
+    for m in [merged(Some(&base), &bad, &good), merged(Some(&base), &good, &bad)] {
+        assert_eq!(m.tour.arena.as_ref().unwrap().run(), ab.run());
+        assert_eq!(m.coins, bad.coins + good.coins - base.coins - ag.coins());
+        assert_eq!(m.tour.arenas, base.tour.arenas + 1);
+        assert_eq!(m.tour.arena_best_place, bad.tour.arena_best_place);
+    }
+    // a run that could still end better than one that ended does not replace it
+    let m = merged(Some(&base), &short, &bad);
+    assert_eq!(m.tour.arena.as_ref().unwrap().run(), ab.run());
+    assert_eq!(m.coins, short.coins + bad.coins - base.coins);
+}
+
+// ───────────────────────── backups ─────────────────────────
+
+#[test]
+fn a_backup_brings_back_only_what_is_missing() {
+    let old = play(&player(), 1);
+    let bought = *old.owned.difference(&player().owned).next().unwrap();
+    let mut now = play(&old, 3);
+    // coins spent, a stake lost, a Cup lost since the backup: they stay so
+    now.coins = 5;
+    now.tour.start_cup(Cup::new(0, 0, Entrant::default(), 3, T + 50));
+    now.record_match(Mode::Cup(Level::Easy), &loss(), T + 60);
+    // something the progress lost (as a bug could)
+    now.owned.remove(&bought);
+    now.journey.stars[0] = 0;
+    let r = recover(&now, &old);
+    assert!(r.owns(bought));
+    assert_eq!(r.journey.stars[0], old.journey.stars[0]);
+    assert_eq!((r.coins, r.level, r.xp), (now.coins, now.level, now.xp));
+    assert_eq!(prog_of(&r, "stats"), prog_of(&now, "stats"));
+    assert_eq!(prog_of(&r, "tour"), prog_of(&now, "tour"));
+    assert_eq!(prog_of(&r, "daily"), prog_of(&now, "daily"));
+    // brought back again, nothing changes
+    assert_eq!(prog(&recover(&r, &old)), prog(&r));
+    // a backup with more coins and a match not yet lost gives neither back
+    let mut rich = now.clone();
+    rich.coins = 99_999;
+    rich.tour.cup = None;
+    let r = recover(&now, &rich);
+    assert_eq!(r.coins, now.coins);
+    assert_eq!(prog_of(&r, "tour"), prog_of(&now, "tour"));
+}
+
+fn prog_of(s: &Save, k: &str) -> Value {
+    prog(s).get(k).cloned().unwrap_or(Value::Null)
+}
+
+#[test]
+fn a_new_player_s_gifts_count_once() {
+    // a device that played on its own (the tutorial, a piece bought with the first coins, a
+    // match) signs in to an account
+    let mut guest = Save::default();
+    guest.record_match(Mode::Tutorial, &win(0), T - 100);
+    guest.record_match(Mode::Practice(Level::Easy), &win(1), T - 90);
+    let piece = shop_item(&guest, 0);
+    // (a few more matches' worth, to afford it)
+    guest.coins = guest.coins.max(guest.price_of(piece, T).unwrap());
+    assert!(guest.buy(piece, T - 80));
+    let account = veteran();
+    let m = merged(Some(&Save::default()), &guest, &account);
+    assert!(m.owns(piece));
+    assert_eq!(m.stats.matches, guest.stats.matches + account.stats.matches);
+    // the guest's coins count, but not the first coins and the tutorial's reward again: the
+    // piece was paid with them
+    let start = Save::default().coins;
+    let gifts = start + crate::data::TUTORIAL_REWARD.0;
+    let levels = level_coins(1, m.level) - level_coins(1, guest.level) - level_coins(1, account.level);
+    // (both won a match today: the day's first win pays once too)
+    assert!(guest.daily.first_win && account.daily.first_win && guest.daily.day == account.daily.day);
+    assert_eq!(m.coins, account.coins + guest.coins - gifts + levels - crate::data::FIRST_WIN_COINS);
+    assert!(m.coins < account.coins + guest.coins - start);
+}
+
 // ───────────────────────── the day's challenges ─────────────────────────
 
 #[test]
@@ -821,7 +990,8 @@ fn random_play_on_two_devices_loses_nothing() {
         assert_eq!(m.stats.wins + m.stats.losses, m.stats.matches - base.stats.matches + base.stats.wins + base.stats.losses, "{ctx}: results");
         // what is chosen is owned
         assert!(m.owns(Item::new(Kind::Avatar, m.profile.avatar)), "{ctx}: avatar");
-        assert!(m.coins >= 0);
+        // (a debt only when both sides spent: the same coins, twice)
+        assert!(m.coins >= 0 || (l.stats.items_bought > base.stats.items_bought && r.stats.items_bought > base.stats.items_bought), "{ctx}: coins");
         // the same whichever device merges
         let other = merge(Some(&base), Side { save: &r, chose: cr }, Side { save: &l, chose: cl });
         assert_eq!(prog(&m), prog(&other), "{ctx}: the two devices merge alike");

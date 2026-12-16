@@ -1,5 +1,6 @@
 //! Instant rematches: when a ranked, duo or trio match ends normally, its players may play
-//! again together. Every human must agree within `rematch_window` (bots always agree); the
+//! again together. Every human must agree within `rematch_window` of seeing the results
+//! (bots always agree); the
 //! new match keeps the seats, so teams stay the same. Declining, leaving, queueing or
 //! joining a room calls the offer off for everyone, and the same players can chain at most
 //! `rematch_limit` rematches. A rated rematch between two players counts against their daily
@@ -96,12 +97,16 @@ impl State {
             }
         }
         let now = Instant::now();
+        // the window opens once the players can answer: after the last moves' animations and
+        // the last round's summary (given as long as the summary between rounds), when the
+        // results show the offer; counted from the last move, it ran out while people read
+        let shown = g.over_at.map_or(now, |t| t.max(now)) + self.cfg.round_ready_timeout;
         let r = Rematch {
             kind: g.kind,
             cfg: g.m.cfg,
             seats,
             accepted: HashSet::new(),
-            expires: now + self.cfg.rematch_window,
+            expires: shown + self.cfg.rematch_window,
             round: g.rematch_round + 1,
         };
         let humans: Vec<String> = r.humans().cloned().collect();

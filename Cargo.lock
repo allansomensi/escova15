@@ -487,6 +487,7 @@ dependencies = [
  "macroquad",
  "miniz_oxide 0.8.9",
  "resvg",
+ "ring",
  "rustls",
  "serde",
  "serde_json",

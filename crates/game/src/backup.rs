@@ -70,6 +70,9 @@ pub struct Backup {
     pub when: u64,
     pub why: Why,
     pub login: Option<String>,
+    /// The account it was the progress of (its token; none for a device that never played
+    /// with one): only a backup of the account this device plays with can be brought back.
+    pub token: Option<String>,
     pub summary: Summary,
 }
 
@@ -93,7 +96,7 @@ pub fn keep(save: &Save, why: Why) {
 pub fn keep_in(dir: &Path, save: &Save, why: Why, when: u64) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let stored = Stored { when, why, login: save.cloud.login.clone(), save: serde_json::to_value(save)? };
-    let json = serde_json::to_string(&stored)?;
+    let json = crate::seal::seal(SEAL, &serde_json::to_string(&stored)?);
     let mut n = 0;
     let path = loop {
         let name = if n == 0 { format!("progress-{when}-{}.json", why.key()) } else { format!("progress-{when}-{}-{n}.json", why.key()) };
@@ -122,9 +125,9 @@ pub fn list_in(dir: &Path) -> Vec<Backup> {
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "json") && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("progress-")))
         .filter_map(|path| {
-            let s: Stored = serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?;
+            let s = read(&path)?;
             let save = to_save(s.save);
-            Some(Backup { path, when: s.when, why: s.why, login: s.login, summary: Summary::of(&save) })
+            Some(Backup { path, when: s.when, why: s.why, login: s.login, token: save.online.token.clone(), summary: Summary::of(&save) })
         })
         .collect();
     out.sort_by(|a, b| b.when.cmp(&a.when).then_with(|| b.path.cmp(&a.path)));
@@ -133,8 +136,16 @@ pub fn list_in(dir: &Path) -> Vec<Backup> {
 
 /// The save a backup holds.
 pub fn load(path: &Path) -> Option<Save> {
-    let s: Stored = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-    Some(to_save(s.save))
+    Some(to_save(read(path)?.save))
+}
+
+/// What the seal of a backup is for (see [`crate::seal`]).
+const SEAL: &str = "backup";
+
+/// A backup the game wrote (one changed by hand, or not sealed, is not one).
+fn read(path: &Path) -> Option<Stored> {
+    let crate::seal::Opened::Good(json) = crate::seal::open(SEAL, &std::fs::read_to_string(path).ok()?) else { return None };
+    serde_json::from_str(&json).ok()
 }
 
 fn to_save(v: serde_json::Value) -> Save {
@@ -183,6 +194,19 @@ mod tests {
         assert_eq!((l[2].when, l[2].why, l[2].summary.coins, l[2].login.as_deref()), (1000, Why::SignedOut, 777, Some("vera")));
         assert_eq!(l[0].when, 2000);
         assert_eq!(load(&p).unwrap().coins, 5);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_backup_changed_by_hand_is_no_backup() {
+        let d = scratch("sealed");
+        let s = Save { coins: 5, ..Default::default() };
+        let p = keep_in(&d, &s, Why::Merged, 1000).unwrap();
+        assert!(!std::fs::read_to_string(&p).unwrap().contains("coins"), "not readable in the file");
+        // written out in the clear with more coins: neither listed nor loaded
+        let stored = Stored { when: 1000, why: Why::Merged, login: None, save: serde_json::to_value(Save { coins: 99_999, ..Default::default() }).unwrap() };
+        std::fs::write(&p, serde_json::to_string(&stored).unwrap()).unwrap();
+        assert!(list_in(&d).is_empty() && load(&p).is_none());
         let _ = std::fs::remove_dir_all(&d);
     }
 

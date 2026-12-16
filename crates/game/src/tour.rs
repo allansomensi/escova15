@@ -179,6 +179,40 @@ pub struct CupStep {
     pub champion: bool,
 }
 
+/// Where the player stands in a Cup or an Arena: what a merge compares when two devices
+/// played the same one apart from each other (see [`crate::merge`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Run {
+    /// When it started: with `arena`, it names the Cup or the Arena.
+    pub started: u64,
+    pub arena: bool,
+    pub tier: u8,
+    /// It ended.
+    pub over: bool,
+    /// Matches the player played and won in it, the points difference over them, and the
+    /// matches still to play.
+    pub played: u32,
+    pub wins: u32,
+    pub diff: i64,
+    pub left: u32,
+    /// Coins it paid so far: the rounds and the title, or (when it ends) the wins and the
+    /// medal.
+    pub coins: i64,
+    /// The Cup's title, or the Arena's medal.
+    pub champion: bool,
+    pub medal: Option<u8>,
+    /// The finish it set as a best once it ended: the Cup's `finish() + 1`, the Arena's place.
+    pub best: u8,
+}
+
+impl Run {
+    /// The most wins it can still end with.
+    pub fn reach(&self) -> u32 {
+        self.wins.saturating_add(self.left)
+    }
+}
+
 impl Cup {
     /// A new Cup of `tier`: the player and fifteen opponents, some of them faces from the
     /// Journey venues already open.
@@ -230,6 +264,26 @@ impl Cup {
     /// The player lifted this Cup.
     pub fn won(&self) -> bool {
         self.champion() == Some(0)
+    }
+
+    /// Where the player stands in it.
+    pub fn run(&self) -> Run {
+        let mine: Vec<[u32; 2]> = self.ties.iter().filter_map(|round| round.iter().find(|t| t.a == 0 || t.b == 0)).map(|t| if t.a == 0 { t.score } else { [t.score[1], t.score[0]] }).collect();
+        let finished = self.finished();
+        Run {
+            started: self.started,
+            arena: false,
+            tier: self.tier.min(3),
+            over: finished,
+            played: mine.len() as u32,
+            wins: self.alive.iter().skip(1).filter(|a| a.contains(&0)).count() as u32,
+            diff: mine.iter().map(|s| i64::from(s[0]) - i64::from(s[1])).sum(),
+            left: if self.playing() { self.rounds().saturating_sub(self.round()) as u32 } else { 0 },
+            coins: self.coins,
+            champion: self.won(),
+            medal: None,
+            best: if finished { self.finish() + 1 } else { 0 },
+        }
     }
 
     /// The player is still in and the Cup goes on.
@@ -430,6 +484,25 @@ impl Arena {
         self.me().wins as i64 * ARENA_WIN_COINS[level] + medal.map_or(0, |m| ARENA_MEDAL_COINS[level][m as usize])
     }
 
+    /// Where the player stands in it.
+    pub fn run(&self) -> Run {
+        let me = self.me();
+        Run {
+            started: self.started,
+            arena: true,
+            tier: self.level.min(3),
+            over: self.over,
+            played: me.played,
+            wins: me.wins,
+            diff: me.diff(),
+            left: if self.over { 0 } else { ARENA_ROUNDS.saturating_sub(self.round()) as u32 },
+            coins: if self.over { self.coins() } else { 0 },
+            champion: false,
+            medal: if self.over { arena_medal(self.place()) } else { None },
+            best: if self.over { self.place().min(u8::MAX as usize) as u8 } else { 0 },
+        }
+    }
+
     /// Records the player's match ([mine, theirs]) and plays the rest of the round. The
     /// last round ends the Arena and pays.
     pub fn record(&mut self, won: bool, scores: [u32; 2]) -> ArenaStep {
@@ -495,6 +568,27 @@ pub struct Tournaments {
     pub team: bool,
     /// Cards each for the next Cup or Arena entered in pairs: 3, 9 or 10 (0: 3).
     pub hand: u8,
+    /// The last Cups and Arenas that ended, as they ended: two devices that played the same
+    /// one apart from each other are paid for one of the two (see [`crate::merge`]).
+    pub ended: Vec<Run>,
+}
+
+/// Cups and Arenas that ended kept in [`Tournaments::ended`], of each kind.
+pub const ENDED_KEPT: usize = 6;
+
+/// Keeps the last [`ENDED_KEPT`] of each kind, oldest first, each once.
+pub fn keep_ended(v: &mut Vec<Run>) {
+    v.sort_by_key(|r| (r.started, r.arena));
+    v.dedup_by_key(|r| (r.started, r.arena));
+    for arena in [false, true] {
+        let extra = v.iter().filter(|r| r.arena == arena).count().saturating_sub(ENDED_KEPT);
+        let mut gone = 0;
+        v.retain(|r| {
+            let drop = r.arena == arena && gone < extra;
+            gone += usize::from(drop);
+            !drop
+        });
+    }
 }
 
 /// The table of a Cup or Arena match: players and cards each (nine or ten only in pairs).
@@ -526,6 +620,8 @@ impl Tournaments {
         if c.won() {
             self.cups_won[t] += 1;
         }
+        self.ended.push(c.run());
+        keep_ended(&mut self.ended);
     }
 
     pub fn arena_ended(&mut self, a: &Arena) {
@@ -537,6 +633,8 @@ impl Tournaments {
         if let Some(m) = arena_medal(a.place()) {
             self.arena_medals[m as usize] += 1;
         }
+        self.ended.push(a.run());
+        keep_ended(&mut self.ended);
     }
 
     /// Brings what an older version saved up to date.

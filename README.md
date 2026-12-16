@@ -129,10 +129,23 @@ path, swinging their arms as they walk, and the night express runs on its line.
   progress is kept on the server; sign in on another computer or phone and it follows you.
   Play on several devices, even offline, and their progress is combined: matches, coins
   and experience add up, nothing owned or won is lost, and a reward claimed on two devices
-  is paid once. Before anything replaces or combines progress, a backup stays on the device
-  (Settings, Account, Backups) and can be brought back. Signing out and restoring ask
-  first, and their buttons wait a moment before they can be pressed.
+  is paid once. Two devices are no way to farm: the same Cup or Arena played on both keeps
+  its worse run (a match lost on one is never a second chance on the other), the same coins
+  spent on both leave a debt that the next winnings pay back, and a new player's first
+  coins count once when a device that played on its own signs in. Before anything replaces
+  or combines progress, a backup stays on the device (Settings, Account, Backups), and
+  recovering from one brings back whatever the progress is missing, never coins spent or a
+  match lost. Signing out asks first, and its button waits a moment before it can be
+  pressed.
   There is no e-mail: a device still signed in can always set a new password.
+- **Sealed progress**: the save, the paused match and the backups are encrypted and signed
+  by the game, and the progress the account keeps on the server is signed for that account.
+  A save changed by hand (or by a script) gives nothing: the game sets it aside and keeps
+  only the settings and the sign-in, and a signed-in player gets their progress back from the
+  account. The key comes with the official builds only (a secret of the release workflows,
+  `ESCOVA_SEAL_KEY`). A build made from the sources has a key anyone can read: it keeps its
+  progress in a folder of its own (`escova15-dev`), never takes an account's progress made by
+  the official builds, and leaves it as it is.
 
 <p align="center">
   <img src="docs/images/leagues.jpg" alt="The league staircase, from Clubs to Settebello" width="100%">
@@ -225,8 +238,8 @@ own, run it:
 cargo run -p escova-server --release
 ```
 
-and point the game to it, at run time with `ESCOVA_SERVER` or at build time with
-`ESCOVA_SERVER_URL`:
+and point a build of the game to it, at run time with `ESCOVA_SERVER` or at build time with
+`ESCOVA_SERVER_URL` (the official builds talk only to the server they were built for):
 
 ```bash
 ESCOVA_SERVER=ws://localhost:7515/ws cargo run -p escova15 --release
@@ -238,9 +251,11 @@ Run the tests:
 cargo test --workspace
 ```
 
-For screenshots and QA, the game reads a few `ESCOVA_*` environment variables that open a
-screen, a page or a dialog directly, or set up a progressed profile. They are listed at the
-top of [`crates/game/src/debug.rs`](crates/game/src/debug.rs).
+For screenshots and QA, a build made from the sources reads a few `ESCOVA_*` environment
+variables that open a screen, a page or a dialog directly, or set up a progressed profile.
+They are listed at the top of [`crates/game/src/debug.rs`](crates/game/src/debug.rs). The
+official builds keep only the ones that change how the game is shown (window size, text
+size, contrast, touch layout).
 
 ## Project layout
 

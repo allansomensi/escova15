@@ -278,7 +278,12 @@ pub fn pressable_end(c: &mut Ctx) {
 /// Dialog panel: charcoal leather, brass edge and a fine inner rule.
 pub fn panel(g: &mut Gfx, r: Rect) {
     let rad = 14.0;
-    g.soft_rect(r.x - 4.0, r.y + 12.0, r.w + 8.0, r.h, rad, 30.0, hexa(0x000000, 0.6));
+    // (once the panel is opaque, the part of its shadow it hides is not shaded)
+    if g.opacity() >= 0.999 {
+        g.shadow(r.x - 4.0, r.y + 12.0, r.w + 8.0, r.h, rad, 30.0, 0.0, hexa(0x000000, 0.6));
+    } else {
+        g.soft_rect(r.x - 4.0, r.y + 12.0, r.w + 8.0, r.h, rad, 30.0, hexa(0x000000, 0.6));
+    }
     g.rrect(r.x, r.y, r.w, r.h, rad, Fill::v(PANEL_TOP, PANEL_BOTTOM));
     g.stroke(r.x, r.y, r.w, r.h, rad, 1.5, alpha(BRASS, 0.75));
     g.stroke(r.x + 7.0, r.y + 7.0, r.w - 14.0, r.h - 14.0, rad - 5.0, 1.0, alpha(BRASS, 0.22));
@@ -295,7 +300,12 @@ pub fn well(g: &mut Gfx, r: Rect, rad: f32) {
 
 /// Ivory paper (notes, detail areas).
 pub fn sheet(g: &mut Gfx, r: Rect, rad: f32) {
-    g.soft_rect(r.x, r.y + 5.0, r.w, r.h, rad, 12.0, hexa(0x000000, 0.4));
+    // (once the paper is opaque, the part of its shadow it hides is not shaded)
+    if g.opacity() >= 0.999 {
+        g.shadow(r.x, r.y + 5.0, r.w, r.h, rad, 12.0, rad, hexa(0x000000, 0.4));
+    } else {
+        g.soft_rect(r.x, r.y + 5.0, r.w, r.h, rad, 12.0, hexa(0x000000, 0.4));
+    }
     g.rrect(r.x, r.y, r.w, r.h, rad, Fill::v(PAPER_TOP, PAPER_BOTTOM));
     g.stroke(r.x, r.y, r.w, r.h, rad, 1.0, alpha(PAPER_LINE, 0.8));
     g.stroke(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.h - 12.0, (rad - 4.0).max(1.0), 1.0, alpha(PAPER_LINE, 0.45));
@@ -344,6 +354,19 @@ pub fn dim(g: &mut Gfx, a: f32) {
     g.rrect(-10.0, -10.0, w + 20.0, h + 20.0, 0.0, hexa(0x070504, 0.68 * a));
 }
 
+/// [`dim`] less `hole`, which something opaque drawn next hides (four flat strips around it).
+fn dim_around(g: &mut Gfx, a: f32, hole: Rect) {
+    let (x0, y0, x1, y1) = (-10.0, -10.0, g.w + 10.0, g.h + 10.0);
+    let (hx0, hy0) = (hole.x.clamp(x0, x1), hole.y.clamp(y0, y1));
+    let (hx1, hy1) = ((hole.x + hole.w).clamp(hx0, x1), (hole.y + hole.h).clamp(hy0, y1));
+    let col = hexa(0x070504, 0.68 * a);
+    for (ax, ay, bx, by) in [(x0, y0, x1, hy0), (x0, hy1, x1, y1), (x0, hy0, hx0, hy1), (hx1, hy0, x1, hy1)] {
+        if bx > ax && by > ay {
+            g.quad([(ax, ay), (bx, ay), (bx, by), (ax, by)], [col; 4]);
+        }
+    }
+}
+
 /// Modal dialog: dim backdrop, panel fading in, serif title and close button.
 /// `t` = seconds since opened. Returns (content rect, close requested).
 ///
@@ -352,11 +375,19 @@ pub fn dim(g: &mut Gfx, a: f32) {
 /// [`modal_end`], follows.
 pub fn modal(c: &mut Ctx, id: &str, w: f32, h: f32, title: &str, t: f32) -> (Rect, bool) {
     let a = out_cubic(t / 0.2);
-    dim(&mut c.g, a);
     let cx = c.g.w * 0.5;
     let cy = c.g.h * 0.5;
     let r = Rect::new(cx - w * 0.5, cy - h * 0.5, w, h);
     zoom_for(c, w, h);
+    // once the panel stands still and opaque (see [`modal_begin`]), the dimming leaves out
+    // what it hides: all of it but its rounded corners
+    let z = c.ui.next_zoom;
+    if t >= 0.28 && c.g.opacity() >= 0.999 {
+        let (zw, zh, inset) = (w * z, h * z, 15.0 * z);
+        dim_around(&mut c.g, a, Rect::new(cx - zw * 0.5 + inset, cy - zh * 0.5 + inset, zw - inset * 2.0, zh - inset * 2.0));
+    } else {
+        dim(&mut c.g, a);
+    }
     modal_begin(c, t);
     panel(&mut c.g, r);
     let mut close = false;
@@ -450,7 +481,9 @@ pub fn coins(c: &mut Ctx, id: &str, x: f32, cy: f32, value: i64, size: f32) -> f
     c.art.draw_fit(&mut c.g, Art::Coin, x + size * 0.6, cy, size * 1.2, WHITE);
     c.g.pop();
     let txt = fmt_num(shown.round() as i64);
-    let w = c.g.text(&txt, x + size * 1.45, cy, TextOpts::label(size).left().color(TEXT));
+    // (below zero: a debt, the same coins spent on two devices, paid back by the next wins)
+    let color = if value < 0 { BAD } else { TEXT };
+    let w = c.g.text(&txt, x + size * 1.45, cy, TextOpts::label(size).left().color(color));
     size * 1.45 + w
 }
 

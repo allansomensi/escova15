@@ -32,6 +32,7 @@ mod pace;
 mod progress;
 mod save;
 mod scenes;
+mod seal;
 mod screen;
 mod suspend;
 mod touch;
@@ -133,6 +134,10 @@ fn cloud_events(c: &mut Ctx, on_menu: bool, settled: bool) {
         } else if cloud::Summary::of(&news.before) != cloud::Summary::of(&c.save) {
             c.toast(i18n::tr("cloud_merged"), ui::ToastKind::Good);
         }
+        if c.save.coins < 0 && c.save.coins < news.before.coins {
+            // (the same coins spent on two devices: a debt the next winnings pay back)
+            c.toast(i18n::trf("cloud_debt", &[&ui::widgets::fmt_num(-c.save.coins)]), ui::ToastKind::Bad);
+        }
         // the screens are built again when the progress is another one (or lost its paused
         // match); a merge only adds to what they show
         if news.replaced || (tour_moved && on_menu) {
@@ -183,6 +188,8 @@ async fn game() {
     let mut off_screen_since: Option<std::time::Instant> = None;
     // seconds since the player last touched, moved the pointer or pressed a key
     let mut still = 0.0f32;
+    // a computer's window minimized or behind another (see `pace::Away`)
+    let mut away = pace::Away::default();
     // closing, once the account has the progress made here (or a few seconds have passed)
     let mut closing: Option<std::time::Instant> = None;
     // whether the phone's screen is kept on (it is when the game starts)
@@ -335,13 +342,20 @@ async fn game() {
         }
         // Low keeps the scenery still (see `Fx::still`), so a calm screen there has nothing
         // to animate: a few frames a second answer a touch at once and cost next to nothing
-        pace::set_cap(match q {
+        let cap = match q {
             0 if calm => 15,
             0 => 30,
             1 if calm => 30,
             1 | 2 => 60,
             _ => 0,
-        });
+        };
+        // a window out of sight, or behind the one the player is using: few frames
+        let cap = match (away.update(), calm) {
+            (false, _) => cap,
+            (true, true) => 10,
+            (true, false) => if cap == 0 { 30 } else { cap.min(30) },
+        };
+        pace::set_cap(cap);
 
         ui::widgets::draw_focus(&mut c);
         c.g.shake = Vec2::ZERO;

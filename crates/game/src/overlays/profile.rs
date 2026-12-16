@@ -863,7 +863,8 @@ impl ItemView {
             for (i, l) in lines.iter().enumerate() {
                 c.g.text(l, cx, y + 88.0 + i as f32 * 28.0, TextOpts::body(20.0, TEXT).style(Style::Bold).center());
             }
-            if let Source::Venue(_) = src
+            // (pieces won on the Journey: a way there)
+            if matches!(src, Source::Venue(_) | Source::Stage(_) | Source::Hidden(_))
                 && widgets::button(c, "item-journey", Rect::new(cx - 130.0, by, 260.0, 62.0), Btn::new(tr("journey")).icon(Icon::Map).size(18.0)) {
                     c.goto_page = Some(crate::scenes::home::Page::Journey);
                     widgets::modal_end(c);

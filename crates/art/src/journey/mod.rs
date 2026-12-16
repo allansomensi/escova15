@@ -115,8 +115,15 @@ fn bezier(s: [(f32, f32); 4], t: f32) -> (f32, f32) {
     (a * s[0].0 + b * s[1].0 + c * s[2].0 + d * s[3].0, a * s[0].1 + b * s[1].1 + c * s[2].1 + d * s[3].1)
 }
 
-/// Point at `t` along the path of region `n`, by arc length (0 = bottom edge, 1 = top edge).
-pub fn point(n: u8, t: f32) -> (f32, f32) {
+/// The path of region `n` sampled for [`point`]: the points, the length of each step between
+/// them, and the whole length.
+struct Samples {
+    pts: Vec<(f32, f32)>,
+    lens: Vec<f32>,
+    total: f32,
+}
+
+fn samples(n: u8) -> Samples {
     const STEPS: usize = 96;
     let segs = path(n);
     let mut pts = Vec::with_capacity(segs.len() * STEPS + 1);
@@ -128,7 +135,24 @@ pub fn point(n: u8, t: f32) -> (f32, f32) {
     }
     let lens: Vec<f32> = pts.windows(2).map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt()).collect();
     let total: f32 = lens.iter().sum();
-    let mut want = t.clamp(0.0, 1.0) * total;
+    Samples { pts, lens, total }
+}
+
+/// Point at `t` along the path of region `n`, by arc length (0 = bottom edge, 1 = top edge).
+pub fn point(n: u8, t: f32) -> (f32, f32) {
+    // sampled once per region: the game asks for every stop of the map every frame, and
+    // the map's dots and the walkers' paths are hundreds of points
+    static SAMPLES: [OnceLock<Samples>; 10] = [const { OnceLock::new() }; 10];
+    let own;
+    let sm = match SAMPLES.get(n as usize) {
+        Some(cell) => cell.get_or_init(|| samples(n)),
+        None => {
+            own = samples(n);
+            &own
+        }
+    };
+    let (pts, lens) = (&sm.pts, &sm.lens);
+    let mut want = t.clamp(0.0, 1.0) * sm.total;
     for (i, l) in lens.iter().enumerate() {
         if want <= *l {
             let k = if *l > 0.0 { want / l } else { 0.0 };

@@ -117,6 +117,9 @@ impl Ctx {
                 Some((tr("tour_paused"), trf("tour_replace_q", &[&what])))
             } else if s.out.stake > 0 {
                 Some((tr("paused_match"), trf("stake_replace_q", &[&s.out.stake])))
+            } else if self.save.stats.streak > 1 && s.m.begun() {
+                // (giving it up ends a run of wins, as a loss would)
+                Some((tr("paused_match"), trf("streak_replace_q", &[&self.save.stats.streak])))
             } else {
                 None
             };

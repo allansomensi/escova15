@@ -305,8 +305,14 @@ impl Table {
         let seg = (pw - 56.0) / sides;
         let (pcw, pgap) = (((seg - 44.0 - 3.0 * 8.0) / 4.0).min(54.0), 8.0);
         let pch = pcw / RATIO;
-        let note_lines = c.g.wrap(tr("primiera_note"), 14.0, Style::Regular, pw - 90.0);
-        let prim_h = if prim.iter().any(|p| !p.is_empty()) { 14.0 + pch + 28.0 + note_lines.len().min(3) as f32 * 19.0 + 10.0 } else { 0.0 };
+        // a phone's short screen shows the panel zoomed out to fit: tighter rows and a
+        // shorter foot leave it larger, and the small print grows to stay readable
+        let short = self.compact();
+        let small = if short { 3.0 } else { 0.0 };
+        let note_fs = 14.0 + small * 0.67;
+        let note_step = note_fs * 1.36;
+        let note_lines = c.g.wrap(tr("primiera_note"), note_fs, Style::Regular, pw - 90.0);
+        let prim_h = if prim.iter().any(|p| !p.is_empty()) { 14.0 + pch + 28.0 + note_lines.len().min(3) as f32 * note_step + 10.0 } else { 0.0 };
         let before = sum.before;
         let after = sum.after;
         let last = sum.last_round;
@@ -314,8 +320,9 @@ impl Table {
         let (w, h) = (c.g.w, c.g.h);
         c.ui.push_layer();
         widgets::dim(&mut c.g, out_cubic(t / 0.25));
-        let row_h = 50.0;
-        let ph = 122.0 + lines.len() as f32 * row_h + prim_h + 206.0;
+        let row_h = if short { 44.0 } else { 50.0 };
+        let foot = if short { 190.0 } else { 206.0 };
+        let ph = 122.0 + lines.len() as f32 * row_h + prim_h + foot;
         let r = Rect::new(w * 0.5 - pw * 0.5, (h - ph) * 0.5 + 16.0, pw, ph);
         let cx = r.x + r.w * 0.5;
         widgets::zoom_for(c, pw, ph + 32.0);
@@ -333,7 +340,7 @@ impl Table {
         let hy = r.y + 100.0;
         for &(col, team) in &cols {
             let name = self.team_name(team);
-            let fs = c.g.fit(&name, 15.0, Style::Bold, col_gap - 24.0);
+            let fs = c.g.fit(&name, 15.0 + small, Style::Bold, col_gap - 24.0);
             let tw = c.g.measure(&name, fs, Style::Bold);
             c.g.circle(col - tw * 0.5 - 10.0, hy, 3.5, team_color(team == mt));
             c.g.text(&name, col, hy, TextOpts::body(fs, TEXT_DIM).center());
@@ -353,7 +360,7 @@ impl Table {
             }
             let k = out_cubic(appear / 0.3);
             let y = top + i as f32 * row_h + row_h * 0.5;
-            let rr = Rect::new(r.x + 28.0, y - 21.0, r.w - 56.0, 42.0);
+            let rr = Rect::new(r.x + 28.0, y - (row_h - 8.0) * 0.5, r.w - 56.0, row_h - 8.0);
             c.g.push_alpha(k);
             c.g.push_offset((1.0 - k) * -14.0, 0.0);
             widgets::well(&mut c.g, rr, 8.0);
@@ -383,7 +390,7 @@ impl Table {
                     c.g.text(&v.to_string(), vx, y, TextOpts::label(20.0).color(tc).no_shadow());
                 }
                 if won {
-                    c.g.text(&format!("+{}", l.points[team]), col + 24.0, y, TextOpts::body(15.0, BRASS_HI).style(Style::Black).center());
+                    c.g.text(&format!("+{}", l.points[team]), col + 24.0, y, TextOpts::body(15.0 + small * 0.67, BRASS_HI).style(Style::Black).center());
                 }
             }
             c.g.pop();
@@ -413,7 +420,7 @@ impl Table {
                                 Some(tex) => c.g.card_quad(&tex, x, y, pcw, pch, 0.0, 1.0, tint),
                                 None => c.g.rrect(x - pcw * 0.5, y - pch * 0.5, pcw, pch, 4.0, alpha(TEXT, 0.8)),
                             }
-                            c.g.text(&cd.primiera_value().to_string(), x, y + pch * 0.5 + 14.0, TextOpts::body(15.0, if complete { TEXT_DIM } else { TEXT_FAINT }).style(Style::Bold).center());
+                            c.g.text(&cd.primiera_value().to_string(), x, y + pch * 0.5 + 14.0, TextOpts::body(15.0 + small * 0.67, if complete { TEXT_DIM } else { TEXT_FAINT }).style(Style::Bold).center());
                         }
                         None => {
                             // a missing suit: no primiera for this side
@@ -425,13 +432,13 @@ impl Table {
             }
             let ny = y0 + 12.0 + pch + 28.0 + 12.0;
             for (j, l) in note_lines.iter().take(3).enumerate() {
-                c.g.text(l, cx, ny + j as f32 * 19.0, TextOpts::body(14.0, TEXT_DIM).style(Style::Regular).center());
+                c.g.text(l, cx, ny + j as f32 * note_step, TextOpts::body(note_fs, TEXT_DIM).style(Style::Regular).center());
             }
             c.g.pop();
         }
         // totals
         let all_t = 0.35 + lines.len() as f32 * row_dt + if prim_h > 0.0 { 0.3 } else { 0.0 };
-        let ty = r.y + r.h - 164.0;
+        let ty = r.y + r.h - if short { 150.0 } else { 164.0 };
         if t > all_t {
             let k = out_cubic((t - all_t) / 0.35);
             c.g.push_alpha(k);
@@ -459,8 +466,8 @@ impl Table {
             if !last && left > 0 {
                 goal = format!("{goal}  ·  {}", trf("to_go_you", &[&left]));
             }
-            let fs = c.g.fit(&goal, 16.0, Style::Regular, pw - 60.0);
-            c.g.text(&goal, cx, ty + 56.0, TextOpts::body(fs, TEXT_DIM).center());
+            let fs = c.g.fit(&goal, 16.0 + small * 0.67, Style::Regular, pw - 60.0);
+            c.g.text(&goal, cx, ty + if short { 50.0 } else { 56.0 }, TextOpts::body(fs, TEXT_DIM).center());
             c.g.pop();
         } else {
             for (k, &side) in order.iter().enumerate() {
@@ -470,7 +477,7 @@ impl Table {
         }
         // continue
         let label = if last { tr("see_results") } else { tr("next_round") };
-        let br = Rect::new(cx - 130.0, r.y + r.h - 84.0, 260.0, 58.0);
+        let br = if short { Rect::new(cx - 130.0, r.y + r.h - 76.0, 260.0, 54.0) } else { Rect::new(cx - 130.0, r.y + r.h - 84.0, 260.0, 58.0) };
         // the computer playing for the player (QA) moves on by itself too
         // online the next round starts by itself after a while (the others are waiting);
         // against the computer it waits for the player
@@ -818,11 +825,13 @@ impl Table {
     #[allow(clippy::too_many_arguments)]
     fn result_line(c: &mut Ctx, l: Line, r: Rect, appear: f32, rw: &MatchRewards, delta: i32, rating: i32, online_arena: Option<escova_core::protocol::ArenaGain>, rating_pending: bool) {
         let first = appear < c.g.dt + 0.0001;
+        // the ledger's small caps labels, a little larger on a phone (its panel is zoomed out)
+        let cap = if c.g.compact() { 14.5 } else { 13.0 };
         let cy = r.y + 26.0;
         let lx = r.x + 40.0;
         let right = r.x + r.w;
         let label = |c: &mut Ctx, s: &str, y: f32| {
-            c.g.text(&crate::i18n::up(s), lx, y, TextOpts::caps(13.0, TEXT_DIM).left().track(0.14));
+            c.g.text(&crate::i18n::up(s), lx, y, TextOpts::caps(cap, TEXT_DIM).left().track(0.14));
         };
         match l {
             Line::Coins => {
@@ -967,7 +976,7 @@ impl Table {
                 if more {
                     s.push_str(", …");
                 }
-                let lw = c.g.measure_o(&crate::i18n::up(tr("res_unlocked")), &TextOpts::caps(13.0, TEXT_DIM).track(0.14));
+                let lw = c.g.measure_o(&crate::i18n::up(tr("res_unlocked")), &TextOpts::caps(cap, TEXT_DIM).track(0.14));
                 let fs = c.g.fit(&s, 18.0, Style::Bold, right - lx - lw - 24.0);
                 c.g.text(&s, right, cy, TextOpts::body(fs, TEXT).right());
                 widgets::separator(&mut c.g, r.x, r.y + r.h - 1.0, r.w);
@@ -981,11 +990,12 @@ impl Table {
                 // the challenge done by name (and how many more, if several)
                 let named = rw.quests_done.first().and_then(|&i| c.save.daily.quests.get(i)).and_then(|q| q.kind.map(|k| k.text(q.target)));
                 let s = match named {
-                    Some(n) if rw.quests_done.len() > 1 => format!("{n} +{}", rw.quests_done.len() - 1),
+                    // ("and 1 more", as the records say it: a bare "+1" reads as a reward)
+                    Some(n) if rw.quests_done.len() > 1 => trf("res_record_more", &[&n, &(rw.quests_done.len() - 1)]),
                     Some(n) => n,
                     None => rw.quests_done.len().to_string(),
                 };
-                let lw = c.g.measure_o(&crate::i18n::up(tr("res_challenges")), &TextOpts::caps(13.0, TEXT_DIM).track(0.14));
+                let lw = c.g.measure_o(&crate::i18n::up(tr("res_challenges")), &TextOpts::caps(cap, TEXT_DIM).track(0.14));
                 let fs = c.g.fit(&s, 17.0, Style::Bold, right - lx - lw - 56.0);
                 let sw = c.g.measure(&s, fs, Style::Bold);
                 c.g.text(&s, right, cy, TextOpts::body(fs, TEXT).style(Style::Bold).right());
@@ -1004,7 +1014,7 @@ impl Table {
                 crate::overlays::medal(c, r.x + 14.0, cy, 30.0, icon, Some((step.tier as usize).min(2)));
                 let what = format!("{} · {}", crate::tour::cup_name(step.tier), crate::tour::round_name(step.stage));
                 label(c, &what, cy);
-                let lw = c.g.measure_o(&crate::i18n::up(&what), &TextOpts::caps(13.0, TEXT_DIM).track(0.14));
+                let lw = c.g.measure_o(&crate::i18n::up(&what), &TextOpts::caps(cap, TEXT_DIM).track(0.14));
                 let s = if step.champion {
                     tr("cup_champion").to_string()
                 } else if step.won {
@@ -1024,7 +1034,7 @@ impl Table {
                 c.art.draw_fit(&mut c.g, Art::Icon(Icon::Swords), r.x + 14.0, cy, 24.0, BRASS_HI);
                 let what = format!("{} · {}", tr("arena"), trf("arena_round", &[&step.round, &crate::tour::ARENA_ROUNDS]));
                 label(c, &what, cy);
-                let lw = c.g.measure_o(&crate::i18n::up(&what), &TextOpts::caps(13.0, TEXT_DIM).track(0.14));
+                let lw = c.g.measure_o(&crate::i18n::up(&what), &TextOpts::caps(cap, TEXT_DIM).track(0.14));
                 let place = trf("arena_place", &[&step.place]);
                 let total = trf("arena_pts", &[&step.total]);
                 let s = if step.gained > 0 { format!("+{} · {} · {}", step.gained, total, place) } else { format!("{total} · {place}") };
@@ -1056,7 +1066,7 @@ impl Table {
                 c.art.draw_fit(&mut c.g, Art::Icon(Icon::Gift), r.x + 14.0, cy, 24.0, BRASS);
                 label(c, tr("res_goal"), cy);
                 let name = it.name();
-                let lw = c.g.measure_o(&crate::i18n::up(tr("res_goal")), &TextOpts::caps(13.0, TEXT_DIM).track(0.14));
+                let lw = c.g.measure_o(&crate::i18n::up(tr("res_goal")), &TextOpts::caps(cap, TEXT_DIM).track(0.14));
                 let fs = c.g.fit(&name, 17.0, Style::Bold, right - lx - lw - 24.0);
                 c.g.text(&name, right, cy, TextOpts::body(fs, TEXT).right());
                 // the bar fills as the line appears, up to the coins the player has now
@@ -1124,7 +1134,7 @@ impl Table {
                 label(c, tr("res_record"), cy);
                 let first_label = rw.records[0].label();
                 let s = if rw.records.len() > 1 { trf("res_record_more", &[&first_label, &(rw.records.len() - 1)]) } else { first_label };
-                let lw = c.g.measure_o(&crate::i18n::up(tr("res_record")), &TextOpts::caps(13.0, TEXT_DIM).track(0.14));
+                let lw = c.g.measure_o(&crate::i18n::up(tr("res_record")), &TextOpts::caps(cap, TEXT_DIM).track(0.14));
                 let fs = c.g.fit(&s, 17.0, Style::Bold, right - lx - lw - 24.0);
                 c.g.text(&s, right, cy, TextOpts::body(fs, BRASS_HI).right());
             }
@@ -1226,6 +1236,9 @@ impl Table {
             } else if self.out.stake > 0 {
                 // a match played for coins: say what leaving costs
                 crate::i18n::trf("leave_stake_q", &[&widgets::fmt_num(self.out.stake)])
+            } else if c.save.stats.streak > 1 && self.driver.as_local().is_some_and(|l| l.m.begun()) {
+                // (leaving ends a run of wins, as a loss would)
+                crate::i18n::trf("leave_streak_q", &[&c.save.stats.streak.to_string()])
             } else {
                 tr("leave_q").to_string()
             };
@@ -1291,6 +1304,9 @@ impl Table {
                 if self.mode.tournament() {
                     let sc = self.duel(&self.scores);
                     c.save.tour_forfeit(self.mode, sc);
+                    c.mark();
+                } else if self.driver.as_local().is_some_and(|l| l.m.begun()) {
+                    c.save.left_match(self.mode);
                     c.mark();
                 }
                 c.drop_suspended();

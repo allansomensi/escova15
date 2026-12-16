@@ -300,10 +300,11 @@ impl Table {
         let (w, h) = (c.g.w, c.g.h);
         let rail = th.rail;
         let (rail_out, felt_in, felt_r) = self.felt_insets();
-        c.g.backdrop(mix(darken(rail, 0.35), hex(0x1a120c), 0.5), hex(0x0b0806), hexa(0xffffff, 0.05));
         // rail: rounded wooden frame resting on the room
         let o = Rect::new(rail_out, rail_out, w - rail_out * 2.0, h - rail_out * 2.0);
         let ro = felt_r + (felt_in - rail_out);
+        // (the room shows only in the margin around the rail: the rest is not shaded)
+        c.g.backdrop_around(mix(darken(rail, 0.35), hex(0x1a120c), 0.5), hex(0x0b0806), hexa(0xffffff, 0.05), o.x, o.y, o.w, o.h, ro);
         // (the shadow's middle lies under the rail, and the rail's under the felt: neither
         // is shaded)
         c.g.shadow(o.x - 2.0, o.y + 8.0, o.w + 4.0, o.h, ro, 26.0, ro * 0.3 + 10.0, hexa(0x000000, 0.65));
@@ -424,23 +425,28 @@ impl Table {
         let h = p.w / RATIO;
         let squeeze = (face * 2.0 - 1.0).abs().max(0.02);
         let show_face = face >= 0.5 && card.is_some();
-        // shadow
-        let so = 5.0 + lift * 14.0;
-        c.g.shadow_rot(p.pos.x + so * 0.4, p.pos.y + so, p.w * squeeze, h, p.w * 0.12, p.rot, 8.0 + lift * 10.0, p.w * 0.04 + so + 2.0, hexa(0x000010, 0.38 - lift * 0.08));
-        if c.g.quality >= 3 && lift < 0.9 {
-            // ultra: the tight, dark shadow where the card touches the cloth (it fades as the
-            // card is lifted off it)
-            c.g.shadow_rot(p.pos.x + 0.5, p.pos.y + 1.5, p.w * squeeze, h, p.w * 0.12, p.rot, 2.5, p.w * 0.04 + 3.0, hexa(0x000008, 0.32 * (1.0 - lift)));
-        }
-        if glow > 0.01 {
-            let pulse = 0.85 + 0.15 * (c.g.t * 3.0).sin();
-            c.g.glow_rect(p.pos.x, p.pos.y, p.w * squeeze + 22.0, h + 22.0, p.w * 0.18, p.rot, 16.0, hexa(0xf3c86a, 0.55 * glow * pulse));
-        }
         let tex = if show_face {
             card.and_then(|cd| c.cards.faces[cd.id() as usize].clone())
         } else {
             Self::back_tex(c, back, h)
         };
+        // shadow (drawn with the card's texture when it has one: the card and its shadows
+        // are then one batch)
+        let shadow = |c: &mut Ctx, x: f32, y: f32, soft: f32, covered: f32, col: Color| match &tex {
+            Some(t) => c.g.card_shadow(t, x, y, p.w * squeeze, h, p.w * 0.12, p.rot, soft, covered, col),
+            None => c.g.shadow_rot(x, y, p.w * squeeze, h, p.w * 0.12, p.rot, soft, covered, col),
+        };
+        let so = 5.0 + lift * 14.0;
+        shadow(c, p.pos.x + so * 0.4, p.pos.y + so, 8.0 + lift * 10.0, p.w * 0.04 + so + 2.0, hexa(0x000010, 0.38 - lift * 0.08));
+        if c.g.quality >= 3 && lift < 0.9 {
+            // ultra: the tight, dark shadow where the card touches the cloth (it fades as the
+            // card is lifted off it)
+            shadow(c, p.pos.x + 0.5, p.pos.y + 1.5, 2.5, p.w * 0.04 + 3.0, hexa(0x000008, 0.32 * (1.0 - lift)));
+        }
+        if glow > 0.01 {
+            let pulse = 0.85 + 0.15 * (c.g.t * 3.0).sin();
+            c.g.glow_rect(p.pos.x, p.pos.y, p.w * squeeze + 22.0, h + 22.0, p.w * 0.18, p.rot, 16.0, hexa(0xf3c86a, 0.55 * glow * pulse));
+        }
         match tex {
             Some(t) => c.g.card_quad(&t, p.pos.x, p.pos.y, p.w, h, p.rot, squeeze, tint),
             None => {

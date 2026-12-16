@@ -352,7 +352,7 @@ pub enum Action {
     /// Sign in to another account (user name, password), from a device whose own progress
     /// goes into it.
     SignIn(String, String),
-    /// Bring back a backup of the progress.
+    /// Bring back what a backup of the progress has that it is missing.
     Restore(std::path::PathBuf),
     /// Open the account dialog (to give the account a user name and a password).
     Account,
@@ -387,7 +387,8 @@ impl Action {
     /// progress as it is): the safe answer is then the main button, and this one waits a
     /// moment before it can be pressed.
     fn danger(&self) -> bool {
-        matches!(self, Action::SignOut | Action::Replace(_) | Action::Restore(_))
+        // (bringing back a backup only adds what the progress is missing: nothing is given up)
+        matches!(self, Action::SignOut | Action::Replace(_))
     }
 }
 

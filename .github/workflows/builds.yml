@@ -12,6 +12,12 @@
 # updating or removing never touches it. Outside a tag, open the run in the Actions tab,
 # "Artifacts", to download the builds.
 #
+# Repository secret (Settings > Secrets and variables > Actions > Secrets), the same one as
+# android.yml's and msix.yml's:
+#   ESCOVA_SEAL_KEY   the key that seals the player's saves (crates/game/src/seal.rs): a long
+#                     random text, made once and never changed (a build with another key
+#                     cannot open the saves). A release does not build without it.
+#
 # Optional repository variable (Settings > Secrets and variables > Actions > Variables):
 #   MSIX_PUBLISHER_DISPLAY_NAME   publisher shown in the Windows file properties and in the
 #                                 installer (the same one as the Store package)
@@ -57,7 +63,12 @@ jobs:
       - id: v
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
+          SEAL_KEY_SET: ${{ secrets.ESCOVA_SEAL_KEY != '' }}
         run: |
+          if [[ "$SEAL_KEY_SET" != true && ( "$GITHUB_REF" == refs/tags/v* || -n "$RELEASE_TAG" ) ]]; then
+            echo "::error::The secret ESCOVA_SEAL_KEY is not set: a release without it could not open its players' saves"
+            exit 1
+          fi
           version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
           if [ -z "$version" ]; then
             echo "::error::Could not read [workspace.package] version from Cargo.toml"
@@ -89,6 +100,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Build
+        env:
+          ESCOVA_SEAL_KEY: ${{ secrets.ESCOVA_SEAL_KEY }}
         run: cargo build --release --locked -p escova15
 
       - name: Package
@@ -143,6 +156,7 @@ jobs:
       - name: Build (Apple silicon and Intel)
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
+          ESCOVA_SEAL_KEY: ${{ secrets.ESCOVA_SEAL_KEY }}
         run: |
           cargo build --release --locked -p escova15 --target aarch64-apple-darwin
           cargo build --release --locked -p escova15 --target x86_64-apple-darwin
@@ -204,6 +218,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Build
+        env:
+          ESCOVA_SEAL_KEY: ${{ secrets.ESCOVA_SEAL_KEY }}
         run: cargo build --release --locked -p escova15
 
       - name: Package

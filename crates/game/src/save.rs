@@ -99,6 +99,23 @@ pub struct Daily {
     /// and whether the challenge was met today.
     pub visitor: Option<crate::progress::Visitor>,
     pub visitor_done: bool,
+    /// The last days whose challenges were dealt (see [`DAYS_DEALT`]): a day is dealt once,
+    /// however the device's clock moves back and forth.
+    pub dealt: Vec<u64>,
+}
+
+/// Days kept in [`Daily::dealt`].
+pub const DAYS_DEALT: usize = 8;
+
+impl Daily {
+    /// Notes `day` as dealt, keeping the last [`DAYS_DEALT`].
+    pub fn note_dealt(&mut self, day: u64) {
+        self.dealt.push(day);
+        self.dealt.sort_unstable();
+        self.dealt.dedup();
+        let extra = self.dealt.len().saturating_sub(DAYS_DEALT);
+        self.dealt.drain(..extra);
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -447,28 +464,31 @@ impl Save {
     }
 }
 
-/// Folder for the save file.
+/// Folder for the save file. A build from the sources keeps its own, apart from the
+/// official game's: their seals differ (see [`crate::seal`]), and each would take the
+/// other's files for damaged ones.
 pub fn data_dir() -> PathBuf {
     if let Ok(d) = std::env::var("ESCOVA_DATA_DIR") {
         return PathBuf::from(d);
     }
+    let named = |name: &str| if crate::seal::official() { name.to_string() } else { format!("{name}-dev") };
     #[cfg(windows)]
     {
         if let Ok(a) = std::env::var("APPDATA") {
-            return PathBuf::from(a).join("Escova15");
+            return PathBuf::from(a).join(named("Escova15"));
         }
     }
     #[cfg(target_os = "macos")]
     {
         if let Ok(h) = std::env::var("HOME") {
-            return PathBuf::from(h).join("Library/Application Support/Escova15");
+            return PathBuf::from(h).join("Library/Application Support").join(named("Escova15"));
         }
     }
     if let Ok(x) = std::env::var("XDG_DATA_HOME") {
-        return PathBuf::from(x).join("escova15");
+        return PathBuf::from(x).join(named("escova15"));
     }
     if let Ok(h) = std::env::var("HOME") {
-        return PathBuf::from(h).join(".local/share/escova15");
+        return PathBuf::from(h).join(".local/share").join(named("escova15"));
     }
     PathBuf::from(".")
 }
@@ -477,23 +497,56 @@ fn save_path() -> PathBuf {
     data_dir().join("save.json")
 }
 
+/// What the seal of the save file is for (see [`crate::seal`]).
+const SEAL: &str = "save";
+
 /// What reading one save file found.
 enum Read {
     Missing,
     Good(Box<Save>),
-    /// Unreadable as a save (written by a newer version, or damaged): its JSON, if any.
+    /// Sealed by the game, but unreadable as a save (written by a newer version): its JSON.
     Broken(Option<serde_json::Value>),
+    /// Not the game's: not sealed (written by hand, or by a version from before seals), or
+    /// changed since it was sealed. Nothing in it is taken as progress.
+    Foreign,
 }
 
 fn read_save(p: &Path) -> Read {
     let Ok(text) = std::fs::read_to_string(p) else { return Read::Missing };
-    match serde_json::from_str::<Save>(&text) {
+    let json = match crate::seal::open(SEAL, &text) {
+        crate::seal::Opened::Good(json) => json,
+        _ => {
+            eprintln!("{} was not written by the game (or was changed since); it is kept as {}", p.display(), aside(p).display());
+            return Read::Foreign;
+        }
+    };
+    match serde_json::from_str::<Save>(&json) {
         Ok(s) => Read::Good(Box::new(s)),
         Err(e) => {
             eprintln!("{} cannot be read ({e}); it is kept as {}", p.display(), aside(p).display());
-            Read::Broken(serde_json::from_str(&text).ok())
+            Read::Broken(serde_json::from_str(&json).ok())
         }
     }
+}
+
+/// What a save file the game did not write may still give: the device's settings and the
+/// account it plays with (whose progress then comes back from the server). Its progress
+/// (coins, pieces, levels, stars...) is not taken.
+fn device_part(p: &Path) -> Option<Save> {
+    let text = std::fs::read_to_string(p).ok()?;
+    let json = match crate::seal::open(SEAL, &text) {
+        crate::seal::Opened::Good(json) => json,
+        crate::seal::Opened::Plain => text,
+        crate::seal::Opened::Bad => return None,
+    };
+    let v: serde_json::Value = serde_json::from_str(&json).ok()?;
+    let mut s = Save::default();
+    if let Some(settings) = v.get("settings").and_then(|x| serde_json::from_value(x.clone()).ok()) {
+        s.settings = settings;
+    }
+    s.online.token = v.get("online").and_then(|o| o.get("token")).and_then(|t| t.as_str()).filter(|t| !t.is_empty() && t.len() <= 128).map(str::to_string);
+    s.onboarded = s.online.token.is_some();
+    Some(s)
 }
 
 /// Where an unreadable save is kept, untouched, for a later version (or a person) to
@@ -532,6 +585,11 @@ pub(crate) fn salvage(v: serde_json::Value) -> Save {
 pub fn antialias_at_start() -> bool {
     let settings = std::fs::read_to_string(save_path())
         .ok()
+        .and_then(|t| match crate::seal::open(SEAL, &t) {
+            crate::seal::Opened::Good(json) => Some(json),
+            crate::seal::Opened::Plain => Some(t),
+            crate::seal::Opened::Bad => None,
+        })
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .and_then(|v| v.get("settings").cloned());
     let get = |k: &str| settings.as_ref().and_then(|s| s.get(k).cloned());
@@ -541,23 +599,30 @@ pub fn antialias_at_start() -> bool {
 
 /// Loads the save. An unreadable `save.json` is never lost: it is moved aside (see
 /// [`aside`]) before anything is written, the backup of the previous write is used if it
-/// reads, and otherwise whatever still reads in either file is kept.
+/// reads, and otherwise whatever still reads in either file is kept. A file the game did not
+/// write (or that was changed since) is moved aside too, and gives no progress: only the
+/// device's settings and its account, whose progress then comes back from the server.
 pub fn load() -> Save {
-    let p = save_path();
+    load_from(&data_dir())
+}
+
+fn load_from(dir: &Path) -> Save {
+    let p = dir.join("save.json");
     let bak = p.with_extension("json.bak");
     let main = read_save(&p);
-    if matches!(main, Read::Broken(_)) {
+    let device = matches!(main, Read::Foreign).then(|| device_part(&p)).flatten();
+    if matches!(main, Read::Broken(_) | Read::Foreign) {
         // moved, not copied: the next write then leaves the backup as it is
         let _ = std::fs::rename(&p, aside(&p));
     }
     let backup = read_save(&bak);
-    if matches!(backup, Read::Broken(_)) {
+    if matches!(backup, Read::Broken(_) | Read::Foreign) {
         let _ = std::fs::copy(&bak, aside(&bak));
     }
     let mut s = match (main, backup) {
         (Read::Good(s), _) | (_, Read::Good(s)) => *s,
         (Read::Broken(Some(v)), _) | (_, Read::Broken(Some(v))) => salvage(v),
-        _ => Save::default(),
+        _ => device.unwrap_or_default(),
     };
     s.fix();
     s
@@ -595,7 +660,7 @@ fn write_atomic(json: &str, seq: u64) -> std::io::Result<()> {
     std::fs::create_dir_all(&dir)?;
     let p = save_path();
     let tmp = p.with_extension("json.tmp");
-    std::fs::write(&tmp, json)?;
+    std::fs::write(&tmp, crate::seal::seal(SEAL, json))?;
     if p.exists() {
         let _ = std::fs::copy(&p, p.with_extension("json.bak"));
     }
@@ -605,6 +670,44 @@ fn write_atomic(json: &str, seq: u64) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_save_changed_by_hand_gives_no_progress() {
+        let dir = std::env::temp_dir().join(format!("escova-sealed-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = Save { coins: 777, level: 9, ..Default::default() };
+        s.settings.music = 0.3;
+        s.online.token = Some("t".repeat(32));
+        let json = serde_json::to_string(&s).unwrap();
+        let main = dir.join("save.json");
+        // written by the game: it loads, and cannot be read in the file
+        let sealed = crate::seal::seal(SEAL, &json);
+        assert!(!sealed.contains("coins"));
+        std::fs::write(&main, &sealed).unwrap();
+        assert_eq!((load_from(&dir).coins, load_from(&dir).level), (777, 9));
+        // the coins changed by hand in a file in the clear: no progress from it, only the
+        // settings and the account (whose progress comes back from the server); the file is
+        // set aside, not deleted
+        std::fs::write(&main, json.replace("777", "999999")).unwrap();
+        let back = load_from(&dir);
+        assert_eq!((back.coins, back.level), (Save::default().coins, 1));
+        assert_eq!((back.settings.music, back.online.token.clone()), (0.3, s.online.token.clone()));
+        assert!(!main.exists());
+        assert!(std::fs::read_dir(&dir).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains("unreadable")));
+        // a sealed file with a byte changed: the backup of the previous write is used
+        std::fs::write(dir.join("save.json.bak"), &sealed).unwrap();
+        let mut bad = sealed.clone().into_bytes();
+        let i = bad.len() - 6;
+        bad[i] = if bad[i] == b'A' { b'B' } else { b'A' };
+        std::fs::write(&main, bad).unwrap();
+        assert_eq!(load_from(&dir).coins, 777);
+        // nor does a backup of the previous write in the clear count
+        std::fs::write(dir.join("save.json.bak"), json.replace("777", "999999")).unwrap();
+        std::fs::write(&main, "{}").unwrap();
+        assert_eq!(load_from(&dir).coins, Save::default().coins);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn an_unknown_value_costs_only_its_own_field() {

@@ -715,7 +715,7 @@ impl Online {
                     ErrorCode::BadLogin if self.cloud.on_auth_error(crate::cloud::Auth::Bad) => return,
                     ErrorCode::LoginTaken if self.cloud.on_auth_error(crate::cloud::Auth::Taken) => return,
                     ErrorCode::RateLimited if self.cloud.on_auth_error(crate::cloud::Auth::Limited) => return,
-                    ErrorCode::RateLimited if self.cloud.on_rate_limited(save) => return,
+                    ErrorCode::RateLimited if self.cloud.on_rate_limited() => return,
                     _ => {}
                 }
                 if matches!(code, ErrorCode::NameTaken | ErrorCode::BadName) {

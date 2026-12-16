@@ -215,6 +215,14 @@ for interpretation, the server behaves as follows.
   JSON and binary frames are ignored; more than 50 bad frames in a minute closes the
   socket. The server sends a WebSocket ping every 25 s and drops sockets silent for 70 s
   (standard WebSocket clients answer pings automatically).
+* Cloud saves (`CloudGet`, `CloudPut{base, data}`) are opaque to the server, which keeps
+  one per account with its revision. Since protocol 6 the game signs every upload for its
+  account and marks its `data` with `CLOUD_SIGNED` (`s1.`): the server cannot check the
+  signature, but it stores no upload without the mark (the frame counts as a bad one). A
+  stored save without the mark was therefore uploaded by a version from before signatures,
+  which the game still takes; one with the mark is taken only with a good signature.
+  Deploy a server with a new protocol number together with the release that speaks it:
+  older clients get `Error{Version}` and stop uploading.
 * `Online{count}` is broadcast every 30 s, only when the number changed.
 * `Players` → `Players{players, total}`: who is connected right now (name, country, look,
   trophies and `presence`: `Menu`, `Searching`, `Room` or `Playing`), the highest rated

@@ -313,7 +313,15 @@ fn smoke(c: &mut Ctx, x: f32, y: f32, s: f32, top: f32, k: f32, t: f32, day: boo
 #[allow(clippy::too_many_arguments)]
 fn lamp(c: &mut Ctx, x: f32, y: f32, r: f32, fire: bool, dusk: f32, top: f32, k: f32, t: f32, seed: u64, lit: Lit) {
     let ph = hash01(seed * 131) * 40.0;
-    let f = if fire { 0.62 + 0.22 * (t * 9.1 + ph).sin() + 0.16 * (t * 15.7 + ph * 1.3).sin() } else { 0.82 + 0.1 * (t * 4.3 + ph).sin() + 0.08 * (t * 11.9 + ph * 0.7).sin() };
+    // (steady where the scenery keeps still: low graphics, whose glows also go below a
+    // brightness, would make a dancing flame's halo blink on and off)
+    let f = if c.fx.still() {
+        if fire { 0.62 } else { 0.82 }
+    } else if fire {
+        0.62 + 0.22 * (t * 9.1 + ph).sin() + 0.16 * (t * 15.7 + ph * 1.3).sin()
+    } else {
+        0.82 + 0.1 * (t * 4.3 + ph).sin() + 0.08 * (t * 11.9 + ph * 0.7).sin()
+    };
     let warm = if fire { hexa(0xffa24a, 1.0) } else { hexa(0xffd890, 1.0) };
     let col = lit(y, warm);
     c.g.glow(x * k, top + y * k, r * 1.6 * k, alpha(col, 0.2 * f * dusk));
@@ -333,7 +341,7 @@ fn window(c: &mut Ctx, b: [f32; 4], on_art: bool, top: f32, k: f32, t: f32, seed
     let (x, y, w, h) = (b[0] * k, top + b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k);
     let (cx, cy) = (x + w * 0.5, y + h * 0.5);
     let my = (b[1] + b[3]) * 0.5;
-    let breath = 0.8 + 0.2 * (t * (1.1 + hash01(seed * 7 + 3)) + seed as f32).sin();
+    let breath = if c.fx.still() { 0.9 } else { 0.8 + 0.2 * (t * (1.1 + hash01(seed * 7 + 3)) + seed as f32).sin() };
     let glow = lit(my, hexa(0xffc870, 1.0));
     if on_art {
         if changed > 0.01 {

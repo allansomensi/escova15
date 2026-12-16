@@ -81,7 +81,8 @@ impl RankingPage {
             let fs = c.g.fit(&name, 30.0, Style::Bold, r.x + r.w - 20.0 - tx);
             c.g.text(&name, tx, ey - 16.0, TextOpts::title(fs).left());
             widgets::rating(c, tx, ey + 22.0, rating, 24.0, false);
-            r.y - 140.0
+            // (the leagues' strip a little higher, to leave room for the button below it)
+            r.y - 152.0
         } else {
             c.g.glow(cx, r.y + 112.0, 170.0, hexa(0xffe7a0, 0.1));
             c.art.draw(&mut c.g, Art::League(tier), cx, r.y + 110.0 + float, 170.0, WHITE);
@@ -166,7 +167,7 @@ impl RankingPage {
                 widgets::stat_row(c, Rect::new(r.x + 24.0, sy + i as f32 * 54.0, r.w - 48.0, 46.0), *icon, label, value);
             }
         }
-        let play = if short { Rect::new(r.x + 30.0, r.y + r.h - 72.0, r.w - 60.0, 58.0) } else { Rect::new(r.x + 40.0, r.y + r.h - 84.0, r.w - 80.0, 66.0) };
+        let play = if short { Rect::new(r.x + 30.0, r.y + r.h - 68.0, r.w - 60.0, 56.0) } else { Rect::new(r.x + 40.0, r.y + r.h - 84.0, r.w - 80.0, 66.0) };
         if widgets::button(c, "rank-play", play, Btn::new(tr("play_ranked")).brass().icon(Icon::Laurel).size(20.0)) {
             let s = Search::new(c, QueueMode::Ranked);
             c.push(Overlay::Search(Box::new(s)));
