@@ -41,6 +41,15 @@ pub struct Setup {
     pub theme: u16,
 }
 
+/// A Journey character at the table (see [`Table::character`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Character {
+    /// The character of a Journey stage.
+    Stage(usize),
+    /// A secret master.
+    Hidden(crate::data::Hidden),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Zone {
     Deck,
@@ -336,6 +345,11 @@ impl Table {
         if t.mode == Mode::Tutorial {
             t.coach = Some(coach::Coach::new());
         }
+        // each computer player plays in the way of their persona
+        let styles: Vec<_> = (0..n).map(|p| t.manner(p).unwrap_or((escova_core::ai::Style::NEUTRAL, 1.0))).collect();
+        if let Some(l) = t.driver.as_local_mut() {
+            l.styles = styles;
+        }
         if t.counts_online(c) {
             // how many are online shows in a corner: the account connects for it
             c.online.ensure(&c.save);
@@ -420,6 +434,17 @@ impl Table {
         self.seats.get(seat).map(|s| s.name.clone()).unwrap_or_else(|| "?".into())
     }
 
+    /// The players of a side by name ("Você & Camila"), for pairs; the side's name otherwise.
+    pub(super) fn team_members(&self, team: usize) -> String {
+        if self.n() != 4 {
+            return self.team_name(team);
+        }
+        // the local player first on their side
+        let mut seats: Vec<usize> = (0..self.n()).filter(|&p| self.side(p) == team).collect();
+        seats.sort_by_key(|&p| p != self.me);
+        seats.iter().map(|&p| self.name_of(p)).collect::<Vec<_>>().join(" & ")
+    }
+
     pub(super) fn team_name(&self, team: usize) -> String {
         if team == self.my_team() {
             if self.n() == 4 { tr("your_team").to_string() } else { tr("you").to_string() }
@@ -443,6 +468,18 @@ impl Table {
         if !self.greeted && self.intro > 1.4 {
             self.greeted = true;
             self.talk_hello(c);
+            match self.mode {
+                // the day's visitor says what they came for
+                Mode::Visitor(i) => {
+                    if let Some(v) = c.save.visitor(c.now).filter(|v| v.stage == i && c.save.visitor_open(c.now)) {
+                        c.toast(crate::i18n::trf("visit_toast", &[&v.task.text()]), ToastKind::Info);
+                    }
+                }
+                // a secret master met once has their page in the album, even if the match is
+                // left unfinished
+                Mode::Hidden(h) if c.save.journey.hidden_met.insert(h.index() as u8) => c.mark(),
+                _ => {}
+            }
         }
         // the app went to the background (Android): an offline match waits in its pause menu
         // instead of playing on, and timing out, without the player
@@ -492,6 +529,9 @@ impl Table {
                     c.toast(tr("connection_lost"), ToastKind::Bad);
                 }
                 In::Resume(snap, seats) => {
+                    // back after a drop, or into a match from the menu: say so (a quiet
+                    // resync after a refused move is not news)
+                    let announce = self.lost || self.intro < 3.0;
                     self.lost = false;
                     self.seats = seats;
                     self.queue.clear();
@@ -502,7 +542,7 @@ impl Table {
                     self.kcur = None;
                     self.drag = None;
                     self.waiting_server = 0.0;
-                    self.resume(c, *snap);
+                    self.resume(c, *snap, announce);
                 }
                 other => self.queue.push_back(other),
             }
@@ -526,7 +566,10 @@ impl Table {
             }
         }
         // next event
-        while self.idle() && self.summary.is_none() && self.result.is_none() && self.intro > 0.6 {
+        // a paused offline match really waits: what was already queued plays once the menu
+        // closes (otherwise the summary or the result could open under the pause menu)
+        let paused = self.pausable() && self.menu_open.is_some();
+        while !paused && self.idle() && self.summary.is_none() && self.result.is_none() && self.intro > 0.6 {
             let Some(i) = self.queue.pop_front() else { break };
             if let In::Ev(e) = i {
                 self.start_event(c, e);
@@ -649,6 +692,10 @@ impl Table {
     /// The match as it stands, for pause and resume.
     pub(super) fn suspended(&self, c: &Ctx) -> Option<crate::suspend::Suspended> {
         let l = self.driver.as_local()?;
+        // a match that is over has nothing to resume
+        if l.m.phase != escova_core::engine::Phase::Playing {
+            return None;
+        }
         Some(crate::suspend::Suspended {
             version: crate::suspend::VERSION,
             when: c.now,
@@ -670,7 +717,15 @@ impl Table {
     /// At every quiet moment (nothing in flight, the player's or a computer's turn), keeps a
     /// copy of the match on disk, so closing the game loses nothing.
     fn keep_for_resume(&mut self, c: &mut Ctx) {
-        if !self.pausable() || self.result.is_some() || self.summary.is_some() || self.game_over.is_some() || !self.idle() || !self.queue.is_empty() {
+        if !self.pausable() || self.result.is_some() || self.summary.is_some() || self.game_over.is_some() {
+            return;
+        }
+        // the first keep comes as soon as the cards are dealt, without waiting for the deal to
+        // be shown: the stake (or a tournament's match) is already taken, and the app may be
+        // closed or killed before the table is ever quiet (at worst, a capture made in the
+        // deal is missing from the tally until the next keep, after the first move)
+        let first = self.kept_moves == u32::MAX;
+        if !first && (!self.idle() || !self.queue.is_empty()) {
             return;
         }
         let Some(l) = self.driver.as_local() else { return };
@@ -694,7 +749,7 @@ impl Table {
         self.kept_moves = 0;
         self.greeted = true;
         let snap = s.m.snapshot(Some(s.me));
-        self.resume(c, snap);
+        self.resume(c, snap, true);
         c.suspend = Some(s.clone());
     }
 
@@ -738,7 +793,7 @@ impl Table {
                     t = 0.7;
                 }
                 self.push(t, Act::Shuffle);
-                self.push(t + 0.05, Act::Sfx(Sfx::CardFlip));
+                self.push(t, Act::Sfx(Sfx::Shuffle));
                 self.push(t + 0.25, Act::Banner(Banner { kind: BannerKind::Round(round), t: 0.0, dur: 1.3 }));
                 self.push(t + 0.25, Act::Sfx(Sfx::Whoosh));
                 dur = t + 1.25;
@@ -773,8 +828,11 @@ impl Table {
                 self.push(0.45, Act::Sfx(Sfx::InitialEscova));
                 self.push(0.45, Act::EscovaFx(team));
                 self.push(1.0, Act::Capture { team, cards: cards.clone(), mark: cards.last().copied() });
-                self.push(1.0, Act::Sfx(Sfx::Capture));
+                self.push(1.0, Act::Sfx(Sfx::Sweep));
                 self.escovas[team] += count;
+                if team != self.my_team() {
+                    self.out.opp_escovas += count;
+                }
                 if dealer == self.me {
                     self.note_capture(&cards, count);
                 }
@@ -809,7 +867,9 @@ impl Table {
                     self.push(hl, Act::Sfx(Sfx::CardSelect));
                     let cap = hl + 0.42;
                     self.push(cap, Act::Capture { team, cards: all.clone(), mark: if escova { Some(card) } else { None } });
-                    self.push(cap, Act::Sfx(Sfx::Capture));
+                    // a capture that leads into a fanfare is a plain sweep of cards: the two
+                    // tunes would clash
+                    self.push(cap, Act::Sfx(if sb || escova { Sfx::Sweep } else { Sfx::Capture }));
                     let mut d = cap + 0.55;
                     if sb {
                         self.push(cap + 0.1, Act::SetteBelloFx);
@@ -824,6 +884,9 @@ impl Table {
                         self.push(at, Act::EscovaFx(team));
                         self.push(at, Act::Shake(0.3));
                         self.escovas[team] += 1;
+                        if team != self.my_team() {
+                            self.out.opp_escovas += 1;
+                        }
                         d = at + 1.6;
                     }
                     if player == self.me {
@@ -852,7 +915,7 @@ impl Table {
                 self.push(0.05, Act::Sfx(Sfx::Whoosh));
                 let cap = 0.55;
                 self.push(cap, Act::Capture { team, cards: all.clone(), mark: if escova { Some(card) } else { None } });
-                self.push(cap, Act::Sfx(Sfx::Capture));
+                self.push(cap, Act::Sfx(if sb || escova { Sfx::Sweep } else { Sfx::Capture }));
                 let mut d = cap + 0.55;
                 if sb {
                     self.push(cap + 0.1, Act::SetteBelloFx);
@@ -866,6 +929,9 @@ impl Table {
                     self.push(at, Act::EscovaFx(team));
                     self.push(at, Act::Shake(0.3));
                     self.escovas[team] += 1;
+                    if team != self.my_team() {
+                        self.out.opp_escovas += 1;
+                    }
                     d = at + 1.6;
                 }
                 if player == self.me {
@@ -879,7 +945,7 @@ impl Table {
                 self.push(0.0, Act::Highlight(cards.clone()));
                 self.push(0.1, Act::Banner(Banner { kind: BannerKind::Leftovers(player), t: 0.0, dur: 1.3 }));
                 self.push(0.55, Act::Capture { team, cards: cards.clone(), mark: None });
-                self.push(0.55, Act::Sfx(Sfx::Capture));
+                self.push(0.55, Act::Sfx(Sfx::Sweep));
                 if player == self.me {
                     self.note_capture(&cards, 0);
                 }
@@ -1138,10 +1204,13 @@ impl Table {
             if self.mode == Mode::Tutorial {
                 c.save.tutorial_done = true;
             }
+            self.remember_rivals(c, won);
             if self.mode.account() {
                 c.save.online.trophies = rating;
             }
-            c.mark();
+            // on disk at once: the paused match is already gone, and a crash or a kill in the
+            // second or two a marked save waits would lose the match and what it paid
+            c.save_now();
             r
         } else {
             MatchRewards::default()
@@ -1159,7 +1228,7 @@ impl Table {
         self.result = Some(ResultView { won, scores, rewards, rating_delta: delta, rating, forfeit, t: 0.0 });
     }
 
-    fn resume(&mut self, c: &mut Ctx, snap: escova_core::engine::Snapshot) {
+    fn resume(&mut self, c: &mut Ctx, snap: escova_core::engine::Snapshot, announce: bool) {
         let online = self.is_online();
         let w = c.g.w;
         self.scores = snap.scores;
@@ -1231,7 +1300,9 @@ impl Table {
             s.back = self.deck_back;
         }
         self.relayout(w);
-        c.toast(tr(if online { "reconnected" } else { "match_resumed" }), ToastKind::Good);
+        if announce {
+            c.toast(tr(if online { "reconnected" } else { "match_resumed" }), ToastKind::Good);
+        }
     }
 
     /// Shows a quick chat bubble for a seat (`id` indexes `data::CHAT`).
@@ -1258,17 +1329,19 @@ impl Table {
         self.chats.push(Bubble::new(seat, text, -delay));
     }
 
-    /// The Journey stage being played, if any.
-    pub(super) fn journey_stage(&self) -> Option<usize> {
+    /// The Journey character at the table: a stage's (on the road, or as the day's visitor)
+    /// or a secret master.
+    pub(super) fn character(&self) -> Option<Character> {
         match self.mode {
-            Mode::Journey(i) => Some(i.min(crate::data::JOURNEY.len() - 1)),
+            Mode::Journey(i) | Mode::Visitor(i) => Some(Character::Stage(i.min(crate::data::JOURNEY.len() - 1))),
+            Mode::Hidden(h) => Some(Character::Hidden(h)),
             _ => None,
         }
     }
 
-    /// Seats held by the Journey stage's character (two for a pair, none outside the Journey).
+    /// Seats held by the Journey character (two for a pair, none outside the Journey).
     pub(super) fn character_seats(&self) -> Vec<usize> {
-        if self.journey_stage().is_none() {
+        if self.character().is_none() {
             return vec![];
         }
         match self.n() {

@@ -17,7 +17,10 @@ pub const CUP_ROUNDS: usize = 4;
 /// Points a Cup match is played to.
 pub const CUP_TARGET: u32 = escova_core::engine::TARGET;
 /// Coins for winning each round of a Cup, per tier (the last one is the title).
-pub const CUP_COINS: [[i64; CUP_ROUNDS]; 4] = [[2, 3, 5, 12], [3, 5, 8, 20], [5, 8, 13, 32], [8, 12, 20, 52]];
+pub const CUP_COINS: [[i64; CUP_ROUNDS]; 4] = [[4, 6, 10, 25], [6, 10, 16, 45], [10, 16, 26, 90], [20, 35, 60, 220]];
+/// Coins to enter a Cup, per tier: the higher Cups are a bet on oneself, which a player who
+/// goes far wins back many times over and one knocked out early loses.
+pub const CUP_FEE: [i64; 4] = [0, 20, 50, 120];
 /// Extra experience for lifting each Cup.
 pub const CUP_XP: [u32; 4] = [40, 60, 90, 140];
 
@@ -29,9 +32,11 @@ pub const ARENA_TARGET: u32 = escova_core::engine::TARGET;
 /// Standings points for a win.
 pub const ARENA_WIN: u32 = 3;
 /// Coins for each win when the Arena ends, by difficulty, and the medal bonus (bronze,
-/// silver, gold).
-pub const ARENA_WIN_COINS: [i64; 4] = [1, 2, 2, 3];
-pub const ARENA_MEDAL_COINS: [i64; 3] = [8, 18, 36];
+/// silver, gold) by difficulty.
+pub const ARENA_WIN_COINS: [i64; 4] = [2, 4, 7, 11];
+pub const ARENA_MEDAL_COINS: [[i64; 3]; 4] = [[10, 20, 40], [20, 40, 80], [35, 70, 140], [60, 120, 240]];
+/// Coins to enter an Arena, by difficulty.
+pub const ARENA_FEE: [i64; 4] = [0, 15, 40, 90];
 
 pub fn cup_name(tier: u8) -> &'static str {
     tr(["cup_bronze", "cup_silver", "cup_gold", "cup_masters"][tier.min(3) as usize])
@@ -93,11 +98,11 @@ fn field(rng: &mut Rng, tier: u8, venue: u8, n: usize) -> Vec<Entrant> {
     let mut faces: Vec<usize> = (0..JOURNEY.len().min(open)).filter(|&i| JOURNEY[i].players == 2).collect();
     rng.shuffle(&mut faces);
     for &i in faces.iter().take(n / 3) {
-        let st = &JOURNEY[i];
-        if field.iter().any(|e| e.name == st.name) {
+        let name = data::stage_name(i);
+        if field.iter().any(|e| e.name == name) {
             continue;
         }
-        field.push(Entrant { name: st.name.to_string(), avatar: data::stage_portrait(i), frame: st.frame, level: 0, power: 0 });
+        field.push(Entrant { name: name.to_string(), avatar: data::stage_portrait(i), frame: JOURNEY[i].frame, level: 0, power: 0 });
     }
     let mut names: Vec<&str> = crate::scenes::BOT_NAMES.to_vec();
     rng.shuffle(&mut names);
@@ -421,7 +426,8 @@ impl Arena {
     /// Coins this Arena pays (or paid) for the wins and the medal.
     pub fn coins(&self) -> i64 {
         let medal = if self.over { arena_medal(self.place()) } else { None };
-        self.me().wins as i64 * ARENA_WIN_COINS[self.level.min(3) as usize] + medal.map_or(0, |m| ARENA_MEDAL_COINS[m as usize])
+        let level = self.level.min(3) as usize;
+        self.me().wins as i64 * ARENA_WIN_COINS[level] + medal.map_or(0, |m| ARENA_MEDAL_COINS[level][m as usize])
     }
 
     /// Records the player's match ([mine, theirs]) and plays the rest of the round. The
@@ -546,7 +552,8 @@ impl Tournaments {
         if self.arena.as_ref().is_some_and(|a| !a.valid()) {
             self.arena = None;
         }
-        if self.cup.as_ref().is_some_and(|c| c.alive.is_empty() || c.entrants.is_empty()) {
+        // (a damaged Cup naming an entrant it does not have would stop the game when played)
+        if self.cup.as_ref().is_some_and(|c| c.alive.is_empty() || c.entrants.is_empty() || c.alive.iter().flatten().any(|&e| e as usize >= c.entrants.len())) {
             self.cup = None;
         }
     }
@@ -633,6 +640,16 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_cup_is_put_away() {
+        let mut t = Tournaments { cup: Some(Cup::new(1, 0, me(), 3, 0)), ..Default::default() };
+        t.fix(99);
+        assert!(t.cup.is_some(), "a sound Cup stays");
+        t.cup.as_mut().unwrap().alive[0][1] = 200;
+        t.fix(99);
+        assert!(t.cup.is_none(), "one that names an entrant it does not have goes");
+    }
+
+    #[test]
     fn cup_tiers_open_in_order() {
         let mut t = Tournaments::default();
         assert!(t.cup_open(0) && !t.cup_open(1));
@@ -679,7 +696,7 @@ mod tests {
         assert!(a.over && a.place() == 1 && a.best_streak == ARENA_ROUNDS as u32);
         assert!(a.rows.iter().all(|r| r.played == ARENA_ROUNDS as u32));
         assert_eq!(a.rows.iter().map(|r| r.wins).sum::<u32>(), (ARENA_ROUNDS * ARENA_SIZE / 2) as u32);
-        assert_eq!(a.coins(), ARENA_ROUNDS as i64 * ARENA_WIN_COINS[1] + ARENA_MEDAL_COINS[2]);
+        assert_eq!(a.coins(), ARENA_ROUNDS as i64 * ARENA_WIN_COINS[1] + ARENA_MEDAL_COINS[1][2]);
         assert_eq!(a.record(true, [15, 0]), ArenaStep::default(), "an Arena that is over takes no more matches");
         let mut t = Tournaments::default();
         t.arena_ended(&a);

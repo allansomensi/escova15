@@ -1,6 +1,8 @@
 //! Measurement helpers used by the unit tests and the `render_all` example.
 //! Not part of the stable API.
 
+pub use crate::meter::{loudness, true_peak, true_peak_db};
+
 /// Basic level / spectrum statistics of a buffer.
 #[derive(Clone, Copy, Debug)]
 pub struct Stats {
@@ -158,6 +160,40 @@ pub fn bands(x: &[f32], sr: f32) -> [f32; 6] {
     }
     let tot: f64 = acc.iter().sum::<f64>().max(1e-12);
     core::array::from_fn(|i| (acc[i] / tot) as f32)
+}
+
+/// Share (0..1) of a mono buffer's energy above `f` Hz.
+pub fn energy_above(x: &[f32], sr: f32, f: f32) -> f32 {
+    let n = 2048;
+    let mut mag = Vec::new();
+    let (mut hi, mut tot) = (0f64, 0f64);
+    let mut s = 0;
+    while s < x.len() {
+        frame_mag(x, s, n, &mut mag);
+        for (k, &m) in mag.iter().enumerate() {
+            let e = (m as f64) * (m as f64);
+            tot += e;
+            if k as f32 * sr / n as f32 >= f {
+                hi += e;
+            }
+        }
+        s += n / 2;
+    }
+    if tot > 0.0 { (hi / tot) as f32 } else { 0.0 }
+}
+
+/// Mixes mono `events` (start in seconds, samples, gain) into one buffer, as the
+/// game's mixer would.
+pub fn mix_events(events: &[(f32, &[f32], f32)], sr: f32) -> Vec<f32> {
+    let len = events.iter().map(|(t, x, _)| (t * sr) as usize + x.len()).max().unwrap_or(0);
+    let mut out = vec![0f32; len];
+    for &(t, x, g) in events {
+        let at = (t * sr) as usize;
+        for (o, &v) in out[at..].iter_mut().zip(x) {
+            *o += v * g;
+        }
+    }
+    out
 }
 
 /// Seam continuity of a stereo loop: the largest second difference across

@@ -1,7 +1,7 @@
 # Audits
 
-The latest pass over the whole project covered security, performance, bugs, polish and
-immersion.
+The latest passes over the whole project covered security, performance, bugs, polish,
+immersion and, in the third, keeping one account's progress safe across devices.
 For each area this page lists what was checked, what was found and fixed (with the commit
 subject), and what was knowingly left as it is, with the reason. Run the checks again
 before each release.
@@ -170,6 +170,95 @@ two naming lints in the art. The Windows and Android builds check.
   whoever gives up loses, and the other wins.
 - A failed art raster is not retried. Retrying it every frame would cost more than the
   missing flag it stands for.
+
+### Third pass: the whole game, and one account on several devices
+
+`cargo test --workspace` and clippy are clean, and the Windows and Android builds check
+(Android with clang and the arm64 C headers standing in for the NDK, enough for `ring`).
+The engine was fuzzed again over 20 000 games (2, 3 and 4 players; hands of 3, 9 and 10;
+sopros and the computer's moves at random): every card accounted for, captures adding to
+15, every event and snapshot fitting every viewer, one winner at or above the target, and
+the match surviving a save and a load. Whole matches ran on autoplay in every offline mode
+(Journey stages from each era, trio, teams with 3, 9 and 10 cards, Cup, Arena, the day's
+visitor), each also paused and resumed to its end.
+
+**Fixed**
+
+- Coins and progress:
+  - A match played for coins lost its stake if the app was closed or killed in its first
+    seconds. The stake is taken as the match begins, but the match was kept for resuming
+    only once the deal had been shown. It is now kept as soon as the cards are dealt.
+  - A finished match reached the disk up to 1.5 s after its paused copy was removed, so
+    a crash in that moment lost the match and what it paid. The result is written at once.
+  - Daily challenges went back to an earlier day after a sync with a device whose clock
+    runs ahead, and paid their rewards and the first-win bonus a second time
+    (`daily_challenges_never_go_back_a_day`).
+  - A damaged paused match that still parses is checked (a hand per player, turn, dealer,
+    no more than forty cards) before it is offered (`a_damaged_match_does_not_load`).
+  - A damaged saved Cup whose bracket names a player past its list crashed the game when
+    played. It is put away (`a_damaged_cup_is_put_away`).
+- Buttons that cost something:
+  - A double click got past "New Cup", "New Arena" and the Arena's "Give up", each
+    replaced in place by a button that spends: the second click entered the Masters Cup
+    for 120 coins, paid the Arena's fee without choosing its level, or gave up without the
+    confirmation. A button that has just taken another's place now ignores clicks for half
+    a second.
+  - Leaving a match played for coins now says that the stake is lost.
+- The Arena panel's lines ran out of their box on phones.
+- The people walking on the Journey map held their arms up. Arms now hang from the
+  shoulder and swing against the stride, the far arm behind the body, with hands, shoes,
+  hair seen from behind and a bob at each step.
+- Server and online (see SERVER.md): a connection must send its request within 20 s and
+  is closed when idle; moves leave without the Nagle delay; pings count against the
+  message limit; the players list is built at most once a second; new accounts are capped
+  per IPv6 /48 and over all addresses (`new_accounts_per_hour`); a ranked rematch counts
+  toward the daily limit of ranked matches between two players; a refused move is followed
+  by the match as it stands, so a drifted table recovers at once; local network tables
+  turn away peers outside the private network.
+- One account on several devices (`cloud.rs`, `merge.rs`, `backup.rs`):
+  - The "keep this device or the other?" question is gone: a wrong answer threw away a
+    device's progress. Progress is now merged on its own, against the last progress the
+    device agreed on with the account. Counters add both sides' play (matches, coins,
+    experience, which is turned back into level), sets are joined (items, secrets, secret
+    masters), bests take the higher, choices take the side that changed them last, and a
+    reward claimed on both sides (a daily challenge, an achievement tier, a milestone, a
+    first clear, the day's visitor, a Cup round) is paid once. Without a common base every
+    number takes the larger side, so nothing can be lost.
+  - Every upload carries an id and its lineage. An upload whose answer was lost is
+    recognised when it turns up in the account and becomes the merge's base, so its
+    matches are not counted twice; an ambiguous or older answer is checked with the server
+    before anything is taken from it. Requests without an answer are sent again, failures
+    back off from 20 s to 10 minutes, a merge waits for the match in play to end, and
+    pending progress is sent when the app goes to the background and when it closes.
+  - Before progress is replaced or merged, a backup is kept on the device (ten at most),
+    and Settings, Account, Backups brings any one back (keeping a backup of the current
+    progress first). Signing in with progress on the device asks before combining it;
+    signing out keeps a backup and says so, and warns when a paused match would be lost.
+    The buttons that sign out, replace a paused match or restore are on the left, in wine,
+    and wait 1.2 s before they can be pressed.
+  - Tests: every field of the save is covered by the merge (a test fails when a new one
+    is not), a random-play property over 60 seeds, and two devices syncing through a fake
+    server that drops 5% of the requests, loses 10% of the answers and reorders a third of
+    them. Both devices and the server end with the same progress, every match, coin and
+    purchase counted once.
+
+**Left as is**
+
+- Without a common base (the first sync of two devices that never synced, or a server
+  rollback to an upload from an older version), coins take the larger balance, so what the
+  poorer side spent can come back. Losing nothing was preferred to being exact.
+- Two devices that together spend more than the account holds stop at 0 coins.
+- The secret masters keep to the device's clock, which the player can change.
+
+**Performance** (fill: screens of pixels shaded per frame at 1920×1080, lowest quality;
+the shapes skip their rounded-corner work where a plain rectangle does, and empty pile
+outlines are no longer drawn)
+
+| | Before this work | After |
+|---|---|---|
+| Home | 6.29 | 3.52 |
+| Match | 6.92 | 4.14 |
+| Journey map | 7.98 | 7.41 |
 
 ## Performance
 

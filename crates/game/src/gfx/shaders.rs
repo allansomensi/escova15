@@ -69,6 +69,8 @@ varying highp vec4 v_prm;
 uniform sampler2D Texture;
 uniform float Aa;
 uniform float Edge;
+uniform float Gloss;
+uniform vec2 Screen;
 float sd(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + vec2(r);
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
@@ -88,6 +90,18 @@ void main() {
     c = mix(c, vec3(0.70, 0.62, 0.48), line * Edge);
     // light from the top
     c += vec3(0.05) * (1.0 - smoothstep(-v_prm.w, v_prm.w, v_prm.y)) * 0.6;
+    if (Gloss > 0.5) {
+        // ultra: the lacquer catches the lamp over the table, a soft diagonal sheen whose
+        // place on the card follows the card's place on the screen (it glides as it moves),
+        // brighter under the lamp
+        vec2 s = gl_FragCoord.xy / Screen;
+        vec2 ld = (s - vec2(0.5, 0.9)) * vec2(1.0, 1.3);
+        float lamp = exp(-dot(ld, ld) * 2.2);
+        float t = v_prm.x / max(v_prm.z, 1.0) * 0.5 - v_prm.y / max(v_prm.w, 1.0) * 0.35;
+        float at = (s.x * 1.3 + s.y * 0.7) * 1.6 - 1.6;
+        float sheen = exp(-(t - at) * (t - at) * 9.0);
+        c += vec3(1.0, 0.95, 0.85) * sheen * (0.035 + 0.05 * lamp);
+    }
     gl_FragColor = vec4(c, tex.a * v_color.a * a);
 }
 "#;
@@ -128,6 +142,12 @@ void main() {
         if (Detail > 1.5) {
             grain += (noise(vec2(px.x * 0.018, px.y * 0.32)) - 0.5) * 0.22;
         }
+        if (Detail > 2.5) {
+            // ultra: the pores of the wood, and the varnish catching the lamp along the grain
+            float pores = noise(vec2(px.x * 0.06, px.y * 0.9));
+            grain -= smoothstep(0.72, 0.95, pores) * 0.12;
+            grain += smoothstep(0.55, 0.8, g1) * 0.06;
+        }
         c *= 1.0 + grain * Accent.a;
         c = mix(c, Accent.rgb, smoothstep(0.62, 0.9, g1) * 0.08 * Accent.a);
     }
@@ -135,9 +155,17 @@ void main() {
     vec2 l = (uv - vec2(0.5, -0.05)) * vec2(1.1, 1.5);
     float lamp = exp(-dot(l, l) * 1.6);
     c += vec3(1.0, 0.82, 0.55) * lamp * 0.09;
+    if (Detail > 2.5) {
+        // ultra: a soft bloom right under the lamp
+        c += vec3(1.0, 0.78, 0.5) * exp(-dot(l, l) * 7.0) * 0.05;
+    }
     // vignette
     float v = smoothstep(1.3, 0.3, length((uv - 0.5) * vec2(1.2, 1.1)));
     c *= mix(0.5, 1.0, v);
+    // a whisper of noise breaks the banding of the dark gradients
+    if (Detail > 1.5) {
+        c += (hash(px + 0.5) - 0.5) / 255.0;
+    }
     gl_FragColor = vec4(c, 1.0);
 }
 "#;
@@ -185,6 +213,13 @@ void main() {
             weave += (noise(px * 0.9) - 0.5) * 0.05;
         }
         float mottle = (noise(px * 0.012) - 0.5) * 0.08;
+        if (Detail > 2.5) {
+            // ultra: the nap of the cloth, brushed one way, catching the lamp where it is
+            // brightest, and the fuzz of its fibres
+            float nap = noise(vec2(px.x * 0.035 + px.y * 0.012, px.y * 0.006));
+            weave += (nap - 0.5) * 0.06 * (0.4 + pool);
+            weave += (hash(floor(px * 0.75)) - 0.5) * 0.025;
+        }
         c *= 1.0 + weave + mottle;
     }
     // decorative pattern
@@ -212,6 +247,14 @@ void main() {
     }
     float v = smoothstep(1.0, 0.25, length((uv - vec2(0.5, 0.5)) * vec2(1.1, 1.25)));
     c *= mix(0.45, 1.0, v);
+    if (Detail > 2.5) {
+        // ultra: the warm heart of the light pool
+        c += Light.rgb * exp(-dot(l, l) * 6.0) * 0.06;
+    }
+    // a whisper of noise breaks the banding of the dark gradients
+    if (Detail > 1.5) {
+        c += (hash(px + 0.5) - 0.5) / 255.0;
+    }
     // rounded corners
     vec2 hs = Size * 0.5;
     vec2 q = abs(px - hs) - (hs - vec2(Radius));

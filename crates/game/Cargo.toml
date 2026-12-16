@@ -41,7 +41,11 @@ gilrs = "0.11"
 
 # fullscreen on the monitor that holds the window (see src/screen.rs)
 [target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["winuser", "windef", "minwindef", "processthreadsapi", "winbase"] }
+winapi = { version = "0.3", features = ["winuser", "windef", "minwindef", "minwinbase", "processthreadsapi", "sysinfoapi", "winbase"] }
+
+# the local time (see src/clock.rs)
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [build-dependencies]
 winresource = "0.1"

@@ -34,6 +34,38 @@ struct Glyph {
     h: u16,
     /// Page, and texel of the glyph's top-left corner.
     at: Option<(u16, u16, u16)>,
+    /// The face it is drawn from: the style's own, or another bundled face when the style's
+    /// lacks the character (see [`Fonts::glyph`]).
+    face: u8,
+}
+
+/// The faces asked, in turn, for a character a style's face lacks: the other cut of the same
+/// family first, then the other family.
+const FALLBACK: [[u8; 4]; 5] = [[1, 2, 3, 4], [0, 2, 3, 4], [3, 4, 0, 1], [2, 4, 0, 1], [3, 2, 0, 1]];
+
+/// The advance of a blank character `ch` (a space, or an invisible mark) that `face` has no
+/// glyph for, at `px` pixels: from the face's own space, a narrow space narrow, a mark nothing.
+/// None for any other character. (Playfair has no narrow no-break space, which [`fmt_num`]
+/// puts between thousands, and drew a box there.)
+///
+/// [`fmt_num`]: crate::ui::widgets::fmt_num
+fn blank_advance(face: &Face, ch: char, px: f32) -> Option<f32> {
+    let space = || face.metrics(' ', px).advance_width;
+    Some(match ch {
+        // zero-width spaces and joiners, direction marks, variation selectors, soft hyphen
+        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{00AD}' => 0.0,
+        '\u{200A}' => space() * 0.3,
+        // thin and narrow no-break spaces, as Source Sans draws them (0.6 of its space)
+        '\u{2009}' | '\u{202F}' | '\u{2006}' => space() * 0.6,
+        '\u{2007}' => face.metrics('0', px).advance_width,
+        '\u{2008}' => face.metrics('.', px).advance_width,
+        '\u{2002}' => px * 0.5,
+        '\u{2003}' | '\u{3000}' => px,
+        '\u{2004}' => px / 3.0,
+        '\u{2005}' => px / 4.0,
+        c if c.is_whitespace() || c.is_control() => space(),
+        _ => return None,
+    })
 }
 
 /// A row of glyph cells in a page.
@@ -93,19 +125,21 @@ pub struct Fonts {
     atlas: RefCell<Atlas>,
 }
 
+/// The bundled faces, in [`Style`] order.
+fn faces() -> [Face; 5] {
+    let f = |b: &[u8]| Face::from_bytes(b, FontSettings::default()).expect("font");
+    [
+        f(include_bytes!("../../../../assets/fonts/PlayfairDisplay_700Bold.ttf")),
+        f(include_bytes!("../../../../assets/fonts/PlayfairDisplay_700Bold_Italic.ttf")),
+        f(include_bytes!("../../../../assets/fonts/SourceSans3_700Bold.ttf")),
+        f(include_bytes!("../../../../assets/fonts/SourceSans3_600SemiBold.ttf")),
+        f(include_bytes!("../../../../assets/fonts/SourceSans3_400Regular.ttf")),
+    ]
+}
+
 impl Fonts {
     pub fn load() -> Fonts {
-        let f = |b: &[u8]| Face::from_bytes(b, FontSettings::default()).expect("font");
-        Fonts {
-            faces: [
-                f(include_bytes!("../../../../assets/fonts/PlayfairDisplay_700Bold.ttf")),
-                f(include_bytes!("../../../../assets/fonts/PlayfairDisplay_700Bold_Italic.ttf")),
-                f(include_bytes!("../../../../assets/fonts/SourceSans3_700Bold.ttf")),
-                f(include_bytes!("../../../../assets/fonts/SourceSans3_600SemiBold.ttf")),
-                f(include_bytes!("../../../../assets/fonts/SourceSans3_400Regular.ttf")),
-            ],
-            atlas: RefCell::new(Atlas { glyphs: HashMap::new(), pages: vec![Page::new()], cell: vec![] }),
-        }
+        Fonts { faces: faces(), atlas: RefCell::new(Atlas { glyphs: HashMap::new(), pages: vec![Page::new()], cell: vec![] }) }
     }
 
     /// Call at the start of every frame, before anything is drawn. An atlas that has grown
@@ -124,22 +158,33 @@ impl Fonts {
         }
     }
 
-    /// The glyph of `ch` at `px` pixels.
+    /// The glyph of `ch` at `px` pixels. A character the style's face lacks is never drawn as
+    /// a box: a blank one keeps the face's spacing ([`blank_advance`]), any other is drawn
+    /// from the first bundled face that has it ([`FALLBACK`]).
     fn glyph(&self, style: Style, ch: char, px: u16) -> Glyph {
         let key = (style as u8, ch, px);
         if let Some(g) = self.atlas.borrow().glyphs.get(&key) {
             return *g;
         }
-        if emoji::svg(ch).is_some() {
+        let own = style as u8;
+        let g = if emoji::svg(ch).is_some() {
             // a square picture sitting a little below the baseline
             let em = px as f32;
             let side = (em * 0.9).round().max(1.0);
-            let g = Glyph { advance: em * 1.02, xmin: (em * 0.06).round(), ymin: -(em * 0.12).round(), w: side as u16, h: side as u16, at: None };
-            self.atlas.borrow_mut().glyphs.insert(key, g);
-            return g;
-        }
-        let m = self.faces[style as usize].metrics(ch, px as f32);
-        let g = Glyph { advance: m.advance_width, xmin: m.xmin as f32, ymin: m.ymin as f32, w: m.width as u16, h: m.height as u16, at: None };
+            Glyph { advance: em * 1.02, xmin: (em * 0.06).round(), ymin: -(em * 0.12).round(), w: side as u16, h: side as u16, at: None, face: own }
+        } else {
+            let has = |f: u8| self.faces[f as usize].lookup_glyph_index(ch) != 0;
+            let blank = if has(own) { None } else { blank_advance(&self.faces[own as usize], ch, px as f32) };
+            match blank {
+                Some(advance) => Glyph { advance, xmin: 0.0, ymin: 0.0, w: 0, h: 0, at: None, face: own },
+                None => {
+                    // (a character no face has keeps the style's own missing-glyph box)
+                    let face = if has(own) { own } else { FALLBACK[own as usize].into_iter().find(|&f| has(f)).unwrap_or(own) };
+                    let m = self.faces[face as usize].metrics(ch, px as f32);
+                    Glyph { advance: m.advance_width, xmin: m.xmin as f32, ymin: m.ymin as f32, w: m.width as u16, h: m.height as u16, at: None, face }
+                }
+            }
+        };
         self.atlas.borrow_mut().glyphs.insert(key, g);
         g
     }
@@ -160,7 +205,7 @@ impl Fonts {
         let (coverage, gw, gh) = match &picture {
             Some((w, h, _)) => (vec![], *w as u16, *h as u16),
             None => {
-                let (m, cov) = self.faces[style as usize].rasterize(ch, px as f32);
+                let (m, cov) = self.faces[g.face as usize].rasterize(ch, px as f32);
                 (cov, m.width as u16, m.height as u16)
             }
         };
@@ -226,6 +271,7 @@ impl Fonts {
                 let quad = [(corner(0.0, 0.0), u0, v0), (corner(w, 0.0), u1, v0), (corner(w, h), u1, v1), (corner(0.0, h), u0, v1)];
                 let col = if natural && emoji::svg(ch).is_some() { Color::new(1.0, 1.0, 1.0, color.a) } else { color };
                 let v = quad.map(|((px, py), u, v)| Vertex::new(px, py, 0.0, u, v, col));
+                super::fill::add(super::fill::TEXT, w * h * dpi * dpi);
                 gl.texture(Some(&self.atlas.borrow().pages[page as usize].tex));
                 gl.geometry(&v, &[0, 1, 2, 0, 2, 3]);
             }
@@ -388,26 +434,36 @@ pub fn scaled(g: &Gfx, size: f32) -> f32 {
     size * (1.0 + (g.text_scale - 1.0) * k)
 }
 
-/// High contrast: the dim text tones drawn closer to full ivory (or ink, on paper).
+/// High contrast: the dim text tones drawn close to full ivory (or ink, on paper), however
+/// faded they were asked for.
 fn contrast(c: Color) -> Color {
     let same = |a: Color, b: Color| (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs() < 0.004;
     let base = Color::new(c.r, c.g, c.b, 1.0);
     let to = if same(base, super::TEXT_DIM) {
-        super::mix(super::TEXT_DIM, super::TEXT, 0.65)
+        super::mix(super::TEXT_DIM, super::TEXT, 0.8)
     } else if same(base, super::TEXT_FAINT) {
-        super::mix(super::TEXT_FAINT, super::TEXT, 0.55)
+        super::mix(super::TEXT_FAINT, super::TEXT, 0.7)
     } else if same(base, super::TEXT_MUTED) {
-        super::mix(super::TEXT_MUTED, super::TEXT_DARK, 0.6)
+        super::mix(super::TEXT_MUTED, super::TEXT_DARK, 0.75)
     } else {
         return c;
     };
-    Color::new(to.r, to.g, to.b, c.a.max(0.9))
+    Color::new(to.r, to.g, to.b, c.a.max(0.92))
+}
+
+/// The face text of `style` at `size` (before the text size setting) is drawn in: high
+/// contrast sets the small serif italic of hints, captions and quotes upright and heavier,
+/// which reads far better on the felt; titles keep theirs. Measuring goes through it too, so
+/// layouts fit what is drawn.
+pub fn face(g: &Gfx, style: Style, size: f32) -> Style {
+    if g.contrast && style == Style::Italic && size < 24.0 { Style::Bold } else { style }
 }
 
 pub fn measure(g: &Gfx, s: &str, size: f32, style: Style) -> f32 {
     if s.is_empty() {
         return 0.0;
     }
+    let style = face(g, style, size);
     let size = scaled(g, size);
     let (fs, sc) = quantize(size * g.s);
     let px = pixels(fs);
@@ -447,6 +503,7 @@ pub fn draw(g: &mut Gfx, s: &str, x: f32, y: f32, o: &TextOpts) -> f32 {
         return 0.0;
     }
     let mut o = *o;
+    o.style = face(g, o.style, o.size);
     o.size = scaled(g, o.size);
     if g.contrast {
         o.color = contrast(o.color);
@@ -520,4 +577,45 @@ pub fn draw(g: &mut Gfx, s: &str, x: f32, y: f32, o: &TextOpts) -> f32 {
     }
     run(bx, by, o.color, true);
     w / g.s / zoom.max(0.0001)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every character the interface writes is drawn from some face, or as a blank, in every
+    /// style: no translation and no number falls into a missing-glyph box.
+    #[test]
+    fn every_interface_character_has_a_glyph() {
+        let faces = faces();
+        let texts = [
+            include_str!("../strings.rs"),
+            include_str!("../strings_it.rs"),
+            include_str!("../strings_fr.rs"),
+            include_str!("../strings_talk.rs"),
+            include_str!("../strings_talk_it.rs"),
+            include_str!("../strings_talk_fr.rs"),
+        ];
+        // what the code writes itself: the separators of numbers, its marks and quotes
+        let code = "\u{202F}\u{00A0}·–—…×•“”«»";
+        let chars = texts.iter().flat_map(|s| s.chars()).chain(code.chars()).filter(|c| !c.is_ascii() && emoji::svg(*c).is_none());
+        for ch in chars {
+            for (style, face) in faces.iter().enumerate() {
+                let has = |f: &Face| f.lookup_glyph_index(ch) != 0;
+                let drawn = has(face) || blank_advance(face, ch, 20.0).is_some() || FALLBACK[style].iter().any(|&f| has(&faces[f as usize]));
+                assert!(drawn, "U+{:04X} has no glyph for style {style}", ch as u32);
+            }
+        }
+    }
+
+    /// The narrow space between thousands is narrower than a space in the serif, which lacks it.
+    #[test]
+    fn narrow_space_is_narrow() {
+        let faces = faces();
+        let serif = &faces[Style::Display as usize];
+        assert_eq!(serif.lookup_glyph_index('\u{202F}'), 0);
+        let (narrow, space) = (blank_advance(serif, '\u{202F}', 40.0), serif.metrics(' ', 40.0).advance_width);
+        assert!(narrow.is_some_and(|w| w > 0.0 && w < space));
+        assert_eq!(blank_advance(serif, 'a', 40.0), None);
+    }
 }

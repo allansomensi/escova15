@@ -481,7 +481,16 @@ const DRESSES: [[u32; 4]; N] = [
 ];
 const SKIN: [u32; 4] = [0xe8c0a0, 0xd8a47c, 0xb07a52, 0x7a4e32];
 
-/// A person walking, feet at (x, y) in region units, `dir` > 0 heading down the screen.
+/// Hair colours: dark, brown, chestnut, grey, fair.
+const HAIR: [u32; 5] = [0x231914, 0x4a3020, 0x6e4626, 0x8c867c, 0xb89458];
+
+/// A person walking, feet at (x, y) in region units, `dir` > 0 heading down the screen
+/// (towards the viewer: the face shows), `dir` < 0 up it (the back of the head shows).
+///
+/// The map looks down on the street at a slant, so a stride shows as feet that lift and come
+/// down a little nearer or farther, and the arms swing from the shoulders against the legs:
+/// the arm that comes forward passes in front of the body when the walker comes towards us,
+/// behind it when they walk away. The body rides highest as one leg passes the other.
 #[allow(clippy::too_many_arguments)]
 fn person(c: &mut Ctx, n: usize, x: f32, y: f32, dir: f32, seed: u64, top: f32, k: f32, t: f32, fade: f32, lit: Lit) {
     let h = |i: u64| hash01(seed * 11 + i);
@@ -490,42 +499,100 @@ fn person(c: &mut Ctx, n: usize, x: f32, y: f32, dir: f32, seed: u64, top: f32, 
     let s = if child { 1.15 } else { 1.5 + 0.2 * h(3) } * k;
     let step = t * (5.2 + h(4)) + h(5) * 10.0;
     let swing = step.sin();
-    let bob = swing.abs() * 0.8 * s;
-    let (fx, fy) = (x * k, top + y * k);
+    let toward = dir >= 0.0;
+    // highest with the legs together, lowest at the full stride
+    let bob = (1.0 - swing.abs()) * 0.55 * s;
+    // the weight shifts a little onto the leg that carries it
+    let fx = x * k + swing * 0.22 * s;
+    let fy = top + y * k;
     let col = |hex: u32, a: f32| lit(y, hexa(hex, a * fade));
+    let shade = |c: Color, by: f32| Color::new(c.r * (1.0 - by), c.g * (1.0 - by), c.b * (1.0 - by), c.a);
     let coat = col(COATS[n][(h(6) * 5.0) as usize % 5], 1.0);
     let dress = col(DRESSES[n][(h(7) * 4.0) as usize % 4], 1.0);
     let skin = col(SKIN[(h(8) * 4.0) as usize % 4], 1.0);
+    let hair = col(HAIR[(h(10) * 5.0) as usize % 5], 1.0);
     let dark = col(0x1e1a1c, 1.0);
+    let cloth = if woman { dress } else { coat };
+    let sleeve = shade(cloth, 0.16);
     // shadow on the ground
-    c.g.soft_rect(fx - 7.0 * s, fy - 2.0 * s, 14.0 * s, 4.5 * s, 2.2 * s, 2.0 * s, col(0x1a1420, 0.28));
-    let hip = fy - 12.0 * s - bob;
-    if woman {
-        // a long skirt swaying, the feet showing under it
-        for side in [-1.0f32, 1.0] {
-            let fy2 = fy - (side * swing).max(0.0) * 1.6 * s;
-            c.g.rrect(fx + side * 2.2 * s - 1.4 * s, fy2 - 2.4 * s, 2.8 * s, 2.4 * s, 1.0 * s, dark);
-        }
-        let sw = swing * 0.8 * s;
-        c.g.quad([(fx - 3.6 * s, hip - 2.0 * s), (fx + 3.6 * s, hip - 2.0 * s), (fx + 6.4 * s + sw, fy - 1.6 * s), (fx - 6.4 * s + sw, fy - 1.6 * s)], [dress, dress, dress, dress]);
-        c.g.rrect(fx - 3.8 * s, hip - 10.5 * s, 7.6 * s, 10.0 * s, 3.0 * s, dress);
-    } else {
-        for side in [-1.0f32, 1.0] {
-            let lift = (side * swing).max(0.0) * 1.8 * s;
-            c.g.rrect(fx + side * 2.0 * s - 1.5 * s, hip, 3.0 * s, fy - hip - lift, 1.4 * s, col(0x2a2628, 1.0));
-        }
-        c.g.rrect(fx - 4.6 * s, hip - 11.5 * s, 9.2 * s, 13.0 * s, 3.2 * s, coat);
-    }
-    // arms swinging against the step
+    c.g.soft_rect(x * k - 7.0 * s, fy - 2.0 * s, 14.0 * s, 4.5 * s, 2.2 * s, 2.0 * s, col(0x1a1420, 0.28));
+    let hip = fy - 11.6 * s - bob;
+    // the line of the shoulders, and where each arm hangs from
+    let (half, sh) = if woman { (3.3, hip - 10.0 * s) } else { (3.9, hip - 10.8 * s) };
+    // an arm from the shoulder to the hand: `fwd` from -1 (swung back) to 1 (swung forward)
+    let arm = |c: &mut Ctx, side: f32, fwd: f32| {
+        let (sx, sy) = (fx + side * half * s, sh + 1.5 * s);
+        // forward, the hand comes in over the body and, seen from above, a little nearer the
+        // viewer when the walker comes towards us (farther when they walk away); back, it
+        // trails out to the side
+        let near = if toward { 1.0 } else { -1.0 };
+        let hx = sx + side * (0.9 - 1.5 * fwd.max(0.0) + 0.5 * (-fwd).max(0.0)) * s;
+        let hy = sy + (9.4 - 0.9 * fwd.abs() + 0.8 * near * fwd) * s;
+        let (vx, vy) = (hx - sx, hy - sy);
+        let len = (vx * vx + vy * vy).sqrt().max(0.01);
+        let w = if child { 2.1 } else { 2.4 } * s;
+        c.g.rrect_rot(sx + vx * 0.5, sy + vy * 0.5, w, len + w, w * 0.5, (-vx).atan2(vy), sleeve);
+        c.g.circle(hx, hy + 0.4 * s, 1.15 * s, skin);
+    };
+    // the arm that swings forward is on the side of the leg that is behind
+    let fwd = |side: f32| -side * swing;
+    // the arm farther from the viewer goes behind the body
+    let behind = |side: f32| if toward { fwd(side) < 0.0 } else { fwd(side) > 0.0 };
     for side in [-1.0f32, 1.0] {
-        let a = -side * swing * 0.28;
-        let (ax, ay) = (fx + side * 4.6 * s, hip - 6.0 * s);
-        c.g.rrect_rot(ax + a * 4.0 * s, ay, 2.6 * s, 9.5 * s, 1.3 * s, a, if woman { dress } else { coat });
+        if behind(side) {
+            arm(c, side, fwd(side));
+        }
     }
-    // the head, and a hat of the time
-    let hy = hip - 15.0 * s;
-    c.g.circle(fx, hy, 3.5 * s, skin);
-    let _ = dir;
+    // legs: the one swinging through lifts its foot, the one planted stays on the ground
+    let foot = |side: f32| {
+        let lp = side * swing;
+        let near = if toward { 1.0 } else { -1.0 };
+        fy - lp.max(0.0) * 1.7 * s + near * lp * 0.5 * s
+    };
+    if woman {
+        // a long skirt swaying, the shoes showing under its hem
+        for side in [-1.0f32, 1.0] {
+            let fy2 = foot(side);
+            c.g.rrect(fx + side * 2.1 * s - 1.5 * s, fy2 - 2.4 * s, 3.0 * s, 2.4 * s, 1.1 * s, dark);
+        }
+        let sw = swing * 0.7 * s;
+        c.g.quad([(fx - 3.4 * s, hip - 2.0 * s), (fx + 3.4 * s, hip - 2.0 * s), (fx + 6.0 * s + sw, fy - 1.5 * s), (fx - 6.0 * s + sw, fy - 1.5 * s)], [dress, dress, shade(dress, 0.12), shade(dress, 0.12)]);
+        c.g.rrect(fx - 3.7 * s, sh, 7.4 * s, hip - sh + 0.5 * s, 2.6 * s, dress);
+    } else {
+        let trousers = col(0x2a2628, 1.0);
+        for side in [-1.0f32, 1.0] {
+            let fy2 = foot(side);
+            let lx = fx + side * 1.9 * s;
+            c.g.rrect(lx - 1.45 * s, hip, 2.9 * s, (fy2 - hip - 0.8 * s).max(1.0), 1.2 * s, trousers);
+            // the shoe
+            c.g.rrect(lx - 1.7 * s, fy2 - 1.6 * s, 3.4 * s, 1.8 * s, 0.9 * s, dark);
+        }
+        c.g.rrect(fx - 4.5 * s, sh, 9.0 * s, hip - sh + 1.6 * s, 2.8 * s, coat);
+        // a coat open at the collar
+        c.g.quad([(fx - 1.4 * s, sh), (fx + 1.4 * s, sh), (fx + 0.3 * s, sh + 3.2 * s), (fx - 0.3 * s, sh + 3.2 * s)], [shade(coat, 0.3); 4]);
+    }
+    for side in [-1.0f32, 1.0] {
+        if !behind(side) {
+            arm(c, side, fwd(side));
+        }
+    }
+    // the neck and the head: the face towards us, the back of the head going away
+    let r = if child { 3.6 } else { 3.3 } * s;
+    let hy = sh - 3.4 * s;
+    c.g.rrect(fx - 1.1 * s, hy + r * 0.5, 2.2 * s, sh - hy - r * 0.5 + 0.6 * s, 1.0 * s, shade(skin, 0.12));
+    if toward {
+        c.g.circle(fx, hy - 0.5 * s, r, hair);
+        c.g.circle(fx, hy + 0.45 * s, r * 0.86, skin);
+    } else {
+        c.g.circle(fx, hy, r, hair);
+    }
+    if woman && h(11) < 0.6 {
+        // hair gathered in a bun
+        c.g.circle(fx + 0.4 * s, hy - r * 0.95, r * 0.55, hair);
+    }
+    if child {
+        return;
+    }
     match (woman, (h(9) * 4.0) as u32) {
         (false, 0) => {
             // bowler
@@ -539,8 +606,8 @@ fn person(c: &mut Ctx, n: usize, x: f32, y: f32, dir: f32, seed: u64, top: f32, 
             c.g.rrect(fx - 3.4 * s, hy - 6.2 * s, 6.8 * s, 3.6 * s, 1.0 * s, straw);
             c.g.rrect(fx - 3.4 * s, hy - 3.8 * s, 6.8 * s, 1.0 * s, 0.4 * s, col(0x2a2a3a, 1.0));
         }
-        (false, 2) => c.g.rrect(fx - 4.0 * s, hy - 5.4 * s, 8.0 * s, 3.6 * s, 1.8 * s, col(0x4a4a50, 1.0)),
-        (false, _) => c.g.circle(fx, hy - 1.2 * s, 3.2 * s, col(0x2a1e18, 1.0)),
+        // a flat cap
+        (false, 2) => c.g.rrect(fx - 4.0 * s, hy - 5.0 * s, 8.0 * s, 3.4 * s, 1.7 * s, col(0x4a4a50, 1.0)),
         (true, 0) => {
             // a wide hat with a ribbon
             c.g.rrect(fx - 6.0 * s, hy - 3.0 * s, 12.0 * s, 2.0 * s, 1.0 * s, col(0xe8dcc0, 1.0));
@@ -548,13 +615,14 @@ fn person(c: &mut Ctx, n: usize, x: f32, y: f32, dir: f32, seed: u64, top: f32, 
             c.g.rrect(fx - 3.0 * s, hy - 3.6 * s, 6.0 * s, 1.1 * s, 0.5 * s, dress);
         }
         (true, 1) => {
-            // a parasol
+            // a parasol, held up in the hand on its side
             let p = col(0xf4ece0, 0.95);
             c.g.rrect(fx + 4.0 * s, hy - 6.0 * s, 0.9 * s, 12.0 * s, 0.4 * s, dark);
             c.g.circle(fx + 4.4 * s, hy - 7.0 * s, 7.5 * s, p);
             c.g.circle(fx + 4.4 * s, hy - 7.0 * s, 4.0 * s, alpha(dress, dress.a * 0.35));
         }
-        _ => c.g.circle(fx, hy - 1.0 * s, 3.4 * s, col(0x3a2418, 1.0)),
+        // bareheaded
+        _ => {}
     }
 }
 

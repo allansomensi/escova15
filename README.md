@@ -50,7 +50,7 @@ train, the opera in Milan and, at the summit, the royal palace of Caserta. The p
 in the material of each place and era, and the light goes from morning at the foot to night
 at the top. The map is alive: trees sway in the wind, flags and awnings stir, boats rock and
 sail across the bays, chimneys smoke, lamps and braziers flicker, people stroll along the
-path and the night express runs on its line.
+path, swinging their arms as they walk, and the night express runs on its line.
 
 <table>
   <tr>
@@ -70,6 +70,21 @@ path and the night express runs on its line.
 - Every opponent you beat joins a character album with their story, and they talk at the
   table. Each venue also hides three chests or purses of coins somewhere in its scenery, for
   those who look closely.
+- People talk with the flavour of their place, now and then and never in every line: a
+  Neapolitan turn of phrase in the café, a "bah" or a "capaz!" among the vineyards of the
+  Serra Gaúcha and in the lodge, a word of lunfardo in Buenos Aires, carioca slang at the
+  carnival.
+- **Visitor of the day**: every day one of the characters you have already beaten comes
+  back and waits beside your stop on the map with a short match (to 6 points) and a
+  challenge, such as winning with an escova, taking the settebello or not letting them make
+  one. Meeting it pays coins and experience once a day; the visitor is chosen by the date,
+  like the daily challenges.
+- **Secret masters**: three characters who are not on the road and come only when
+  something rare is true. One appears at the mountain lodge when your own clock strikes
+  midnight, one comes ashore at the harbour once you have found every treasure hidden there,
+  and one takes the corner table at the café on the seventh of July only. The album keeps a
+  riddle for each until you meet them; the first win over each pays coins and an escova
+  effect that is never sold.
 
 ### Play offline
 
@@ -112,7 +127,11 @@ path and the night express runs on its line.
   players when a match ends.
 - **Account**: create one with a user name and a password (Settings, Account) and your
   progress is kept on the server; sign in on another computer or phone and it follows you.
-  When both devices have progress of their own, the game asks which one to keep.
+  Play on several devices, even offline, and their progress is combined: matches, coins
+  and experience add up, nothing owned or won is lost, and a reward claimed on two devices
+  is paid once. Before anything replaces or combines progress, a backup stays on the device
+  (Settings, Account, Backups) and can be brought back. Signing out and restoring ask
+  first, and their buttons wait a moment before they can be pressed.
   There is no e-mail: a device still signed in can always set a new password.
 
 <p align="center">
@@ -123,14 +142,22 @@ path and the night express runs on its line.
 
 There is one currency, coins. Nothing is random and nothing is sold for money.
 
-- Coins come from matches, three daily challenges, Journey star milestones, achievements and
-  the leagues.
+- Coins come slowly, on purpose: from matches (more against harder opponents, more on a
+  winning streak, and a bonus for the day's first win), three daily challenges, Journey star
+  milestones, achievements and the leagues. A good piece takes days of play to earn.
+- Coins also buy chances: a quick match can be played for a stake (25 to 500 coins, each
+  stake opened by level, paid back with better odds against harder opponents), the higher
+  Cups and Arenas have an entry fee, a daily challenge can be replaced (the first time each
+  day is free) and the player's name can be changed.
+- After each match the results show the next piece within reach and how many coins it
+  still takes.
 - The collection has decks (the Neapolitan deck, the same deck aged, the French-suited
   French deck, a modern deck of numerals, a black and gold one, five Spanish decks, of 1860,
   of 1878, of Burgos, of Cádiz and of Igualada, and two Italian ones, of 1827 and of Bologna;
   every card can be seen before buying), card backs, tables, avatars, avatar frames and
-  escova effects, sold at fixed prices. One piece is featured each day at 25% off. Some
-  can't be bought: they are earned by level, by Journey venue or by league.
+  escova effects, sold at fixed prices by rarity; every deck costs the same, since they
+  differ in look and not in worth. One piece is featured each day at 25% off. Some can't be
+  bought: they are earned by level, by Journey venue or by league.
 - Each deck numbers its page, knight and king as the player likes: 8, 9 and 10, what they
   are worth, or 10, 11 and 12, as Spanish decks do (the French courts keep their letters).
 - Levels up to 60, thirty-four achievements with three tiers each (some take a long road:

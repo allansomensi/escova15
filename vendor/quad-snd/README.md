@@ -1,10 +1,15 @@
 # quad-snd (patched copy)
 
-This is quad-snd 0.2.8 (MIT/Apache-2.0, by Fedor Logachev) with one change, in
-`src/wasapi_snd.rs`: the Windows output thread no longer panics when the default output
-cannot be opened or stops working. It releases what it holds and tries again, so a device
-that was not ready when the game started (or was unplugged, or woke from sleep) gets sound
-back by itself instead of leaving the game silent until it is restarted.
+This is quad-snd 0.2.8 (MIT/Apache-2.0, by Fedor Logachev) with two changes:
+
+- `src/wasapi_snd.rs`: the Windows output thread no longer panics when the default output
+  cannot be opened or stops working. It releases what it holds and tries again, so a device
+  that was not ready when the game started (or was unplugged, or woke from sleep) gets sound
+  back by itself instead of leaving the game silent until it is restarted.
+- `src/alsa_snd.rs`: on Linux, a machine with no sound device (a server, a container, a
+  laptop with the card disabled) no longer panics at start: the mixer runs on in silence.
+  An error while waiting for the device is recovered (`snd_pcm_recover`) instead of ending
+  the sound thread.
 
 The original README follows.
 

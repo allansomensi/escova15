@@ -45,7 +45,7 @@ impl Table {
         match (self.compact(), self.four()) {
             (true, true) => vec2(190.0, h * 0.5),
             (true, false) => vec2(120.0, h * 0.48),
-            (false, true) => vec2(262.0, 206.0),
+            (false, true) => vec2(340.0, 206.0),
             (false, false) => vec2(156.0, 412.0),
         }
     }
@@ -304,8 +304,10 @@ impl Table {
         // rail: rounded wooden frame resting on the room
         let o = Rect::new(rail_out, rail_out, w - rail_out * 2.0, h - rail_out * 2.0);
         let ro = felt_r + (felt_in - rail_out);
-        c.g.soft_rect(o.x - 2.0, o.y + 8.0, o.w + 4.0, o.h, ro, 26.0, hexa(0x000000, 0.65));
-        c.g.rrect(o.x, o.y, o.w, o.h, ro, Fill::v(lighten(rail, 0.10), darken(rail, 0.25)));
+        // (the shadow's middle lies under the rail, and the rail's under the felt: neither
+        // is shaded)
+        c.g.shadow(o.x - 2.0, o.y + 8.0, o.w + 4.0, o.h, ro, 26.0, ro * 0.3 + 10.0, hexa(0x000000, 0.65));
+        c.g.rrect_band(o.x, o.y, o.w, o.h, ro, ro - felt_r * std::f32::consts::FRAC_1_SQRT_2 + 2.0, Fill::v(lighten(rail, 0.10), darken(rail, 0.25)));
         // grain: long faint streaks along the four sides
         let band = felt_in - rail_out;
         for k in 0..22 {
@@ -358,14 +360,10 @@ impl Table {
     pub(super) fn draw_zones(&mut self, c: &mut Ctx) {
         let w = c.g.w;
         let p = self.deck_pos(w);
-        let (dw, pw) = self.stack_w();
+        let (dw, _) = self.stack_w();
+        // (an empty capture pile shows nothing: an outline there read as cards left over)
         if self.deck.is_empty() {
             Self::empty_spot(c, p, dw);
-        }
-        for team in 0..self.sides() {
-            if self.piles[team].len() + self.marks[team].len() == 0 {
-                Self::empty_spot(c, self.pile_pos(w, team), pw);
-            }
         }
     }
 
@@ -428,7 +426,12 @@ impl Table {
         let show_face = face >= 0.5 && card.is_some();
         // shadow
         let so = 5.0 + lift * 14.0;
-        c.g.soft_rect_rot(p.pos.x + so * 0.4, p.pos.y + so, p.w * squeeze, h, p.w * 0.12, p.rot, 8.0 + lift * 10.0, hexa(0x000010, 0.38 - lift * 0.08));
+        c.g.shadow_rot(p.pos.x + so * 0.4, p.pos.y + so, p.w * squeeze, h, p.w * 0.12, p.rot, 8.0 + lift * 10.0, p.w * 0.04 + so + 2.0, hexa(0x000010, 0.38 - lift * 0.08));
+        if c.g.quality >= 3 && lift < 0.9 {
+            // ultra: the tight, dark shadow where the card touches the cloth (it fades as the
+            // card is lifted off it)
+            c.g.shadow_rot(p.pos.x + 0.5, p.pos.y + 1.5, p.w * squeeze, h, p.w * 0.12, p.rot, 2.5, p.w * 0.04 + 3.0, hexa(0x000008, 0.32 * (1.0 - lift)));
+        }
         if glow > 0.01 {
             let pulse = 0.85 + 0.15 * (c.g.t * 3.0).sin();
             c.g.glow_rect(p.pos.x, p.pos.y, p.w * squeeze + 22.0, h + 22.0, p.w * 0.18, p.rot, 16.0, hexa(0xf3c86a, 0.55 * glow * pulse));

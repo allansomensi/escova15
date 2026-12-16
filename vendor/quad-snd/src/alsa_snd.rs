@@ -15,7 +15,10 @@ mod consts {
     pub const PCM_BUFFER_SIZE: ::std::os::raw::c_ulong = 4096;
 }
 
-unsafe fn setup_pcm_device() -> *mut sys::snd_pcm_t {
+/// Escova 15 patch: a machine with no sound device (none plugged in, or ALSA's default not
+/// set up) plays the game in silence instead of panicking the audio thread, which left the
+/// game waiting on it.
+unsafe fn setup_pcm_device() -> Option<*mut sys::snd_pcm_t> {
     let mut pcm_handle = std::ptr::null_mut();
 
     // Open the PCM device in playback mode
@@ -27,7 +30,8 @@ unsafe fn setup_pcm_device() -> *mut sys::snd_pcm_t {
             0,
         ) >= 0
     }) {
-        panic!("Can't open PCM device.");
+        eprintln!("quad-snd: no sound device, playing in silence");
+        return None;
     }
 
     let mut hw_params: *mut sys::snd_pcm_hw_params_t = std::ptr::null_mut();
@@ -95,18 +99,34 @@ unsafe fn setup_pcm_device() -> *mut sys::snd_pcm_t {
         panic!("cannot prepare audio interface for use");
     }
 
-    pcm_handle
+    Some(pcm_handle)
+}
+
+/// Keeps the mixer running with no device: sounds start and end on time, and nothing waits.
+fn silent_thread(mut mixer: crate::mixer::Mixer, buffer: &mut [f32]) -> ! {
+    let frames = consts::PCM_BUFFER_SIZE as usize;
+    let period = std::time::Duration::from_secs_f64(frames as f64 / consts::RATE as f64);
+    loop {
+        mixer.fill_audio_buffer(buffer, frames);
+        std::thread::sleep(period);
+    }
 }
 
 unsafe fn audio_thread(mut mixer: crate::mixer::Mixer) {
     let mut buffer: Vec<f32> = vec![0.0; consts::PCM_BUFFER_SIZE as usize * 2];
 
-    let pcm_handle = setup_pcm_device();
+    let Some(pcm_handle) = setup_pcm_device() else {
+        silent_thread(mixer, &mut buffer)
+    };
 
     loop {
-        // Wait for PCM to be ready for next write (no timeout)
-        if sys::snd_pcm_wait(pcm_handle, -1) < 0 {
-            panic!("PCM device is not ready");
+        // Wait for PCM to be ready for next write (no timeout); a device that went away
+        // (unplugged, suspended) is recovered instead of ending the sound for good
+        let waited = sys::snd_pcm_wait(pcm_handle, 1000);
+        if waited < 0 && sys::snd_pcm_recover(pcm_handle, waited, 1) < 0 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            mixer.fill_audio_buffer(&mut buffer, consts::PCM_BUFFER_SIZE as usize);
+            continue;
         }
 
         // // find out how much space is available for playback data

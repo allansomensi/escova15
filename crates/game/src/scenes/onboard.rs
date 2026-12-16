@@ -124,10 +124,20 @@ impl Onboard {
         let gap = 22.0;
         let bw = ((r.w - gap * (n - 1.0)) / n).min(220.0);
         let x0 = r.x + r.w * 0.5 - (n * bw + (n - 1.0) * gap) * 0.5;
+        // the tiles and a word that the choice is not for good, together a little above the
+        // middle of the felt left under the question (no button below them)
+        let short = c.g.compact();
+        let (th, fy, fsz, ny, note) = if short { (150.0, 58.0, 48.0, 116.0, 34.0) } else { (170.0, 66.0, 52.0, 132.0, 44.0) };
+        let later = tr("onboard_lang_later");
+        let (ls, lines) = c.g.fit_lines(later, 18.0, Style::Italic, r.w - 80.0, 2);
+        let lstep = crate::gfx::text::scaled(&c.g, ls) * 1.3;
+        let block = th + note + lstep * lines.len() as f32;
+        let top = (r.h - block).max(0.0) * 0.42;
+        let ly = r.y + top + th + note;
+        for (k, l) in lines.iter().enumerate() {
+            c.g.text(l, r.x + r.w * 0.5, ly + k as f32 * lstep, TextOpts::body(ls, TEXT_DIM).style(Style::Italic).center());
+        }
         for (i, l) in Lang::ALL.iter().enumerate() {
-            // centered where the step's content sits (no button below)
-            let short = c.g.compact();
-            let (top, th, fy, fsz, ny) = if short { (54.0, 150.0, 58.0, 48.0, 116.0) } else { (45.0, 170.0, 66.0, 52.0, 132.0) };
             let br = Rect::new(x0 + i as f32 * (bw + gap), r.y + top, bw, th);
             let sel = *l == cur;
             let resp = widgets::pressable_begin(c, hid(&("ob-lang", i)), br, true);
@@ -157,7 +167,12 @@ impl Onboard {
         let cy = r.y + cyo;
         let code = c.save.profile.country.clone();
         c.g.text(tr("country"), r.x + r.w * 0.5 - 130.0, cy, TextOpts::body(20.0, TEXT_DIM).right());
-        if !code.is_empty() {
+        if code.is_empty() {
+            // none found on this device: say so, rather than leave a gap
+            let s = tr("no_country");
+            let fs = c.g.fit(s, 20.0, Style::Italic, 140.0);
+            c.g.text(s, r.x + r.w * 0.5 - 104.0, cy, TextOpts::body(fs, TEXT).style(Style::Italic).left());
+        } else {
             widgets::flag(c, &code, r.x + r.w * 0.5 - 80.0, cy, 30.0);
             c.g.text(&code, r.x + r.w * 0.5 - 40.0, cy, TextOpts::label(22.0).left());
         }
@@ -165,7 +180,7 @@ impl Onboard {
             c.push(Overlay::Profile(Box::new(ProfileView::country_only())));
         }
         let valid = sanitize_name(&self.name);
-        let go = widgets::button(c, "ob-next1", Rect::new(r.x + r.w * 0.5 - 140.0, r.y + bo, 280.0, bh), Btn::new(tr("next")).brass().icon(Icon::ArrowRight).enabled(valid.is_some()).size(22.0));
+        let go = widgets::button(c, "ob-next1", Rect::new(r.x + r.w * 0.5 - 140.0, r.y + bo, 280.0, bh), Btn::new(tr("onboard_next")).brass().icon(Icon::ArrowRight).enabled(valid.is_some()).size(22.0));
         if go || submit {
             match valid {
                 Some(n) => {

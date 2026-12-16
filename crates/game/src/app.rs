@@ -107,15 +107,23 @@ impl Ctx {
         if self.next.is_some() {
             return;
         }
-        // a paused tournament match would be given up: ask first
+        // a paused tournament match, or one played for coins, would be given up: ask first
         if to.new_offline()
             && let Some(s) = crate::suspend::load()
-            && s.mode.tournament()
         {
-            let what = if matches!(s.mode, crate::progress::Mode::Cup(_)) { crate::i18n::tr("cup") } else { crate::i18n::tr("arena") };
-            let text = crate::i18n::trf("tour_replace_q", &[&what]);
-            self.push(Overlay::confirm(crate::i18n::tr("tour_paused"), &text, crate::overlays::Action::Replace(Box::new(to))));
-            return;
+            use crate::i18n::{tr, trf};
+            let ask = if s.mode.tournament() {
+                let what = if matches!(s.mode, crate::progress::Mode::Cup(_)) { tr("cup") } else { tr("arena") };
+                Some((tr("tour_paused"), trf("tour_replace_q", &[&what])))
+            } else if s.out.stake > 0 {
+                Some((tr("paused_match"), trf("stake_replace_q", &[&s.out.stake])))
+            } else {
+                None
+            };
+            if let Some((title, text)) = ask {
+                self.push(Overlay::confirm(title, &text, crate::overlays::Action::Replace(Box::new(to))));
+                return;
+            }
         }
         self.next = Some(to);
     }

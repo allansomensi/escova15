@@ -41,19 +41,59 @@ impl Rarity {
         }
     }
 
-    /// Price in the shop.
+    /// Price in the shop (decks have a price of their own: [`DECK_PRICE`]).
     pub fn price(self) -> i64 {
         match self {
-            Rarity::Common => 1200,
-            Rarity::Rare => 4000,
-            Rarity::Epic => 11000,
-            Rarity::Legendary => 28000,
+            Rarity::Common => 600,
+            Rarity::Rare => 1500,
+            Rarity::Epic => 4000,
+            Rarity::Legendary => 9500,
         }
     }
 }
 
+// ───────────────────────── economy ─────────────────────────
+//
+// Coins are scarce on purpose. A day of play (about ten matches against the Medium
+// computer, half of them won, and the three daily challenges) pays about two hundred: a
+// Common piece takes a few such days, a deck or an Epic piece a few weeks, a Legendary one
+// well over a month. Coins can also be put at stake (a quick match played for coins, the
+// entry to the higher Cups and Arenas), so a good player earns faster and a reckless one
+// loses what they saved.
+
+/// Every deck sold in the shop costs the same: they differ in look, not in worth.
+pub const DECK_PRICE: i64 = 3500;
+
 /// Coins for each change of the player's name (the name chosen on the first launch is free).
-pub const RENAME_PRICE: i64 = 2000;
+pub const RENAME_PRICE: i64 = 1000;
+
+/// Coins for replacing a daily challenge: the first replacement of the day is free, then
+/// these, one after the other.
+pub const REROLL_PRICES: [i64; 2] = [50, 100];
+
+/// What a quick match can be played for: nothing, or one of these stakes, each open from
+/// an account level.
+pub const STAKES: [(i64, u32); 5] = [(25, 1), (50, 3), (100, 8), (250, 15), (500, 25)];
+
+/// What a won stake returns, in tenths of the stake, by the computer's level: the harder the
+/// opponent, the better the odds paid. Three players at the table pay half as much again.
+pub fn stake_payout(stake: i64, level: escova_core::ai::Level, players: usize) -> i64 {
+    let tenths = [13, 16, 20, 25][level.index()];
+    let tenths = if players == 3 { tenths * 3 / 2 } else { tenths };
+    stake * tenths / 10
+}
+
+/// Coins for the day's first win.
+pub const FIRST_WIN_COINS: i64 = 30;
+
+/// Coins and experience for finishing the tutorial, paid once.
+pub const TUTORIAL_REWARD: (i64, u32) = (40, 30);
+
+/// The bonus on a won match's coins for a run of wins: +10% for each win in a row after
+/// the first, up to +50%.
+pub fn streak_bonus_pct(streak: u32) -> i64 {
+    (streak.saturating_sub(1).min(5) * 10) as i64
+}
 
 // ───────────────────────── items ─────────────────────────
 
@@ -120,6 +160,8 @@ pub enum Source {
     League(u8),
     /// Winning this Journey stage (the exclusive prize of the last one).
     Stage(usize),
+    /// Beating this secret master (see [`Hidden`]) for the first time.
+    Hidden(u8),
 }
 
 impl Source {
@@ -130,7 +172,9 @@ impl Source {
             Source::Level(l) => trf("unlock_level", &[&l]),
             Source::Venue(v) => trf("unlock_venue", &[&venue_name(v)]),
             Source::League(t) => trf("unlock_league", &[&league_name(t)]),
-            Source::Stage(i) => trf("unlock_stage", &[&JOURNEY[i.min(JOURNEY.len() - 1)].name]),
+            Source::Stage(i) => trf("unlock_stage", &[&stage_name(i)]),
+            // a riddle, not a name: the master is found by working it out
+            Source::Hidden(k) => Hidden::ALL[(k as usize).min(Hidden::ALL.len() - 1)].hint().to_string(),
         }
     }
 }
@@ -184,6 +228,7 @@ impl Item {
             },
             Kind::Avatar => AVATARS.get(self.id as usize).map(|a| a.2).unwrap_or(Source::Start),
             Kind::Frame => FRAMES.get(self.id as usize).map(|f| f.2).unwrap_or(Source::Start),
+            Kind::Fx if self.id >= HIDDEN_FX => Source::Hidden((self.id - HIDDEN_FX) as u8),
             Kind::Fx | Kind::Deck => {
                 if self.id == 0 {
                     Source::Start
@@ -196,7 +241,7 @@ impl Item {
 
     /// Shop price, for items sold in the shop.
     pub fn price(self) -> Option<i64> {
-        (self.source() == Source::Shop).then(|| self.rarity().price())
+        (self.source() == Source::Shop).then(|| if self.kind == Kind::Deck { DECK_PRICE } else { self.rarity().price() })
     }
 
     pub fn all() -> Vec<Item> {
@@ -297,6 +342,12 @@ pub const TABLES: &[TableDef] = &[
     TableDef { name: "table_emerald", rarity: Rarity::Rare, venue: None, felt: felt(0x0e4f42, 0x1b7562, 0xbfffe0, 0.035, 2.0), rail: hex(0x3a2a1a), accent: hex(0x1f8a70) },
     TableDef { name: "table_bordeaux", rarity: Rarity::Epic, venue: None, felt: felt(0x44121e, 0x641c2e, 0xf3dfa2, 0.05, 1.0), rail: hex(0x24120c), accent: hex(0x80283c) },
     TableDef { name: "table_midnight", rarity: Rarity::Legendary, venue: None, felt: felt(0x0d1322, 0x1a2644, 0xcfe0ff, 0.2, 4.0), rail: hex(0x14101a), accent: hex(0x3a4a8a) },
+    TableDef { name: "table_slate", rarity: Rarity::Common, venue: None, felt: felt(0x26313a, 0x3a4854, 0xffffff, 0.025, 3.0), rail: hex(0x2a2420), accent: hex(0x5a6c7c) },
+    TableDef { name: "table_sapphire", rarity: Rarity::Rare, venue: None, felt: felt(0x0f2a5c, 0x1d4488, 0xf3dfa2, 0.04, 1.0), rail: hex(0x1c1410), accent: hex(0x3060b0) },
+    TableDef { name: "table_tobacco", rarity: Rarity::Rare, venue: None, felt: felt(0x4a3018, 0x6a4626, 0xf3dfa2, 0.035, 3.0), rail: hex(0x24160c), accent: hex(0x9a6a36) },
+    TableDef { name: "table_rosewood", rarity: Rarity::Epic, venue: None, felt: felt(0x4c1430, 0x6e2046, 0xf6d6e0, 0.05, 2.0), rail: hex(0x22100c), accent: hex(0xa03a68) },
+    TableDef { name: "table_copper", rarity: Rarity::Epic, venue: None, felt: felt(0x5a2a12, 0x7e3c1c, 0xf3c890, 0.06, 1.0), rail: hex(0x2c1810), accent: hex(0xc06a30) },
+    TableDef { name: "table_jade", rarity: Rarity::Legendary, venue: None, felt: felt(0x0b3a30, 0x16604e, 0xe2bd62, 0.16, 4.0), rail: hex(0x1a120c), accent: hex(0x2fa082) },
 ];
 
 pub const VENUE_COUNT: u8 = escova_art::VENUE_COUNT;
@@ -328,7 +379,7 @@ pub const CHAT: [&str; 12] = ["chat_hello", "chat_luck", "chat_nice", "chat_than
 // ───────────────────────── avatars ─────────────────────────
 
 /// Avatars, one per object of `escova_art::avatar` (same ids): (name, rarity, how to get it).
-pub const AVATARS: [(&str, Rarity, Source); 16] = [
+pub const AVATARS: [(&str, Rarity, Source); 24] = [
     ("avatar_0", Rarity::Common, Source::Start),
     ("avatar_1", Rarity::Common, Source::Start),
     ("avatar_2", Rarity::Legendary, Source::League(6)),
@@ -345,6 +396,14 @@ pub const AVATARS: [(&str, Rarity, Source); 16] = [
     ("avatar_13", Rarity::Epic, Source::Shop),
     ("avatar_14", Rarity::Rare, Source::Shop),
     ("avatar_15", Rarity::Epic, Source::Level(30)),
+    ("avatar_16", Rarity::Rare, Source::Shop),
+    ("avatar_17", Rarity::Common, Source::Shop),
+    ("avatar_18", Rarity::Common, Source::Shop),
+    ("avatar_19", Rarity::Rare, Source::Shop),
+    ("avatar_20", Rarity::Epic, Source::Shop),
+    ("avatar_21", Rarity::Rare, Source::Level(20)),
+    ("avatar_22", Rarity::Legendary, Source::Shop),
+    ("avatar_23", Rarity::Epic, Source::Shop),
 ];
 
 pub const AVATAR_COUNT: u16 = AVATARS.len() as u16;
@@ -394,7 +453,20 @@ pub const FXS: &[(&str, Rarity)] = &[
     ("fx_3", Rarity::Epic),
     ("fx_4", Rarity::Epic),
     ("fx_5", Rarity::Legendary),
+    ("fx_6", Rarity::Common),
+    ("fx_7", Rarity::Rare),
+    ("fx_8", Rarity::Rare),
+    ("fx_9", Rarity::Epic),
+    ("fx_10", Rarity::Epic),
+    ("fx_11", Rarity::Legendary),
+    // the secret masters' prizes, never sold
+    ("fx_12", Rarity::Legendary),
+    ("fx_13", Rarity::Legendary),
+    ("fx_14", Rarity::Legendary),
 ];
+
+/// The first escova effect won from a secret master (one each, in [`Hidden::ALL`] order).
+pub const HIDDEN_FX: u16 = 12;
 
 /// Particle colors of each escova effect.
 pub fn fx_palette(id: u16) -> &'static [u32] {
@@ -404,6 +476,24 @@ pub fn fx_palette(id: u16) -> &'static [u32] {
         3 => &[0xd04050, 0x9a1f2e, 0xffb8c0, 0xf3dfa2],
         4 => &[0x6f9bd8, 0x2e4a8a, 0xd6e6ff, 0xf3dfa2],
         5 => &[0xffffff, 0xf3dfa2, 0xd6e6ff, 0xe2bd62, 0xb48ad8],
+        // embers
+        6 => &[0xff9a3c, 0xe05a1c, 0xffd27a, 0xb8321a],
+        // frost
+        7 => &[0xe8f6ff, 0xb8dcf6, 0x8ab8e6, 0xffffff],
+        // green and gold
+        8 => &[0x1f9a4a, 0xf2d22e, 0x2a4fa8, 0xffffff],
+        // carnival
+        9 => &[0xe0405a, 0xf2c230, 0x3aa8e0, 0x7ac04a, 0xb060d0, 0xff8a3c],
+        // aurora
+        10 => &[0x5ff0c8, 0x7a8af0, 0xb46ae6, 0xd6fff0],
+        // shower of coins
+        11 => &[0xf3dfa2, 0xe2bd62, 0xc9a24a, 0xfff6d8],
+        // mountain mist: frost and a cold, pale light
+        12 => &[0xeaf4ff, 0xc4dcf0, 0x9ab8d8, 0xffffff, 0x7a96b8],
+        // harbour lanterns: warm lights over dark water
+        13 => &[0xffc65a, 0xff9a3c, 0xffe6a8, 0x3a6a8a, 0xf3dfa2],
+        // the settebello: gold coins and red rose petals
+        14 => &[0xe2bd62, 0xf3dfa2, 0xc81e3a, 0x9a1428, 0xfff6d8],
         _ => &[0xf3dfa2, 0xc9a24a, 0xfff6d8, 0xe2bd62],
     }
 }
@@ -435,7 +525,7 @@ pub fn league_label(l: escova_core::ranking::League) -> String {
 
 /// Coins for reaching a league tier for the first time.
 pub fn league_reward(tier: u8) -> i64 {
-    [0, 60, 120, 200, 320, 500, 800][tier.min(6) as usize]
+    [0, 100, 200, 350, 550, 800, 1200][tier.min(6) as usize]
 }
 
 // ───────────────────────── levels ─────────────────────────
@@ -447,9 +537,9 @@ pub fn xp_need(level: u32) -> u32 {
     40 + level * 20
 }
 
-/// Coins for reaching `level`.
+/// Coins for reaching `level`: more the higher it is, and a round level pays a bonus.
 pub fn level_reward(level: u32) -> i64 {
-    12 + 3 * level as i64 + if level.is_multiple_of(5) { 30 } else { 0 }
+    20 + 4 * level as i64 + if level.is_multiple_of(10) { 150 } else if level.is_multiple_of(5) { 60 } else { 0 }
 }
 
 // ───────────────────────── journey ─────────────────────────
@@ -484,8 +574,8 @@ impl Stage {
 
 #[allow(clippy::too_many_arguments)]
 const fn st(name: &'static str, avatar: u16, frame: u16, level: Level, target: u32, players: usize, escovas: u32, margin: u32, coins: i64) -> Stage {
-    // the prizes as written are of an easier economy: each pays a third of it
-    Stage { name, avatar, frame, level, target, players, escovas, margin, coins: coins / 3, guest: "", guest_line: "" }
+    // the prizes as written are of an easier economy: each pays half of it
+    Stage { name, avatar, frame, level, target, players, escovas, margin, coins: coins / 2, guest: "", guest_line: "" }
 }
 
 use Level::{Easy as E, Hard as H, Master as M, Medium as Md};
@@ -586,6 +676,56 @@ impl Persona {
     pub fn name(self) -> &'static str {
         crate::i18n::tr_dyn(&format!("persona_{}", self.key()))
     }
+
+    /// How this temper plays its cards: small leanings on the close calls, so the same
+    /// level feels different against the cautious Sage and the bold Proud one.
+    pub fn style(self) -> escova_core::ai::Style {
+        use escova_core::ai::Style;
+        let s = Style::NEUTRAL;
+        match self {
+            // likes the coins and the company, takes a chance now and then
+            Persona::Warm => Style { coins: 1.2, whim: 6, ..s },
+            // goes for the big hauls and is not afraid of what is left on the table
+            Persona::Proud => Style { caution: 0.75, cards: 1.25, whim: 3, ..s },
+            // never leaves a gift on the table, keeps the sevens close
+            Persona::Stern => Style { caution: 1.3, sevens: 1.2, whim: 1, ..s },
+            // plays fast and on a hunch
+            Persona::Playful => Style { caution: 0.7, whim: 14, ..s },
+            // careful, and an eye on the coins
+            Persona::Sly => Style { caution: 1.2, coins: 1.3, whim: 4, ..s },
+            // the beautiful cards: sevens and coins
+            Persona::Elegant => Style { sevens: 1.3, coins: 1.15, whim: 3, ..s },
+            // takes all it can carry
+            Persona::Gruff => Style { cards: 1.4, caution: 0.85, whim: 5, ..s },
+            // patient: the primiera and a tidy table
+            Persona::Sage => Style { caution: 1.25, sevens: 1.25, ..s },
+        }
+    }
+
+    /// How often this temper speaks with the turns of phrase of their place, when they have
+    /// one: the easy-going ones often, the formal ones only now and then.
+    pub fn regional(self) -> f32 {
+        match self {
+            Persona::Playful | Persona::Warm => 0.42,
+            Persona::Gruff => 0.38,
+            Persona::Sly => 0.32,
+            Persona::Proud => 0.26,
+            Persona::Sage => 0.22,
+            Persona::Elegant | Persona::Stern => 0.18,
+        }
+    }
+
+    /// How quickly this temper plays (a factor on the time a computer player takes).
+    pub fn tempo(self) -> f32 {
+        match self {
+            Persona::Playful => 0.75,
+            Persona::Proud | Persona::Gruff => 0.85,
+            Persona::Warm | Persona::Sly => 1.0,
+            Persona::Elegant => 1.1,
+            Persona::Stern => 1.15,
+            Persona::Sage => 1.25,
+        }
+    }
 }
 
 /// Moments a computer player comments on.
@@ -615,11 +755,15 @@ pub enum Cue {
     Caught,
     /// The player's partner applauds the player's escova or settebello.
     Praise,
+    /// The match starts, and the player beat them the last time: they want it back.
+    Revenge,
+    /// The match starts, and they beat the player the last time.
+    Again,
 }
 
 impl Cue {
     #[cfg(test)]
-    pub const ALL: [Cue; 12] = [
+    pub const ALL: [Cue; 14] = [
         Cue::Hello,
         Cue::Escova,
         Cue::Hurt,
@@ -632,6 +776,8 @@ impl Cue {
         Cue::Sopro,
         Cue::Caught,
         Cue::Praise,
+        Cue::Revenge,
+        Cue::Again,
     ];
 
     pub fn key(self) -> &'static str {
@@ -648,6 +794,8 @@ impl Cue {
             Cue::Sopro => "sopro",
             Cue::Caught => "caught",
             Cue::Praise => "praise",
+            Cue::Revenge => "revenge",
+            Cue::Again => "again",
         }
     }
 }
@@ -657,30 +805,122 @@ pub fn stage_persona(stage: usize) -> Persona {
     PERSONAS[stage.min(PERSONAS.len() - 1)]
 }
 
-/// How many wordings a persona has for a moment (`strings_talk.rs`, numbered from 0).
-pub fn line_count(p: Persona, cue: Cue) -> usize {
+/// A place whose people have their own turns of phrase, said now and then by the Journey
+/// characters who live there (`strings_region.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Region {
+    /// The Naples café.
+    Napoli,
+    /// The Serra Gaúcha: the vineyard terrace and the Gramado lodge.
+    Gaucho,
+    /// The Rio carnival.
+    Carioca,
+    /// Buenos Aires, in the tango years.
+    Lunfardo,
+}
+
+impl Region {
+    #[cfg(test)]
+    pub const ALL: [Region; 4] = [Region::Napoli, Region::Gaucho, Region::Carioca, Region::Lunfardo];
+
+    /// The region of a Journey venue, if its people speak with one.
+    pub fn of_venue(v: u8) -> Option<Region> {
+        match v {
+            0 => Some(Region::Napoli),
+            2 | 6 => Some(Region::Gaucho),
+            3 => Some(Region::Carioca),
+            4 => Some(Region::Lunfardo),
+            _ => None,
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Region::Napoli => "r_napoli",
+            Region::Gaucho => "r_gaucho",
+            Region::Carioca => "r_carioca",
+            Region::Lunfardo => "r_lunfardo",
+        }
+    }
+}
+
+/// Whose wordings a computer player says: a persona's, a place's, or a secret master's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Voice {
+    Persona(Persona),
+    Region(Region),
+    Hidden(Hidden),
+}
+
+impl Voice {
+    const ALL: [Voice; 15] = [
+        Voice::Persona(Persona::Warm),
+        Voice::Persona(Persona::Proud),
+        Voice::Persona(Persona::Stern),
+        Voice::Persona(Persona::Playful),
+        Voice::Persona(Persona::Sly),
+        Voice::Persona(Persona::Elegant),
+        Voice::Persona(Persona::Gruff),
+        Voice::Persona(Persona::Sage),
+        Voice::Region(Region::Napoli),
+        Voice::Region(Region::Gaucho),
+        Voice::Region(Region::Carioca),
+        Voice::Region(Region::Lunfardo),
+        Voice::Hidden(Hidden::Ghost),
+        Voice::Hidden(Hidden::Stranger),
+        Voice::Hidden(Hidden::Lady),
+    ];
+
+    /// The part of the string keys `line_<key>_<cue>_<n>` that names the voice.
+    fn key(self) -> &'static str {
+        match self {
+            Voice::Persona(p) => p.key(),
+            Voice::Region(r) => r.key(),
+            Voice::Hidden(h) => h.line_key(),
+        }
+    }
+}
+
+impl From<Persona> for Voice {
+    fn from(p: Persona) -> Voice {
+        Voice::Persona(p)
+    }
+}
+
+/// How many wordings a voice has for a moment (numbered from 0 in the talk tables).
+pub fn line_count(v: impl Into<Voice>, cue: Cue) -> usize {
     use std::collections::HashMap;
     use std::sync::OnceLock;
-    static COUNTS: OnceLock<HashMap<(&'static str, &'static str), usize>> = OnceLock::new();
+    const CUES: [Cue; 14] = [Cue::Hello, Cue::Escova, Cue::Hurt, Cue::Sette, Cue::Lead, Cue::Behind, Cue::Win, Cue::Lose, Cue::Think, Cue::Sopro, Cue::Caught, Cue::Praise, Cue::Revenge, Cue::Again];
+    static COUNTS: OnceLock<HashMap<(Voice, Cue), usize>> = OnceLock::new();
     let counts = COUNTS.get_or_init(|| {
         let mut m = HashMap::new();
-        for p in Persona::ALL {
-            for c in [Cue::Hello, Cue::Escova, Cue::Hurt, Cue::Sette, Cue::Lead, Cue::Behind, Cue::Win, Cue::Lose, Cue::Think, Cue::Sopro, Cue::Caught, Cue::Praise] {
-                let n = (0..).take_while(|v| crate::i18n::has(&format!("line_{}_{}_{v}", p.key(), c.key()))).count();
-                m.insert((p.key(), c.key()), n);
+        for v in Voice::ALL {
+            for c in CUES {
+                let n = (0..).take_while(|n| crate::i18n::has(&format!("line_{}_{}_{n}", v.key(), c.key()))).count();
+                m.insert((v, c), n);
             }
         }
         m
     });
-    counts.get(&(p.key(), cue.key())).copied().unwrap_or(0)
+    counts.get(&(v.into(), cue)).copied().unwrap_or(0)
 }
 
-/// What a persona says at a moment (`variant` picks a wording). Empty if nothing is written.
-pub fn line(p: Persona, cue: Cue, variant: usize) -> &'static str {
-    match line_count(p, cue) {
+/// What a voice says at a moment (`variant` picks a wording). Empty if nothing is written.
+pub fn line(v: impl Into<Voice>, cue: Cue, variant: usize) -> &'static str {
+    let v = v.into();
+    match line_count(v, cue) {
         0 => "",
-        n => crate::i18n::tr_dyn(&format!("line_{}_{}_{}", p.key(), cue.key(), variant % n)),
+        n => crate::i18n::tr_dyn(&format!("line_{}_{}_{}", v.key(), cue.key(), variant % n)),
     }
+}
+
+/// The name of the opponent of stage `stage` as the player's language says it (a title such
+/// as Captain or Count is translated; a plain name stays as it is).
+pub fn stage_name(stage: usize) -> &'static str {
+    let i = stage.min(JOURNEY.len() - 1);
+    let key = format!("char_name_{i}");
+    if crate::i18n::has(&key) { crate::i18n::tr_dyn(&key) } else { JOURNEY[i].name }
 }
 
 /// The album page of the opponent of stage `stage`: a short story and a catchphrase.
@@ -707,6 +947,150 @@ pub const PERSONAS: [Persona; 40] = [
     PE, PP, PR, PT, // Opera House
     PR, PY, PT, PS, // Hall of Masters
 ];
+
+// ───────────────────────── secret masters ─────────────────────────
+
+/// The secret masters: Journey characters who are not on the road, and come to the map only
+/// when something rare is true (`strings_hidden.rs` holds their texts).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Hidden {
+    /// An old player of the Serra Gaúcha, by the fire of the Mountain Lodge, at midnight by
+    /// the player's own clock.
+    Ghost,
+    /// A seafarer in a dark cape, at the Harbor Tavern, for whoever found every treasure
+    /// hidden on its map.
+    Stranger,
+    /// A lady devoted to the settebello, at the Corner Café, on the seventh of July only.
+    Lady,
+}
+
+impl Hidden {
+    pub const ALL: [Hidden; 3] = [Hidden::Ghost, Hidden::Stranger, Hidden::Lady];
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Hidden::Ghost => "ghost",
+            Hidden::Stranger => "stranger",
+            Hidden::Lady => "lady",
+        }
+    }
+
+    fn line_key(self) -> &'static str {
+        match self {
+            Hidden::Ghost => "h_ghost",
+            Hidden::Stranger => "h_stranger",
+            Hidden::Lady => "h_lady",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        crate::i18n::tr_dyn(&format!("hidden_{}", self.key()))
+    }
+
+    /// The album page.
+    pub fn story(self) -> &'static str {
+        crate::i18n::tr_dyn(&format!("hidden_story_{}", self.key()))
+    }
+
+    pub fn quote(self) -> &'static str {
+        crate::i18n::tr_dyn(&format!("hidden_quote_{}", self.key()))
+    }
+
+    /// A riddle that tells, without naming them, when and where they come.
+    pub fn hint(self) -> &'static str {
+        crate::i18n::tr_dyn(&format!("hidden_hint_{}", self.key()))
+    }
+
+    /// A line on the map while they are there.
+    pub fn teaser(self) -> &'static str {
+        crate::i18n::tr_dyn(&format!("hidden_here_{}", self.key()))
+    }
+
+    /// The venue where they show themselves.
+    pub fn venue(self) -> u8 {
+        match self {
+            Hidden::Ghost => 6,
+            Hidden::Stranger => 1,
+            Hidden::Lady => 0,
+        }
+    }
+
+    /// The turns of phrase of their place, now and then.
+    pub fn region(self) -> Option<Region> {
+        match self {
+            Hidden::Ghost => Some(Region::Gaucho),
+            Hidden::Stranger => None,
+            Hidden::Lady => Some(Region::Napoli),
+        }
+    }
+
+    /// How they talk and play.
+    pub fn persona(self) -> Persona {
+        match self {
+            Hidden::Ghost => Persona::Sage,
+            Hidden::Stranger => Persona::Sly,
+            Hidden::Lady => Persona::Elegant,
+        }
+    }
+
+    /// Their leanings at the table: a little more of their persona's.
+    pub fn style(self) -> escova_core::ai::Style {
+        use escova_core::ai::Style;
+        let s = self.persona().style();
+        match self {
+            // patient: never leaves a fifteen on the table for the player
+            Hidden::Ghost => Style { caution: 1.45, sevens: 1.3, whim: 0, ..s },
+            // after the coins, and a hand that is hard to read
+            Hidden::Stranger => Style { coins: 1.4, caution: 1.2, whim: 5, ..s },
+            // the sevens above all, the settebello first
+            Hidden::Lady => Style { sevens: 1.7, coins: 1.3, whim: 2, ..s },
+        }
+    }
+
+    pub fn level(self) -> Level {
+        Level::Master
+    }
+
+    /// The avatar id of their portrait (after the Journey's characters and guests).
+    pub fn portrait(self) -> u16 {
+        PORTRAIT_BASE + escova_art::portraits::HIDDEN_BASE + self.index() as u16
+    }
+
+    /// The frame around their portrait.
+    pub fn frame(self) -> u16 {
+        match self {
+            Hidden::Ghost => 7,
+            Hidden::Stranger => 6,
+            Hidden::Lady => 8,
+        }
+    }
+
+    /// The escova effect the first win over them gives (never sold).
+    pub fn prize(self) -> Item {
+        Item::new(Kind::Fx, HIDDEN_FX + self.index() as u16)
+    }
+
+    /// Coins for the first win over them (besides the prize).
+    pub fn coins(self) -> i64 {
+        300
+    }
+
+    /// Whether they are on the map now: their venue reached and their moment come.
+    pub fn present(self, j: &crate::save::Journey, now: &crate::clock::Local) -> bool {
+        if j.venue() < self.venue() {
+            return false;
+        }
+        match self {
+            Hidden::Ghost => now.hour == 0,
+            Hidden::Stranger => (0..SECRETS_PER_VENUE).all(|s| j.secrets.contains(&((self.venue() as usize * SECRETS_PER_VENUE + s) as u16))),
+            Hidden::Lady => now.month == 7 && now.day == 7,
+        }
+    }
+}
 
 /// Star milestones within a venue.
 pub const STAR_MILESTONES: [u32; 3] = [4, 8, 12];
@@ -753,17 +1137,17 @@ pub fn secret_coins(i: usize) -> i64 {
     let (v, _, kind) = secret(i);
     let v = v as i64;
     match kind {
-        SecretKind::Purse => 4 + v * 2,
-        SecretKind::Chest => 20 + v * 10,
+        SecretKind::Purse => 8 + v * 3,
+        SecretKind::Chest => 40 + v * 15,
     }
 }
 
 pub fn venue_star_reward(venue: u8, milestone: usize) -> i64 {
     let v = venue as i64;
     match milestone {
-        0 => 20 + v * 8,
-        1 => 40 + v * 12,
-        _ => 70 + v * 24,
+        0 => 30 + v * 12,
+        1 => 60 + v * 18,
+        _ => 100 + v * 36,
     }
 }
 
@@ -800,11 +1184,24 @@ mod character_tests {
                 // the moments that come up most have the most wordings, so they rarely repeat
                 let want = match c {
                     Cue::Hello | Cue::Escova | Cue::Hurt | Cue::Think => 6,
-                    Cue::Sopro | Cue::Caught | Cue::Praise => 4,
+                    Cue::Sopro | Cue::Caught | Cue::Praise | Cue::Revenge | Cue::Again => 4,
                     _ => 5,
                 };
                 assert!(line_count(p, c) >= want, "{p:?} {c:?}: {} lines, want {want}", line_count(p, c));
             }
+        }
+        // every place and every secret master has a word for every moment of a rival
+        for v in Region::ALL.map(Voice::Region).into_iter().chain(Hidden::ALL.map(Voice::Hidden)) {
+            for c in Cue::ALL.into_iter().filter(|&c| c != Cue::Praise) {
+                let want = 2;
+                assert!(line_count(v, c) >= want, "{v:?} {c:?}: {} lines, want {want}", line_count(v, c));
+            }
+        }
+        for h in Hidden::ALL {
+            for k in ["hidden", "hidden_story", "hidden_quote", "hidden_hint", "hidden_here"] {
+                assert!(crate::i18n::has(&format!("{k}_{}", h.key())), "{k} {h:?}");
+            }
+            assert!(h.prize().source() == Source::Hidden(h.index() as u8) && h.prize().price().is_none(), "{h:?}'s prize is theirs alone");
         }
         // a quick-match name always talks the same way, and every way of talking is used
         assert_eq!(Persona::of_name("Luca"), Persona::of_name("luca"));
@@ -890,17 +1287,17 @@ impl QuestKind {
         }
     }
 
-    /// (coins, xp) for a target.
+    /// (coins, xp) for a target: a bigger target pays more, the hardest kinds a bonus.
     pub fn reward(self, n: u32) -> (i64, u32) {
         let hard = matches!(self, QuestKind::WinOnline | QuestKind::WinHard | QuestKind::SetteBello);
         let base = match self {
-            QuestKind::Play => 20,
-            QuestKind::Coins | QuestKind::Sevens => 6,
-            QuestKind::Escovas | QuestKind::Primiera => 18,
-            QuestKind::Stars => 35,
-            _ => 40,
+            QuestKind::Play => 30,
+            QuestKind::Coins | QuestKind::Sevens => 10,
+            QuestKind::Escovas | QuestKind::Primiera => 30,
+            QuestKind::Stars => 50,
+            _ => 60,
         } as i64;
-        let coins = (base * n as i64 / 5).clamp(12, 32) + if hard { 8 } else { 0 };
+        let coins = (base * n as i64 / 5).clamp(25, 70) + if hard { 15 } else { 0 };
         (coins, if hard { 40 } else { 25 })
     }
 }
@@ -952,6 +1349,8 @@ pub const ACHIEVEMENTS: &[AchDef] = &[
     AchDef { key: "ach_lan", desc: "ach_lan_d", icon: Icon::Wifi, tiers: [5, 50, 200] },
     AchDef { key: "ach_fortune", desc: "ach_fortune_d", icon: Icon::Coin, tiers: [1000, 10000, 50000] },
     AchDef { key: "ach_patron", desc: "ach_patron_d", icon: Icon::Gift, tiers: [3, 8, 13] },
+    AchDef { key: "ach_visitor", desc: "ach_visitor_d", icon: Icon::Map, tiers: [5, 30, 100] },
+    AchDef { key: "ach_hidden", desc: "ach_hidden_d", icon: Icon::Eye, tiers: [1, 2, 3] },
 ];
 
 /// Medal metal of an achievement tier: (light, dark).
@@ -965,5 +1364,5 @@ pub fn tier_metal(tier: usize) -> (Color, Color) {
 
 /// Coins for claiming tier `t` (0..3) of an achievement.
 pub fn ach_reward(t: usize) -> i64 {
-    [30, 80, 200][t.min(2)]
+    [40, 120, 300][t.min(2)]
 }

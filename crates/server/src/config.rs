@@ -88,6 +88,9 @@ pub struct Config {
     pub trusted_proxies: Vec<IpNet>,
     /// New accounts one IP address may create per hour.
     pub new_accounts_per_ip_hour: u32,
+    /// New accounts every address together may create per hour (accounts are never deleted:
+    /// many addresses must not fill the memory and the store with them).
+    pub new_accounts_per_hour: u32,
     /// Outbound queue length per connection; a client that lets it fill up is dropped.
     pub out_buffer: usize,
     /// Online Arena matches.
@@ -166,6 +169,7 @@ impl Default for Config {
             max_conns: 2000,
             trusted_proxies: Vec::new(),
             new_accounts_per_ip_hour: 30,
+            new_accounts_per_hour: 3000,
             out_buffer: 256,
             arena_cfg: MatchConfig {
                 players: 2,

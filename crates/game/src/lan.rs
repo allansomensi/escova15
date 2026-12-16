@@ -30,6 +30,8 @@ const QUERY: &[u8] = b"ESCOVA15?";
 /// answering stays listed.
 const ASK_EVERY: f64 = 1.5;
 const FORGET_AFTER: f64 = 5.0;
+/// Tables listed at most: anything on the network can answer, from as many ports as it likes.
+const FOUND_MAX: usize = 32;
 
 /// A host's answer: what the table is.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -90,17 +92,21 @@ impl Scan {
         }
         let mut buf = [0u8; 1024];
         while let Ok((n, from)) = sock.recv_from(&mut buf) {
-            let (SocketAddr::V4(from), Ok(beacon)) = (from, serde_json::from_slice::<Beacon>(&buf[..n])) else { continue };
+            let (SocketAddr::V4(from), Ok(mut beacon)) = (from, serde_json::from_slice::<Beacon>(&buf[..n])) else { continue };
+            // whatever answered is listed by a name that fits the list
+            beacon.name = listed_name(&beacon.name);
             if beacon.port == 0 || beacon.name.is_empty() {
                 continue;
             }
             let ip = *from.ip();
+            let full = self.found.len() >= FOUND_MAX;
             match self.found.iter_mut().find(|f| f.ip == ip && f.beacon.port == beacon.port) {
                 Some(f) => {
                     f.beacon = beacon;
                     f.seen = self.time;
                 }
-                None => self.found.push(Found { ip, beacon, seen: self.time }),
+                None if !full => self.found.push(Found { ip, beacon, seen: self.time }),
+                None => {}
             }
         }
         let now = self.time;
@@ -112,6 +118,12 @@ impl Scan {
     pub fn works(&self) -> bool {
         self.sock.is_some()
     }
+}
+
+/// A table's name as the list shows it: no control characters, no longer than a player's.
+fn listed_name(raw: &str) -> String {
+    let name: String = raw.chars().filter(|c| !c.is_control()).take(escova_core::protocol::NAME_MAX).collect();
+    name.trim().to_string()
 }
 
 /// Where queries go: everyone on the network, and the network of this device's address
@@ -171,7 +183,9 @@ impl Responder {
                 let mut buf = [0u8; 64];
                 while !stop2.load(Ordering::Relaxed) {
                     let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
-                    if &buf[..n] != QUERY {
+                    // only the local network is answered: the answer is larger than the query,
+                    // which must not make this device a reflector for a forged sender
+                    if &buf[..n] != QUERY || !escova_server::proxy::is_local_peer(from.ip(), local_ip().map(IpAddr::V4)) {
                         continue;
                     }
                     let answer = beacon.lock().ok().and_then(|b| serde_json::to_vec(&*b).ok());
@@ -353,5 +367,12 @@ mod tests {
         assert_eq!(got, *beacon.lock().unwrap());
         let found = Found { ip: Ipv4Addr::LOCALHOST, beacon: got, seen: 0.0 };
         assert!(found.joinable());
+    }
+
+    #[test]
+    fn names_from_the_network_fit_the_list() {
+        assert_eq!(listed_name("  Ana\u{7}\n "), "Ana");
+        assert_eq!(listed_name(&"x".repeat(900)).chars().count(), escova_core::protocol::NAME_MAX);
+        assert_eq!(listed_name("\u{0}\u{1b}"), "");
     }
 }

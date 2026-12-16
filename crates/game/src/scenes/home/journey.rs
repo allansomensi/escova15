@@ -20,7 +20,8 @@ use crate::assets::Art;
 use crate::data::{self, JOURNEY, STAGES_PER_VENUE, STAR_MILESTONES, VENUE_COUNT};
 use crate::gfx::*;
 use crate::i18n::{tr, trf, up};
-use crate::overlays::{claim_feedback, Overlay, StageInfo};
+use crate::data::Hidden;
+use crate::overlays::{claim_feedback, Encounter, Guest, Overlay, StageInfo};
 use crate::ui::anim::*;
 use crate::ui::widgets::{self, Btn, BtnStyle};
 use crate::ui::{hid, Scroll};
@@ -33,6 +34,10 @@ const SKY: f32 = 1100.0;
 const BAND: f32 = REGION_H - OVERLAP;
 /// Route dots per region.
 const DOTS: usize = 60;
+/// The card of the venue in view, pinned under the bar (on a narrow window the venue's
+/// title comes in below it).
+const CARD_W: f32 = 384.0;
+const CARD_H: f32 = 206.0;
 
 /// Top of region `n` on the map (map units, from the top of the sky).
 fn region_top(n: usize) -> f32 {
@@ -97,6 +102,17 @@ fn route_point(u: f32) -> (f32, f32) {
 /// Height of the summit's crest in the sky (map units).
 fn crest_y() -> f32 {
     SKY * 0.42
+}
+
+/// Where each secret master waits in their venue (map units): the Lady at the end of the café's
+/// terrace, the Stranger on the quay by the steamer, the Ghost on the snow before the lodge.
+fn hidden_spot(h: Hidden) -> (f32, f32) {
+    let (x, y) = match h {
+        Hidden::Ghost => (672.0, 808.0),
+        Hidden::Stranger => (1576.0, 960.0),
+        Hidden::Lady => (880.0, 752.0),
+    };
+    (x, region_top(h.venue() as usize) + y)
 }
 
 struct Glide {
@@ -166,13 +182,22 @@ impl JourneyPage {
 
     /// Scroll offset that shows route position `u` a little below the middle of the screen.
     fn focus(&self, c: &Ctx, u: f32) -> f32 {
+        self.focus_y(c, route_point(u).1)
+    }
+
+    /// Scroll offset that shows map height `y` a little below the middle of the screen.
+    fn focus_y(&self, c: &Ctx, y: f32) -> f32 {
         let k = c.g.w / REGION_W;
         let max = (map_h() * k - c.g.h).max(0.0);
-        (route_point(u).1 * k - c.g.h * 0.56).clamp(0.0, max)
+        (y * k - c.g.h * 0.56).clamp(0.0, max)
     }
 
     fn glide_to(&mut self, c: &Ctx, u: f32, from: Option<f32>) {
-        let to = self.focus(c, u);
+        self.glide_to_y(c, route_point(u).1, from);
+    }
+
+    fn glide_to_y(&mut self, c: &Ctx, y: f32, from: Option<f32>) {
+        let to = self.focus_y(c, y);
         let from = from.unwrap_or(self.scroll.off);
         let dur = (0.5 + (to - from).abs() / 2400.0).min(1.6);
         self.glide = Some(Glide { from, to, t0: self.t, dur });
@@ -276,6 +301,8 @@ impl JourneyPage {
         self.secrets(c, k, off);
         let flare = self.trail(c, k, off, marker);
         let open = self.stops(c, k, off, marker, flare);
+        let guests = self.guests(c, k, here);
+        let met = self.meet(c, k, off, &guests);
         self.crest(c, k, off);
         self.portrait(c, k, off, marker);
         self.near_air(c, k, off);
@@ -288,10 +315,11 @@ impl JourneyPage {
         if self.view.0 as u8 <= c.save.journey.venue() {
             // the venue announces itself as it comes into view
             let v = self.view.0 as u8;
-            let ty = if w >= 1400.0 { TOP + 104.0 } else { TOP + 18.0 + 176.0 + 78.0 };
-            route::title(c, w * 0.5, ty, &up(&trf("venue_n", &[&(v + 1), &VENUE_COUNT])), &data::venue_name(v), data::venue_place(v), self.t - self.view.1 - 0.35, c.fx.reduce_motion);
+            let ty = if w >= 1400.0 { TOP + 104.0 } else { TOP + 18.0 + CARD_H + 78.0 };
+            route::title(c, w * 0.5, ty, &up(&trf("venue_n", &[&(v + 1), &VENUE_COUNT])), &data::venue_name(v), data::venue_place(v), self.t - self.view.1 - 0.35, c.fx.still());
         }
         self.jump_button(c, k, off, here, marker);
+        let called = self.pills(c, &guests);
         let back = page_bar(c, tr("journey"));
         let total = c.save.journey.total_stars();
         let s = format!("{} / {}", total, JOURNEY.len() * 3);
@@ -309,6 +337,16 @@ impl JourneyPage {
         }
         if let Some(i) = open {
             c.push(Overlay::Stage(Box::new(StageInfo::new(i))));
+        }
+        if let Some(g) = called {
+            // a pill below: the map glides to who it names, whose card opens
+            if let Some(&(_, _, y)) = guests.iter().find(|x| same(x.0, g)) {
+                self.follow = false;
+                self.glide_to_y(c, y, None);
+            }
+            c.push(Overlay::Encounter(Box::new(Encounter::new(g))));
+        } else if let Some(g) = met {
+            c.push(Overlay::Encounter(Box::new(Encounter::new(g))));
         }
         if back {
             return Some(Page::Table);
@@ -396,7 +434,9 @@ impl JourneyPage {
                 let (tint, drain) = me.shade(region_top(n) + v * REGION_H);
                 (alpha(tint, fade), drain)
             });
-            self.alive.warps(c, n, &tex, top, k, fade, &|y| me.shade(region_top(n) + y));
+            if !c.fx.still() {
+                self.alive.warps(c, n, &tex, top, k, fade, &|y| me.shade(region_top(n) + y));
+            }
         }
     }
 
@@ -423,7 +463,11 @@ impl JourneyPage {
             let seed = n as u64 * 97;
             let day = n <= 5;
             self.alive.draw(c, n, top, k, t, day, &lit);
-            air::over(c, n, top, k, t, c.fx.reduce_motion, &lit);
+            air::over(c, n, top, k, t, c.fx.still(), &lit);
+            // clouds, birds, snow and fireflies only move
+            if c.fx.still() {
+                continue;
+            }
             if day {
                 // cloud shadows, slow and broad
                 for i in 0..3u64 {
@@ -511,7 +555,7 @@ impl JourneyPage {
                 c.g.glow(x, y, r * 9.0, hexa(0xfff0d0, 0.10 * tw));
             }
         }
-        if !c.fx.reduce_motion {
+        if !c.fx.still() {
             route::shooting_stars(c, self.t, sky_bottom.min(c.g.h) * 0.8);
         }
         // fireworks: a burst every second or so, each with its own colour
@@ -604,7 +648,7 @@ impl JourneyPage {
     /// The weather of the venues in view, passing out of focus in front of the map (see
     /// [`air::near`]).
     fn near_air(&self, c: &mut Ctx, k: f32, off: f32) {
-        if c.fx.reduce_motion {
+        if c.fx.still() {
             return;
         }
         for n in 0..N {
@@ -720,7 +764,7 @@ impl JourneyPage {
     fn trail(&self, c: &mut Ctx, k: f32, off: f32, marker: f32) -> f32 {
         let h = c.g.h;
         let t = self.t;
-        let still = c.fx.reduce_motion;
+        let still = c.fx.still();
         let r = (4.2 * k).clamp(2.6, 5.0);
         for (i, &(x, y, u)) in self.dots.iter().enumerate() {
             let (sx, sy) = (x * k, y * k - off);
@@ -774,7 +818,7 @@ impl JourneyPage {
     fn stops(&self, c: &mut Ctx, k: f32, off: f32, marker: f32, flare: f32) -> Option<usize> {
         let h = c.g.h;
         let t = self.t;
-        let still = c.fx.reduce_motion;
+        let still = c.fx.still();
         let next = c.save.journey.next_stage();
         let done = c.save.journey.finished();
         let mut open = None;
@@ -857,10 +901,11 @@ impl JourneyPage {
             }
             if unlocked {
                 let fs = 15.0;
-                let tw = c.g.measure(st.name, fs, Style::Bold) + 20.0;
+                let name = data::stage_name(i);
+                let tw = c.g.measure(name, fs, Style::Bold) + 20.0;
                 c.g.rrect(sx - tw * 0.5, ly - 12.0, tw, 24.0, 12.0, hexa(0x0c0907, 0.72));
                 c.g.stroke(sx - tw * 0.5, ly - 12.0, tw, 24.0, 12.0, 1.0, alpha(BRASS, 0.35 + resp.hover_t * 0.4));
-                c.g.text(st.name, sx, ly, TextOpts::body(fs, if current { BRASS_HI } else { TEXT }).style(Style::Bold).center());
+                c.g.text(name, sx, ly, TextOpts::body(fs, if current { BRASS_HI } else { TEXT }).style(Style::Bold).center());
             }
             if current {
                 // the Play chip breathes, and a gleam crosses it
@@ -880,13 +925,211 @@ impl JourneyPage {
                 } else {
                     c.ui.sound(crate::ui::UiSound::Back);
                     let v = (i / STAGES_PER_VENUE) as u8;
-                    let msg = if v > c.save.journey.venue() { trf("venue_locked", &[&data::venue_name(v.saturating_sub(1))]) } else { trf("next_opponent", &[&JOURNEY[next].name]) };
+                    let msg = if v > c.save.journey.venue() { trf("venue_locked", &[&data::venue_name(v.saturating_sub(1))]) } else { trf("next_opponent", &[&data::stage_name(next)]) };
                     c.toast(&msg, crate::ui::ToastKind::Info);
                 }
             }
             c.g.pop();
         }
         open
+    }
+
+    /// Who waits on the map besides the forty, and where (map units): the day's visitor
+    /// beside the player's stop (or below the summit's crest once the road is done), and the
+    /// secret masters whose moment has come, each in their own venue.
+    fn guests(&self, c: &Ctx, k: f32, here: f32) -> Vec<(Guest, f32, f32)> {
+        let mut out = vec![];
+        if let Some(v) = c.save.visitor(c.now) {
+            let scale = (k * REGION_W / 1600.0).clamp(0.85, 1.35);
+            let (x, y) = if here > N as f32 {
+                (REGION_W * 0.5 - 330.0 * scale / k, crest_y() + 40.0 / k)
+            } else {
+                let (x, y) = route_point(here);
+                // beside the stop, on the side with more room
+                let side = if x > REGION_W * 0.5 { -1.0 } else { 1.0 };
+                (x + side * 196.0 * scale / k, y - 30.0 / k)
+            };
+            out.push((Guest::Visitor(v), x, y));
+        }
+        let now = crate::clock::now();
+        for h in Hidden::ALL {
+            if h.present(&c.save.journey, &now) {
+                let (x, y) = hidden_spot(h);
+                out.push((Guest::Hidden(h), x, y));
+            }
+        }
+        out
+    }
+
+    /// Draws the guests on the map; returns one that was clicked.
+    fn meet(&self, c: &mut Ctx, k: f32, off: f32, guests: &[(Guest, f32, f32)]) -> Option<Guest> {
+        let h = c.g.h;
+        let t = self.t;
+        let still = c.fx.still();
+        let scale = (k * REGION_W / 1600.0).clamp(0.85, 1.35);
+        let mut met = None;
+        for &(g, x, y) in guests {
+            let (sx, sy) = (x * k, y * k - off);
+            if sy < -160.0 || sy > h + 160.0 {
+                continue;
+            }
+            let tag = match g {
+                Guest::Visitor(_) => 0,
+                Guest::Hidden(m) => 1 + m.index(),
+            };
+            let id = hid(&("journey-guest", tag));
+            let r = 27.0 * scale;
+            let resp = c.ui.interact(id, Rect::new(sx - r.max(52.0), sy - r - 10.0, r.max(52.0) * 2.0, r * 2.0 + 56.0), true);
+            let hover = resp.hover_t;
+            let sy = sy - hover * 4.0;
+            let breathe = if still { 0.0 } else { (t * 2.1 + tag as f32).sin() };
+            c.g.soft_rect(sx - r * 1.1, sy + r * 0.6, r * 2.2, r * 0.6, r * 0.3, 10.0, hexa(0x000000, 0.42));
+            match g {
+                Guest::Visitor(v) => {
+                    let open = c.save.visitor_open(c.now);
+                    let jade = hex(0x6fcf9f);
+                    c.g.glow(sx, sy, r * (3.0 + 0.3 * breathe), hexa(0x7fe0b0, if open { 0.2 } else { 0.08 }) );
+                    c.g.circle(sx, sy, r + 4.0, Fill::v(lighten(jade, 0.15), darken(jade, 0.45)));
+                    c.g.circle(sx, sy, r, hex(0x14100c));
+                    let i = v.stage.min(JOURNEY.len() - 1);
+                    let look = Look { avatar: data::stage_portrait(i), frame: JOURNEY[i].frame, card_back: 0, level: 0 };
+                    widgets::avatar(c, sx, sy, r * 2.0 - 4.0, &look, false);
+                    // a badge: the calendar while the challenge is open, a check once met
+                    let bob = if open && !still { (t * 3.0).sin().abs() * -3.0 } else { 0.0 };
+                    let (bx, by) = (sx + r * 0.78, sy - r * 0.78 + bob);
+                    c.g.circle(bx, by + 1.0, 14.0, hexa(0x000000, 0.4));
+                    c.g.circle(bx, by, 13.0, Fill::v(lighten(jade, 0.2), darken(jade, 0.3)));
+                    c.art.draw_fit(&mut c.g, Art::Icon(if open { Icon::Calendar } else { Icon::Check }), bx, by, 15.0, hex(0x0e1a12));
+                    let name = data::stage_name(i);
+                    self.plate(c, sx, sy + r + 18.0, name, TEXT, hover);
+                    let cap = up(tr("res_visit"));
+                    let o = TextOpts::caps(11.0, jade).track(0.1);
+                    let cw = c.g.measure_o(&cap, &o) + 18.0;
+                    c.g.rrect(sx - cw * 0.5, sy + r + 36.0, cw, 18.0, 9.0, hexa(0x0c0907, 0.7));
+                    c.g.text(&cap, sx, sy + r + 45.0, o);
+                }
+                Guest::Hidden(m) => {
+                    let known = c.save.journey.hidden_met.contains(&(m.index() as u8));
+                    // the ghost comes and goes like a candle's light; the others stand firm
+                    let (aura, ring, fade) = match m {
+                        Hidden::Ghost => {
+                            let flick = if still { 0.0 } else { ((t * 7.3).sin() * (t * 3.1 + 1.0).sin()).max(0.0).powi(3) };
+                            (0xc8dcff, hex(0xd8e4f2), 0.78 + 0.12 * breathe - 0.3 * flick)
+                        }
+                        Hidden::Stranger => (0xffb35a, hex(0x5a6170), 1.0),
+                        Hidden::Lady => (0xff8a7a, hex(0xd8b04a), 1.0),
+                    };
+                    c.g.glow(sx, sy, r * (3.4 + 0.3 * breathe), hexa(aura, 0.22));
+                    match m {
+                        Hidden::Ghost if !still => {
+                            // mist rising around him
+                            for j in 0..5 {
+                                let p = (t * 0.22 + j as f32 * 0.2).fract();
+                                let dx = ((j as f32 * 2.4 + t * 0.6).sin()) * r * 1.1;
+                                c.g.glow(sx + dx, sy + r * 0.8 - p * r * 2.6, r * (0.7 + p), hexa(0xdce8ff, 0.16 * (1.0 - p) * p * 4.0));
+                            }
+                        }
+                        Hidden::Stranger => {
+                            // a lantern on the quay beside him
+                            let (lx, ly) = (sx - r * 1.45, sy + r * 0.1);
+                            let fl = if still { 0.0 } else { (t * 9.0).sin() * 0.04 + (t * 13.0).sin() * 0.03 };
+                            c.g.glow(lx, ly, r * 1.6, hexa(0xffc070, 0.32 + fl));
+                            c.g.rrect(lx - 1.5, ly - r * 0.62, 3.0, r * 0.3, 1.0, hex(0x2a2a2a));
+                            c.g.rrect(lx - 6.0, ly - r * 0.34, 12.0, 16.0, 3.0, Fill::v(hex(0xfff0c0), hex(0xffa040)));
+                            c.g.stroke(lx - 6.0, ly - r * 0.34, 12.0, 16.0, 3.0, 1.5, hex(0x2a2a2a));
+                        }
+                        Hidden::Lady if !still => {
+                            // rose petals turning slowly around her
+                            for j in 0..6 {
+                                let a = t * 0.5 + j as f32 * std::f32::consts::TAU / 6.0;
+                                let (px, py) = (sx + a.cos() * r * 1.5, sy + a.sin() * r * 0.9 - r * 0.2);
+                                c.g.rrect_rot(px, py, 7.0, 4.5, 2.2, a * 1.7, hexa(0xd8344a, 0.85));
+                            }
+                        }
+                        _ => {}
+                    }
+                    c.g.push_alpha(fade.clamp(0.3, 1.0));
+                    c.g.circle(sx, sy, r + 4.0, Fill::v(lighten(ring, 0.15), darken(ring, 0.4)));
+                    c.g.circle(sx, sy, r, hex(0x14100c));
+                    let look = Look { avatar: m.portrait(), frame: m.frame(), card_back: 0, level: 0 };
+                    widgets::avatar(c, sx, sy, r * 2.0 - 4.0, &look, false);
+                    c.g.pop();
+                    let name = if known { m.name() } else { tr("hidden_unknown") };
+                    self.plate(c, sx, sy + r + 18.0, name, if known { BRASS_HI } else { TEXT_DIM }, hover);
+                    // what is in the air, in a bubble above them
+                    let lift = if still { 0.0 } else { (t * 1.4 + tag as f32).sin() * 2.5 };
+                    let line = m.teaser();
+                    let o = TextOpts::body(15.0, TEXT).style(Style::Italic).center();
+                    let o = o.size(c.g.fit_o(line, &o, 340.0));
+                    let bw = c.g.measure_o(line, &o) + 28.0;
+                    let (bx, by) = (sx, sy - r - 34.0 + lift);
+                    c.g.soft_rect(bx - bw * 0.5, by - 15.0 + 3.0, bw, 30.0, 15.0, 8.0, hexa(0x000000, 0.35));
+                    c.g.rrect(bx - bw * 0.5, by - 15.0, bw, 30.0, 15.0, hexa(0x0c0907, 0.82));
+                    c.g.stroke(bx - bw * 0.5, by - 15.0, bw, 30.0, 15.0, 1.0, alpha(hex(aura), 0.5 + hover * 0.4));
+                    c.g.quad([(bx - 7.0, by + 14.0), (bx + 7.0, by + 14.0), (bx, by + 23.0), (bx, by + 23.0)], [hexa(0x0c0907, 0.82); 4]);
+                    c.g.text(line, bx, by, o);
+                }
+            }
+            if resp.clicked {
+                c.ui.sound(crate::ui::UiSound::Tap);
+                met = Some(g);
+            }
+        }
+        met
+    }
+
+    /// A name on a small plate, centred at (x, y).
+    fn plate(&self, c: &mut Ctx, x: f32, y: f32, name: &str, ink: Color, hover: f32) {
+        let fs = 15.0;
+        let tw = c.g.measure(name, fs, Style::Bold) + 20.0;
+        c.g.rrect(x - tw * 0.5, y - 12.0, tw, 24.0, 12.0, hexa(0x0c0907, 0.72));
+        c.g.stroke(x - tw * 0.5, y - 12.0, tw, 24.0, 12.0, 1.0, alpha(BRASS, 0.35 + hover * 0.4));
+        c.g.text(name, x, y, TextOpts::body(fs, ink).style(Style::Bold).center());
+    }
+
+    /// Pills at the foot of the view for whoever waits on the map with something to offer
+    /// (the visitor while their challenge is open, the secret masters while they are here):
+    /// a click glides to them and opens their card.
+    fn pills(&self, c: &mut Ctx, guests: &[(Guest, f32, f32)]) -> Option<Guest> {
+        let h = c.g.h;
+        let open = c.save.visitor_open(c.now);
+        let list: Vec<Guest> = guests.iter().map(|g| g.0).filter(|g| !matches!(g, Guest::Visitor(_)) || open).collect();
+        let small = if c.g.compact() { 15.0 } else { 13.0 };
+        let mut called = None;
+        for (n, &g) in list.iter().enumerate() {
+            let (look, top, below, ink) = match g {
+                Guest::Visitor(v) => {
+                    let i = v.stage.min(JOURNEY.len() - 1);
+                    let look = Look { avatar: data::stage_portrait(i), frame: JOURNEY[i].frame, card_back: 0, level: 0 };
+                    (look, trf("visit_pill", &[&data::stage_name(i)]), v.task.text(), hex(0x8fe6bb))
+                }
+                Guest::Hidden(m) => {
+                    let look = Look { avatar: m.portrait(), frame: m.frame(), card_back: 0, level: 0 };
+                    (look, m.teaser().to_string(), data::venue_name(m.venue()), BRASS_HI)
+                }
+            };
+            let to = TextOpts::body(16.0, ink).style(Style::Bold).left();
+            let bo = TextOpts::body(small, TEXT_DIM).style(Style::Regular).left();
+            let to = to.size(c.g.fit_o(&top, &to, 380.0));
+            let bo = bo.size(c.g.fit_o(&below, &bo, 380.0));
+            let pw = c.g.measure_o(&top, &to).max(c.g.measure_o(&below, &bo)) + 106.0;
+            let ph = 58.0;
+            let r = Rect::new(22.0, h - 26.0 - ph - n as f32 * (ph + 12.0), pw, ph);
+            let id = hid(&("journey-pill", n));
+            let resp = widgets::pressable_begin(c, id, r, true);
+            c.g.soft_rect(r.x, r.y + 4.0, r.w, r.h, ph * 0.5, 12.0, hexa(0x000000, 0.45));
+            c.g.rrect(r.x, r.y, r.w, r.h, ph * 0.5, hexa(0x0c0907, 0.86));
+            c.g.stroke(r.x, r.y, r.w, r.h, ph * 0.5, 1.0, alpha(ink, 0.45 + 0.4 * resp.hover_t));
+            widgets::avatar(c, r.x + ph * 0.5, r.y + ph * 0.5, ph - 12.0, &look, false);
+            c.g.text(&top, r.x + ph + 10.0, r.y + 20.0, to);
+            c.g.text(&below, r.x + ph + 10.0, r.y + 40.0, bo);
+            c.art.draw_fit(&mut c.g, Art::Icon(Icon::ArrowRight), r.x + r.w - 20.0, r.y + ph * 0.5, 14.0, alpha(TEXT_DIM, 0.8));
+            widgets::pressable_end(c);
+            if resp.clicked {
+                called = Some(g);
+            }
+        }
+        called
     }
 
     /// The crest at the summit: the settebello in a burst of light, the end of the road.
@@ -929,7 +1172,7 @@ impl JourneyPage {
         let lift = if marker > N as f32 { 180.0 } else { 104.0 };
         let py = sy - lift + bob;
         let size = 64.0;
-        if !c.fx.reduce_motion {
+        if !c.fx.still() {
             if let Some((from, _, _)) = self.walk {
                 // gold dust along the stretch just walked
                 let back = (marker - from).clamp(0.0, 0.22);
@@ -968,67 +1211,107 @@ impl JourneyPage {
         escova_sound::Ambience::of_venue(self.heard? as u8)
     }
 
-    /// The venue in view, pinned under the bar: its name, stars, star rewards and story.
+    /// The venue in view, pinned under the bar: its name, the secrets found in it, its stars
+    /// and the three star rewards (the stars each one asks, over the coins it pays), and its
+    /// story.
     fn venue_card(&self, c: &mut Ctx) {
         let v = self.view.0 as u8;
-        let r = Rect::new(22.0, TOP + 18.0, 384.0, 176.0);
+        let r = Rect::new(22.0, TOP + 18.0, CARD_W, CARD_H);
         widgets::panel(&mut c.g, r);
         let cur = c.save.journey.venue();
         let locked = v > cur;
-        c.g.text(&up(&trf("venue_n", &[&(v + 1), &VENUE_COUNT])), r.x + 24.0, r.y + 28.0, TextOpts::caps(12.0, BRASS).track(0.16).left());
+        // (a phone's small screen: the caption a little larger, to stay readable)
+        let cap = if c.g.compact() { 14.0 } else { 12.0 };
+        c.g.text(&up(&trf("venue_n", &[&(v + 1), &VENUE_COUNT])), r.x + 24.0, r.y + 28.0, TextOpts::caps(cap, BRASS).track(0.16).left());
         let name = data::venue_name(v);
         let fs = c.g.fit(&name, 27.0, Style::Display, r.w - 110.0);
         c.g.text(&name, r.x + 24.0, r.y + 60.0, TextOpts::title(fs).left());
-        c.g.text(data::venue_place(v), r.x + 24.0, r.y + 90.0, TextOpts::body(16.0, TEXT_DIM).style(Style::Italic).left());
-        // the secrets of this venue found so far (a hint that there are some)
+        // the secrets of this venue found so far, named (a hint that there are some), and
+        // the venue's place and year in the room left beside them
+        let mut place_w = r.w - 48.0;
         if !locked {
             let n = (0..data::SECRETS_PER_VENUE).filter(|&j| c.save.journey.secrets.contains(&((v as usize * data::SECRETS_PER_VENUE + j) as u16))).count();
-            let label = format!("{n}/{}", data::SECRETS_PER_VENUE);
+            let all = n == data::SECRETS_PER_VENUE;
+            let label = trf("journey_secrets", &[&n, &data::SECRETS_PER_VENUE]);
+            let o = TextOpts::body(15.0, if all { BRASS_HI } else { TEXT_DIM }).style(Style::Bold).right();
+            let o = o.size(c.g.fit_o(&label, &o, r.w * 0.42));
+            let tw = c.g.measure_o(&label, &o);
             let tx = r.x + r.w - 24.0;
-            let tw = c.g.measure(&label, 15.0, Style::Bold);
             let ident = |col: Color| col;
-            draw_chest(c, tx - tw - 16.0, r.y + 98.0, 20.0, if n == data::SECRETS_PER_VENUE { 1.0 } else { 0.0 }, 0.0, &ident);
-            c.g.text(&label, tx, r.y + 90.0, TextOpts::body(15.0, if n == data::SECRETS_PER_VENUE { BRASS_HI } else { TEXT_DIM }).style(Style::Bold).right());
+            draw_chest(c, tx - tw - 16.0, r.y + 98.0, 20.0, if all { 1.0 } else { 0.0 }, 0.0, &ident);
+            c.g.text(&label, tx, r.y + 90.0, o);
+            place_w -= tw + 40.0;
         }
+        let place = c.g.ellipsize(data::venue_place(v), 16.0, Style::Italic, place_w);
+        c.g.text(&place, r.x + 24.0, r.y + 90.0, TextOpts::body(16.0, TEXT_DIM).style(Style::Italic).left());
         // the story of this stop of the game's history, once the player has reached it
         let book = Btn::new("").icon(if locked { Icon::Lock } else { Icon::Book }).size(20.0).enabled(!locked);
         if widgets::button(c, ("journey-story", v), Rect::new(r.x + r.w - 76.0, r.y + 20.0, 56.0, 56.0), book) && !locked {
             c.push(Overlay::info(&name, &format!("# {}\n\n{}", data::venue_place(v), data::venue_lore(v))));
         }
-        let my = r.y + r.h - 40.0;
-        widgets::separator(&mut c.g, r.x + 20.0, my - 30.0, r.w - 40.0);
+        // the band at the foot: the stars each reward asks on top, the coins it pays below
+        let sep = r.y + 112.0;
+        let (goal_y, pay_y) = (sep + 28.0, sep + 62.0);
+        widgets::separator(&mut c.g, r.x + 20.0, sep, r.w - 40.0);
         if locked {
-            let msg = trf("venue_locked", &[&data::venue_name(v - 1)]);
-            let fs = c.g.fit(&msg, 16.0, Style::Regular, r.w - 80.0);
+            let my = (goal_y + pay_y) * 0.5;
+            let msg = trf("venue_locked", &[&data::venue_name(v.saturating_sub(1))]);
+            let (fs, lines) = c.g.fit_lines(&msg, 16.0, Style::Regular, r.w - 80.0, 2);
             c.art.draw_fit(&mut c.g, Art::Icon(Icon::Lock), r.x + 34.0, my, 18.0, TEXT_DIM);
-            c.g.text(&msg, r.x + 54.0, my, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).left());
+            let step = crate::gfx::text::scaled(&c.g, fs) * 1.3;
+            let y0 = my - step * (lines.len() as f32 - 1.0) * 0.5;
+            for (i, l) in lines.iter().enumerate() {
+                c.g.text(l, r.x + 54.0, y0 + i as f32 * step, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).left());
+            }
             return;
         }
-        // stars and the three star rewards
+        // stars won here
         let have = c.save.journey.venue_stars(v);
-        widgets::star(c, r.x + 36.0, my, 24.0, true);
-        c.g.text(&format!("{have}/{}", STAGES_PER_VENUE * 3), r.x + 54.0, my, TextOpts::label(19.0).left());
+        let my = (goal_y + pay_y) * 0.5;
+        widgets::star(c, r.x + 36.0, my, 26.0, true);
+        let o = TextOpts::label(20.0).left();
+        let o = o.size(c.g.fit_o(&format!("{have}/{}", STAGES_PER_VENUE * 3), &o, 72.0));
+        c.g.text(&format!("{have}/{}", STAGES_PER_VENUE * 3), r.x + 54.0, my, o);
+        // the three rewards: a chip with the stars asked, the coins under it (a button to
+        // take them once the stars are there, a check once taken)
         let mut claim = None;
-        for (m, need) in STAR_MILESTONES.iter().enumerate() {
+        for (m, &need) in STAR_MILESTONES.iter().enumerate() {
             let mx = r.x + 168.0 + m as f32 * 76.0;
             let key = v as u16 * 3 + m as u16;
             let claimed = c.save.journey.milestones.contains(&key);
-            let reward = data::venue_star_reward(v, m);
-            if c.save.milestone_ready(v, m) {
-                let br = Rect::new(mx - 36.0, my - 20.0, 72.0, 40.0);
-                if widgets::button(c, ("ms", key), br, Btn::new(&widgets::fmt_num(reward)).brass().art(Art::Coin).size(14.0).pulse(true)) {
-                    claim = Some((m, vec2(mx, my)));
+            let ready = c.save.milestone_ready(v, m);
+            let reached = claimed || ready;
+            let reward = widgets::fmt_num(data::venue_star_reward(v, m));
+            // the chip: a star and the count it asks
+            let num = need.to_string();
+            let no = TextOpts::label(15.0).color(if reached { TEXT } else { TEXT_DIM }).left();
+            let no = no.size(c.g.fit_o(&num, &no, 32.0));
+            let (iw, nw) = (15.0, c.g.measure_o(&num, &no));
+            let cw = (iw + 4.0 + nw + 20.0).max(56.0);
+            let ch = 30.0;
+            c.g.rrect(mx - cw * 0.5, goal_y - ch * 0.5, cw, ch, ch * 0.5, hexa(0x000000, if reached { 0.4 } else { 0.3 }));
+            c.g.stroke(mx - cw * 0.5, goal_y - ch * 0.5, cw, ch, ch * 0.5, 1.0, if ready { BRASS_HI } else { alpha(BRASS, if claimed { 0.8 } else { 0.35 }) });
+            let x0 = mx - (iw + 4.0 + nw) * 0.5;
+            widgets::star(c, x0 + iw * 0.5, goal_y, iw, reached);
+            c.g.text(&num, x0 + iw + 4.0, goal_y, no);
+            // the coins it pays
+            if ready {
+                let br = Rect::new(mx - 36.0, pay_y - 18.0, 72.0, 36.0);
+                if widgets::button(c, ("ms", key), br, Btn::new(&reward).brass().art(Art::Coin).size(16.0).pulse(true)) {
+                    claim = Some((m, vec2(mx, pay_y)));
                 }
                 continue;
             }
-            c.g.circle(mx, my - 6.0, 17.0, hexa(0x000000, 0.3));
-            c.g.ring(mx, my - 6.0, 17.0, 1.0, alpha(BRASS, if claimed { 0.8 } else { 0.35 }));
+            let ro = TextOpts::body(15.0, if claimed { TEXT_FAINT } else { BRASS }).style(Style::Black).left();
+            let ro = ro.size(c.g.fit_o(&reward, &ro, 50.0));
+            let (sw, rw) = (16.0, c.g.measure_o(&reward, &ro));
+            let x0 = mx - (sw + 4.0 + rw) * 0.5;
             if claimed {
-                c.art.draw_fit(&mut c.g, Art::Icon(Icon::Check), mx, my - 6.0, 16.0, BRASS_HI);
+                c.art.draw_fit(&mut c.g, Art::Icon(Icon::Check), x0 + sw * 0.5, pay_y, sw, BRASS);
             } else {
-                c.g.text(&need.to_string(), mx, my - 6.0, TextOpts::label(15.0).color(TEXT_DIM));
+                c.art.draw_fit(&mut c.g, Art::Coin, x0 + sw * 0.5, pay_y, sw, WHITE);
             }
-            c.g.text(&widgets::fmt_num(reward), mx, my + 20.0, TextOpts::body(12.0, if claimed { TEXT_FAINT } else { BRASS }).style(Style::Black).center());
+            c.g.text(&reward, x0 + sw + 4.0, pay_y, ro);
         }
         if let Some((m, at)) = claim {
             let list = c.save.claim_milestone(v, m);
@@ -1071,6 +1354,15 @@ impl JourneyPage {
             c.g.text(l, bx - 50.0 - tw * 0.5, by, TextOpts::body(15.0, TEXT).style(Style::Bold).center());
             c.g.pop();
         }
+    }
+}
+
+/// Whether two guests are the same one.
+fn same(a: Guest, b: Guest) -> bool {
+    match (a, b) {
+        (Guest::Visitor(_), Guest::Visitor(_)) => true,
+        (Guest::Hidden(x), Guest::Hidden(y)) => x == y,
+        _ => false,
     }
 }
 
@@ -1133,4 +1425,26 @@ fn draw_purse(c: &mut Ctx, x: f32, y: f32, s: f32, hover: f32, lit: &dyn Fn(Colo
     // a coin stitched on the front
     c.g.circle(x, y - bh * 0.45, s * 0.12, Fill::v(lit(hex(0xffe08a)), lit(hex(0xb88a2a))));
     c.g.ring(x, y - bh * 0.45, s * 0.12, 1.0, lit(hex(0x7a5a1a)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The secret masters stand in the scenery, clear of the road, its stops and the secrets.
+    #[test]
+    fn secret_masters_keep_off_the_road() {
+        for h in Hidden::ALL {
+            let v = h.venue();
+            let (x, y) = hidden_spot(h);
+            let y = y - region_top(v as usize);
+            let road = (0..=400).map(|k| map::point(v, k as f32 / 400.0)).map(|p| (p.0 - x).hypot(p.1 - y)).fold(f32::MAX, f32::min);
+            let stop = STOP_T.iter().map(|t| map::point(v, *t)).map(|p| (p.0 - x).hypot(p.1 - y)).fold(f32::MAX, f32::min);
+            assert!(road > 120.0 && stop > 180.0, "{h:?}: {road} from the road, {stop} from a stop");
+            for i in 0..data::SECRET_COUNT {
+                let (sv, (sx, sy), _) = data::secret(i);
+                assert!(sv != v || (sx - x).hypot(sy - y) > 120.0, "{h:?} stands on secret {i}");
+            }
+        }
+    }
 }

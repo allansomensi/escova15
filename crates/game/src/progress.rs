@@ -12,8 +12,15 @@ use crate::save::{MatchRecord, Quest, Record, Save};
 /// Coins a Journey stage pays for a win, before the escova bonus (the stage's own prize is
 /// added on its first clear).
 pub fn journey_win_coins(i: usize) -> i64 {
-    [3, 5, 7, 10][JOURNEY[i].level.index()]
+    [5, 9, 14, 20][JOURNEY[i].level.index()]
 }
+
+/// Coins a won match against the computer pays at each level, before the escovas, the
+/// run of wins and the day's first win (a lost one pays [`LOSS_COINS`]).
+pub const WIN_COINS: [i64; 4] = [4, 8, 14, 22];
+pub const LOSS_COINS: [i64; 4] = [1, 1, 2, 3];
+/// Experience a won match against the computer gives at each level (a lost one, 40%).
+pub const WIN_XP: [u32; 4] = [8, 12, 18, 25];
 
 pub fn now() -> u64 {
     escova_core::protocol::now_secs()
@@ -58,10 +65,89 @@ pub struct MatchRewards {
     pub quests_done: Vec<usize>,
     /// Personal records this match set.
     pub records: Vec<RecordKind>,
+    /// What the run of wins added to the coins (included in `coins`).
+    pub streak_coins: i64,
+    /// The day's first win bonus (included in `coins`).
+    pub first_win_coins: i64,
+    /// The stake the match was played for, and what it returned (0 if lost; included in
+    /// `coins`).
+    pub stake: i64,
+    pub stake_won: i64,
     /// What a Cup match changed in the bracket.
     pub cup: Option<crate::tour::CupStep>,
     /// What an Arena match scored.
     pub arena: Option<crate::tour::ArenaStep>,
+    /// The day's visitor's challenge: what it asked, and the coins and experience it paid
+    /// (none if it was not met, or already met today).
+    pub visit: Option<(Task, Option<(i64, u32)>)>,
+    /// A secret master beaten for the first time (their prize is in `unlocked`).
+    pub hidden_first: Option<Hidden>,
+}
+
+// ───────────────────────── the day's visitor ─────────────────────────
+
+/// What the day's visitor asks besides winning their short match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Task {
+    /// Make this many escovas.
+    Escovas(u32),
+    /// Take the settebello.
+    Settebello,
+    /// Take this many cards of Coins.
+    Coins(u32),
+    /// Win by this many points or more.
+    Margin(u32),
+    /// Let them make no escova.
+    Clean,
+    /// Take this many sevens.
+    Sevens(u32),
+}
+
+impl Task {
+    /// Whether a match met the challenge (always a won one).
+    pub fn met(self, o: &Outcome) -> bool {
+        o.won
+            && match self {
+                Task::Escovas(n) => o.escovas >= n,
+                Task::Settebello => o.settebello > 0,
+                Task::Coins(n) => o.coins >= n,
+                Task::Margin(n) => o.scores[0] >= o.scores[1] + n,
+                Task::Clean => o.opp_escovas == 0,
+                Task::Sevens(n) => o.sevens >= n,
+            }
+    }
+
+    pub fn text(self) -> String {
+        match self {
+            Task::Escovas(1) => tr("visit_escova").to_string(),
+            Task::Escovas(n) => trf("visit_escovas", &[&n]),
+            Task::Settebello => tr("visit_settebello").to_string(),
+            Task::Coins(n) => trf("visit_coins", &[&n]),
+            Task::Margin(n) => trf("visit_margin", &[&n]),
+            Task::Clean => tr("visit_clean").to_string(),
+            Task::Sevens(n) => trf("visit_sevens", &[&n]),
+        }
+    }
+}
+
+/// The day's visitor: a character already beaten comes to the player's stop on the map with
+/// a short match and a challenge, once a day (chosen by the date, as the daily challenges).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Visitor {
+    /// The Journey stage whose character comes.
+    pub stage: usize,
+    pub task: Task,
+}
+
+impl Visitor {
+    /// Points the visitor's match is played to: a short one.
+    pub const TARGET: u32 = 6;
+
+    /// Coins and experience for meeting the challenge, by the character's level.
+    pub fn reward(self) -> (i64, u32) {
+        let l = JOURNEY.get(self.stage).map_or(0, |s| s.level.index());
+        ([35, 50, 70, 90][l], [25, 30, 40, 50][l])
+    }
 }
 
 /// The personal records kept on the records page.
@@ -109,6 +195,11 @@ pub enum Mode {
     ArenaOnline,
     /// A table on the local network (no account: nothing of it reaches the online record).
     Lan,
+    /// The day's visitor on the Journey's map: a short match against the character of this
+    /// stage, with a challenge (see [`Visitor`]).
+    Visitor(usize),
+    /// A secret master, met on the Journey's map.
+    Hidden(Hidden),
 }
 
 impl Mode {
@@ -125,6 +216,8 @@ impl Mode {
             Mode::Arena(_) => "arena",
             Mode::ArenaOnline => "arena_online",
             Mode::Lan => "lan",
+            Mode::Visitor(_) => "visitor",
+            Mode::Hidden(_) => "secret",
         }
     }
 
@@ -149,7 +242,8 @@ impl Mode {
     pub fn level(self) -> Option<Level> {
         match self {
             Mode::Practice(l) | Mode::Team(l) | Mode::Cup(l) | Mode::Arena(l) => Some(l),
-            Mode::Journey(i) => JOURNEY.get(i).map(|s| s.level),
+            Mode::Journey(i) | Mode::Visitor(i) => JOURNEY.get(i).map(|s| s.level),
+            Mode::Hidden(h) => Some(h.level()),
             _ => None,
         }
     }
@@ -163,6 +257,8 @@ pub struct Outcome {
     /// [my team, other team]
     pub scores: [u32; 2],
     pub escovas: u32,
+    /// Escovas the other side made.
+    pub opp_escovas: u32,
     pub settebello: u32,
     pub sevens: u32,
     pub coins: u32,
@@ -177,6 +273,11 @@ pub struct Outcome {
     pub seconds: u64,
     /// Points the match was played to.
     pub target: u32,
+    /// Coins put at stake on a quick match (taken when it starts), and the level and table
+    /// size that set what a win returns.
+    pub stake: i64,
+    pub stake_level: u8,
+    pub stake_players: u8,
 }
 
 fn rng_for(s: &Save) -> Rng {
@@ -219,15 +320,75 @@ impl Save {
 
     // ───────────── shop ─────────────
 
-    /// Today's featured item: an unowned shop item at a discount.
+    /// Today's featured item: a shop item at a discount, one a day. It is chosen among the
+    /// items not owned when the day begins, and once bought there is no other deal that day.
     pub fn featured(&self, t: u64) -> Option<(Item, i64)> {
+        let it = if self.daily.day == day_of(t) { self.daily.deal } else { self.deal_pick(t) }?;
+        if self.owns(it) {
+            return None;
+        }
+        Some((it, it.price()? * 3 / 4))
+    }
+
+    /// Today's visitor on the Journey's map, if any character has been beaten yet.
+    pub fn visitor(&self, t: u64) -> Option<Visitor> {
+        match self.daily.visitor {
+            Some(v) if self.daily.day == day_of(t) => Some(v),
+            _ => self.visitor_pick(t),
+        }
+    }
+
+    /// Whether today's visitor's challenge is still open.
+    pub fn visitor_open(&self, t: u64) -> bool {
+        let today = day_of(t);
+        self.visitor(t).is_some()
+            && match self.daily.day.cmp(&today) {
+                std::cmp::Ordering::Equal => !self.daily.visitor_done,
+                // not rolled over yet: today's visitor has not been met
+                std::cmp::Ordering::Less => true,
+                // the day kept is still to come (a clock ahead): wait for it
+                std::cmp::Ordering::Greater => false,
+            }
+    }
+
+    /// A visitor for the day `t` belongs to, among the characters beaten so far who play on
+    /// their own.
+    fn visitor_pick(&self, t: u64) -> Option<Visitor> {
+        let pool: Vec<usize> = (0..JOURNEY.len()).filter(|&i| JOURNEY[i].players == 2 && self.journey.cleared.get(i).copied().unwrap_or(false)).collect();
+        if pool.is_empty() {
+            return None;
+        }
+        let mut rng = Rng::new(day_of(t).wrapping_mul(0xD1B5_4A32_D192_ED03) ^ self.profile.created.rotate_left(29) ^ 0x7615);
+        let stage = *rng.pick(&pool);
+        let hard = JOURNEY[stage].level >= Level::Hard;
+        let tasks = [
+            Task::Escovas(if hard { 2 } else { 1 }),
+            Task::Settebello,
+            Task::Coins(if hard { 7 } else { 6 }),
+            Task::Margin(if hard { 4 } else { 3 }),
+            Task::Clean,
+            Task::Sevens(3),
+        ];
+        Some(Visitor { stage, task: *rng.pick(&tasks) })
+    }
+
+    /// The deal of the day `t` belongs to, among the items not owned now.
+    fn deal_pick(&self, t: u64) -> Option<Item> {
         let pool: Vec<Item> = Item::all().into_iter().filter(|i| i.price().is_some() && !self.owns(*i)).collect();
         if pool.is_empty() {
             return None;
         }
         let mut rng = Rng::new(day_of(t).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ self.profile.created.rotate_left(17));
-        let it = *rng.pick(&pool);
-        Some((it, it.price().map(|p| p * 3 / 4).unwrap_or(0)))
+        Some(*rng.pick(&pool))
+    }
+
+    /// The piece the player's coins are going towards: today's deal if it is still to be
+    /// bought, otherwise the cheapest piece of the shop not owned yet. (item, price today)
+    pub fn next_goal(&self, t: u64) -> Option<(Item, i64)> {
+        if let Some(deal) = self.featured(t) {
+            return Some(deal);
+        }
+        Item::all().into_iter().filter_map(|it| self.price_of(it, t).map(|p| (it, p))).min_by_key(|&(it, p)| (p, it))
     }
 
     /// Price the player pays for `it` today (None = not for sale or already owned).
@@ -253,6 +414,22 @@ impl Save {
         true
     }
 
+    /// Whether a quick match can be played for `stake` coins now: the player's level has
+    /// opened that stake and their coins cover it.
+    pub fn stake_open(&self, stake: i64) -> bool {
+        STAKES.iter().any(|&(s, level)| s == stake && self.level >= level) && self.coins >= stake
+    }
+
+    /// Takes the stake of a quick match as it begins. Returns what was taken: the stake, or
+    /// nothing if it cannot be played for it.
+    pub fn take_stake(&mut self, stake: i64) -> i64 {
+        if stake <= 0 || !self.stake_open(stake) {
+            return 0;
+        }
+        self.coins -= stake;
+        stake
+    }
+
     /// Changes the player's name for [`data::RENAME_PRICE`] coins. Returns false if the player
     /// cannot afford it.
     pub fn rename(&mut self, name: String) -> bool {
@@ -272,9 +449,19 @@ impl Save {
         if self.daily.day == d && self.daily.quests.len() == 3 {
             return;
         }
+        // a day still to come (synced from a device whose clock runs ahead) is kept until it
+        // comes: going back to an earlier day would deal its challenges and the first-win bonus
+        // again. A date further ahead is a broken clock, and today wins.
+        if self.daily.day > d && self.daily.day - d <= 2 && self.daily.quests.len() == 3 {
+            return;
+        }
         let mut rng = Rng::new(d.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ self.profile.created);
         self.daily.day = d;
         self.daily.rerolls = 0;
+        self.daily.first_win = false;
+        self.daily.deal = self.deal_pick(t);
+        self.daily.visitor = self.visitor_pick(t);
+        self.daily.visitor_done = false;
         self.daily.quests.clear();
         let mut kinds = self.quest_kinds();
         rng.shuffle(&mut kinds);
@@ -302,9 +489,19 @@ impl Save {
         (3 * JOURNEY.len() as u32).saturating_sub(self.journey.total_stars())
     }
 
-    /// Replaces challenge `i` with another kind (one free replacement per day).
+    /// What the next replacement of a challenge costs today (None: no more today).
+    pub fn reroll_price(&self) -> Option<i64> {
+        match self.daily.rerolls {
+            0 => Some(0),
+            n => REROLL_PRICES.get(n as usize - 1).copied(),
+        }
+    }
+
+    /// Replaces challenge `i` with another kind: the first replacement of the day is free,
+    /// the next ones cost [`REROLL_PRICES`].
     pub fn reroll_quest(&mut self, i: usize) -> bool {
-        if self.daily.rerolls >= 1 || i >= self.daily.quests.len() || self.daily.quests[i].claimed {
+        let Some(price) = self.reroll_price() else { return false };
+        if self.coins < price || i >= self.daily.quests.len() || self.daily.quests[i].claimed {
             return false;
         }
         let mut rng = rng_for(self);
@@ -317,6 +514,7 @@ impl Save {
         let target = self.quest_target(k, &mut rng);
         self.daily.quests[i] = Quest { kind: Some(k), target, progress: 0, claimed: false };
         self.daily.rerolls += 1;
+        self.coins -= price;
         true
     }
 
@@ -387,6 +585,8 @@ impl Save {
             "ach_lan" => s.lan_matches,
             "ach_fortune" => s.coins_earned.clamp(0, u32::MAX as i64) as u32,
             "ach_patron" => s.items_bought,
+            "ach_visitor" => s.visits,
+            "ach_hidden" => self.journey.hidden_beaten.len() as u32,
             _ => 0,
         }
     }
@@ -437,6 +637,7 @@ impl Save {
                 Source::Venue(v) => venue >= v,
                 Source::League(t) => tier.is_some_and(|b| b >= t),
                 Source::Stage(i) => self.journey.cleared.get(i).copied().unwrap_or(false),
+                Source::Hidden(k) => self.journey.hidden_beaten.contains(&k),
             };
             if ok && !self.owns(it) {
                 self.owned.insert(it);
@@ -497,6 +698,18 @@ impl Save {
     pub fn record_match(&mut self, mode: Mode, o: &Outcome, t: u64) -> MatchRewards {
         self.refresh_daily(t);
         let mut r = MatchRewards { level_before: self.level, xp_before: self.xp_progress(), ..Default::default() };
+        // the tutorial is a lesson, not a match: it counts for nothing and pays once (it can be
+        // replayed from the settings as often as one likes)
+        if mode == Mode::Tutorial {
+            if !self.tutorial_paid {
+                self.tutorial_paid = true;
+                (r.coins, r.xp) = TUTORIAL_REWARD;
+                self.add_coins(r.coins);
+                (r.levels, r.level_coins) = self.add_xp(r.xp);
+                r.unlocked = self.check_unlocks();
+            }
+            return r;
+        }
         // stats
         let s = &mut self.stats;
         s.matches += 1;
@@ -578,32 +791,65 @@ impl Save {
         }
         // base rewards
         let (coins, xp): (i64, u32) = match mode {
-            Mode::Tutorial => (40, 30),
+            Mode::Tutorial => (0, 0),
             Mode::Practice(l) | Mode::Team(l) | Mode::Cup(l) | Mode::Arena(l) => {
-                // coins are scarce: a win at the hardest level pays what an easy one paid before
+                // a longer match pays a little more, a shorter one a little less
                 let k = (o.scores[0].max(o.scores[1]) as f32 / 15.0).clamp(0.8, 1.3);
-                let g = [2, 4, 6, 10][l.index()] as f32 * k;
-                let x = [8, 12, 18, 25][l.index()] as f32 * k;
-                if o.won { (g.round() as i64, x.round() as u32) } else { ((g * 0.25).round() as i64, (x * 0.4).round() as u32) }
+                let x = WIN_XP[l.index()] as f32 * k;
+                if o.won {
+                    ((WIN_COINS[l.index()] as f32 * k).round() as i64, x.round() as u32)
+                } else {
+                    (LOSS_COINS[l.index()], (x * 0.4).round() as u32)
+                }
             }
             Mode::Journey(i) => {
                 let x = [10, 14, 20, 28][JOURNEY[i].level.index()];
                 if o.won { (journey_win_coins(i), x) } else { (1, x / 2) }
             }
+            // a short match: it pays like a quick one, the challenge pays the rest
+            Mode::Visitor(i) => {
+                let l = JOURNEY.get(i).map_or(0, |s| s.level.index());
+                if o.won { (WIN_COINS[l] * 3 / 4, WIN_XP[l] * 3 / 4) } else { (LOSS_COINS[l], WIN_XP[l] / 3) }
+            }
+            Mode::Hidden(_) => {
+                if o.won { (WIN_COINS[3], WIN_XP[3]) } else { (LOSS_COINS[3], WIN_XP[3] * 2 / 5) }
+            }
             Mode::Ranked => {
-                if o.won { (9, 25) } else { (2, 10) }
+                if o.won { (18, 25) } else { (3, 10) }
             }
             Mode::Duo | Mode::Trio | Mode::ArenaOnline => {
-                if o.won { (7, 18) } else { (2, 8) }
+                if o.won { (14, 18) } else { (3, 8) }
             }
             Mode::Friendly | Mode::Lan => (2, 10),
         };
-        r.coins = coins + if o.won { o.escovas.min(3) as i64 / 2 } else { 0 };
+        r.coins = coins + if o.won { o.escovas.min(3) as i64 } else { 0 };
         r.xp = xp + if o.won { o.escovas.min(5) * 2 } else { 0 };
+        if o.won && mode != Mode::Tutorial {
+            // a run of wins pays more and more (on what the match itself paid), and the
+            // day's first win pays a bonus of its own (not for friendly matches, which two
+            // friends could trade)
+            r.streak_coins = r.coins * streak_bonus_pct(self.stats.streak) / 100;
+            r.coins += r.streak_coins;
+            if !self.daily.first_win && !matches!(mode, Mode::Friendly | Mode::Lan) {
+                self.daily.first_win = true;
+                r.first_win_coins = FIRST_WIN_COINS;
+                r.coins += FIRST_WIN_COINS;
+            }
+        }
         if o.forfeit && !o.won {
             // the one who gave up takes nothing from the match
             r.coins = 0;
             r.xp = 0;
+        }
+        // a quick match played for coins: the stake was taken when it began, and a win
+        // returns it with the odds of the level
+        if o.stake > 0 && matches!(mode, Mode::Practice(_) | Mode::Team(_)) {
+            r.stake = o.stake;
+            if o.won {
+                let level = Level::ALL[(o.stake_level as usize).min(3)];
+                r.stake_won = stake_payout(o.stake, level, o.stake_players as usize);
+                r.coins += r.stake_won;
+            }
         }
         // journey
         if let Mode::Journey(i) = mode {
@@ -629,6 +875,34 @@ impl Save {
                 }
             }
             r.stars_after = self.journey.stars[i];
+            // the first character beaten brings the first visitor, who then stays the day
+            if self.daily.visitor.is_none() {
+                self.daily.visitor = self.visitor_pick(t);
+            }
+        }
+        // the day's visitor
+        if let Mode::Visitor(i) = mode
+            && let Some(v) = self.visitor(t)
+            && v.stage == i
+        {
+            let paid = (v.task.met(o) && self.visitor_open(t)).then(|| v.reward());
+            if let Some((coins, xp)) = paid {
+                self.daily.visitor = Some(v);
+                self.daily.visitor_done = true;
+                self.stats.visits += 1;
+                r.coins += coins;
+                r.xp += xp;
+            }
+            r.visit = Some((v.task, paid));
+        }
+        // a secret master
+        if let Mode::Hidden(h) = mode {
+            self.journey.hidden_met.insert(h.index() as u8);
+            if o.won && self.journey.hidden_beaten.insert(h.index() as u8) {
+                r.hidden_first = Some(h);
+                r.coins += h.coins();
+                r.xp += 100;
+            }
         }
         // tournaments
         match mode {
@@ -656,6 +930,8 @@ impl Save {
             _ => {}
         }
         self.add_coins(r.coins);
+        // a stake won back is the player's own coins returned, not earnings
+        self.stats.coins_earned -= r.stake.min(r.stake_won);
         let (levels, level_coins) = self.add_xp(r.xp);
         r.levels = levels;
         r.level_coins = level_coins;
@@ -708,7 +984,11 @@ impl Save {
     /// Gives up the Arena: every match left counts as lost. Returns the coins it paid.
     pub fn arena_abandon(&mut self) -> i64 {
         let before = self.coins;
-        while self.tour.arena.as_ref().is_some_and(|a| !a.over && a.valid()) {
+        // bounded: a damaged save whose Arena cannot move on must not hang the game
+        for _ in 0..=crate::tour::ARENA_ROUNDS {
+            if !self.tour.arena.as_ref().is_some_and(|a| !a.over && a.valid()) {
+                break;
+            }
             self.arena_lost([0, 0]);
         }
         self.coins - before
@@ -809,6 +1089,66 @@ mod tests {
         assert!(Item::all().iter().filter(|i| i.kind == Kind::Frame).all(|i| i.price().is_none()));
         let (f, fp) = s.featured(t).unwrap();
         assert!(fp < f.price().unwrap());
+    }
+
+    /// One deal a day: buying it does not put another item on sale that day.
+    #[test]
+    fn one_deal_a_day() {
+        let mut s = Save::default();
+        let t = 1_750_000_000;
+        s.refresh_daily(t);
+        s.coins = 1_000_000;
+        let (f, fp) = s.featured(t).unwrap();
+        assert_eq!(s.price_of(f, t), Some(fp));
+        assert!(s.buy(f, t));
+        assert!(s.featured(t).is_none(), "a second deal the same day");
+        // the next day brings a new one
+        s.refresh_daily(t + 86_400);
+        assert!(s.featured(t + 86_400).is_some_and(|(g, _)| g != f));
+    }
+
+    /// A day synced from a device whose clock runs ahead is kept until it comes: its claimed
+    /// challenges and first-win bonus are not dealt again for the day before. A date far
+    /// ahead is a broken clock, and today wins.
+    #[test]
+    fn daily_challenges_never_go_back_a_day() {
+        let mut s = Save::default();
+        let t = 1_750_000_000;
+        s.refresh_daily(t + 86_400);
+        for q in &mut s.daily.quests {
+            q.progress = q.target;
+            q.claimed = true;
+        }
+        s.daily.first_win = true;
+        s.daily.visitor_done = true;
+        let ahead = s.daily.clone();
+        s.refresh_daily(t);
+        assert_eq!(s.daily.day, ahead.day);
+        assert!(s.daily.quests.iter().all(|q| q.claimed) && s.daily.first_win);
+        assert!(!s.visitor_open(t), "the visitor of a day still to come");
+        // the day comes: nothing changes; the day after, new challenges
+        s.refresh_daily(t + 86_400);
+        assert!(s.daily.quests.iter().all(|q| q.claimed));
+        s.refresh_daily(t + 2 * 86_400);
+        assert!(s.daily.quests.iter().all(|q| !q.claimed) && !s.daily.first_win);
+        // a week ahead: a broken clock
+        s.refresh_daily(t + 9 * 86_400);
+        s.refresh_daily(t);
+        assert_eq!(s.daily.day, day_of(t));
+    }
+
+    /// The tutorial pays once, and counts for nothing in the statistics.
+    #[test]
+    fn tutorial_pays_once() {
+        let mut s = Save::default();
+        let t = 1_750_000_000;
+        let o = Outcome { won: true, scores: [1, 0], ..Default::default() };
+        let first = s.record_match(Mode::Tutorial, &o, t);
+        assert_eq!(first.coins, crate::data::TUTORIAL_REWARD.0);
+        let coins = s.coins;
+        let again = s.record_match(Mode::Tutorial, &o, t);
+        assert_eq!((again.coins, again.xp, s.coins), (0, 0, coins));
+        assert_eq!((s.stats.wins, s.stats.streak, s.stats.perfect_wins, s.stats.matches), (0, 0, 0, 0));
     }
 
     #[test]
@@ -955,19 +1295,68 @@ mod tests {
         let mut s = Save::default();
         let start = s.coins;
         let t = 1_750_000_000;
+        // matches alone (the day's first win included), without what levels and
+        // achievements pay along the way
+        let mut matches = 0;
         for k in 0..10 {
             let won = k % 2 == 0;
             let o = Outcome { won, scores: if won { [16, 9] } else { [8, 15] }, escovas: 2, seconds: 400, target: 15, opponent: "Nico".into(), ..Default::default() };
-            s.record_match(Mode::Practice(Level::Medium), &o, t + k);
+            matches += s.record_match(Mode::Practice(Level::Medium), &o, t + k).coins;
         }
-        // matches alone, without what levels and achievements pay along the way
-        let matches: i64 = (0..10).map(|k| if k % 2 == 0 { 10 + 2 } else { 3 }).sum::<i64>() + 5;
-        assert!(matches <= 90, "ten matches pay {matches}");
+        assert!(matches <= 100, "ten matches pay {matches}");
         let quests = QuestKind::ALL.iter().map(|k| k.reward(*k.targets().last().unwrap()).0).max().unwrap() * 3;
         let day = matches + quests;
         assert!(day < Rarity::Common.price(), "a day pays {day}");
-        assert!(Rarity::Legendary.price() / day >= 30, "a Legendary piece in {} days", Rarity::Legendary.price() / day);
+        assert!(Rarity::Legendary.price() / day >= 20, "a Legendary piece in {} days", Rarity::Legendary.price() / day);
+        // every deck costs the same
+        assert!(Item::all().iter().filter(|i| i.kind == Kind::Deck).all(|i| i.price().is_none_or(|p| p == crate::data::DECK_PRICE)));
         assert!(s.coins > start);
+    }
+
+    /// A run of wins pays more, up to a cap, and the day's first win pays once.
+    #[test]
+    fn streaks_and_first_win() {
+        let mut s = Save::default();
+        let t = 1_750_000_000;
+        let win = Outcome { won: true, scores: [15, 9], target: 15, ..Default::default() };
+        let first = s.record_match(Mode::Practice(Level::Hard), &win, t);
+        assert_eq!((first.first_win_coins, first.streak_coins), (crate::data::FIRST_WIN_COINS, 0));
+        let mut last = 0;
+        for k in 1..8 {
+            let r = s.record_match(Mode::Practice(Level::Hard), &win, t + k);
+            assert_eq!(r.first_win_coins, 0, "the first win pays once a day");
+            assert!(r.streak_coins >= last, "the streak bonus grows");
+            last = r.streak_coins;
+        }
+        assert_eq!(crate::data::streak_bonus_pct(50), crate::data::streak_bonus_pct(6), "capped");
+        // a loss ends the run; a new day brings a new first win
+        s.record_match(Mode::Practice(Level::Hard), &Outcome { won: false, scores: [9, 15], ..Default::default() }, t + 9);
+        assert_eq!(s.record_match(Mode::Practice(Level::Hard), &win, t + 10).streak_coins, 0);
+        assert_eq!(s.record_match(Mode::Practice(Level::Hard), &win, t + 86_400).first_win_coins, crate::data::FIRST_WIN_COINS);
+    }
+
+    /// A stake is taken when the match begins, and a win pays it back with the level's odds.
+    #[test]
+    fn stakes() {
+        let mut s = Save::default();
+        let t = 1_750_000_000;
+        s.coins = 1_000;
+        s.level = 1;
+        assert!(!s.stake_open(500), "the big stakes open with the levels");
+        assert_eq!(s.take_stake(25), 25);
+        assert_eq!(s.coins, 975);
+        let o = Outcome { won: true, scores: [15, 9], stake: 25, stake_level: Level::Hard.index() as u8, stake_players: 2, ..Default::default() };
+        let r = s.record_match(Mode::Practice(Level::Hard), &o, t);
+        assert_eq!(r.stake_won, crate::data::stake_payout(25, Level::Hard, 2));
+        assert!(r.stake_won > 25);
+        // a loss keeps nothing back
+        s.take_stake(25);
+        let lost = Outcome { won: false, scores: [9, 15], stake: 25, ..Default::default() };
+        assert_eq!(s.record_match(Mode::Practice(Level::Hard), &lost, t + 1).stake_won, 0);
+        // no stake bigger than the purse
+        s.coins = 10;
+        assert_eq!(s.take_stake(25), 0);
+        assert_eq!(s.coins, 10);
     }
 
     #[test]

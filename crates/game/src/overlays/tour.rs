@@ -32,7 +32,14 @@ pub struct TourTabs {
     reveal: Option<f32>,
     /// Seconds left to confirm giving up the Arena.
     giving_up: f32,
+    /// Seconds left during which a button just put where another one was pressed takes no
+    /// click: the second click of a double click on "New Cup" must not enter (and pay for)
+    /// a Cup, nor the one on "Give up" confirm it.
+    calm: f32,
 }
+
+/// How long [`TourTabs::calm`] lasts: longer than a double click.
+const CALM: f32 = 0.5;
 
 /// The metal of a Cup's trophy: bronze, silver, gold, and gold again for the Masters.
 fn cup_metal(tier: u8) -> usize {
@@ -45,7 +52,7 @@ fn cup_icon(tier: u8) -> Icon {
 
 /// Mode of the paused match, if any.
 fn paused_mode() -> Option<Mode> {
-    crate::suspend::load().map(|s| s.mode)
+    crate::suspend::paused_mode()
 }
 
 fn look_of(e: &Entrant) -> Look {
@@ -57,6 +64,24 @@ fn main_button(c: &mut Ctx, id: &str, body: Rect, label: &str, icon: Icon, enabl
     let h = widgets::on_phone(c, 72.0, 62.0);
     let r = Rect::new(body.x + body.w * 0.5 - 170.0, body.y + body.h - h, 340.0, h);
     widgets::button(c, id, r, Btn::new(label).felt().icon(icon).size(24.0).enabled(enabled))
+}
+
+/// How much closer together the lines of a panel `h` high go, for content laid out for
+/// `laid_for`: a phone's shorter panel packs them so the last one stays inside it.
+fn packed(h: f32, laid_for: f32) -> f32 {
+    (h / laid_for).clamp(0.8, 1.0)
+}
+
+/// What entering costs, centred on `y`: free, or the coins it takes (in red when the player
+/// has fewer).
+fn entry_fee(c: &mut Ctx, body: Rect, y: f32, fee: i64) {
+    let short = c.save.coins < fee;
+    let text = if fee == 0 { tr("entry_free").to_string() } else { trf("entry_fee", &[&widgets::fmt_num(fee)]) };
+    let w = c.g.measure(&text, 18.0, Style::Bold) + 30.0;
+    let x = body.x + body.w * 0.5 - w * 0.5;
+    c.art.draw_fit(&mut c.g, Art::Coin, x + 10.0, y, 20.0, WHITE);
+    let col = if short { hex(0xe0806a) } else if fee == 0 { TEXT_DIM } else { BRASS_HI };
+    c.g.text(&text, x + 30.0, y, TextOpts::body(18.0, col).style(Style::Bold).left());
 }
 
 /// The table of the next Cup or Arena: alone or in pairs, and the cards each (nine or ten
@@ -109,6 +134,7 @@ fn celebrate(c: &mut Ctx, x: f32, y: f32, big: bool) {
 impl TourTabs {
     /// The Cup tab. Returns where to go when a match starts.
     pub fn cup(&mut self, c: &mut Ctx, body: Rect, t: f32) -> Option<Go> {
+        self.calm = (self.calm - c.g.dt).max(0.0);
         let show_bracket = c.save.tour.cup.as_ref().is_some_and(|cup| cup.playing() || !self.choosing_cup);
         if show_bracket {
             self.cup_bracket(c, body, t)
@@ -177,8 +203,12 @@ impl TourTabs {
         let w = c.g.measure(&rules, 19.0, Style::Regular) + 34.0;
         c.art.draw_fit(&mut c.g, Art::Icon(Icon::Swords), body.x + body.w * 0.5 - w * 0.5 + 11.0, ry, 22.0, BRASS);
         c.g.text(&rules, body.x + body.w * 0.5 - w * 0.5 + 34.0, ry, TextOpts::body(19.0, TEXT_DIM).style(Style::Regular).left());
+        let fee = CUP_FEE[self.cup_tier.min(3) as usize];
+        entry_fee(c, body, ry + if short { 28.0 } else { 34.0 }, fee);
         table_row(c, "cup", body, body.y + body.h - widgets::on_phone(c, 120.0, 104.0));
-        if main_button(c, "cup-enter", body, tr("cup_enter"), Icon::Play, true) {
+        if main_button(c, "cup-enter", body, tr("cup_enter"), Icon::Play, c.save.coins >= fee) && c.save.coins >= fee && self.calm <= 0.0 {
+            self.calm = CALM;
+            c.save.coins -= fee;
             let me = Entrant { name: c.save.profile.name.clone(), avatar: c.save.profile.avatar, frame: c.save.profile.frame, level: c.save.level as u16, power: 0 };
             let seed = crate::debug::seed().unwrap_or_else(|| c.fx.rng.next_u64() ^ c.now);
             let mut cup = Cup::new(self.cup_tier, c.save.journey.venue(), me, seed, c.now);
@@ -239,11 +269,12 @@ impl TourTabs {
         let paused = paused_mode().is_some_and(|m| matches!(m, Mode::Cup(_)));
         if cup.playing() {
             let label = if paused { tr("resume") } else { round_name(cup.stage()) };
-            if main_button(c, "cup-play", body, label, Icon::Play, true) {
+            if main_button(c, "cup-play", body, label, Icon::Play, true) && self.calm <= 0.0 {
                 return Some(if paused { Go::Resume } else { Go::Cup });
             }
-        } else if main_button(c, "cup-new", body, tr("cup_new"), Icon::Refresh, true) {
+        } else if main_button(c, "cup-new", body, tr("cup_new"), Icon::Refresh, true) && self.calm <= 0.0 {
             self.choosing_cup = true;
+            self.calm = CALM;
             self.cup_tier = cup.tier.min(3);
             // offer the next cup up once this one is won
             if cup.won() && c.save.tour.cup_open(cup.tier + 1) && cup.tier < 3 {
@@ -415,6 +446,7 @@ pub fn clock_text(secs: f32) -> String {
 impl TourTabs {
     /// The Arena tab. Returns where to go when a match starts.
     pub fn arena(&mut self, c: &mut Ctx, body: Rect, t: f32) -> Option<Go> {
+        self.calm = (self.calm - c.g.dt).max(0.0);
         let paused = paused_mode().is_some_and(|m| matches!(m, Mode::Arena(_)));
         match c.save.tour.arena.clone().filter(|a| a.valid()) {
             Some(a) if a.over => self.arena_summary(c, body, &a, t),
@@ -471,8 +503,12 @@ impl TourTabs {
             let best = trf("arena_best_finish", &[&trf("arena_place", &[&best])]);
             c.g.text(&best, body.x + body.w * 0.5, y + 4.0, TextOpts::body(16.0, TEXT_FAINT).style(Style::Italic).center());
         }
+        let fee = ARENA_FEE[self.arena_level.min(3) as usize];
+        entry_fee(c, body, y + if best > 0 { 34.0 } else { 6.0 }, fee);
         table_row(c, "arena", body, body.y + body.h - widgets::on_phone(c, 120.0, 104.0));
-        if main_button(c, "arena-start", body, tr("arena_start"), Icon::Play, true) {
+        if main_button(c, "arena-start", body, tr("arena_start"), Icon::Play, c.save.coins >= fee) && c.save.coins >= fee && self.calm <= 0.0 {
+            self.calm = CALM;
+            c.save.coins -= fee;
             let me = Entrant { name: c.save.profile.name.clone(), avatar: c.save.profile.avatar, frame: c.save.profile.frame, level: c.save.level as u16, power: 0 };
             let seed = crate::debug::seed().unwrap_or_else(|| c.fx.rng.next_u64() ^ c.now);
             let mut arena = Arena::new(self.arena_level, c.save.journey.venue(), me, seed, c.now);
@@ -582,35 +618,36 @@ impl TourTabs {
         // the next match on the right
         let right = Rect::new(body.x + split, body.y + 6.0, body.w - split, body.h - 96.0);
         let cx = right.x + right.w * 0.5;
+        let v = packed(right.h, 372.0);
         widgets::well(&mut c.g, right, 12.0);
         let round = trf("arena_round", &[&(a.round() + 1).min(ARENA_ROUNDS), &ARENA_ROUNDS]);
-        c.g.text(&up(&round), cx, right.y + 30.0, TextOpts::caps(15.0, BRASS_HI).track(0.14));
+        c.g.text(&up(&round), cx, right.y + 30.0 * v, TextOpts::caps(15.0, BRASS_HI).track(0.14));
         let mut level = trf("arena_level", &[&level_name(a.level())]);
         let note = table_note(a.team, a.hand);
         if !note.is_empty() {
             level = format!("{level}  ·  {note}");
         }
-        c.g.text(&level, cx, right.y + 56.0, TextOpts::body(15.0, TEXT_DIM).style(Style::Regular).center());
-        self.run_marks(c, cx, right.y + 96.0, a);
-        widgets::separator(&mut c.g, right.x + 24.0, right.y + 130.0, right.w - 48.0);
+        c.g.text(&level, cx, right.y + 56.0 * v, TextOpts::body(15.0, TEXT_DIM).style(Style::Regular).center());
+        self.run_marks(c, cx, right.y + 96.0 * v, a);
+        widgets::separator(&mut c.g, right.x + 24.0, right.y + 130.0 * v, right.w - 48.0);
         if let Some(foe) = a.opponent().and_then(|o| a.entrants.get(o as usize).map(|e| (o, e.clone()))) {
             let (o, ent) = foe;
-            c.g.text(&up(tr("arena_next_foe")), cx, right.y + 158.0, TextOpts::caps(13.0, TEXT_DIM).track(0.14));
+            c.g.text(&up(tr("arena_next_foe")), cx, right.y + 158.0 * v, TextOpts::caps(13.0, TEXT_DIM).track(0.14));
             let bob = (c.g.t * 1.6).sin() * 2.0;
-            c.g.glow(cx, right.y + 236.0, 100.0, hexa(0xffe7a0, 0.07));
-            widgets::avatar(c, cx, right.y + 236.0 + bob, 112.0, &look_of(&ent), false);
+            c.g.glow(cx, right.y + 236.0 * v, 100.0 * v, hexa(0xffe7a0, 0.07));
+            widgets::avatar(c, cx, right.y + 236.0 * v + bob, 112.0 * v, &look_of(&ent), false);
             let fs = c.g.fit(&ent.name, 26.0, Style::Display, right.w - 40.0);
-            c.g.text(&ent.name, cx, right.y + 318.0, TextOpts::title(fs));
+            c.g.text(&ent.name, cx, right.y + 318.0 * v, TextOpts::title(fs));
             let place = a.standings().iter().position(|&i| i == o).map_or(0, |p| p + 1);
             let row = a.rows[o as usize];
             let line = if a.round() > 0 { format!("{} · {}", trf("arena_place", &[&place]), trf("arena_pts", &[&row.points()])) } else { trf("level_n", &[&ent.level]) };
-            c.g.text(&line, cx, right.y + 350.0, TextOpts::body(17.0, TEXT_DIM).center());
+            c.g.text(&line, cx, right.y + 350.0 * v, TextOpts::body(17.0, TEXT_DIM).center());
         }
         // give up: asks once more before every match left is counted as lost
         let er = Rect::new(body.x, body.y + body.h - 60.0, 200.0, 52.0);
         let armed = self.giving_up > 0.0;
         let label = if armed { tr("confirm") } else { tr("arena_give_up") };
-        if widgets::button(c, "arena-end", er, Btn::new(label).wine().size(17.0)) {
+        if widgets::button(c, "arena-end", er, Btn::new(label).wine().size(17.0)) && self.calm <= 0.0 {
             if armed {
                 if paused {
                     c.drop_suspended();
@@ -623,6 +660,7 @@ impl TourTabs {
                 c.mark();
             } else {
                 self.giving_up = 4.0;
+                self.calm = CALM;
             }
         }
         if armed {
@@ -634,7 +672,7 @@ impl TourTabs {
             }
         }
         let label = if paused { tr("resume") } else { tr("arena_next") };
-        if main_button(c, "arena-next", body, label, Icon::Play, true) {
+        if main_button(c, "arena-next", body, label, Icon::Play, true) && self.calm <= 0.0 {
             return Some(if paused { Go::Resume } else { Go::Arena });
         }
         None
@@ -646,10 +684,11 @@ impl TourTabs {
         let split = (body.w * 0.6).floor();
         let right = Rect::new(body.x + split, body.y + 6.0, body.w - split, body.h - 96.0);
         let cx = right.x + right.w * 0.5;
+        let v = packed(right.h, 410.0);
         if self.reveal.is_none() && t > 0.3 {
             self.reveal = Some(0.0);
             if medal.is_some() {
-                celebrate(c, cx, right.y + 130.0, medal == Some(2));
+                celebrate(c, cx, right.y + 130.0 * v, medal == Some(2));
             }
         }
         if let Some(r) = &mut self.reveal {
@@ -659,31 +698,32 @@ impl TourTabs {
         let left = Rect::new(body.x, body.y + 6.0, split - 20.0, body.h - 96.0);
         self.standings(c, left, a);
         widgets::well(&mut c.g, right, 12.0);
-        c.g.text(&up(tr("arena_over")), cx, right.y + 30.0, TextOpts::caps(15.0, TEXT_DIM).track(0.14));
+        c.g.text(&up(tr("arena_over")), cx, right.y + 30.0 * v, TextOpts::caps(15.0, TEXT_DIM).track(0.14));
         if medal == Some(2) {
-            c.g.glow(cx, right.y + 130.0, 130.0 * k, hexa(0xffe7a0, 0.14));
+            c.g.glow(cx, right.y + 130.0 * v, 130.0 * v * k, hexa(0xffe7a0, 0.14));
         }
-        super::profile::medal(c, cx, right.y + 130.0, 128.0 * k.max(0.01), Icon::Medal, medal.map(|m| m as usize));
+        super::profile::medal(c, cx, right.y + 130.0 * v, 128.0 * v * k.max(0.01), Icon::Medal, medal.map(|m| m as usize));
         let place_s = trf("arena_place", &[&place]);
-        c.g.text(&place_s, cx, right.y + 226.0, TextOpts::title(32.0).color(if medal.is_some() { BRASS_HI } else { TEXT }));
+        c.g.text(&place_s, cx, right.y + 226.0 * v, TextOpts::title(32.0).color(if medal.is_some() { BRASS_HI } else { TEXT }));
         let line = match medal {
             Some(m) => medal_name(m).to_string(),
             None => tr("no_medal").to_string(),
         };
-        c.g.text(&line, cx, right.y + 262.0, TextOpts::body(18.0, if medal.is_some() { BRASS } else { TEXT_DIM }).center());
-        self.run_marks(c, cx, right.y + 306.0, a);
+        c.g.text(&line, cx, right.y + 262.0 * v, TextOpts::body(18.0, if medal.is_some() { BRASS } else { TEXT_DIM }).center());
+        self.run_marks(c, cx, right.y + 306.0 * v, a);
         let me = a.me();
         let rec = trf("arena_summary", &[&me.wins, &me.played, &a.best_streak]);
         let fs = c.g.fit(&rec, 16.0, Style::Regular, right.w - 28.0);
-        c.g.text(&rec, cx, right.y + 342.0, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).center());
+        c.g.text(&rec, cx, right.y + 342.0 * v, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).center());
         let coins = a.coins();
         if coins > 0 {
             let txt = format!("+{}", widgets::fmt_num(coins));
             let w = c.g.measure(&txt, 24.0, Style::Black) + 34.0;
-            c.art.draw_fit(&mut c.g, Art::Coin, cx - w * 0.5 + 13.0, right.y + 384.0, 26.0, WHITE);
-            c.g.text(&txt, cx - w * 0.5 + 34.0, right.y + 384.0, TextOpts::label(24.0).left().color(BRASS_HI));
+            c.art.draw_fit(&mut c.g, Art::Coin, cx - w * 0.5 + 13.0, right.y + 384.0 * v, 26.0, WHITE);
+            c.g.text(&txt, cx - w * 0.5 + 34.0, right.y + 384.0 * v, TextOpts::label(24.0).left().color(BRASS_HI));
         }
-        if main_button(c, "arena-new", body, tr("arena_new"), Icon::Refresh, true) {
+        if main_button(c, "arena-new", body, tr("arena_new"), Icon::Refresh, true) && self.calm <= 0.0 {
+            self.calm = CALM;
             self.arena_level = a.level;
             c.save.tour.arena = None;
             self.reveal = None;

@@ -76,6 +76,8 @@ impl Table {
     /// The panel above the chat button: reactions on top, quick phrases below and, online,
     /// a mute switch per player. A choice is said at once and closes the panel.
     pub(super) fn draw_reactions(&mut self, c: &mut Ctx) {
+        // the tap that opened the panel this frame is not also the one that closes it
+        let opened_now = self.chat_open <= 0.001;
         self.chat_open += c.g.dt;
         let t = self.chat_open;
         let w = c.g.w;
@@ -188,7 +190,10 @@ impl Table {
 
         c.g.pop();
         c.g.pop();
-        let outside = c.ui.inp.pressed && !area.contains(c.ui.inp.mouse) && !self.chat_button_rect(w).contains(c.ui.inp.mouse);
+        let on_button = self.chat_button_rect(w).contains(c.ui.inp.mouse);
+        let outside = c.ui.inp.pressed && !area.contains(c.ui.inp.mouse) && !on_button;
+        // the panel's layer keeps input from the button under it: a tap on it closes the panel
+        let button = c.ui.inp.pressed && on_button && !opened_now;
         let back = c.ui.back_pressed();
         c.ui.pop_layer();
 
@@ -209,15 +214,17 @@ impl Table {
         } else if let Some(id) = phrase {
             self.chat_open = 0.0;
             self.send_phrase(c, id);
-        } else if outside || back {
+        } else if outside || back || button {
             self.chat_open = 0.0;
         }
     }
 
-    /// The chat button's hit area (clicks there toggle the panel, not close it as outside).
+    /// The chat button's hit area (clicks there toggle the panel, not close it as outside),
+    /// as big as the button drawn in the HUD.
     fn chat_button_rect(&self, w: f32) -> Rect {
         let p = self.chat_button_pos(w);
-        Rect::new(p.x - 22.0, p.y - 22.0, 44.0, 44.0)
+        let r = if crate::touch::on() { 1.25 } else { 1.0 } * 21.0 + 2.0;
+        Rect::new(p.x - r, p.y - r, r * 2.0, r * 2.0)
     }
 
     // ───────────── rematch ─────────────

@@ -480,6 +480,11 @@ impl Match {
 
     /// The AI's move for the player whose turn it is: (card, cards to take).
     pub fn ai_move(&self, level: Level, rng: &mut Rng) -> (Card, Vec<Card>) {
+        self.ai_move_styled(level, &ai::Style::NEUTRAL, rng)
+    }
+
+    /// The AI's move, played with a temperament (see [`ai::Style`]).
+    pub fn ai_move_styled(&self, level: Level, style: &ai::Style, rng: &mut Rng) -> (Card, Vec<Card>) {
         let p = self.turn;
         let unseen = self.unseen_for(p);
         let opp = (p + 1) % self.n();
@@ -490,7 +495,7 @@ impl Match {
             n => n,
         };
         let know = Knowledge { unseen: &unseen, opp_hand };
-        let mv = ai::choose(&self.hands[p], &self.table, level, Some(&know), rng);
+        let mv = ai::choose_styled(&self.hands[p], &self.table, level, Some(&know), style, rng);
         let card = self.hands[p][mv.hand_idx];
         let take = mv.capture.map(|idx| idx.iter().map(|&i| self.table[i]).collect()).unwrap_or_default();
         (card, take)

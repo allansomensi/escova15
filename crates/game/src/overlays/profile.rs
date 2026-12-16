@@ -13,6 +13,7 @@ use crate::assets::Art;
 use crate::data::{self, Item, Kind, Source, ACHIEVEMENTS};
 use crate::gfx::*;
 use crate::i18n::{tr, trf, trn, up};
+use crate::progress::Reward;
 use crate::ui::anim::*;
 use crate::ui::widgets::{self, Btn, BtnStyle};
 use crate::ui::{hid, Scroll, ToastKind};
@@ -150,12 +151,20 @@ impl ProfileView {
                 self.editing = false;
             }
             // the server's answer to a change of name
-            if c.online.renamed.take() == Some(true) {
-                self.editing = false;
-                c.mark();
-                c.sfx(Sfx::Purchase);
-                c.toast(trf("name_changed", &[&c.save.profile.name]), ToastKind::Reward);
-                return;
+            match c.online.renamed.take() {
+                Some(true) => {
+                    self.editing = false;
+                    c.mark();
+                    c.sfx(Sfx::Purchase);
+                    c.toast(trf("name_changed", &[&c.save.profile.name]), ToastKind::Reward);
+                    return;
+                }
+                // refused, or no answer: said here, and the name can be sent again
+                Some(false) => {
+                    let why = c.online.rename_refused.take().unwrap_or(escova_core::protocol::ErrorCode::Internal);
+                    c.toast(crate::online::error_text(why), ToastKind::Bad);
+                }
+                None => {}
             }
             let waiting = c.online.renaming.is_some();
             let save = Btn::new(tr("save")).brass().cost(price).enabled(changed && afford && !waiting).size(17.0);
@@ -504,10 +513,25 @@ pub fn medal(c: &mut Ctx, cx: f32, cy: f32, d: f32, icon: Icon, tier: Option<usi
 
 /// Achievements as compact rows, two to a line: medal, name, goal, progress and the reward
 /// (or its claim button). What can be claimed comes first, then the closest to the next
-/// tier, and the finished ones last.
+/// tier, and the finished ones last. With several to claim, a button over the list claims
+/// them all at once.
 pub fn achievements_grid(c: &mut Ctx, r: Rect, scroll: &mut Scroll, active: bool) {
     // a phone: one column of taller rows, in larger type (the list scrolls)
     let big = c.g.compact();
+    let ready = c.save.ach_claimable();
+    let r = if ready >= 2 {
+        let bh = if big { 58.0 } else { 52.0 };
+        let total: i64 = (0..ACHIEVEMENTS.len()).flat_map(|i| (c.save.ach_claimed(i)..c.save.ach_reached(i)).map(data::ach_reward)).sum();
+        let label = trf("claim_all", &[&ready]);
+        let bw = (c.g.measure_o(&label, &TextOpts::caps(16.0, TEXT).track(0.08)) + 64.0).clamp(260.0, r.w);
+        let br = Rect::new(r.x + r.w * 0.5 - bw * 0.5, r.y, bw, bh);
+        if widgets::button(c, "ach-claim-all", br, Btn::new(&label).brass().cost(total).size(16.0).pulse(true)) {
+            claim_all(c, vec2(br.x + br.w * 0.5, br.y + br.h * 0.5));
+        }
+        Rect::new(r.x, r.y + bh + 12.0, r.w, r.h - bh - 12.0)
+    } else {
+        r
+    };
     let cols = if r.w >= 620.0 && !big { 2 } else { 1 };
     let gap = 8.0;
     let cw = (r.w - gap * (cols - 1) as f32) / cols as f32;
@@ -551,16 +575,23 @@ pub fn achievements_grid(c: &mut Ctx, r: Rect, scroll: &mut Scroll, active: bool
         let tx = x + tl;
         let tw = cw - tl - right - 8.0;
         let name = tr(a.key);
-        let fs = c.g.fit(name, ns, Style::Bold, tw - 44.0);
+        let fs = c.g.fit(name, ns, Style::Bold, tw - 54.0);
         c.g.text(name, tx, y + ny, TextOpts::body(fs, TEXT).style(Style::Bold).left());
-        // the three tiers, after the name
+        // the three tiers, after the name: struck in brass once claimed, lit while waiting to
+        // be claimed, an empty socket still to reach
         let nw = c.g.measure(name, fs, Style::Bold);
+        let reached = c.save.ach_reached(i);
+        let quarter = std::f32::consts::FRAC_PI_4;
         for s in 0..3 {
-            let sx = tx + nw + 14.0 + s as f32 * 11.0;
+            let (sx, sy) = (tx + nw + 16.0 + s as f32 * 14.0, y + ny);
             if s < claimed {
-                c.g.rrect_rot(sx, y + ny, 6.0, 6.0, 1.0, std::f32::consts::FRAC_PI_4, BRASS);
+                c.g.rrect_rot(sx, sy, 8.0, 8.0, 1.0, quarter, Fill::v(BRASS_HI, BRASS));
+            } else if s < reached {
+                c.g.glow(sx, sy, 12.0, alpha(BRASS_HI, 0.35));
+                c.g.stroke_rot(sx, sy, 7.5, 7.5, 1.0, quarter, 1.6, BRASS_HI);
             } else {
-                c.g.stroke_rot(sx, y + ny, 5.0, 5.0, 1.0, std::f32::consts::FRAC_PI_4, 1.0, alpha(BRASS, 0.45));
+                c.g.rrect_rot(sx, sy, 7.5, 7.5, 1.0, quarter, hexa(0x000000, 0.35));
+                c.g.stroke_rot(sx, sy, 7.5, 7.5, 1.0, quarter, 1.2, alpha(BRASS, 0.75));
             }
         }
         let desc = trf(a.desc, &[&widgets::fmt_num(a.tiers[claimed.min(2)] as i64)]);
@@ -589,10 +620,40 @@ pub fn achievements_grid(c: &mut Ctx, r: Rect, scroll: &mut Scroll, active: bool
         }
     }
     c.g.pop_clip();
+    scroll.hints(&mut c.g, Rect::new(r.x - 10.0, r.y, r.w + 20.0, r.h), [hexa(0x241e19, 0.95), hexa(0x1d1915, 0.95)], 2.0);
     if let Some((i, at)) = claim {
         let list = c.save.claim_ach(i);
         claim_feedback(c, tr("achievements"), at, list);
     }
+}
+
+/// Claims every achievement tier waiting to be, the way a claim of one is (its coins fly to
+/// the counter), with their coins in one flight and one note of what was claimed.
+fn claim_all(c: &mut Ctx, at: Vec2) {
+    let (mut n, mut coins, mut rest) = (0u32, 0i64, vec![]);
+    for i in 0..ACHIEVEMENTS.len() {
+        loop {
+            let list = c.save.claim_ach(i);
+            if list.is_empty() {
+                break;
+            }
+            n += 1;
+            for rw in list {
+                match rw {
+                    Reward::Coins(k) => coins += k,
+                    other => rest.push(other),
+                }
+            }
+        }
+    }
+    if n == 0 {
+        return;
+    }
+    if coins > 0 {
+        rest.insert(0, Reward::Coins(coins));
+    }
+    claim_feedback(c, tr("achievements"), at, rest);
+    c.ui.toast(trf("claimed_all", &[&n, &widgets::fmt_num(coins)]), ToastKind::Reward);
 }
 
 // ───────────────────────── item detail ─────────────────────────
@@ -731,16 +792,12 @@ impl ItemView {
         let pr = if deck { Rect::new(r.x, r.y + 4.0, r.w, dh) } else { Rect::new(cx - 180.0, r.y + 4.0, 360.0, ph) };
         widgets::well(&mut c.g, pr, 12.0);
         c.g.glow(cx, pr.y + pr.h * 0.5, 200.0, alpha(rar.color(), 0.12));
+        // the piece shown whole, owned or not: this is where it is looked at before buying (a
+        // faded one would show its layers through each other)
         if deck {
             deck_sheet(c, it.id, pr);
         } else {
-            if !owned {
-                c.g.push_alpha(0.6);
-            }
             draw_item(c, it, cx, pr.y + pr.h * 0.5, if short { 226.0 } else { 250.0 });
-            if !owned {
-                c.g.pop();
-            }
         }
         // rarity and kind
         let y = pr.y + pr.h + if short { 30.0 } else { 34.0 };
@@ -760,13 +817,14 @@ impl ItemView {
             if widgets::button(c, "item-equip", Rect::new(cx - 140.0, by, 280.0, 66.0), btn) {
                 equip(c, it);
             }
+            // (how a piece is earned or bought is no news once it is the player's)
             let note = match (it.kind, court_note(c, it.id)) {
-                (Kind::Table, _) if !on => tr("table_hint").to_string(),
-                (Kind::Table, _) => tr("table_unequip_hint").to_string(),
-                (Kind::Deck, Some(key)) => tr(key).to_string(),
-                _ => it.source().describe(),
+                (Kind::Table, _) if !on => tr("table_hint"),
+                (Kind::Table, _) => tr("table_unequip_hint"),
+                (Kind::Deck, Some(key)) => tr(key),
+                _ => tr("item_owned"),
             };
-            let lines = c.g.wrap(&note, 18.0, Style::Italic, r.w - 120.0);
+            let lines = c.g.wrap(note, 18.0, Style::Italic, r.w - 120.0);
             for (i, l) in lines.iter().enumerate() {
                 c.g.text(l, cx, y + 44.0 + i as f32 * 26.0, TextOpts::body(18.0, TEXT_DIM).style(Style::Italic).center());
             }
@@ -779,7 +837,8 @@ impl ItemView {
                 let tw = c.g.measure(&s, 18.0, Style::Italic);
                 c.g.rrect(cx + tw * 0.5 - sw, y + 44.0, sw, 1.2, 0.6, BRASS);
             } else {
-                let note = tr(court_note(c, it.id).filter(|_| deck).unwrap_or("unlock_shop"));
+                // the player is in the collection already: say how a piece for sale is had
+                let note = tr(court_note(c, it.id).filter(|_| deck).unwrap_or("item_buy_hint"));
                 let fs = c.g.fit(note, 18.0, Style::Italic, r.w - 40.0);
                 c.g.text(note, cx, y + 44.0, TextOpts::body(fs, TEXT_DIM).style(Style::Italic).center());
             }

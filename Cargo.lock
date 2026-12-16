@@ -483,6 +483,7 @@ dependencies = [
  "fontdue",
  "gilrs",
  "image 0.25.10",
+ "libc",
  "macroquad",
  "miniz_oxide 0.8.9",
  "resvg",

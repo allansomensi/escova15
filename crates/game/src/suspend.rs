@@ -4,7 +4,7 @@
 
 use escova_core::ai::Level;
 use escova_core::card::Rng;
-use escova_core::engine::{Match, MatchConfig};
+use escova_core::engine::{Match, MatchConfig, Phase};
 use escova_core::protocol::SeatInfo;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -54,8 +54,26 @@ fn path() -> std::path::PathBuf {
 pub fn load() -> Option<Suspended> {
     let s = std::fs::read_to_string(path()).ok()?;
     let m: Suspended = serde_json::from_str(&s).ok()?;
-    let ok = m.version == VERSION && !m.mode.online() && m.mode != Mode::Tutorial && m.m.cfg == m.cfg && m.seats.len() == m.cfg.players && m.levels.len() == m.cfg.players && m.me < m.cfg.players;
+    let ok = m.version == VERSION && !m.mode.online() && m.mode != Mode::Tutorial && m.m.cfg == m.cfg && m.seats.len() == m.cfg.players && m.levels.len() == m.cfg.players && m.me < m.cfg.players
+        && m.m.phase == Phase::Playing
+        && fits(&m.m)
+        && !matches!(m.mode, Mode::Journey(i) | Mode::Visitor(i) if i >= crate::data::JOURNEY.len());
     ok.then_some(m)
+}
+
+/// Whether a match read from disk holds together (a damaged file can still parse): a hand
+/// for each player, none larger than a deal, turn, dealer and last capture among the players,
+/// and no more than the deck's forty cards in play.
+fn fits(m: &escova_core::engine::Match) -> bool {
+    let n = m.cfg.players;
+    let cards = m.deck.len() + m.table.len() + m.hands.iter().map(Vec::len).sum::<usize>() + m.captured.iter().map(Vec::len).sum::<usize>();
+    m.hands.len() == n
+        && m.hands.iter().all(|h| h.len() <= m.cfg.hand_size)
+        && m.stats.len() == n
+        && m.turn < n
+        && m.dealer < n
+        && m.last_capturer.is_none_or(|p| p < n)
+        && cards <= 40
 }
 
 /// Serializes writes and removals. [`GEN`] keeps a write that was queued before a
@@ -65,6 +83,25 @@ static LOCK: Mutex<()> = Mutex::new(());
 static GEN: AtomicU64 = AtomicU64::new(0);
 static SEQ: AtomicU64 = AtomicU64::new(0);
 static WRITTEN: AtomicU64 = AtomicU64::new(0);
+/// Counts the changes to the file, so [`paused_mode`] reads it again only after one.
+static CHANGES: AtomicU64 = AtomicU64::new(0);
+
+/// The mode of the paused match, if any. Cheap enough to ask every frame: the file is read
+/// again only after it changed.
+pub fn paused_mode() -> Option<Mode> {
+    thread_local! {
+        static CACHE: std::cell::Cell<Option<(u64, Option<Mode>)>> = const { std::cell::Cell::new(None) };
+    }
+    let now = CHANGES.load(Ordering::SeqCst);
+    CACHE.with(|c| match c.get() {
+        Some((at, mode)) if at == now => mode,
+        _ => {
+            let mode = load().map(|s| s.mode);
+            c.set(Some((now, mode)));
+            mode
+        }
+    })
+}
 
 /// Writes the match on a background thread (atomic replace).
 pub fn store(s: &Suspended) {
@@ -91,7 +128,9 @@ fn write(json: &str, generation: u64, seq: u64) -> std::io::Result<()> {
     std::fs::create_dir_all(crate::save::data_dir())?;
     let tmp = path().with_extension("json.tmp");
     std::fs::write(&tmp, json)?;
-    std::fs::rename(&tmp, path())
+    let done = std::fs::rename(&tmp, path());
+    CHANGES.fetch_add(1, Ordering::SeqCst);
+    done
 }
 
 /// Forgets the paused match (it ended, was left, or another one started).
@@ -99,4 +138,32 @@ pub fn clear() {
     let _g = LOCK.lock();
     GEN.fetch_add(1, Ordering::SeqCst);
     let _ = std::fs::remove_file(path());
+    CHANGES.fetch_add(1, Ordering::SeqCst);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use escova_core::card::Rng;
+    use escova_core::engine::{Match, MatchConfig};
+
+    /// A match as dealt holds together for every table; a damaged one does not.
+    #[test]
+    fn a_damaged_match_does_not_load() {
+        for (players, hand_size) in [(2, 3), (3, 3), (4, 3), (4, 9), (4, 10)] {
+            let mut m = Match::new(MatchConfig { players, hand_size, ..MatchConfig::default() }, 1);
+            m.start_round(&mut Rng::new(7));
+            assert!(fits(&m), "{players} players, {hand_size} cards");
+            let mut bad = m.clone();
+            bad.turn = players;
+            assert!(!fits(&bad));
+            let mut bad = m.clone();
+            bad.hands.pop();
+            assert!(!fits(&bad));
+            let mut bad = m.clone();
+            let extra = bad.hands[0][0];
+            bad.table.extend([extra; 2]);
+            assert!(!fits(&bad), "{players} players, {hand_size} cards: more than forty");
+        }
+    }
 }

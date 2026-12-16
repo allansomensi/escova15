@@ -264,7 +264,7 @@ pub fn frame(id: u16) -> String {
 
 // ───────────────────────── avatars (avatars.rs) ─────────────────────────
 
-pub const AVATAR_COUNT: u16 = 16;
+pub const AVATAR_COUNT: u16 = 24;
 
 /// Portrait `id` of a Journey character (0..40 the opponents in order, 40..50 the guests),
 /// on the same canvas as [`avatar`].
@@ -275,9 +275,10 @@ pub fn portrait(id: u16) -> String {
 /// Player avatar `id`: one object from the card room on an enamel field. 0 Broom, 1 Fan of
 /// Cards, 2 Settebello, 3 Gold Coin, 4 Cup, 5 Sword, 6 Club, 7 Crown, 8 Knight, 9 Plumed Cap,
 /// 10 Score Pad, 11 Pocket Watch, 12 Wine Glass, 13 Card-Room Lamp, 14 Card Case,
-/// 15 Candlestick (English names in `avatars::NAMES`). A full opaque disc of radius 100 around
-/// (100,100), transparent corners; the object stays inside radius 64 so a frame (radius 78 to
-/// 97) can be drawn on top. viewBox 200×200.
+/// 15 Candlestick, 16 Cornicello, 17 Chimarrão, 18 Espresso, 19 Mandolin, 20 Carnival Mask,
+/// 21 Hourglass, 22 Gramophone, 23 Rose (English names in `avatars::NAMES`). A full opaque
+/// disc of radius 100 around (100,100), transparent corners; the object stays inside radius 64
+/// so a frame (radius 78 to 97) can be drawn on top. viewBox 200×200.
 pub fn avatar(id: u16) -> String {
     avatars::svg(id % AVATAR_COUNT)
 }

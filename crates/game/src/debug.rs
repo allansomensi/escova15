@@ -4,11 +4,11 @@
 //!   (default 150) in the target screen. With `ESCOVA_SHOT_EVERY=n`, also one every `n`
 //!   frames before that, as `path_<frame>.png`. Time then advances 1/20 s every frame, however
 //!   long the frame takes, so a frame number shows the same moment at any window size.
-//! * `ESCOVA_GO=home|onboard|tutorial|journey:N|practice|team[:9|:10]|trio|resume|online` — screen to open
+//! * `ESCOVA_GO=home|onboard|tutorial|journey:N|visitor:N|secret:ghost|practice|team[:9|:10]|trio|resume|online` — screen to open
 //!   after loading (`online`: a made-up ranked match, with `ESCOVA_OVERLAY=chat|rematch`; any
 //!   match with `ESCOVA_OVERLAY=result` ends at once, won, on its results).
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
-//! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|practice|online|search|room|venue|item|rules|rewards|leagues|quit|cloud|cloud_choice|players`
+//! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|visitor|ghost|stranger|lady|practice|online|search|room|venue|item|rules|rewards|leagues|quit|cloud|backups|sign_out|nudge|players`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
 //! * `ESCOVA_KEYS=40:Down,60:Enter` — keys pressed at those frames (Left, Right, Up, Down,
 //!   Enter, Space, Tab, Escape, 1, 2, 3).
@@ -18,7 +18,10 @@
 //! * `ESCOVA_UPDATE=0.2.0` — pretend a newer version was released.
 //! * `ESCOVA_DEMO=1` — a progressed profile (levels, coins, items, stars) for screenshots.
 //!   `ESCOVA_CLEARED=n` sets how many Journey stages it has won, `ESCOVA_SEEN=n` the stage
-//!   the Journey's map last showed (the portrait walks from there).
+//!   the Journey's map last showed (the portrait walks from there), `ESCOVA_SECRETS=3,4,5`
+//!   which of the map's secrets are found.
+//! * `ESCOVA_CLOCK=2026-07-07T00:10` — the local date and time the game reads (the secret
+//!   masters keep to it).
 //!   Use it with `ESCOVA_DATA_DIR` pointing to a scratch folder.
 //! * `ESCOVA_WINDOW=1920x1080` — window size at start (Store screenshots).
 //! * `ESCOVA_AUTOPLAY=1` — the computer plays the player's cards in local matches.
@@ -77,6 +80,11 @@ impl Perf {
         if self.frames == 120 {
             let (w, h) = (macroquad::prelude::screen_width(), macroquad::prelude::screen_height());
             eprintln!("perf {w}x{h}: avg {:.1} ms, worst {:.1} ms, {} over 20 ms", self.sum / 120.0, self.worst, self.slow);
+            // the pixels each material shaded, per frame, in screens of this size
+            let px = crate::gfx::fill::take();
+            let screen = (w * h * macroquad::prelude::screen_dpi_scale().powi(2)).max(1.0) as f64 * 120.0;
+            let parts: Vec<String> = px.iter().enumerate().filter(|(_, v)| **v / screen > 0.005).map(|(i, v)| format!("{} {:.2}", crate::gfx::fill::NAMES[i], v / screen)).collect();
+            eprintln!("fill {:.2} screens/frame: {}", px.iter().sum::<f64>() / screen, parts.join(", "));
             *self = Perf { last: now, frames: 0, sum: 0.0, worst: 0.0, slow: 0 };
         }
     }
@@ -205,6 +213,12 @@ impl Debug {
                 "resume" => Go::Resume,
                 "tutorial" => Go::Tutorial,
                 "journey" => Go::Journey(it.next().and_then(|n| n.parse().ok()).unwrap_or(0)),
+                // (with no stage: today's visitor, once the demo profile is in)
+                "visitor" => Go::Visitor(it.next().and_then(|n| n.parse().ok()).unwrap_or(usize::MAX)),
+                "secret" => {
+                    let k = it.next().unwrap_or("ghost");
+                    Go::Hidden(crate::data::Hidden::ALL.into_iter().find(|h| h.key() == k).unwrap_or(crate::data::Hidden::Ghost))
+                }
                 "practice" => {
                     // ESCOVA_DECK=n plays with that deck
                     if let Some(d) = var("ESCOVA_DECK").and_then(|v| v.parse::<u16>().ok()) {
@@ -243,6 +257,10 @@ impl Debug {
         if var("ESCOVA_DEMO").is_some() {
             demo(c);
         }
+        let go = go.map(|g| match g {
+            Go::Visitor(usize::MAX) => Go::Visitor(c.save.visitor(c.now).map_or(0, |v| v.stage)),
+            g => g,
+        });
         // ESCOVA_TEXT=0|1|2 and ESCOVA_CONTRAST=1: the accessibility settings (not saved)
         if let Some(n) = var("ESCOVA_TEXT").and_then(|v| v.parse::<u8>().ok()) {
             c.g.text_scale = crate::save::text_scale(n);
@@ -285,7 +303,10 @@ impl Debug {
             typed: var("ESCOVA_TYPE")
                 .map(|v| v.split(';').filter_map(|p| p.split_once(':')).filter_map(|(f, t)| Some((f.trim().parse().ok()?, t.to_string()))).collect())
                 .unwrap_or_default(),
-            perf: var("ESCOVA_PERF").map(|_| Perf { last: std::time::Instant::now(), frames: 0, sum: 0.0, worst: 0.0, slow: 0 }),
+            perf: var("ESCOVA_PERF").map(|_| {
+                crate::gfx::fill::enable();
+                Perf { last: std::time::Instant::now(), frames: 0, sum: 0.0, worst: 0.0, slow: 0 }
+            }),
             done: false,
         }
     }
@@ -356,6 +377,16 @@ impl Debug {
                 "records" => Overlay::Profile(Box::new(ProfileView::records())),
                 "achievements" => Overlay::Profile(Box::new(ProfileView::achievements())),
                 "stage" => Overlay::Stage(Box::new(StageInfo::new(c.save.journey.next_stage()))),
+                // the day's visitor (with the demo save: someone is always beaten) and the
+                // secret masters' cards
+                "visitor" => {
+                    let v = c.save.visitor(c.now).unwrap_or(crate::progress::Visitor { stage: 0, task: crate::progress::Task::Settebello });
+                    Overlay::Encounter(Box::new(crate::overlays::Encounter::new(crate::overlays::Guest::Visitor(v))))
+                }
+                "ghost" | "stranger" | "lady" => {
+                    let h = crate::data::Hidden::ALL.into_iter().find(|h| h.key() == o).unwrap_or(crate::data::Hidden::Ghost);
+                    Overlay::Encounter(Box::new(crate::overlays::Encounter::new(crate::overlays::Guest::Hidden(h))))
+                }
                 "practice" => Overlay::Practice(Box::new(PracticeSetup::new())),
                 "online" => Overlay::Online(Box::new(OnlineMenu::new(c))),
                 "arena_online" => Overlay::Arena(Box::new(crate::overlays::ArenaView::new(c))),
@@ -382,14 +413,25 @@ impl Debug {
                     c.save.cloud.at = c.now.saturating_sub(3 * 3600 + 840);
                     Overlay::cloud()
                 }
-                "cloud_choice" => {
-                    let mut theirs = c.save.clone();
-                    theirs.level += 6;
-                    theirs.coins += 7_300;
-                    theirs.stats.matches += 64;
-                    let remote = escova_core::protocol::CloudSave { rev: 3, at: c.now.saturating_sub(2 * 86400), data: crate::cloud::pack(&theirs).map(|p| p.0).unwrap_or_default() };
-                    Overlay::cloud_choice(remote, &c.save)
+                "backups" => {
+                    // (a scratch folder only: three made-up backups when it has none)
+                    if std::env::var("ESCOVA_DATA_DIR").is_ok() && crate::backup::list().is_empty() {
+                        let mut s = c.save.clone();
+                        let dir = crate::backup::dir();
+                        for (k, why) in [crate::backup::Why::SignedOut, crate::backup::Why::Merged, crate::backup::Why::Restored].into_iter().enumerate() {
+                            s.coins += 350 * k as i64;
+                            s.level += k as u32;
+                            let _ = crate::backup::keep_in(&dir, &s, why, c.now.saturating_sub([9 * 86_400, 3 * 3600 + 600, 50 * 60][k]));
+                        }
+                    }
+                    Overlay::backups()
                 }
+                "sign_out" => {
+                    let user = std::env::var("ESCOVA_LOGIN").unwrap_or_else(|_| "vera".into());
+                    let text = crate::i18n::trf("sign_out_q", &[&user]);
+                    Overlay::confirm(crate::i18n::tr("sign_out_title"), &text, Action::SignOut)
+                }
+                "nudge" => Overlay::confirm(crate::i18n::tr("nudge_title"), crate::i18n::tr("nudge_text"), Action::Account),
                 "offline" => Overlay::Practice(Box::new(crate::overlays::PracticeSetup::at(0))),
                 "lan" => Overlay::Practice(Box::new(crate::overlays::PracticeSetup::at(3))),
                 "cup_choice" => {
@@ -469,6 +511,10 @@ fn demo(c: &mut Ctx) {
     for i in 0..cleared {
         s.journey.cleared[i] = true;
         s.journey.stars[i] = [3, 2, 3, 1, 3, 3][i % 6];
+    }
+    // ESCOVA_SECRETS=3,4,5: the map's secrets already found (venue * 3 + slot)
+    for i in var("ESCOVA_SECRETS").unwrap_or_default().split(',').filter_map(|n| n.trim().parse::<u16>().ok()) {
+        s.journey.secrets.insert(i);
     }
     s.journey.seen_stage = var("ESCOVA_SEEN").and_then(|v| v.parse().ok()).unwrap_or(cleared as u16);
     s.online.registered = true;

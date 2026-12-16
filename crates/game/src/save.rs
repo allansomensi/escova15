@@ -89,8 +89,16 @@ pub struct Daily {
     /// Day number (UTC) the challenges belong to.
     pub day: u64,
     pub quests: Vec<Quest>,
-    /// Free replacements used today.
+    /// Replacements used today (the first is free, the next ones cost coins).
     pub rerolls: u32,
+    /// Whether today's first win was already paid its bonus.
+    pub first_win: bool,
+    /// Today's shop deal, chosen when the day began (so buying it does not bring another).
+    pub deal: Option<Item>,
+    /// Today's visitor on the Journey's map (a character already beaten, with a challenge),
+    /// and whether the challenge was met today.
+    pub visitor: Option<crate::progress::Visitor>,
+    pub visitor_done: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -120,6 +128,8 @@ pub struct Stats {
     pub seconds_played: u64,
     pub coins_earned: i64,
     pub items_bought: u32,
+    /// Challenges of the day's visitor met.
+    pub visits: u32,
     /// Daily challenges claimed.
     pub quests_done: u32,
     /// Most scopas in one match.
@@ -147,6 +157,10 @@ pub struct Journey {
     pub album_seen: BTreeSet<u16>,
     /// Secrets found on the map (see [`crate::data::secret`]).
     pub secrets: BTreeSet<u16>,
+    /// Secret masters met at the table (their album page opens) and beaten (their prize
+    /// won), by [`crate::data::Hidden::index`].
+    pub hidden_met: BTreeSet<u8>,
+    pub hidden_beaten: BTreeSet<u8>,
 }
 
 impl Journey {
@@ -266,11 +280,13 @@ pub struct PracticeCfg {
     pub sevens: bool,
     /// Cards dealt to each player in 2 vs 2: 3, 9 or 10.
     pub hand: usize,
+    /// Coins put at stake on each quick match (0: played for nothing but the usual coins).
+    pub stake: i64,
 }
 
 impl Default for PracticeCfg {
     fn default() -> Self {
-        PracticeCfg { level: 1, target: escova_core::engine::TARGET, players: 2, sevens: false, hand: 3 }
+        PracticeCfg { level: 1, target: escova_core::engine::TARGET, players: 2, sevens: false, hand: 3, stake: 0 }
     }
 }
 
@@ -282,6 +298,8 @@ pub struct Save {
     pub profile: Profile,
     pub onboarded: bool,
     pub tutorial_done: bool,
+    /// Whether the tutorial's one-time reward was paid (it can be replayed, for nothing).
+    pub tutorial_paid: bool,
     /// Hints already shown (by key).
     pub hints: BTreeSet<String>,
     pub coins: i64,
@@ -307,6 +325,40 @@ pub struct Save {
     pub cloud: crate::cloud::CloudMeta,
     /// Cups, Arenas and the trophies they gave.
     pub tour: crate::tour::Tournaments,
+    /// The computer players met offline, by name: they remember how the last match went.
+    pub rivals: BTreeMap<String, Rival>,
+}
+
+/// What a computer player remembers of the player.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rival {
+    /// Matches played against them.
+    pub met: u32,
+    /// Matches the player won against them.
+    pub beaten: u32,
+    /// Whether the player won the last one.
+    pub last_won: bool,
+}
+
+/// How many rivals the save remembers (the least met are forgotten first).
+const RIVALS_KEPT: usize = 96;
+
+impl Save {
+    /// A match against the computer player `name` ended.
+    pub fn met_rival(&mut self, name: &str, won: bool) {
+        if name.is_empty() {
+            return;
+        }
+        let r = self.rivals.entry(name.to_string()).or_default();
+        r.met = r.met.saturating_add(1);
+        r.beaten = r.beaten.saturating_add(won as u32);
+        r.last_won = won;
+        while self.rivals.len() > RIVALS_KEPT {
+            let Some(least) = self.rivals.iter().filter(|(n, _)| n.as_str() != name).min_by_key(|(_, r)| r.met).map(|(n, _)| n.clone()) else { break };
+            self.rivals.remove(&least);
+        }
+    }
 }
 
 impl Default for Save {
@@ -317,6 +369,7 @@ impl Default for Save {
             profile: Profile::default(),
             onboarded: false,
             tutorial_done: false,
+            tutorial_paid: false,
             hints: BTreeSet::new(),
             coins: 100,
             xp: 0,
@@ -335,6 +388,7 @@ impl Default for Save {
             updates: Default::default(),
             cloud: Default::default(),
             tour: Default::default(),
+            rivals: BTreeMap::new(),
         };
         s.fix();
         s
@@ -473,13 +527,16 @@ pub(crate) fn salvage(v: serde_json::Value) -> Save {
 }
 
 /// Whether the window opens with smoothed edges: read before the game's window exists (the
-/// save itself is loaded later), and on by default.
+/// save itself is loaded later). On by default, and off at the low graphics setting, which
+/// is made for weak graphics chips (multisampling shades every edge pixel four times).
 pub fn antialias_at_start() -> bool {
-    std::fs::read_to_string(save_path())
+    let settings = std::fs::read_to_string(save_path())
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .and_then(|v| v.get("settings")?.get("antialias")?.as_bool())
-        .unwrap_or(true)
+        .and_then(|v| v.get("settings").cloned());
+    let get = |k: &str| settings.as_ref().and_then(|s| s.get(k).cloned());
+    let low = get("graphics").and_then(|g| g.as_u64()) == Some(0);
+    !low && get("antialias").and_then(|a| a.as_bool()).unwrap_or(true)
 }
 
 /// Loads the save. An unreadable `save.json` is never lost: it is moved aside (see

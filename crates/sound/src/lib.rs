@@ -5,7 +5,9 @@
 //! seeded) and fast: each effect renders in a few milliseconds and each music
 //! loop in well under a second in optimised builds.
 //!
-//! * [`render_sfx`] — mono, peak-normalised to -1 dBFS, click-free.
+//! * [`render_sfx_takes`] — every take of an effect: mono, click-free, set to
+//!   the effect's loudness in the mix (the levels are part of the render) with
+//!   true peaks under -1 dBTP. [`render_sfx`] is the first take.
 //! * [`render_music`] — interleaved stereo, seamlessly looping.
 //! * [`render_ambience`] — a venue's background, interleaved stereo, seamlessly looping.
 //! * [`wav_mono`] / [`wav_stereo`] — 16-bit PCM WAV encoders.
@@ -17,6 +19,7 @@
 mod ambience;
 mod dsp;
 mod inst;
+mod meter;
 mod music;
 mod reverb;
 mod sfx;
@@ -120,6 +123,23 @@ pub enum Sfx {
     Whoosh,
     /// Earning a career star: sparkle ping.
     Star,
+    /// The deck shuffled: a riffle, the bridge and the deck squared on the cloth.
+    Shuffle,
+    /// Cards gathered from the table without the capture's musical tag: for a
+    /// capture that the settebello or an escova follows, which bring their own.
+    Sweep,
+}
+
+/// How a player picks among the takes of an effect.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TakeOrder {
+    /// Any take but the one played last, so a run of the same sound never
+    /// repeats one sample (the "machine-gun" effect).
+    Shuffle,
+    /// The takes are steps of a rising run: play them in order while the plays
+    /// come less than `reset` seconds apart (the last one repeats at the top),
+    /// and from the first again after a pause.
+    Rising { reset: f32 },
 }
 
 impl Sfx {
@@ -168,14 +188,40 @@ impl Sfx {
         Sfx::ChatPop,
         Sfx::Whoosh,
         Sfx::Star,
+        Sfx::Shuffle,
+        Sfx::Sweep,
     ];
+
+    /// Number of takes of the effect (subtly different renders of the same
+    /// sound; 1 for most).
+    pub fn takes(self) -> usize {
+        sfx::takes(self)
+    }
+
+    /// How the takes are meant to be picked.
+    pub fn order(self) -> TakeOrder {
+        sfx::order(self)
+    }
+
+    /// Random volume spread per play (± dB): a hand never lays two cards
+    /// exactly alike. 0 for musical cues.
+    pub fn volume_spread(self) -> f32 {
+        sfx::volume_spread(self)
+    }
 }
 
-/// Mono samples in -1..1, peak-normalized to about -1 dBFS, with short fade
-/// in/out (no clicks).
+/// The first take of an effect: mono samples in -1..1 at the effect's level
+/// in the mix, true peak under -1 dBTP, with short fades in and out (no
+/// clicks).
 pub fn render_sfx(s: Sfx) -> Vec<f32> {
+    render_sfx_takes(s).swap_remove(0)
+}
+
+/// Every take of an effect ([`Sfx::takes`] of them), levelled to the same
+/// loudness.
+pub fn render_sfx_takes(s: Sfx) -> Vec<Vec<f32>> {
     let _ftz = dsp::FtzGuard::new();
-    sfx::render(s)
+    sfx::render_takes(s)
 }
 
 /// Background music loops.
@@ -257,7 +303,15 @@ fn wav(samples: &[f32], channels: u16) -> Vec<u8> {
 /// Development helpers (stem rendering for mix analysis). Not stable API.
 #[doc(hidden)]
 pub mod debug {
-    use super::Music;
+    use super::{Music, Sfx};
+
+    /// Loudness (LUFS) and true peak (dBTP) of take `k` of an effect before
+    /// mastering: how much limiting its target needs.
+    pub fn sfx_raw_levels(s: Sfx, k: usize) -> (f32, f32) {
+        let _ftz = crate::dsp::FtzGuard::new();
+        let x = crate::sfx::render_raw(s, k, 0);
+        (crate::meter::loudness(&x), crate::meter::true_peak_db(&x))
+    }
 
     /// (stem name, instrument id) pairs of a track.
     pub fn stems(m: Music) -> &'static [(&'static str, usize)] {

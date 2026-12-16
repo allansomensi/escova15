@@ -159,6 +159,10 @@ impl Home {
         if let Some(p) = nav {
             self.open(p);
         }
+        // the paused match may be gone (given up from the tournament page): no pill for it
+        if self.paused.is_some() && crate::suspend::paused_mode().is_none() {
+            self.paused = None;
+        }
         if self.page == Page::Table && self.switching.is_none() {
             self.paused_pill(c, alpha_k);
         }
@@ -222,6 +226,7 @@ impl Home {
                     c.toast(trf("away_win", &[&r.trophy_delta]), ToastKind::Good);
                 }
                 c.save.online.trophies = r.trophies;
+                c.mark();
             }
         }
         // drop stale game events (match over / left)

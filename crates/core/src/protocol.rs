@@ -490,6 +490,55 @@ pub struct RematchOffer {
     pub ms: u32,
 }
 
+/// Cards in the deck: no count a server sends can be larger.
+const DECK: usize = 40;
+
+/// Whether an engine event from a server fits a match of `players` players (2 to 4): seats
+/// and sides in range, card counts no larger than the deck. A client acts only on events that
+/// fit, so a broken or hostile server (and a table on the local network can be any device
+/// there) cannot make it index out of range, overflow a count or loop for ever.
+pub fn event_fits(ev: &Event, players: usize) -> bool {
+    let seat = |p: usize| p < players;
+    let deck = |n: usize| n <= DECK;
+    match ev {
+        Event::RoundStart { dealer, .. } => seat(*dealer),
+        Event::Deal { hands, table, deck_left } => {
+            hands.len() == players && hands.iter().all(|h| deck(h.len())) && deck(hands.iter().map(Vec::len).sum::<usize>() + table.len()) && deck(*deck_left)
+        }
+        // the four table cards make at most two fifteens
+        Event::InitialEscova { dealer, count, cards } => seat(*dealer) && *count <= 2 && deck(cards.len()),
+        Event::Turn { player } => seat(*player),
+        Event::Play { player, taken, .. } | Event::Collect { player, taken, .. } => seat(*player) && deck(taken.len()),
+        Event::Leftovers { player, cards } => seat(*player) && deck(cards.len()),
+        // (a handful of score lines: cards, coins, the settebello, the primiera…)
+        Event::RoundEnd { lines, primiera, .. } => lines.len() <= 16 && primiera.iter().all(|p| deck(p.len())),
+        Event::GameEnd { winner, .. } => *winner < crate::rules::sides(players),
+    }
+}
+
+/// Whether a match snapshot from a server fits a match of `players` players (see
+/// [`event_fits`]).
+pub fn snapshot_fits(s: &Snapshot, players: usize) -> bool {
+    let deck = |n: usize| n <= DECK;
+    s.cfg.sanitized().players == players
+        && s.turn < players
+        && s.dealer < players
+        && s.hand_counts.len() == players
+        && s.hand_counts.iter().all(|&n| deck(n))
+        && deck(s.hand_counts.iter().sum::<usize>() + s.table.len())
+        && deck(s.hand.len())
+        && deck(s.deck_left)
+        && s.captured_counts.iter().all(|&n| deck(n))
+        && s.escova_cards.iter().all(|v| deck(v.len()))
+}
+
+/// Whether a room from a server is one a client can show: 2 to 4 seats as its rules say,
+/// and the host and the receiving player seated in it.
+pub fn room_fits(r: &RoomInfo) -> bool {
+    let n = r.seats.len();
+    r.cfg.sanitized().players == n && r.host < n && r.you < n
+}
+
 pub fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -667,6 +716,59 @@ mod tests {
         // a name may not say admin, a message may
         assert!(is_offensive("TheAdmin"));
         assert_eq!(clean_chat("ask the admin"), Some("ask the admin".into()));
+    }
+
+    #[test]
+    fn what_a_server_sends_must_fit_the_match() {
+        use crate::card::Rng;
+        use crate::engine::{Match, MatchConfig};
+        // everything a real match sends fits
+        for players in 2..=4 {
+            let mut m = Match::new(MatchConfig { players, ..Default::default() }, 0);
+            let mut rng = Rng::new(3);
+            let mut evs = m.start_round(&mut rng);
+            while m.phase == crate::engine::Phase::Playing {
+                let p = m.turn;
+                let (c, t) = m.ai_move(crate::ai::Level::Hard, &mut rng);
+                evs.extend(m.play(p, c, &t, false).unwrap());
+            }
+            for e in &evs {
+                assert!(event_fits(&e.for_viewer(Some(0)), players), "{e:?}");
+            }
+            assert!(snapshot_fits(&m.snapshot(Some(1)), players));
+        }
+        let c = Card::new(1, crate::card::Suit::Cups);
+        let play = |player| Event::Play { player, card: c, taken: vec![], escova: false, auto: false };
+        assert!(event_fits(&play(1), 2));
+        assert!(!event_fits(&play(2), 2));
+        assert!(!event_fits(&Event::Turn { player: usize::MAX }, 4));
+        assert!(!event_fits(&Event::GameEnd { winner: 2, scores: [0; 3] }, 4), "two teams of two");
+        assert!(event_fits(&Event::GameEnd { winner: 2, scores: [0; 3] }, 3));
+        assert!(!event_fits(&Event::Deal { hands: vec![vec![None; 3]; 3], table: vec![], deck_left: 0 }, 2));
+        assert!(!event_fits(&Event::Deal { hands: vec![vec![None; 30]; 2], table: vec![], deck_left: 0 }, 2));
+        assert!(!event_fits(&Event::Play { player: 0, card: c, taken: vec![c; 41], escova: false, auto: false }, 2));
+        assert!(!event_fits(&Event::InitialEscova { dealer: 0, count: u32::MAX, cards: vec![] }, 2));
+        // a snapshot that would deal endless cards, or seat more players than the match has
+        let mut m = Match::new(MatchConfig::default(), 0);
+        m.start_round(&mut Rng::new(1));
+        let good = m.snapshot(Some(0));
+        let mut s = good.clone();
+        s.hand_counts[1] = usize::MAX;
+        assert!(!snapshot_fits(&s, 2));
+        let mut s = good.clone();
+        s.hand_counts.push(3);
+        assert!(!snapshot_fits(&s, 2));
+        let mut s = good.clone();
+        s.turn = 2;
+        assert!(!snapshot_fits(&s, 2));
+        assert!(!snapshot_fits(&good, 4), "the rules say two players");
+        // rooms
+        let seat = Some(SeatInfo::default());
+        let room = RoomInfo { code: "ABCDE".into(), cfg: MatchConfig::default(), seats: vec![seat.clone(), None], host: 0, you: 1 };
+        assert!(room_fits(&room));
+        assert!(!room_fits(&RoomInfo { you: 2, ..room.clone() }));
+        assert!(!room_fits(&RoomInfo { host: 7, ..room.clone() }));
+        assert!(!room_fits(&RoomInfo { seats: vec![seat; 5], ..room }));
     }
 
     #[test]

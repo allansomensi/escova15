@@ -169,20 +169,21 @@ impl State {
         }
         loop {
             let q = if kind == MatchKind::Arena { &self.arena_queue } else { &self.ranked_queue };
+            // (looked up once: the scan below compares every pair, under the lock)
+            let rated: Vec<(i32, Instant)> = q.iter().map(|e| (self.trophies(&e.token), e.since)).collect();
             let mut action = None;
-            for i in 0..q.len() {
-                let wait_i = now.duration_since(q[i].since);
-                let ti = self.trophies(&q[i].token);
+            for (i, &(ti, since_i)) in rated.iter().enumerate() {
+                let wait_i = now.duration_since(since_i);
                 let mut best: Option<(usize, i32)> = None;
-                for (j, other) in q.iter().enumerate() {
+                for (j, &(tj, since_j)) in rated.iter().enumerate() {
                     // (players on one address are paired like any others: a home's Wi-Fi, or a
                     // mobile carrier's shared address, holds many people who are not the same)
                     if j == i {
                         continue;
                     }
-                    let wait = wait_i.max(now.duration_since(other.since));
+                    let wait = wait_i.max(now.duration_since(since_j));
                     let allowed = 100.0 + 25.0 * wait.as_secs_f32();
-                    let diff = (ti - self.trophies(&other.token)).abs();
+                    let diff = ti.saturating_sub(tj).saturating_abs();
                     if diff as f32 <= allowed && best.is_none_or(|(_, d)| diff < d) {
                         best = Some((j, diff));
                     }
