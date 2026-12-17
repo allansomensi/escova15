@@ -423,51 +423,56 @@ jeu de cartes en ligne
 
 ## What's new in this version
 
-For version 0.2.8. The full notes are in `docs/releases/0.2.8.md`. Each block is under 500 characters, so it fits Google Play's release notes too.
+For version 0.3.0. The full notes are in `docs/releases/0.3.0.md`. Each block is under 500 characters, so it fits Google Play's release notes too.
 
 ### Português (Brasil)
 
 ```
-• Mais quatro baralhos antigos na coleção, restaurados de acervos em domínio público: três espanhóis, de Burgos, Cádiz e Igualada, e um italiano de Bolonha.
-• Convite online: na lista de quem está online, convide um jogador para uma partida amistosa ou valendo pontos. Ele tem 30 segundos para aceitar.
-• O botão direito do mouse devolve a carta escolhida ou que você está arrastando.
-• Cores mais vivas no baralho italiano de 1827.
+• Amigos: adicione jogadores pelo nome, veja quem está online e convide direto da lista. A aba Recentes guarda quem jogou com você.
+• Belo escovado: a escova que leva o 7 de Ouros ganha uma comemoração própria, com fanfarra e conquista.
+• Jornada: um visitante por dia e três mestres secretos que só aparecem quando algo raro acontece.
+• Progresso protegido e combinado entre aparelhos. Quem vem da 0.2.8 mantém o que tinha.
+• Online: a 0.2.8 e anteriores não conectam mais.
 ```
 
 ### English (United States)
 
 ```
-• Four more antique decks in the collection, restored from public-domain scans: three Spanish ones, from Burgos, Cádiz and Igualada, and an Italian one from Bologna.
-• Online invitations: in the list of who is online, invite a player to a friendly or ranked match. They have 30 seconds to accept.
-• The right mouse button puts back the card you picked or are dragging.
-• Stronger colours in the Italian deck of 1827.
+• Friends: add players by name, see who is online and invite them from the list. The Recent tab keeps the people you played.
+• Belo escovado: an escova that takes the 7 of Coins gets a celebration of its own, with a fanfare and an achievement.
+• Journey: a visitor every day, and three secret masters who come only when something rare happens.
+• Progress is protected and combined across devices. Coming from 0.2.8, you keep what you had.
+• Online: 0.2.8 and older no longer connect.
 ```
 
 ### Español (España)
 
 ```
-• Cuatro barajas antiguas más en la colección, restauradas de fondos de dominio público: tres españolas, de Burgos, Cádiz e Igualada, y una italiana de Bolonia.
-• Invitaciones en línea: en la lista de quién está en línea, invita a un jugador a una partida amistosa o clasificatoria. Tiene 30 segundos para aceptar.
-• El botón derecho del ratón devuelve la carta elegida o que estás arrastrando.
-• Colores más vivos en la baraja italiana de 1827.
+• Amigos: añade jugadores por su nombre, mira quién está en línea e invítalos desde la lista. La pestaña Recientes guarda con quién jugaste.
+• Escoba con el siete de oros: tiene su propia celebración, con fanfarria y logro.
+• Travesía: un visitante cada día y tres maestros secretos que solo aparecen cuando pasa algo raro.
+• Progreso protegido y combinado entre dispositivos. Si vienes de la 0.2.8, conservas lo que tenías.
+• En línea: la 0.2.8 y anteriores ya no se conectan.
 ```
 
 ### Italiano (Italia)
 
 ```
-• Altri quattro mazzi antichi nella collezione, restaurati da scansioni di pubblico dominio: tre spagnoli, di Burgos, Cadice e Igualada, e uno italiano di Bologna.
-• Inviti online: nella lista di chi è online, invita un giocatore a una partita amichevole o classificata. Ha 30 secondi per accettare.
-• Il tasto destro del mouse rimette a posto la carta scelta o che stai trascinando.
-• Colori più vivi nel mazzo italiano del 1827.
+• Amici: aggiungi giocatori per nome, vedi chi è online e invitali dalla lista. La scheda Recenti ricorda con chi hai giocato.
+• Scopa col settebello: ha una festa tutta sua, con fanfara e obiettivo.
+• Viaggio: un visitatore ogni giorno e tre maestri segreti che arrivano solo quando succede qualcosa di raro.
+• Progressi protetti e uniti tra i dispositivi. Chi arriva dalla 0.2.8 tiene ciò che aveva.
+• Online: la 0.2.8 e precedenti non si collegano più.
 ```
 
 ### Français (France)
 
 ```
-• Quatre jeux anciens de plus dans la collection, restaurés à partir de numérisations du domaine public : trois espagnols, de Burgos, Cadix et Igualada, et un italien de Bologne.
-• Invitations en ligne : dans la liste des joueurs en ligne, invite un joueur à une partie amicale ou classée. Il a 30 secondes pour accepter.
-• Le clic droit repose la carte choisie ou que tu fais glisser.
-• Des couleurs plus vives dans le jeu italien de 1827.
+• Amis : ajoute des joueurs par leur nom, vois qui est en ligne et invite-les. L'onglet Récents garde ceux avec qui tu as joué.
+• Scopa au settebello : elle a sa propre fête, avec fanfare et succès.
+• Voyage : un visiteur chaque jour et trois maîtres secrets qui ne viennent que lorsqu'il se passe quelque chose de rare.
+• Progression protégée et réunie entre appareils. En venant de la 0.2.8, tu gardes ce que tu avais.
+• En ligne : la 0.2.8 et les versions plus anciennes ne se connectent plus.
 ```
 
 ## Images
