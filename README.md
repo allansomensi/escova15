@@ -150,6 +150,12 @@ path, swinging their arms as they walk, and the night express runs on its line.
   `ESCOVA_SEAL_KEY`). A build made from the sources has a key anyone can read: it keeps its
   progress in a folder of its own (`escova15-dev`), never takes an account's progress made by
   the official builds, and leaves it as it is.
+- **Updating from 0.2.8 or older**: those versions kept the save in the clear. The first
+  start of a version with seals takes that progress once (Journey, coins, pieces, level), on
+  a device with no sealed save yet, until 1 July 2027. Since a file in the clear could also
+  be written by hand, what it gives is bounded by the most anyone could have played before
+  seals (15,000 coins, level 25, 20,000 coins' worth of shop pieces), and the original file
+  is kept beside the new one.
 
 <p align="center">
   <img src="docs/images/leagues.jpg" alt="The league staircase, from Clubs to Settebello" width="100%">
