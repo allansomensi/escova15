@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::data::{Item, Kind, QuestKind};
 use crate::i18n::Lang;
 
+mod legacy;
+
 pub const SAVE_VERSION: u32 = 4;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -508,8 +510,11 @@ enum Read {
     Good(Box<Save>),
     /// Sealed by the game, but unreadable as a save (written by a newer version): its JSON.
     Broken(Option<serde_json::Value>),
-    /// Not the game's: not sealed (written by hand, or by a version from before seals), or
-    /// changed since it was sealed. Nothing in it is taken as progress.
+    /// Not sealed: written by a version from before seals (or by hand). Its JSON, which is
+    /// taken once, within bounds, on a device that has no sealed save (see [`legacy`]).
+    Plain(serde_json::Value),
+    /// Not the game's: changed since it was sealed, sealed by another build, or not even
+    /// JSON. Nothing in it is taken as progress.
     Foreign,
 }
 
@@ -517,7 +522,12 @@ fn read_save(p: &Path) -> Read {
     let Ok(text) = std::fs::read_to_string(p) else { return Read::Missing };
     let json = match crate::seal::open(SEAL, &text) {
         crate::seal::Opened::Good(json) => json,
-        _ => {
+        crate::seal::Opened::Plain => {
+            let Ok(v) = serde_json::from_str(&text) else { return Read::Foreign };
+            eprintln!("{} is not sealed (from a version before seals, or written by hand); it is kept as {}", p.display(), aside(p).display());
+            return Read::Plain(v);
+        }
+        crate::seal::Opened::Bad => {
             eprintln!("{} was not written by the game (or was changed since); it is kept as {}", p.display(), aside(p).display());
             return Read::Foreign;
         }
@@ -603,27 +613,44 @@ pub fn antialias_at_start() -> bool {
 /// [`aside`]) before anything is written, the backup of the previous write is used if it
 /// reads, and otherwise whatever still reads in either file is kept. A file the game did not
 /// write (or that was changed since) is moved aside too, and gives no progress: only the
-/// device's settings and its account, whose progress then comes back from the server.
+/// device's settings and its account, whose progress then comes back from the server. The
+/// one exception is a save from before seals on a device with no sealed save: it is taken
+/// once, within bounds (see [`legacy`]).
 pub fn load() -> Save {
     load_from(&data_dir())
 }
 
 fn load_from(dir: &Path) -> Save {
+    load_at(dir, escova_core::protocol::now_secs())
+}
+
+fn load_at(dir: &Path, now: u64) -> Save {
     let p = dir.join("save.json");
     let bak = p.with_extension("json.bak");
     let main = read_save(&p);
-    let device = matches!(main, Read::Foreign).then(|| device_part(&p)).flatten();
-    if matches!(main, Read::Broken(_) | Read::Foreign) {
+    let device = matches!(main, Read::Foreign | Read::Plain(_)).then(|| device_part(&p)).flatten();
+    if matches!(main, Read::Broken(_) | Read::Foreign | Read::Plain(_)) {
         // moved, not copied: the next write then leaves the backup as it is
         let _ = std::fs::rename(&p, aside(&p));
     }
     let backup = read_save(&bak);
-    if matches!(backup, Read::Broken(_) | Read::Foreign) {
+    // a save from before seals is taken only where no sealed save was ever written (the
+    // game's every write is sealed, and keeps the one before as the backup)
+    let unsealed = |r: &Read| matches!(r, Read::Missing | Read::Plain(_));
+    let legacy = unsealed(&main) && unsealed(&backup) && legacy::open(now);
+    if legacy && matches!(backup, Read::Plain(_)) {
+        // moved too: taken once, it must not be taken again
+        let _ = std::fs::rename(&bak, aside(&bak));
+    } else if matches!(backup, Read::Broken(_) | Read::Foreign | Read::Plain(_)) {
         let _ = std::fs::copy(&bak, aside(&bak));
     }
     let mut s = match (main, backup) {
         (Read::Good(s), _) | (_, Read::Good(s)) => *s,
         (Read::Broken(Some(v)), _) | (_, Read::Broken(Some(v))) => salvage(v),
+        (Read::Plain(v), _) | (_, Read::Plain(v)) if legacy => {
+            eprintln!("taking the progress of a save from before seals, once");
+            legacy::import(serde_json::from_value(v.clone()).unwrap_or_else(|_| salvage(v)))
+        }
         _ => device.unwrap_or_default(),
     };
     s.fix();
@@ -683,31 +710,78 @@ mod tests {
         s.online.token = Some("t".repeat(32));
         let json = serde_json::to_string(&s).unwrap();
         let main = dir.join("save.json");
+        let bak = dir.join("save.json.bak");
         // written by the game: it loads, and cannot be read in the file
         let sealed = crate::seal::seal(SEAL, &json);
         assert!(!sealed.contains("coins"));
         std::fs::write(&main, &sealed).unwrap();
         assert_eq!((load_from(&dir).coins, load_from(&dir).level), (777, 9));
-        // the coins changed by hand in a file in the clear: no progress from it, only the
-        // settings and the account (whose progress comes back from the server); the file is
-        // set aside, not deleted
+        // the coins changed by hand in a file in the clear, where the game had written (its
+        // every write keeps the one before as the backup): nothing from it, the game's own
+        // backup is used; the file is set aside, not deleted
+        std::fs::write(&bak, &sealed).unwrap();
         std::fs::write(&main, json.replace("777", "999999")).unwrap();
-        let back = load_from(&dir);
-        assert_eq!((back.coins, back.level), (Save::default().coins, 1));
-        assert_eq!((back.settings.music, back.online.token.clone()), (0.3, s.online.token.clone()));
+        assert_eq!(load_from(&dir).coins, 777);
         assert!(!main.exists());
         assert!(std::fs::read_dir(&dir).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains("unreadable")));
         // a sealed file with a byte changed: the backup of the previous write is used
-        std::fs::write(dir.join("save.json.bak"), &sealed).unwrap();
         let mut bad = sealed.clone().into_bytes();
         let i = bad.len() - 6;
         bad[i] = if bad[i] == b'A' { b'B' } else { b'A' };
-        std::fs::write(&main, bad).unwrap();
+        std::fs::write(&main, &bad).unwrap();
         assert_eq!(load_from(&dir).coins, 777);
-        // nor does a backup of the previous write in the clear count
-        std::fs::write(dir.join("save.json.bak"), json.replace("777", "999999")).unwrap();
-        std::fs::write(&main, "{}").unwrap();
-        assert_eq!(load_from(&dir).coins, Save::default().coins);
+        // nor does a backup in the clear count next to a sealed file
+        std::fs::write(&bak, json.replace("777", "999999")).unwrap();
+        std::fs::write(&main, &bad).unwrap();
+        let back = load_from(&dir);
+        assert_eq!((back.coins, back.level), (Save::default().coins, 1));
+        // with both of the game's files deleted, a file in the clear cannot be told from a
+        // save from before seals: it is taken, but within bounds
+        let _ = std::fs::remove_file(&bak);
+        std::fs::write(&main, json.replace("777", "999999")).unwrap();
+        let back = load_from(&dir);
+        assert_eq!((back.coins, back.level), (legacy::COINS_MAX, 9));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A save of 0.2.8 (in the clear, as was every save before seals) keeps its progress,
+    /// once: the original is set aside, and once the game has written, it is never taken
+    /// again.
+    #[test]
+    fn a_save_from_before_seals_is_taken_once() {
+        let dir = std::env::temp_dir().join(format!("escova-legacy-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = Save { coins: 2_400, level: 11, tutorial_done: true, ..Default::default() };
+        s.settings.music = 0.4;
+        s.online.token = Some("k".repeat(32));
+        s.journey.cleared[0] = true;
+        s.journey.stars[0] = 3;
+        let json = serde_json::to_string(&s).unwrap();
+        let (main, bak) = (dir.join("save.json"), dir.join("save.json.bak"));
+        std::fs::write(&main, &json).unwrap();
+        std::fs::write(&bak, &json).unwrap();
+        let got = load_from(&dir);
+        assert_eq!(got.level, 11);
+        assert!(got.coins >= 2_400, "the stars' milestones are paid on top");
+        assert_eq!((got.journey.stars[0], got.settings.music), (3, 0.4));
+        // both files in the clear are set aside, not deleted
+        assert!(!main.exists() && !bak.exists());
+        let aside = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains("unreadable")).count();
+        assert_eq!(aside, 2);
+        // the game writes (sealed); a file in the clear put back is not taken again: the
+        // game's own backup is used
+        std::fs::write(&main, crate::seal::seal(SEAL, &serde_json::to_string(&got).unwrap())).unwrap();
+        std::fs::copy(&main, &bak).unwrap();
+        std::fs::write(&main, json.replace("\"level\":11", "\"level\":20")).unwrap();
+        assert_eq!(load_from(&dir).level, 11);
+        // and past the date, a file in the clear gives no progress at all: only the settings
+        // and the account (whose progress comes back from the server)
+        let _ = std::fs::remove_file(&bak);
+        std::fs::write(&main, &json).unwrap();
+        let late = load_at(&dir, legacy::UNTIL);
+        assert_eq!((late.coins, late.level), (Save::default().coins, 1));
+        assert_eq!((late.settings.music, late.online.token), (0.4, s.online.token.clone()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -355,9 +355,16 @@ used to farm coins or experience? Five ways could, and one more came from the sa
 
 **Left as is**
 
-- A save written by a version before seals (0.2.8 and older) is not taken as it is: it
-  cannot be told from one written by hand. Its progress comes back from the account; a
-  player who never signed in starts again (the old file is kept beside the new one).
+- A save written by a version before seals (0.2.8 and older) cannot be told from one
+  written by hand. It is taken once, on a device where the game never wrote a sealed save
+  (neither `save.json` nor its backup is sealed), until 1 July 2027 (`save/legacy.rs`), and
+  within bounds: what came after 0.2.8 is dropped (secret masters, belo escovado, visitors),
+  what the server keeps comes back from it (best rating, online podiums), the level stops at
+  25, the coins at 15,000, the shop pieces at 20,000 coins' worth (the cheapest first), and
+  the achievements and star milestones it would unlock are paid at once, within the same
+  bound on the coins. Nobody played 0.2.x for more than a few weeks before seals, so an
+  honest save is far below the bounds. Whoever deletes both sealed files and writes one by
+  hand starts again from those bounds at most, and only until that date.
 - Someone who takes the official program apart can find its key, as with any game that
   keeps its progress on the player's machine. The ranking, which other players see, is the
   server's own.
