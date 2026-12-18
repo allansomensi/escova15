@@ -168,11 +168,21 @@ impl TablePage {
         // logo: over the felt, or on a phone's short screen in the top bar, between the
         // profile and the coins
         let compact = c.g.compact();
-        let (ly, lsize) = if compact { (TOP * 0.5, 70.0) } else { (TOP + 92.0 + (self.t * 0.9).sin() * 2.0, 112.0) };
+        // a tablet's screen lies between a phone's and a desktop's (design height 600 to 900):
+        // `spare` is what a compact screen has over a phone's, `short` what a full one lacks
+        // of a desktop's. The fan comes down into the first and moves up out of the second,
+        // so it stays clear of the rail above and of the challenges below.
+        let spare = if compact { (h - crate::gfx::PHONE_H).clamp(0.0, 200.0) } else { 0.0 };
+        let short = if compact { 0.0 } else { (crate::gfx::DESIGN_H - h).clamp(0.0, 100.0) };
+        let (ly, lsize) = if compact {
+            (TOP * 0.5, 70.0)
+        } else {
+            (TOP + 92.0 - short * 0.4 + (self.t * 0.9).sin() * 2.0, 112.0 - short * 0.2)
+        };
         let lx = w * 0.5;
         c.g.glow(lx, ly, lsize * 2.3, hexa(0xffe7a0, 0.07));
         c.art.draw(&mut c.g, Art::Logo, lx, ly, lsize, WHITE);
-        let nav = self.fan(c, w * 0.5, if compact { TOP + 152.0 } else { 470.0 });
+        let nav = self.fan(c, w * 0.5, if compact { TOP + 152.0 + spare * 0.55 } else { 470.0 - short * 0.8 }, spare);
         // the slips take what the felt offers, so long challenges keep their words
         let r = if compact {
             let cw = (w - 80.0).min(1200.0);
@@ -268,17 +278,20 @@ impl TablePage {
     }
 
     /// The five menu cards held in a fan. Returns the page to open.
-    fn fan(&mut self, c: &mut Ctx, cx: f32, cy: f32) -> Option<Page> {
+    /// `spare` is the height a compact screen has over a phone's: its cards grow into it.
+    fn fan(&mut self, c: &mut Ctx, cx: f32, cy: f32, spare: f32) -> Option<Page> {
         // a phone's fan is a little smaller and flatter, to leave room for the challenges
         let compact = c.g.compact();
         // spread the cards so that every title stays readable, narrower on small windows (a
         // phone's whole width holds the fan: the cards narrow down with it)
         let spacing = if compact { ((c.g.w - 100.0) / 5.0).clamp(170.0, 246.0) } else { ((c.g.w - 400.0) / 4.4).clamp(176.0, 246.0) };
+        // (on a narrow screen, never wider than their spacing: each title stays in sight)
         let (cw, ch) = if compact {
-            let cw = (spacing - 4.0).min(196.0);
+            let cw = (spacing - 4.0).min(196.0 + spare * 0.09);
             (cw, cw / 0.7)
         } else {
-            (214.0, 306.0)
+            let cw = (spacing - 8.0).min(214.0);
+            (cw, cw * 306.0 / 214.0)
         };
         let radius = if compact { 2600.0 } else { 1800.0 };
         let step = (spacing / radius).asin();
