@@ -423,56 +423,41 @@ jeu de cartes en ligne
 
 ## What's new in this version
 
-For version 0.3.0. The full notes are in `docs/releases/0.3.0.md`. Each block is under 500 characters, so it fits Google Play's release notes too.
+For version 0.3.1. The full notes are in `docs/releases/0.3.1.md`. Each block is under 500 characters, so it fits Google Play's release notes too.
 
 ### Português (Brasil)
 
 ```
-• Amigos: adicione jogadores pelo nome, veja quem está online e convide direto da lista. A aba Recentes guarda quem jogou com você.
-• Belo escovado: a escova que leva o 7 de Ouros ganha uma comemoração própria, com fanfarra e conquista.
-• Jornada: um visitante por dia e três mestres secretos que só aparecem quando algo raro acontece.
-• Progresso protegido e combinado entre aparelhos. Quem vem da 0.2.8 mantém o que tinha.
-• Online: a 0.2.8 e anteriores não conectam mais.
+• Tablets: o menu principal se ajusta à tela. O leque de cartas fica no meio da mesa, com cartas um pouco maiores, e não invade mais os desafios diários.
+• Em telas 4:3, as cartas do menu não cobrem mais os títulos umas das outras.
 ```
 
 ### English (United States)
 
 ```
-• Friends: add players by name, see who is online and invite them from the list. The Recent tab keeps the people you played.
-• Belo escovado: an escova that takes the 7 of Coins gets a celebration of its own, with a fanfare and an achievement.
-• Journey: a visitor every day, and three secret masters who come only when something rare happens.
-• Progress is protected and combined across devices. Coming from 0.2.8, you keep what you had.
-• Online: 0.2.8 and older no longer connect.
+• Tablets: the main menu fits the screen. The fan of cards sits in the middle of the table, with slightly larger cards, and no longer runs into the daily challenges.
+• On 4:3 screens, the menu cards no longer cover each other's titles.
 ```
 
 ### Español (España)
 
 ```
-• Amigos: añade jugadores por su nombre, mira quién está en línea e invítalos desde la lista. La pestaña Recientes guarda con quién jugaste.
-• Escoba con el siete de oros: tiene su propia celebración, con fanfarria y logro.
-• Travesía: un visitante cada día y tres maestros secretos que solo aparecen cuando pasa algo raro.
-• Progreso protegido y combinado entre dispositivos. Si vienes de la 0.2.8, conservas lo que tenías.
-• En línea: la 0.2.8 y anteriores ya no se conectan.
+• Tabletas: el menú principal se ajusta a la pantalla. El abanico de cartas queda en el centro de la mesa, con cartas algo más grandes, y ya no tapa los desafíos diarios.
+• En pantallas 4:3, las cartas del menú ya no se tapan los títulos.
 ```
 
 ### Italiano (Italia)
 
 ```
-• Amici: aggiungi giocatori per nome, vedi chi è online e invitali dalla lista. La scheda Recenti ricorda con chi hai giocato.
-• Scopa col settebello: ha una festa tutta sua, con fanfara e obiettivo.
-• Viaggio: un visitatore ogni giorno e tre maestri segreti che arrivano solo quando succede qualcosa di raro.
-• Progressi protetti e uniti tra i dispositivi. Chi arriva dalla 0.2.8 tiene ciò che aveva.
-• Online: la 0.2.8 e precedenti non si collegano più.
+• Tablet: il menu principale si adatta allo schermo. Il ventaglio di carte sta al centro del tavolo, con carte un po' più grandi, e non copre più le sfide del giorno.
+• Sugli schermi 4:3, le carte del menu non si coprono più i titoli.
 ```
 
 ### Français (France)
 
 ```
-• Amis : ajoute des joueurs par leur nom, vois qui est en ligne et invite-les. L'onglet Récents garde ceux avec qui tu as joué.
-• Scopa au settebello : elle a sa propre fête, avec fanfare et succès.
-• Voyage : un visiteur chaque jour et trois maîtres secrets qui ne viennent que lorsqu'il se passe quelque chose de rare.
-• Progression protégée et réunie entre appareils. En venant de la 0.2.8, tu gardes ce que tu avais.
-• En ligne : la 0.2.8 et les versions plus anciennes ne se connectent plus.
+• Tablettes : le menu principal s'adapte à l'écran. L'éventail de cartes se place au milieu de la table, avec des cartes un peu plus grandes, et ne déborde plus sur les défis du jour.
+• Sur les écrans 4:3, les cartes du menu ne se cachent plus leurs titres.
 ```
 
 ## Images
