@@ -20,5 +20,10 @@ forty pictures are at one scale, each centred on a 640x1000 canvas, clear of the
 game prints whether it numbers the courts 8, 9, 10 or 10, 11, 12. tools/decks makes them
 again from the scans.
 
+The pips of the 2 to the 7 of coins, cups and swords were then trued on the finished faces
+(tools/decks/settle.py): a sword stands by the line of its blade, upright, and the columns
+are even about the middle of the card. Specks that put a few other faces off centre were
+wiped.
+
 File names: <suit>_<rank>.jpg with suit in coins (oros), cups (copas), swords (espadas),
 clubs (bastos) and rank 01..10 (08 Page/Sota, 09 Knight/Caballo, 10 King/Rey).

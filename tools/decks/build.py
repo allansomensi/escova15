@@ -8,7 +8,8 @@ Each scan is restored (restore.py) to the picture alone on white paper, and the 
 number cards are set on an exact grid (grid.py); the forty are then set at one scale, the
 largest at which every one keeps clear of the frame and of the numbers the game prints
 (game_print.py redoes its test), each centred on its 640x1000 face (a face the catalogue
-lists under `own` is set smaller if it must be, alone). Writes
+lists under `own` is set smaller if it must be, alone), and the pips of coins, cups and
+swords trued on it (settle.py). Writes
 <work dir>/faces/<suit>_<rank>.jpg, ready for assets/decks/<deck>/, and <work dir>/sheet.jpg:
 the forty as the game prints them (with the numbers of `indexed` unless told otherwise). A
 deck is fitted to both ways the game numbers its courts, 8, 9, 10 and 10, 11, 12, and gets
@@ -29,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import game_print as game  # noqa: E402
 import grid  # noqa: E402
 import restore  # noqa: E402
+import settle  # noqa: E402
 import stamp  # noqa: E402
 from catalogue import DECKS, faces as faces_of  # noqa: E402
 
@@ -115,7 +117,7 @@ def sheet(work, look, spanish=False, width=3600):
     cards = []
     for name, suit, value in faces_of():
         number = value + 2 if spanish and value >= 8 else value
-        face = game.print_classic(Image.open(os.path.join(work, "faces", name + ".jpg")).convert("RGB"), suit, number, look)
+        face = game.print_classic(Image.open(os.path.join(work, "faces", name + ".jpg")).convert("RGB"), suit, number, look, as_laid=suit < 3 and 2 <= value <= 7)
         x, y = gap + (value - 1) * (cw + gap), gap + suit * (ch + gap)
         ImageDraw.Draw(shadow).rounded_rectangle([x + 2, y + 5, x + cw + 2, y + ch + 5], rad, fill=150)
         cards.append((face, x, y))
@@ -147,13 +149,19 @@ def main(deck, work, look):
         if at != q:
             print(f"{name}: set at {at:.2f}")
         face = restore.lay_out(arts[name][0].astype(np.float32) / 255, scale * at)
+        suit = name.split("_")[0]
+        laid = suit in settle.SUITS and 2 <= value <= 7
+        trued = settle.settle(np.asarray(face), suit, value) if laid else None
+        if trued:
+            print(f"{name}: {trued[1]}")
+            face = Image.fromarray(trued[0])
         kept = os.path.join(work, "faces", name + ".jpg")
         face.save(kept, quality=86, optimize=True)
         # the file is what the game prints
         face = Image.open(kept).convert("RGB")
         for label, lk in game.LOOKS.items():
             for n in numbers(value):
-                bad = game.clean(face, n, lk)
+                bad = game.clean(face, n, lk, as_laid=laid)
                 assert bad is None, f"{name}: the picture touches the {bad} in the {label} print"
     sheet(work, game.LOOKS[look])
     sheet(work, game.LOOKS[look], spanish=True)

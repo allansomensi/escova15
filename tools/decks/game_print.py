@@ -29,14 +29,15 @@ def ink_box(rgb8):
     return int(xs[0]), int(ys[0]), int(xs[-1]), int(ys[-1])
 
 
-def classic_art(face, look):
-    """The white card with the 640x1000 picture `face` set at look's scale, in the middle."""
+def classic_art(face, look, as_laid=False):
+    """The white card with the 640x1000 picture `face` set at look's scale, in the middle;
+    `as_laid` for a face printed as it lies on its canvas (the pips settle.py sets)."""
     img = face.resize((W, H), Image.BICUBIC)
     aw, ah = round(W * look[0]), round(H * look[0])
     art = img.resize((aw, ah), Image.BICUBIC)
     box = ink_box(np.asarray(art))
     dx = dy = 0.0
-    if box:
+    if box and not as_laid:
         dx = (aw - 1) / 2 - (box[0] + box[2]) / 2
         dy = (ah - 1) / 2 - (box[1] + box[3]) / 2
     out = Image.new("RGB", (W, H), (255, 255, 255))
@@ -83,17 +84,17 @@ def frame(draw, suit):
             draw.line([(x0 + i * step, y), (x0 + (i + 1) * step, y)], fill=FRAME_INK, width=wd)
 
 
-def print_classic(face, suit, value, look):
-    out = classic_art(face, look)
+def print_classic(face, suit, value, look, as_laid=False):
+    out = classic_art(face, look, as_laid)
     frame(ImageDraw.Draw(out), suit)
     out.paste(Image.new("RGB", out.size, NUMBER_INK), (0, 0), number_mask(value, look))
     return out
 
 
-def clean(face, value, look):
+def clean(face, value, look, as_laid=False):
     """What the game's test asks of a face: the picture clear of the frame and of the
     numbers. None, or what it touches."""
-    art = np.asarray(classic_art(face, look)).astype(np.int32)
+    art = np.asarray(classic_art(face, look, as_laid)).astype(np.int32)
     blank = art.sum(2) // 3 > 200
     edge = int(FRAME_AT + FRAME_RULE / 2) + 8
     near = np.zeros((H, W), bool)

@@ -26,5 +26,10 @@ row, mirrored about the middle. The forty pictures are at one scale, each centre
 640x1000 canvas, clear of the numbers the game prints whether it numbers the courts 8, 9, 10
 or 10, 11, 12. tools/decks makes them again from the scans.
 
+The pips of the 2 to the 7 of coins, cups and swords were then trued on the finished faces
+(tools/decks/settle.py): a sword stands by the line of its blade, upright, and the columns
+are even about the middle of the card. Specks that put a few other faces off centre were
+wiped.
+
 File names: <suit>_<rank>.jpg with suit in coins (denari), cups (coppe), swords (spade),
 clubs (bastoni) and rank 01..10 (08 Page/Fante, 09 Knight/Cavallo, 10 King/Re).

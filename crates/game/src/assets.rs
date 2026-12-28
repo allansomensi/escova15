@@ -402,7 +402,7 @@ fn decode_face(bytes: &[u8], height: u32) -> Option<image::RgbaImage> {
 /// [`escova_art::decks::number`]).
 fn print_classic(img: &image::RgbaImage, suit: usize, number: u8, opt: &usvg::Options, look: Ink) -> image::RgbaImage {
     let (w, h) = img.dimensions();
-    let mut out = classic_art(img, look);
+    let mut out = classic_art(img, look, escova_art::decks::as_laid(suit, number));
     let svg = escova_art::decks::scan_overlay(w, h, suit, number, look);
     if let Some((iw, ih, ink)) = rasterize(&svg, opt, w.max(h))
         && (iw, ih) == (w, h)
@@ -420,14 +420,15 @@ fn print_classic(img: &image::RgbaImage, suit: usize, number: u8, opt: &usvg::Op
     out
 }
 
-/// The picture of a face set smaller on the white card, in the middle.
-fn classic_art(img: &image::RgbaImage, look: Ink) -> image::RgbaImage {
+/// The picture of a face set smaller on the white card, in the middle; `as_laid` for one that
+/// stands where it should on its canvas (see [`escova_art::decks::as_laid`]).
+fn classic_art(img: &image::RgbaImage, look: Ink, as_laid: bool) -> image::RgbaImage {
     let (w, h) = img.dimensions();
     let aw = (w as f32 * look.art).round() as u32;
     let ah = (h as f32 * look.art).round() as u32;
     let art = image::imageops::resize(img, aw, ah, image::imageops::FilterType::CatmullRom);
     // centred by the picture itself, not by the scan around it
-    let (dx, dy) = escova_art::decks::scan_offset(art.as_raw(), aw, ah);
+    let (dx, dy) = if as_laid { (0.0, 0.0) } else { escova_art::decks::scan_offset(art.as_raw(), aw, ah) };
     let mut out = image::RgbaImage::from_pixel(w, h, image::Rgba([255, 255, 255, 255]));
     image::imageops::overlay(&mut out, &art, ((w - aw) as f32 / 2.0 + dx).round() as i64, ((h - ah) as f32 / 2.0 + dy).round() as i64);
     out
@@ -726,14 +727,17 @@ mod tests {
             let img = decode_face(bytes, FACE_H).unwrap();
             let (w, h) = img.dimensions();
             assert_eq!((w, h), (FACE_W as u32, FACE_HU as u32), "card {slot}: the scan is not 640×1000");
-            let art = classic_art(&img, look);
+            let as_laid = escova_art::decks::as_laid(slot / 10, number);
+            let art = classic_art(&img, look, as_laid);
             let blank = |x: i32, y: i32| {
                 let q = art.get_pixel(x.clamp(0, w as i32 - 1) as u32, y.clamp(0, h as i32 - 1) as u32);
                 (q[0] as u32 + q[1] as u32 + q[2] as u32) / 3 > 200
             };
-            // the picture sits in the middle of the card
+            // the picture sits in the middle of the card; where its pips do, a guard or a
+            // speck may reach farther on one side
+            let most = if as_laid { 24.0 } else { 1.0 };
             let (dx, dy) = escova_art::decks::scan_offset(art.as_raw(), w, h);
-            assert!(dx.abs() <= 1.0 && dy.abs() <= 1.0, "{name}: card {slot}: the picture is off centre by ({dx}, {dy})");
+            assert!(dx.abs() <= most && dy.abs() <= most, "{name}: card {slot}: the picture is off centre by ({dx}, {dy})");
             // the picture keeps clear of the frame
             let pad = 8;
             for y in 0..h as i32 {
@@ -784,6 +788,42 @@ mod tests {
         }
         if let (Some(sheet), Ok(path)) = (sheet, std::env::var("ESCOVA_CARD_SHEET")) {
             sheet.save(path.replace(".png", &format!("_{}.png", name.replace(", ", "_").replace(' ', "_")))).unwrap();
+        }
+    }
+
+    /// The three swords of every deck stand evenly, the middle one on the middle of the card,
+    /// whichever side their guards bow to.
+    #[test]
+    fn three_swords_stand_evenly() {
+        for (deck, scans) in &SCANS {
+            let img = decode_face(&scans[2][2], FACE_H).unwrap();
+            let art = classic_art(&img, Ink::PLAIN, true);
+            let (w, h) = art.dimensions();
+            // the middles of the three blades, on the rows that cross nothing else
+            let mut rows: Vec<[f32; 3]> = Vec::new();
+            for y in h * 3 / 10..h * 7 / 10 {
+                let mut runs: Vec<(u32, u32)> = Vec::new();
+                for x in (0..w).filter(|&x| art.get_pixel(x, y).0[..3].iter().any(|&c| c < 215)) {
+                    match runs.last_mut() {
+                        Some(r) if x - r.1 <= 24 => r.1 = x,
+                        _ => runs.push((x, x)),
+                    }
+                }
+                // blades, not guards or ribbons
+                if runs.len() == 3 && runs.iter().all(|r| (12..=48).contains(&(r.1 - r.0))) {
+                    rows.push([0, 1, 2].map(|i| (runs[i].0 + runs[i].1) as f32 / 2.0));
+                }
+            }
+            assert!(rows.len() > 20, "{deck}: only {} rows cross three blades", rows.len());
+            let at = [0, 1, 2].map(|i| {
+                let mut v: Vec<f32> = rows.iter().map(|r| r[i]).collect();
+                v.sort_by(f32::total_cmp);
+                v[v.len() / 2]
+            });
+            let (middle, gaps) = ((w as f32 - 1.0) / 2.0, (at[1] - at[0], at[2] - at[1]));
+            // the swords of Naples and Bologna are tied by a ribbon, and stand as they were drawn
+            let slack = if matches!(*deck, "neapolitan" | "italian bologna") { 6.0 } else { 2.5 };
+            assert!((at[1] - middle).abs() <= slack && (gaps.0 - gaps.1).abs() <= slack, "{deck}: the blades stand at {at:?}, the middle of the card at {middle}");
         }
     }
 
