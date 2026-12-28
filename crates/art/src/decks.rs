@@ -194,6 +194,13 @@ pub fn scan_offset(rgba: &[u8], w: u32, h: u32) -> (f32, f32) {
     }
 }
 
+/// Whether a face is printed as it lies on its canvas: the 2 to the 7 of coins, cups and
+/// swords, whose pips `tools/decks/settle.py` sets about the very middle. A box around their
+/// picture would put them off it, by a guard that bows to one side or a speck of the scan.
+pub fn as_laid(suit: usize, number: u8) -> bool {
+    suit < 3 && (2..=7).contains(&number)
+}
+
 /// The frame: the middle of its rule, from the edge of the face, and the rule's width.
 pub const FRAME_AT: f32 = 22.0;
 pub const FRAME_RULE: f32 = 3.0;

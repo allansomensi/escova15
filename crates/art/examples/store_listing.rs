@@ -52,8 +52,9 @@ fn face(root: &Path, file: &str, value: u8, opt: &usvg::Options) -> Pixmap {
     let path = root.join("assets/cards").join(format!("{file}.jpg"));
     let img = image::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).to_rgba8();
     let (w, h) = img.dimensions();
-    // centred by the picture itself, as the game does
-    let (dx, dy) = escova_art::decks::scan_offset(img.as_raw(), w, h);
+    let suit = ["coins", "cups", "swords", "clubs"].iter().position(|s| file.starts_with(s)).expect("suit");
+    // centred by the picture itself, or as it lies, as the game does
+    let (dx, dy) = if escova_art::decks::as_laid(suit, value) { (0.0, 0.0) } else { escova_art::decks::scan_offset(img.as_raw(), w, h) };
     let art = Pixmap::from_vec(img.into_raw(), tiny_skia::IntSize::from_wh(w, h).expect("size")).expect("pixmap");
     let mut pm = Pixmap::new(FACE_W as u32, FACE_H as u32).expect("face");
     pm.fill(tiny_skia::Color::WHITE);
@@ -62,7 +63,6 @@ fn face(root: &Path, file: &str, value: u8, opt: &usvg::Options) -> Pixmap {
     let (sx, sy) = (k * FACE_W / w as f32, k * FACE_H / h as f32);
     let t = Transform::from_translate(FACE_W * (1.0 - k) * 0.5 + dx * sx, FACE_H * (1.0 - k) * 0.5 + dy * sy).pre_scale(sx, sy);
     pm.draw_pixmap(0, 0, art.as_ref(), &PixmapPaint { quality: FilterQuality::Bicubic, ..Default::default() }, t, None);
-    let suit = ["coins", "cups", "swords", "clubs"].iter().position(|s| file.starts_with(s)).expect("suit");
     let tree = usvg::Tree::from_str(&scan_overlay(FACE_W as u32, FACE_H as u32, suit, value, print), opt).expect("overlay");
     resvg::render(&tree, Transform::identity(), &mut pm.as_mut());
     pm
