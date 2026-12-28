@@ -31,6 +31,7 @@
 //! * `ESCOVA_SEED=n` — the deal, the opponents and the dealer of local matches (the same
 //!   match every run).
 //! * `ESCOVA_PERF=1` — print frame times (average, worst, frames over 20 ms) every 120 frames.
+//!   A frame whose own work took over 8 ms is printed too, part by part ("hitch").
 //! * `ESCOVA_A11Y=1` — print what a screen reader would find and say (see [`crate::a11y`]);
 //!   `ESCOVA_A11Y_PRESS=60:Label` presses the first thing whose name has `Label` at that frame.
 //! * `ESCOVA_FIT_LOG=1` — print texts that had to shrink a lot to fit their box.
@@ -75,9 +76,36 @@ struct Perf {
     sum: f32,
     worst: f32,
     slow: u32,
+    /// The game's own work in this frame (the drawing it asks for is counted at the end),
+    /// part by part, and since when the current one runs.
+    laps: Vec<(&'static str, f32)>,
+    lap: std::time::Instant,
 }
 
 impl Perf {
+    fn new() -> Perf {
+        let now = std::time::Instant::now();
+        Perf { last: now, frames: 0, sum: 0.0, worst: 0.0, slow: 0, laps: Vec::with_capacity(8), lap: now }
+    }
+
+    /// The part `name` of the frame is done.
+    fn lap(&mut self, name: &'static str) {
+        let now = std::time::Instant::now();
+        self.laps.push((name, (now - self.lap).as_secs_f32() * 1000.0));
+        self.lap = now;
+    }
+
+    /// Reports a frame whose own work took more than half of one at 60 a second: on a phone
+    /// it takes several times longer, and is seen as a hitch.
+    fn hitch(&mut self) {
+        let total: f32 = self.laps.iter().map(|l| l.1).sum();
+        if total > 8.0 {
+            let parts: Vec<String> = self.laps.iter().filter(|l| l.1 > 0.5).map(|(n, ms)| format!("{n} {ms:.1}")).collect();
+            eprintln!("hitch {total:.1} ms: {}", parts.join(", "));
+        }
+        self.laps.clear();
+    }
+
     fn tick(&mut self) {
         let now = std::time::Instant::now();
         let ms = (now - self.last).as_secs_f32() * 1000.0;
@@ -94,7 +122,7 @@ impl Perf {
             let screen = (w * h * macroquad::prelude::screen_dpi_scale().powi(2)).max(1.0) as f64 * 120.0;
             let parts: Vec<String> = px.iter().enumerate().filter(|(_, v)| **v / screen > 0.005).map(|(i, v)| format!("{} {:.2}", crate::gfx::fill::NAMES[i], v / screen)).collect();
             eprintln!("fill {:.2} screens/frame: {}", px.iter().sum::<f64>() / screen, parts.join(", "));
-            *self = Perf { last: now, frames: 0, sum: 0.0, worst: 0.0, slow: 0 };
+            (self.frames, self.sum, self.worst, self.slow) = (0, 0.0, 0.0, 0);
         }
     }
 }
@@ -334,12 +362,27 @@ impl Debug {
                 .unwrap_or_default(),
             perf: var("ESCOVA_PERF").map(|_| {
                 crate::gfx::fill::enable();
-                Perf { last: std::time::Instant::now(), frames: 0, sum: 0.0, worst: 0.0, slow: 0 }
+                Perf::new()
             }),
             press: var("ESCOVA_A11Y_PRESS")
                 .map(|v| v.split(';').filter_map(|p| p.split_once(':')).filter_map(|(f, t)| Some((f.trim().parse().ok()?, t.to_string()))).collect())
                 .unwrap_or_default(),
             done: false,
+        }
+    }
+
+    /// `ESCOVA_PERF`: the part `name` of this frame is done.
+    pub fn lap(&mut self, name: &'static str) {
+        if let Some(p) = &mut self.perf {
+            p.lap(name);
+        }
+    }
+
+    /// `ESCOVA_PERF`: the frame's work starts.
+    pub fn start(&mut self) {
+        if let Some(p) = &mut self.perf {
+            p.hitch();
+            p.lap = std::time::Instant::now();
         }
     }
 

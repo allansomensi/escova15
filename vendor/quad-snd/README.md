@@ -1,6 +1,6 @@
 # quad-snd (patched copy)
 
-This is quad-snd 0.2.8 (MIT/Apache-2.0, by Fedor Logachev) with two changes:
+This is quad-snd 0.2.8 (MIT/Apache-2.0, by Fedor Logachev) with three changes:
 
 - `src/wasapi_snd.rs`: the Windows output thread no longer panics when the default output
   cannot be opened or stops working. It releases what it holds and tries again, so a device
@@ -10,6 +10,9 @@ This is quad-snd 0.2.8 (MIT/Apache-2.0, by Fedor Logachev) with two changes:
   laptop with the card disabled) no longer panics at start: the mixer runs on in silence.
   An error while waiting for the device is recovered (`snd_pcm_recover`) instead of ending
   the sound thread.
+- `src/mixer.rs`: a long sound (the music, the Journey's ambiences) is decoded on a thread of
+  its own instead of holding the game for several frames; if it is played before it is
+  ready, it starts when it is.
 
 The original README follows.
 
