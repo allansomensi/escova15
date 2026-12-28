@@ -50,14 +50,21 @@ PY
 check() {
   if ! "$@"; then
     adb exec-out screencap -p > "$out/failed.png" || true
-    adb logcat -d -t 300 '*:W' | grep -v 'chatty' | tail -120
+    adb logcat -d -b crash | tail -80
+    adb logcat -d -b main,system | grep -i "escova\|quad\|am_\|ActivityTaskManager\|DEBUG\|AndroidRuntime" | tail -80
     exit 1
   fi
 }
 
 adb install -r "$apk"
 adb logcat -c
+# (a device that has just started is still busy with itself)
+sleep 15
 adb shell monkey -p "$app" -c android.intent.category.LAUNCHER 1 > /dev/null
+for _ in $(seq 1 30); do
+  adb shell pidof "$app" > /dev/null && break
+  sleep 1
+done
 check reads "Português"
 adb exec-out screencap -p > "$out/1-language.png"
 tap "Português"
