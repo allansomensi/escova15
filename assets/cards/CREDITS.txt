@@ -9,5 +9,9 @@ specks of dust were cleaned off, and the pips of the number cards whose pips sta
 (coins and cups 2-7, swords 6, clubs 2 and 4-7) were set on an exact grid: one x per
 column, one y per row, mirrored about the middle, the group centred on the card.
 
+The pips of the 2 to the 7 of coins, cups and swords were then trued on the finished faces
+(tools/decks/settle.py): a sword stands by the line of its blade, upright, and the columns
+are even about the middle of the card.
+
 File names: <suit>_<rank>.jpg with suit in coins (denari), cups (coppe),
 swords (spade), clubs (bastoni) and rank 01..10 (08 Jack/Fante, 09 Knight/Cavallo, 10 King/Re).
