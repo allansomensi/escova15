@@ -70,7 +70,7 @@ done
 check reads "Português"
 adb exec-out screencap -p > "$out/1-language.png"
 tap "Português"
-check reads "Texto maior\|Alto contraste\|Bem-vind"
+check reads "Alto contraste"
 adb exec-out screencap -p > "$out/2-next.png"
 echo "On the next screen:"
 grep -o ' text="[^"]\+"\|content-desc="[^"]\+"' "$out/window.xml" | sort -u | head -40
