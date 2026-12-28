@@ -122,7 +122,7 @@ impl Album {
             let lines = if fs < 14.0 * 0.85 && name.contains(' ') { c.g.fit_lines(name, 12.5, Style::Bold, cw - 8.0, 2).1 } else { vec![name.to_string()] };
             let two = lines.len() > 1;
             let (fs, fy, d, ny) = match (two, short) {
-                (true, false) => (12.5, cy - 8.0, d * 0.88, 33.0),
+                (true, false) => (12.5, cy - 3.0, d * 0.86, 30.0),
                 (false, false) => (fs, cy - 2.0, d, 39.0),
                 (true, true) => (12.0, cy - 6.0, d * 0.88, 23.0),
                 (false, true) => (fs, cy - 1.0, d, 28.0),
