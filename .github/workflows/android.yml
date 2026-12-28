@@ -151,10 +151,19 @@ jobs:
       - name: Start the emulator
         timeout-minutes: 10
         run: |
+          # (avdmanager and the emulator do not agree on where devices are kept)
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n phone -k "system-images;android-34;default;x86_64" -d pixel_5
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
-          adb wait-for-device
-          until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
+          for _ in $(seq 1 150); do
+            [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && exit 0
+            if ! kill -0 $! 2> /dev/null; then break; fi
+            sleep 3
+          done
+          cat emulator.log
+          echo "::error::The emulator did not start"
+          exit 1
       - name: Play
         run: tools/android_smoke.sh dist-android/*.apk smoke
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
