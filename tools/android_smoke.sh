@@ -51,11 +51,13 @@ check() {
   if ! "$@"; then
     adb exec-out screencap -p > "$out/failed.png" || true
     adb logcat -d -b crash | tail -80
-    adb logcat -d -b main,system | grep -i "escova\|quad\|am_\|ActivityTaskManager\|DEBUG\|AndroidRuntime" | tail -80
+    adb logcat -d -b main,system | grep -i "escova\|quad\|am_\|ActivityTaskManager\|DEBUG" | tail -80
     exit 1
   fi
 }
 
+# (the system's own "Viewing full screen" notice would cover the game)
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb install -r "$apk"
 adb logcat -c
 # (a device that has just started is still busy with itself)
