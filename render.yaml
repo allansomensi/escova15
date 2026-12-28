@@ -26,5 +26,9 @@ services:
       # Address shown in the privacy policy for deletion requests.
       - key: CONTACT_EMAIL
         sync: false
+      # Password of the players' messages, /feedback (12 characters or more; without it the
+      # page is closed).
+      - key: FEEDBACK_PASSWORD
+        sync: false
       - key: RUST_LOG
         value: info

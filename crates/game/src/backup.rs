@@ -134,6 +134,21 @@ pub fn list_in(dir: &Path) -> Vec<Backup> {
     out
 }
 
+/// Deletes the backups of the progress of the account `token` (it was deleted).
+pub fn forget(token: Option<&str>) {
+    forget_in(&dir(), token);
+}
+
+fn forget_in(dir: &Path, token: Option<&str>) {
+    for b in list_in(dir) {
+        if token.is_some() && b.token.as_deref() == token
+            && let Err(e) = std::fs::remove_file(&b.path)
+        {
+            eprintln!("a backup could not be deleted: {e}");
+        }
+    }
+}
+
 /// The save a backup holds.
 pub fn load(path: &Path) -> Option<Save> {
     Some(to_save(read(path)?.save))
@@ -207,6 +222,22 @@ mod tests {
         let stored = Stored { when: 1000, why: Why::Merged, login: None, save: serde_json::to_value(Save { coins: 99_999, ..Default::default() }).unwrap() };
         std::fs::write(&p, serde_json::to_string(&stored).unwrap()).unwrap();
         assert!(list_in(&d).is_empty() && load(&p).is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_deleted_account_takes_its_backups_along() {
+        let d = scratch("forget");
+        let mut s = Save { coins: 1, ..Default::default() };
+        keep_in(&d, &s, Why::Merged, 10).unwrap();
+        s.online.token = Some("a".repeat(32));
+        keep_in(&d, &s, Why::Merged, 20).unwrap();
+        s.online.token = Some("b".repeat(32));
+        keep_in(&d, &s, Why::Merged, 30).unwrap();
+        forget_in(&d, None);
+        assert_eq!(list_in(&d).len(), 3);
+        forget_in(&d, Some(&"a".repeat(32)));
+        assert_eq!(list_in(&d).iter().map(|b| b.when).collect::<Vec<_>>(), [30, 10]);
         let _ = std::fs::remove_dir_all(&d);
     }
 

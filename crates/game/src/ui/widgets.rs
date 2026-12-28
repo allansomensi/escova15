@@ -11,6 +11,7 @@ pub use super::text_edit::Accept;
 use super::{hid, Resp, TextKey, ToastKind, UiSound};
 use crate::app::Ctx;
 use crate::assets::Art;
+use crate::i18n::tr;
 use crate::gfx::*;
 // explicit: macroquad's prelude also exports a (bright yellow) GOLD
 use crate::gfx::color::GOLD;
@@ -238,6 +239,9 @@ pub fn icon_button(c: &mut Ctx, id: impl std::hash::Hash, cx: f32, cy: f32, size
     let r = Rect::new(cx - size * 0.5, cy - size * 0.5, size, size);
     let id = hid(&("ibtn", hid(&id)));
     let resp = c.ui.interact(id, r, true);
+    if crate::a11y::on() {
+        crate::a11y::name(icon_name(icon));
+    }
     let (top, bottom, border) = style.colors();
     let rad = size * 0.5;
     let dy = resp.press_t * 1.5;
@@ -255,6 +259,24 @@ pub fn icon_button(c: &mut Ctx, id: impl std::hash::Hash, cx: f32, cy: f32, size
         c.ui.sound(if icon == Icon::Close || icon == Icon::ArrowLeft { UiSound::Back } else { UiSound::Tap });
     }
     resp.clicked
+}
+
+/// What an icon that stands for a word says to a screen reader.
+fn icon_name(icon: Icon) -> &'static str {
+    tr(match icon {
+        Icon::Close => "a11y_close",
+        Icon::ArrowLeft => "a11y_back",
+        Icon::Exit => "quit",
+        Icon::Gear => "settings",
+        Icon::Medal => "achievements",
+        Icon::Album => "album",
+        Icon::Pencil => "a11y_edit",
+        Icon::Globe => "country",
+        Icon::Copy => "a11y_copy",
+        Icon::Refresh => "a11y_refresh",
+        Icon::Chat => "a11y_chat",
+        _ => "a11y_button",
+    })
 }
 
 /// Flat hit area with a gentle hover lift applied to whatever the caller draws between
@@ -395,6 +417,7 @@ pub fn modal(c: &mut Ctx, id: &str, w: f32, h: f32, title: &str, t: f32) -> (Rec
     let short = c.g.compact();
     let (ty, ts, top) = if short { (36.0, 30.0, 72.0) } else { (46.0, 34.0, 96.0) };
     if !title.is_empty() {
+        crate::a11y::title(title);
         heading(c, cx, r.y + ty, title, ts, w - 160.0);
     }
     let inset = if short { 34.0 } else { 38.0 };
@@ -573,6 +596,7 @@ pub fn toggle(c: &mut Ctx, id: impl std::hash::Hash, cx: f32, cy: f32, on: &mut 
     let r = Rect::new(cx - w * 0.5, cy - h * 0.5, w, h);
     let id = hid(&("toggle", hid(&id)));
     let resp = c.ui.interact(id, Rect::new(r.x - 8.0, r.y - 8.0, w + 16.0, h + 16.0), true);
+    crate::a11y::role(crate::a11y::Role::Switch(*on));
     if resp.clicked {
         *on = !*on;
         c.ui.sound(UiSound::Toggle);
@@ -592,7 +616,13 @@ pub fn slider(c: &mut Ctx, id: impl std::hash::Hash, r: Rect, v: &mut f32) -> bo
     let id = hid(&("slider", hid(&id)));
     let hit = Rect::new(r.x - 14.0, r.y - 16.0, r.w + 28.0, r.h + 32.0);
     let resp = c.ui.interact(id, hit, true);
+    crate::a11y::role(crate::a11y::Role::Slider(*v));
     let mut changed = false;
+    let by = crate::a11y::moved(id);
+    if by != 0.0 {
+        *v = (*v + by * 0.1).clamp(0.0, 1.0);
+        changed = true;
+    }
     if resp.held {
         let nv = ((c.ui.inp.mouse.x - r.x) / r.w).clamp(0.0, 1.0);
         if (nv - *v).abs() > 0.0001 {
@@ -635,6 +665,7 @@ pub fn segmented(c: &mut Ctx, id: &str, r: Rect, labels: &[&str], sel: usize) ->
     for (i, l) in labels.iter().enumerate() {
         let cell = Rect::new(r.x + i as f32 * w, r.y, w, r.h);
         let resp = c.ui.interact(hid(&(id, i)), cell, true);
+        crate::a11y::role(crate::a11y::Role::Choice(i == sel));
         if resp.clicked && i != sel {
             out = Some(i);
             c.ui.sound(UiSound::Toggle);
@@ -692,6 +723,67 @@ pub fn password_field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_ch
     field(c, id, r, value, max_chars, placeholder, Accept::Password)
 }
 
+/// A text of several lines: like [`text_field`], wrapped to the width of `r` and scrolled to
+/// keep the caret in sight. Enter puts the keyboard away.
+pub fn text_area(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, placeholder: &str) {
+    if field(c, id, r, value, max_chars, placeholder, Accept::Text) {
+        c.ui.focus(0);
+    }
+}
+
+/// Space above and below the lines of a [`text_area`].
+const AREA_PAD: f32 = 14.0;
+
+/// A line of a wrapped text: the characters it holds (from, up to), and the x of each caret
+/// position in it, from its start.
+struct Line {
+    from: usize,
+    to: usize,
+    xs: Vec<f32>,
+}
+
+/// Breaks `v` into lines at most `width` wide, after a space where there is one (`None`: a
+/// single line, however long).
+fn lay_out(g: &Gfx, v: &str, o: &TextOpts, width: Option<f32>) -> Vec<Line> {
+    let at: Vec<(usize, char)> = v.char_indices().collect();
+    let byte = |i: usize| at.get(i).map_or(v.len(), |p| p.0);
+    let mut out = vec![];
+    let mut line = Line { from: 0, to: 0, xs: vec![0.0] };
+    let mut i = 0;
+    while i < at.len() {
+        let x = g.measure_o(&v[byte(line.from)..byte(i + 1)], o);
+        if width.is_some_and(|w| x > w) && at[i].1 != ' ' && i > line.from {
+            // back to the start of this word, unless it fills the line on its own
+            let cut = (line.from + 1..=i).rev().find(|&k| at[k - 1].1 == ' ').unwrap_or(i);
+            line.to = cut;
+            line.xs.truncate(cut - line.from + 1);
+            out.push(line);
+            line = Line { from: cut, to: cut, xs: vec![0.0] };
+            i = cut;
+            continue;
+        }
+        line.xs.push(x);
+        i += 1;
+        line.to = i;
+    }
+    out.push(line);
+    out
+}
+
+/// The line that shows the caret at character `i` (the start of a line rather than the end
+/// of the one before).
+fn line_of(lines: &[Line], i: usize) -> usize {
+    lines.iter().rposition(|l| l.from <= i).unwrap_or(0)
+}
+
+/// The caret position of `line` nearest to `x`.
+fn nearest_in(lines: &[Line], line: usize, x: f32) -> usize {
+    let l = &lines[line];
+    // (the end of a wrapped line is the start of the next one)
+    let n = if line + 1 < lines.len() { l.xs.len().saturating_sub(1).max(1) } else { l.xs.len() };
+    l.from + l.xs[..n].iter().enumerate().min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs())).map_or(0, |(i, _)| i)
+}
+
 fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, placeholder: &str, accept: Accept) -> bool {
     use super::text_edit::Edit;
     use crate::clipboard;
@@ -699,6 +791,10 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
 
     let hid_ = hid(&("field", id));
     let resp = c.ui.interact(hid_, r, true);
+    if crate::a11y::on() {
+        crate::a11y::name(placeholder);
+        crate::a11y::role(crate::a11y::Role::Field((accept != Accept::Password).then(|| value.clone())));
+    }
     let frame = c.ui.frame();
     let mut e = c.ui.edits.remove(&hid_).unwrap_or_default();
     if e.seen + 1 < frame {
@@ -709,8 +805,10 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
     e.sync(value);
 
     let secret = accept == Accept::Password;
-    let fs = (r.h * 0.42).min(26.0);
-    let o = TextOpts::body(fs, TEXT).style(Style::Black);
+    let area = accept == Accept::Text;
+    let fs = if area { 21.0 } else { (r.h * 0.42).min(26.0) };
+    let o = TextOpts::body(fs, TEXT).style(if area { Style::Regular } else { Style::Black });
+    let line_h = crate::gfx::text::scaled(&c.g, fs) * 1.35;
     let pad = 18.0;
     let x0 = r.x + pad;
     // a password's eye, at the field's end
@@ -724,6 +822,7 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
     let eye_r = Rect::new(r.x + r.w - eye_w - 4.0, r.y, eye_w, r.h);
     let eye = if secret {
         let er = c.ui.interact(hid(&("field-eye", id)), eye_r, true);
+        crate::a11y::name(tr("a11y_show_password"));
         if er.clicked {
             e.reveal = !e.reveal;
             c.ui.sound(UiSound::Toggle);
@@ -740,23 +839,19 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
         None
     };
     let masked = secret && !e.reveal;
-    // x of each caret position, from the start of the text
-    let stops = |g: &Gfx, v: &str| -> Vec<f32> {
-        let mut xs = vec![0.0];
-        xs.extend(v.char_indices().skip(1).map(|(b, _)| g.measure_o(&v[..b], &o)));
-        if !v.is_empty() {
-            xs.push(g.measure_o(v, &o));
-        }
-        xs
-    };
+    let width = area.then_some(inner);
 
     // what is drawn and measured: the text, or a dot for each of its characters
     let shown = |v: &str| if masked { "•".repeat(v.chars().count()) } else { v.to_string() };
 
     // mouse: place the caret, drag to select, double click a word, triple click everything
-    let xs = stops(&c.g, &shown(value));
-    let mx = c.ui.inp.mouse.x - x0 + e.scroll;
-    let nearest = xs.iter().enumerate().min_by(|a, b| (a.1 - mx).abs().total_cmp(&(b.1 - mx).abs())).map(|(i, _)| i).unwrap_or(0);
+    let lines = lay_out(&c.g, &shown(value), &o, width);
+    // (a text of several lines scrolls up and down, a single one sideways)
+    let (sx, sy) = if area { (0.0, e.scroll) } else { (e.scroll, 0.0) };
+    let mx = c.ui.inp.mouse.x - x0 + sx;
+    let under = if area { ((c.ui.inp.mouse.y - r.y - AREA_PAD + sy) / line_h).max(0.0) as usize } else { 0 };
+    let row = under.min(lines.len() - 1);
+    let nearest = nearest_in(&lines, row, mx);
     if resp.clicked && !c.ui.focused(hid_) {
         // pressed with Enter or the gamepad: start typing
         c.ui.focus(hid_);
@@ -773,7 +868,7 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
                 e.dragging = true;
             }
             2 => {
-                let under = xs.iter().rposition(|&x| x <= mx).unwrap_or(0);
+                let under = lines[row].from + lines[row].xs.iter().rposition(|&x| x <= mx).unwrap_or(0);
                 // a word of a password would give away where its spaces are
                 let (a, b) = if secret { (0, value.chars().count()) } else { Edit::word_at(value, under) };
                 e.move_to(a, false);
@@ -864,6 +959,20 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
                         };
                         e.move_to(to, m.shift);
                     }
+                    KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End if area => {
+                        let lines = lay_out(&c.g, value, &o, width);
+                        let at = line_of(&lines, e.caret);
+                        let x = lines[at].xs[e.caret - lines[at].from];
+                        let to = match key {
+                            KeyCode::Home => lines[at].from,
+                            KeyCode::End => nearest_in(&lines, at, f32::MAX),
+                            KeyCode::Up if at == 0 => 0,
+                            KeyCode::Up => nearest_in(&lines, at - 1, x),
+                            _ if at + 1 == lines.len() => n,
+                            _ => nearest_in(&lines, at + 1, x),
+                        };
+                        e.move_to(to, m.shift);
+                    }
                     KeyCode::Home | KeyCode::Up => e.move_to(0, m.shift),
                     KeyCode::End | KeyCode::Down => e.move_to(n, m.shift),
                     KeyCode::Backspace => {
@@ -918,38 +1027,63 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
 
     // keep the caret in view when the text is wider than the field
     let shown = shown(value);
-    let xs = stops(&c.g, &shown);
-    let total = xs.last().copied().unwrap_or(0.0);
-    let cx = xs.get(e.caret).copied().unwrap_or(total);
-    let margin = 4.0;
-    if cx - e.scroll > inner - margin {
-        e.scroll = cx - inner + margin;
+    let lines = lay_out(&c.g, &shown, &o, width);
+    let row = line_of(&lines, e.caret);
+    let cx = lines[row].xs.get(e.caret - lines[row].from).or(lines[row].xs.last()).copied().unwrap_or(0.0);
+    if area {
+        let view = r.h - AREA_PAD * 2.0;
+        let cy = row as f32 * line_h;
+        e.scroll = e.scroll.clamp((cy + line_h - view).max(0.0), cy.max(0.0)).min((lines.len() as f32 * line_h - view).max(0.0));
+    } else {
+        let total = lines[0].xs.last().copied().unwrap_or(0.0);
+        let margin = 4.0;
+        if cx - e.scroll > inner - margin {
+            e.scroll = cx - inner + margin;
+        }
+        if cx - e.scroll < margin {
+            e.scroll = cx - margin;
+        }
+        e.scroll = e.scroll.min(total - inner + margin).max(0.0);
     }
-    if cx - e.scroll < margin {
-        e.scroll = cx - margin;
-    }
-    e.scroll = e.scroll.min(total - inner + margin).max(0.0);
 
     let rad = 8.0;
     let bump = (1.0 - (c.ui.time - e.bump) / 0.45).clamp(0.0, 1.0);
     let edge = if focused { BRASS } else { mix(alpha(BRASS, 0.3), alpha(BRASS, 0.6), resp.hover_t) };
     c.g.rrect(r.x, r.y, r.w, r.h, rad, Fill::v(hex(0x15110e), hex(0x1d1814)));
     c.g.stroke(r.x, r.y, r.w, r.h, rad, if focused { 1.5 } else { 1.0 } + bump, mix(edge, BAD, bump));
-    let ty = r.y + r.h * 0.5;
-    let tx = x0 - e.scroll;
+    // where a line's middle is
+    let ly = |i: usize| if area { r.y + AREA_PAD + (i as f32 + 0.5) * line_h - e.scroll } else { r.y + r.h * 0.5 };
+    let tx = if area { x0 } else { x0 - e.scroll };
     c.g.push_clip(r.x + 6.0, r.y + 2.0, r.w - 12.0 - eye_w - caps_w, r.h - 4.0);
     if value.is_empty() {
-        c.g.text(placeholder, x0, ty, TextOpts::body(fs, if focused { alpha(TEXT_FAINT, 0.6) } else { TEXT_FAINT }));
-    } else {
-        if focused && e.has_selection() {
-            let (a, b) = e.selection();
-            let (sa, sb) = (xs[a.min(xs.len() - 1)], xs[b.min(xs.len() - 1)]);
-            c.g.rrect(tx + sa, ty - fs * 0.66, sb - sa, fs * 1.32, 3.0, alpha(BRASS, 0.42));
+        let po = TextOpts::body(fs, if focused { alpha(TEXT_FAINT, 0.6) } else { TEXT_FAINT });
+        if area {
+            for (i, l) in c.g.wrap(placeholder, fs, Style::Regular, inner).iter().enumerate() {
+                c.g.text(l, x0, ly(i), po.style(Style::Regular));
+            }
+        } else {
+            c.g.text(placeholder, x0, ly(0), po);
         }
-        c.g.text(&shown, tx, ty, o);
+    } else {
+        let chars: Vec<usize> = shown.char_indices().map(|(b, _)| b).chain([shown.len()]).collect();
+        for (i, l) in lines.iter().enumerate() {
+            let y = ly(i);
+            if area && (y + line_h < r.y || y - line_h > r.y + r.h) {
+                continue;
+            }
+            if focused && e.has_selection() {
+                let (a, b) = e.selection();
+                let (a, b) = (a.clamp(l.from, l.to), b.clamp(l.from, l.to));
+                if a < b {
+                    let (sa, sb) = (l.xs[a - l.from], l.xs[b - l.from]);
+                    c.g.rrect(tx + sa, y - fs * 0.66, sb - sa, fs * 1.32, 3.0, alpha(BRASS, 0.42));
+                }
+            }
+            c.g.text(&shown[chars[l.from]..chars[l.to]], tx, y, o);
+        }
     }
     if focused && (c.ui.caret * 2.0) as i32 % 2 == 0 {
-        c.g.rrect(tx + cx - 1.0, ty - fs * 0.6, 2.0, fs * 1.2, 1.0, BRASS_HI);
+        c.g.rrect(tx + cx - 1.0, ly(row) - fs * 0.6, 2.0, fs * 1.2, 1.0, BRASS_HI);
     }
     c.g.pop_clip();
     if caps {
@@ -986,6 +1120,7 @@ pub fn icon_tab(c: &mut Ctx, id: impl std::hash::Hash, r: Rect, label: &str, ico
 /// chosen) so a row of them plainly offers to switch.
 fn tab(c: &mut Ctx, hid_: u64, r: Rect, label: &str, icon: Option<Icon>, selected: bool, badge: u32) -> bool {
     let resp = c.ui.interact(hid_, r, true);
+    crate::a11y::role(crate::a11y::Role::Choice(selected));
     let s = c.ui.smooth(hid_ ^ 3, if selected { 1.0 } else { 0.0 }, 14.0);
     let p = Rect::new(r.x + 5.0, r.y + 3.0, r.w - 10.0, r.h - 6.0);
     let rad = p.h * 0.5;
@@ -1043,6 +1178,7 @@ pub fn level_badge(c: &mut Ctx, cx: f32, cy: f32, d: f32, level: u32) {
     let s = level.max(1).to_string();
     let fs = if s.len() > 1 { d * 0.44 } else { d * 0.52 };
     c.g.text(&s, cx, cy, TextOpts::label(fs).color(BRASS_HI).no_shadow());
+    crate::a11y::reword(|n| crate::i18n::trf("level_n", &[&n]));
 }
 
 /// Country flag with rounded corners and a thin border.

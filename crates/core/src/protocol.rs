@@ -25,6 +25,8 @@ pub const TURN_SECONDS: u32 = 20;
 pub const MAX_FRAME: usize = 4096;
 /// Longest chat message, in characters.
 pub const CHAT_MAX: usize = 120;
+/// Longest message to the developers (`Feedback`), in characters.
+pub const FEEDBACK_MAX: usize = 600;
 /// Seconds the players of a finished match have to agree on a rematch.
 pub const REMATCH_SECONDS: u32 = 30;
 /// Seconds an invitation to play waits for its answer.
@@ -438,6 +440,22 @@ pub enum ClientMsg {
     AddFriend { name: String },
     /// Takes the player called `name` off the list of friends (answered with `Friends`).
     RemoveFriend { name: String },
+    /// A message to the developers, with the version, the system and the language it was
+    /// written from (answered with `FeedbackDone`). A server older than this message does
+    /// not answer it: the client gives up after a while.
+    Feedback { kind: FeedbackKind, text: String, app: String, platform: String, lang: String },
+    /// Deletes this account and everything kept with it, for good (answered with
+    /// `AccountDeleted`; `Busy` during a match). As with `Feedback`, an older server does
+    /// not answer.
+    DeleteAccount,
+}
+
+/// What a message to the developers is about.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum FeedbackKind {
+    Idea,
+    Problem,
+    Praise,
 }
 
 /// Progress kept on the server for an account: compressed by the client, opaque here.
@@ -550,6 +568,10 @@ pub enum ServerMsg {
     Friends { friends: Vec<FriendRow>, recent: Vec<RecentRow> },
     /// `AddFriend` did not add the player called `name`, and why.
     FriendRefused { name: String, why: FriendRefusal },
+    /// Whether the message to the developers was kept (`false`: try again later).
+    FeedbackDone { ok: bool },
+    /// The account is gone; this connection is not signed in any more.
+    AccountDeleted,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -676,7 +698,7 @@ pub fn reaction(text: &str) -> Option<char> {
 pub fn clean_chat(raw: &str) -> Option<String> {
     let mut out = Vec::new();
     for word in raw.split_whitespace() {
-        let word: String = word.chars().filter(|c| !c.is_control() && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')).collect();
+        let word: String = word.chars().filter(|&c| !invisible(c)).collect();
         if word.is_empty() {
             continue;
         }
@@ -690,6 +712,25 @@ pub fn clean_chat(raw: &str) -> Option<String> {
     let text: String = out.join(" ").chars().take(CHAT_MAX).collect();
     let text = text.trim().to_string();
     if text.is_empty() { None } else { Some(text) }
+}
+
+/// Cleans a message to the developers: no control or invisible characters, single spaces, at
+/// most [`FEEDBACK_MAX`] characters. `None` when nothing is left. (Nothing is masked: only
+/// the developers read it.)
+pub fn clean_feedback(raw: &str) -> Option<String> {
+    let words: Vec<String> = raw
+        .split_whitespace()
+        .map(|w| w.chars().filter(|&c| !invisible(c)).collect::<String>())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let text: String = words.join(" ").chars().take(FEEDBACK_MAX).collect();
+    let text = text.trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// Control characters, and those that show nothing or turn the text around.
+fn invisible(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 
 /// Upper-cases and validates a room code.

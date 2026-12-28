@@ -20,7 +20,7 @@ computer opponents, the online server, every illustration (generated in code as 
 and every sound (synthesized). It is set in a classic card room: green baize, dark walnut,
 antique brass and ivory paper.
 
-Version **0.3.1**. The main target is the Microsoft Store (Windows 10/11, x64); the game also
+Version **0.4.0**. The main target is the Microsoft Store (Windows 10/11, x64); the game also
 builds and runs on Linux, macOS and Android.
 
 ## Download
@@ -226,7 +226,10 @@ The first launch starts with a short guided hand that teaches all of this.
   cursor over the hand and the table, Enter / A picks and plays, Esc / B goes back, Start
   opens the menu. In menus the arrows and Tab move a focus ring between buttons.
 - **Settings**: three text sizes, a high-contrast mode (large bold card numbers and brighter
-  secondary text), card corner indices, reduced motion and five languages.
+  secondary text), card corner indices, reduced motion and five languages. On a phone set to
+  large text or no animations, a new game starts that way.
+- **TalkBack** (Android): every screen, the cards and each play are read aloud, in the game's
+  language, and a double tap presses or plays.
 
 ## Building from source
 

@@ -331,6 +331,7 @@ impl LeagueRoad {
             let py = top + 168.0;
             let rect = Rect::new(px - size * 0.5, py - size * 0.5, size, size);
             let resp = c.ui.interact(hid(&("league-prize", t, i)), rect, true);
+            crate::a11y::name(&it.name());
             let rar = it.rarity().color();
             c.g.rrect(rect.x, rect.y, rect.w, rect.h, 8.0, Fill::v(hexa(0x000000, 0.25), hexa(0x000000, 0.45)));
             c.g.rrect(rect.x, rect.y, rect.w, rect.h, 8.0, hexa(0xf3dfa2, resp.hover_t * 0.12));

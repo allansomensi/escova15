@@ -117,6 +117,7 @@ impl Table {
                 let r = Rect::new(cx, hy - 14.0, chip_w, 28.0);
                 let muted = self.chat.muted.contains(&s);
                 let resp = widgets::pressable_begin(c, hid(&("chat-mute", s)), r, true);
+                crate::a11y::role(crate::a11y::Role::Switch(!muted));
                 let side = self.side(s) == self.my_team();
                 c.g.rrect(r.x, r.y, r.w, r.h, 14.0, hexa(0x000000, 0.28 + resp.hover_t * 0.12));
                 c.g.stroke(r.x, r.y, r.w, r.h, 14.0, 1.0, alpha(super::team_color(side), if muted { 0.35 } else { 0.8 }));

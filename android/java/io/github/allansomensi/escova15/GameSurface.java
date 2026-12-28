@@ -9,6 +9,7 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeProvider;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 
@@ -18,6 +19,9 @@ import quad_native.QuadNative;
 final class GameSurface extends SurfaceView
         implements View.OnTouchListener, View.OnKeyListener, SurfaceHolder.Callback {
 
+    /** The game for screen readers. */
+    final GameReader reader;
+
     GameSurface(Context context) {
         super(context);
         getHolder().addCallback(this);
@@ -26,6 +30,19 @@ final class GameSurface extends SurfaceView
         requestFocus();
         setOnTouchListener(this);
         setOnKeyListener(this);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        reader = new GameReader(this);
+    }
+
+    @Override
+    public AccessibilityNodeProvider getAccessibilityNodeProvider() {
+        return reader;
+    }
+
+    @Override
+    protected boolean dispatchHoverEvent(MotionEvent event) {
+        // (called by View before the constructor above is done, never with a finger down)
+        return reader != null && reader.hover(event) || super.dispatchHoverEvent(event);
     }
 
     @Override

@@ -11,7 +11,7 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use escova_core::protocol::{
-    CLOUD_FRAME, ClientMsg, ErrorCode, MAX_FRAME, ServerMsg, clean_login, now_secs, valid_cloud_data,
+    CLOUD_FRAME, ClientMsg, ErrorCode, MAX_FRAME, ServerMsg, clean_feedback, clean_login, now_secs, valid_cloud_data,
     valid_password,
 };
 use futures_util::stream::SplitSink;
@@ -22,6 +22,7 @@ use crate::Shared;
 use crate::listener::Peer;
 use crate::proxy::{client_ip, ip_key};
 use crate::state::{Budget, Flow, encode, error};
+use crate::store::Feedback;
 
 /// Messages above this size make the WebSocket layer drop the connection; frames between
 /// `MAX_FRAME` and this are read and ignored (they count as abuse).
@@ -196,6 +197,14 @@ async fn run(app: Arc<Shared>, socket: WebSocket, ip: IpAddr) {
                                 }
                                 Some(msg @ (ClientMsg::SetLogin { .. } | ClientMsg::Login { .. })) => {
                                     login(&app, cid, msg, &mut cloud_times);
+                                    false
+                                }
+                                Some(ClientMsg::DeleteAccount) => {
+                                    delete_account(&app, cid);
+                                    false
+                                }
+                                Some(ClientMsg::Feedback { kind, text, app: version, platform, lang }) => {
+                                    feedback(&app, cid, Feedback { kind, text, app: version, platform, lang, ..Feedback::default() });
                                     false
                                 }
                                 Some(msg) => {
@@ -376,6 +385,57 @@ fn login(app: &Arc<Shared>, cid: u64, msg: ClientMsg, times: &mut CloudTimes) {
         }
         _ => {}
     }
+}
+
+/// Answers `DeleteAccount`: gone from memory at once, then from the store. The player hears
+/// of it once the store has done it too; should that fail now, it is tried again with every
+/// flush.
+fn delete_account(app: &Arc<Shared>, cid: u64) {
+    if !app.lock().delete_account(cid) {
+        return;
+    }
+    let app = app.clone();
+    tokio::spawn(async move {
+        if let Err(e) = app.flush().await {
+            tracing::warn!("deleting an account from the store failed (will retry): {e}");
+        }
+        app.lock().send(cid, &ServerMsg::AccountDeleted);
+    });
+}
+
+/// Answers `Feedback`: keeps the message in the store for the developers (see `/feedback`).
+fn feedback(app: &Arc<Shared>, cid: u64, mut f: Feedback) {
+    {
+        let mut st = app.lock();
+        let Some(token) = st.conns.get(&cid).and_then(|c| c.token.clone()) else {
+            st.send(cid, &error(ErrorCode::NotLogged));
+            return;
+        };
+        let Some(text) = clean_feedback(&f.text) else {
+            st.send(cid, &ServerMsg::FeedbackDone { ok: false });
+            return;
+        };
+        if st.over_budget(Budget::Feedback, &token) {
+            st.send(cid, &error(ErrorCode::RateLimited));
+            return;
+        }
+        let short = |s: &str| s.chars().filter(|c| !c.is_control()).take(40).collect::<String>();
+        f.text = text;
+        f.app = short(&f.app);
+        f.platform = short(&f.platform);
+        f.lang = short(&f.lang);
+        f.name = st.accounts.get(&token).map(|a| a.profile.name.clone()).unwrap_or_default();
+        f.token = token;
+        f.at = now_secs();
+    }
+    let app = app.clone();
+    tokio::spawn(async move {
+        let kept = app.store.feedback_add(f).await;
+        if let Err(e) = &kept {
+            tracing::warn!("keeping a player's message failed: {e}");
+        }
+        app.lock().send(cid, &ServerMsg::FeedbackDone { ok: kept.is_ok() });
+    });
 }
 
 #[cfg(test)]

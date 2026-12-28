@@ -78,6 +78,18 @@ impl Lang {
         }
     }
 
+    /// Its code, as the system writes it (for who reads the texts aloud).
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub fn tag(self) -> &'static str {
+        match self {
+            Lang::En => "en",
+            Lang::Pt => "pt-BR",
+            Lang::Es => "es",
+            Lang::It => "it",
+            Lang::Fr => "fr",
+        }
+    }
+
     /// Flag shown next to the language.
     pub fn flag(self) -> &'static str {
         match self {

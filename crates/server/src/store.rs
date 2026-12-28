@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use escova_core::protocol::{CloudSave, PublicProfile};
+use escova_core::protocol::{CloudSave, FeedbackKind, PublicProfile};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
@@ -45,6 +45,31 @@ pub struct Account {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub recent: Vec<crate::friends::Recent>,
 }
+
+/// A message a player wrote to the developers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Feedback {
+    /// Unix seconds.
+    pub at: u64,
+    /// The account that wrote it (its messages go with it), and its name then.
+    pub token: String,
+    pub name: String,
+    pub kind: FeedbackKind,
+    pub text: String,
+    pub app: String,
+    pub platform: String,
+    pub lang: String,
+}
+
+impl Default for Feedback {
+    fn default() -> Self {
+        let s = String::new;
+        Feedback { at: 0, token: s(), name: s(), kind: FeedbackKind::Idea, text: s(), app: s(), platform: s(), lang: s() }
+    }
+}
+
+/// Messages kept: past this, the oldest make room.
+pub const FEEDBACK_KEPT: usize = 5000;
 
 /// Case-insensitive key that makes names unique.
 pub fn name_key(name: &str) -> String {
@@ -109,6 +134,37 @@ impl Store {
         }
     }
 
+    /// Deletes what is kept beside the accounts for these ones (cloud saves, messages) and,
+    /// in a store that takes only changes, the accounts themselves.
+    pub async fn delete(&self, tokens: Vec<String>) -> Result<(), String> {
+        match self {
+            Store::File(f) => f.delete(tokens).await,
+            Store::Memory => Ok(()),
+            #[cfg(feature = "postgres")]
+            Store::Pg(p) => p.delete(tokens).await,
+        }
+    }
+
+    /// Keeps a player's message to the developers.
+    pub async fn feedback_add(&self, f: Feedback) -> Result<(), String> {
+        match self {
+            Store::File(s) => s.feedback_edit(move |all| all.push(f)).await,
+            Store::Memory => Err("no messages kept here".into()),
+            #[cfg(feature = "postgres")]
+            Store::Pg(p) => p.feedback_add(f).await,
+        }
+    }
+
+    /// The latest messages, newest first.
+    pub async fn feedback_list(&self, max: usize) -> Result<Vec<Feedback>, String> {
+        match self {
+            Store::File(s) => s.feedback_list(max).await,
+            Store::Memory => Ok(Vec::new()),
+            #[cfg(feature = "postgres")]
+            Store::Pg(p) => p.feedback_list(max).await,
+        }
+    }
+
     /// The cloud save of an account (`token` is a valid token).
     pub async fn cloud_get(&self, token: &str) -> Result<Option<CloudSave>, String> {
         match self {
@@ -150,15 +206,64 @@ pub struct FileStore {
     path: PathBuf,
     /// One cloud write at a time (the revision check and the write go together).
     cloud: tokio::sync::Mutex<()>,
+    /// One change to the messages at a time.
+    feedback: tokio::sync::Mutex<()>,
 }
 
 impl FileStore {
     pub fn new(path: PathBuf) -> FileStore {
-        FileStore { path, cloud: tokio::sync::Mutex::new(()) }
+        FileStore { path, cloud: tokio::sync::Mutex::new(()), feedback: tokio::sync::Mutex::new(()) }
+    }
+
+    fn dir(&self) -> &Path {
+        self.path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."))
+    }
+
+    fn feedback_path(&self) -> PathBuf {
+        self.dir().join("feedback.json")
+    }
+
+    /// Changes the list of messages (oldest first) with `f`.
+    async fn feedback_edit(&self, f: impl FnOnce(&mut Vec<Feedback>) + Send + 'static) -> Result<(), String> {
+        let _one = self.feedback.lock().await;
+        let path = self.feedback_path();
+        tokio::task::spawn_blocking(move || {
+            let mut all = read_feedback(&path)?;
+            let before = all.clone();
+            f(&mut all);
+            all.drain(..all.len().saturating_sub(FEEDBACK_KEPT));
+            if all == before {
+                return Ok(());
+            }
+            let bytes = serde_json::to_vec(&all).map_err(|e| e.to_string())?;
+            write_atomic(&path, &bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
+    async fn feedback_list(&self, max: usize) -> Result<Vec<Feedback>, String> {
+        let path = self.feedback_path();
+        tokio::task::spawn_blocking(move || Ok(read_feedback(&path)?.into_iter().rev().take(max).collect()))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
+    async fn delete(&self, tokens: Vec<String>) -> Result<(), String> {
+        {
+            let _one = self.cloud.lock().await;
+            for t in &tokens {
+                match std::fs::remove_file(self.cloud_path(t)) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("cannot delete a cloud save: {e}")),
+                    _ => {}
+                }
+            }
+        }
+        self.feedback_edit(move |all| all.retain(|f| !tokens.contains(&f.token))).await
     }
 
     fn cloud_path(&self, token: &str) -> PathBuf {
-        let dir = self.path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let dir = self.dir();
         // tokens are 32 hex characters (checked at login), safe as file names
         dir.join("cloud").join(format!("{token}.json"))
     }
@@ -215,6 +320,14 @@ impl FileStore {
     }
 }
 
+fn read_feedback(path: &Path) -> Result<Vec<Feedback>, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+    }
+}
+
 fn read_cloud(path: &Path) -> Result<Option<CloudSave>, String> {
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|e| format!("{}: {e}", path.display())),
@@ -264,7 +377,7 @@ use escova_core::protocol::CloudSave;
 use tokio_postgres::config::{Host, SslMode};
 use tokio_postgres::{Client, NoTls};
 
-use super::{Account, Row, name_key};
+use super::{Account, FEEDBACK_KEPT, Feedback, Row, name_key};
 
 
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS accounts (
@@ -280,6 +393,12 @@ CREATE TABLE IF NOT EXISTS cloud_saves (
     at BIGINT NOT NULL,
     data TEXT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS feedback (
+    id BIGSERIAL PRIMARY KEY,
+    token TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 )";
 
 /// Rows per upsert statement.
@@ -457,6 +576,51 @@ impl PgStore {
             })
         })
         .await
+    }
+
+    pub(super) async fn delete(&self, tokens: Vec<String>) -> Result<(), String> {
+        let tokens = Arc::new(tokens);
+        self.with_client(move |c| {
+            let tokens = tokens.clone();
+            Box::pin(async move {
+                let tx = c.transaction().await?;
+                for q in [
+                    "DELETE FROM feedback WHERE token = ANY($1::text[])",
+                    "DELETE FROM cloud_saves WHERE token = ANY($1::text[])",
+                    "DELETE FROM accounts WHERE token = ANY($1::text[])",
+                ] {
+                    tx.execute(q, &[&*tokens]).await?;
+                }
+                tx.commit().await
+            })
+        })
+        .await
+    }
+
+    pub(super) async fn feedback_add(&self, f: Feedback) -> Result<(), String> {
+        let data = serde_json::to_string(&f).map_err(|e| e.to_string())?;
+        let args = Arc::new((f.token, data));
+        self.with_client(move |c| {
+            let a = args.clone();
+            Box::pin(async move {
+                c.execute("INSERT INTO feedback (token, data) VALUES ($1, $2)", &[&a.0, &a.1]).await?;
+                c.execute(
+                    "DELETE FROM feedback WHERE id <= (SELECT max(id) FROM feedback) - $1",
+                    &[&(FEEDBACK_KEPT as i64)],
+                )
+                .await?;
+                Ok(())
+            })
+        })
+        .await
+    }
+
+    pub(super) async fn feedback_list(&self, max: usize) -> Result<Vec<Feedback>, String> {
+        let max = max as i64;
+        let rows = self
+            .with_client(move |c| Box::pin(async move { c.query("SELECT data FROM feedback ORDER BY id DESC LIMIT $1", &[&max]).await }))
+            .await?;
+        Ok(rows.iter().filter_map(|r| serde_json::from_str(r.get(0)).ok()).collect())
     }
 
     pub(super) async fn cloud_get(&self, token: &str) -> Result<Option<CloudSave>, String> {
@@ -676,6 +840,14 @@ mod tests {
         let lost = store.cloud_put(&t, 1, "CCCC".into(), 7).await.unwrap().unwrap_err();
         assert_eq!(lost, Some(two.clone()));
         assert_eq!(store.cloud_get(&t).await.unwrap(), Some(two));
+        // messages come back newest first, and go with their account, like its cloud save
+        let msg = |t: &str, text: &str| Feedback { token: t.into(), text: text.into(), ..Feedback::default() };
+        store.feedback_edit({ let m = msg(&t, "one"); move |all| all.push(m) }).await.unwrap();
+        store.feedback_edit(move |all| all.push(msg("other", "two"))).await.unwrap();
+        assert_eq!(store.feedback_list(9).await.unwrap().iter().map(|f| f.text.as_str()).collect::<Vec<_>>(), ["two", "one"]);
+        store.delete(vec![t.clone()]).await.unwrap();
+        assert_eq!(store.feedback_list(9).await.unwrap().len(), 1);
+        assert_eq!(store.cloud_get(&t).await.unwrap(), None);
         std::fs::write(&path, b"{ broken").unwrap();
         assert!(
             store.load().await.is_err(),
@@ -739,6 +911,16 @@ mod tests {
             // a lost connection is re-opened transparently
             *store.client.lock().await = None;
             assert_eq!(store.load().await?.len(), 2);
+            // messages come back newest first, and go with their account
+            let msg = |t: &str, text: &str| Feedback { token: t.into(), text: text.into(), ..Feedback::default() };
+            store.feedback_add(msg(&ta, "one")).await?;
+            store.feedback_add(msg(&tb, "two")).await?;
+            store.cloud_put(&ta, 0, "AAAA".into(), 5).await?.expect("first save");
+            assert_eq!(store.feedback_list(9).await?, [msg(&tb, "two"), msg(&ta, "one")]);
+            store.delete(vec![ta.clone()]).await?;
+            assert_eq!(store.feedback_list(9).await?, [msg(&tb, "two")]);
+            assert_eq!(store.cloud_get(&ta).await?, None);
+            assert_eq!(store.load().await?.len(), 1);
             Ok::<_, String>(())
         }
         .await;

@@ -75,6 +75,16 @@ impl Card {
 
 pub struct TablePage {
     t: f32,
+    pub(super) spots: Spots,
+}
+
+/// Where the parts of the page the guided tour points at were drawn.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Spots {
+    pub cards: [Rect; 5],
+    pub challenges: Rect,
+    pub event: Rect,
+    pub profile: Rect,
 }
 
 /// The player's league as a small ringed medal: a rim of the league's metal around dark
@@ -138,7 +148,7 @@ impl Frame {
 
 impl TablePage {
     pub fn new() -> TablePage {
-        TablePage { t: 0.0 }
+        TablePage { t: 0.0, spots: Spots::default() }
     }
 
     pub fn update(&mut self, c: &mut Ctx, a: f32) -> Option<Page> {
@@ -163,7 +173,9 @@ impl TablePage {
         c.g.felt_round(tx + rail, ty + rail, tw - rail * 2.0, th - rail * 2.0, 86.0, &def.felt);
         c.g.stroke(tx + rail, ty + rail, tw - rail * 2.0, th - rail * 2.0, 86.0, 3.0, hexa(0x000000, 0.25));
         let still = c.fx.still();
-        self.lamp(c, Rect::new(tx + rail, ty + rail, tw - rail * 2.0, th - rail * 2.0), still);
+        let felt = Rect::new(tx + rail, ty + rail, tw - rail * 2.0, th - rail * 2.0);
+        self.lamp(c, felt, still);
+        self.drift(c, felt);
         c.g.push_alpha(a);
         // logo: over the felt, or on a phone's short screen in the top bar, between the
         // profile and the coins
@@ -191,15 +203,19 @@ impl TablePage {
             let cw = (w - 400.0).clamp(1080.0, 1200.0);
             Rect::new(w * 0.5 - cw * 0.5, h - 146.0, cw, 92.0)
         };
+        self.spots.challenges = Rect::new(r.x - 6.0, r.y - 36.0, r.w + 12.0, r.h + 42.0);
         self.challenges(c, r);
         c.g.pop();
         self.top_bar(c);
-        // Escape on the main menu offers to close the game; Android's Back steps out to the
-        // phone's home screen instead, the game kept as it is, as other apps do
+        // Escape (Android's Back) on the main menu asks before leaving the game; with the
+        // question turned off in the settings, Back steps out to the phone's home screen, the
+        // game kept as it is, as other apps do
         if nav.is_none() && c.overlays.is_empty() && c.ui.key(KeyCode::Escape) {
             #[cfg(target_os = "android")]
-            crate::android::move_to_back();
-            #[cfg(not(target_os = "android"))]
+            if !c.save.settings.confirm_exit {
+                crate::android::move_to_back();
+                return nav;
+            }
             super::ask_quit(c);
         }
         nav
@@ -246,6 +262,7 @@ impl TablePage {
         let cy = TOP * 0.5;
         // profile chip
         let chip = Rect::new(18.0, cy - 33.0, 330.0, 66.0);
+        self.spots.profile = chip;
         let resp = widgets::pressable_begin(c, hid("home-profile"), chip, true);
         c.g.rrect(chip.x, chip.y, chip.w, chip.h, 33.0, hexa(0x000000, 0.32 + resp.hover_t * 0.08));
         c.g.stroke(chip.x, chip.y, chip.w, chip.h, 33.0, 1.0, alpha(BRASS, 0.3 + resp.hover_t * 0.35));
@@ -272,9 +289,89 @@ impl TablePage {
         if resp.clicked {
             c.push(Overlay::Profile(Box::new(ProfileView::mine())));
         }
+        self.event_pill(c, chip.x + chip.w + 14.0);
         if top_right(c) {
             c.goto_page = Some(Page::Collection);
         }
+    }
+
+    /// The event of the week beside the profile: its seal inside a ring that fills with the
+    /// goals reached and, where the bar has room before the logo, its name and the time left.
+    fn event_pill(&mut self, c: &mut Ctx, x: f32) {
+        let e = &c.save.event;
+        let (theme, ready, reached, sealed) = (e.theme(), e.claimable(), e.reached(), e.sealed);
+        let cy = TOP * 0.5;
+        let name = theme.name();
+        let left = trf("event_ends", &[&widgets::fmt_dur(crate::event::secs_left(c.now))]);
+        // the logo stands in the middle of a phone's bar, and so does a paused match's pill
+        let middle = if crate::suspend::paused_mode().is_some() { 190.0 } else if c.g.compact() { 108.0 } else { 20.0 };
+        let room = c.g.w * 0.5 - middle - x - 74.0;
+        let want = c.g.measure(name, 18.0, Style::Bold).max(c.g.measure(&left, 14.0, Style::Bold)).min(250.0);
+        let text_w = if room >= want * 0.8 { want.min(room) } else { 0.0 };
+        let r = Rect::new(x, cy - 29.0, if text_w > 0.0 { 58.0 + text_w + 20.0 } else { 58.0 }, 58.0);
+        self.spots.event = r;
+        let resp = widgets::pressable_begin(c, hid("home-event"), r, true);
+        c.g.rrect(r.x, r.y, r.w, r.h, 29.0, hexa(0x000000, 0.32 + resp.hover_t * 0.08));
+        c.g.stroke(r.x, r.y, r.w, r.h, 29.0, 1.0, alpha(BRASS, 0.3 + resp.hover_t * 0.35));
+        let ex = r.x + 29.0;
+        crate::overlays::seal(c, ex, cy, 20.0, theme.icon, true);
+        for k in 0..3 {
+            let a0 = -std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::TAU / 3.0 + 0.12;
+            let col = if k < reached { BRASS_HI } else { alpha(BRASS, 0.25) };
+            c.g.arc(ex, cy, 24.5, 2.6, a0, a0 + std::f32::consts::TAU / 3.0 - 0.24, col);
+        }
+        if text_w > 0.0 {
+            let fs = c.g.fit(name, 18.0, Style::Bold, text_w);
+            c.g.text(name, r.x + 60.0, cy - 10.0, TextOpts::body(fs, TEXT).style(Style::Bold).left());
+            let fs = c.g.fit(&left, 14.0, Style::Bold, text_w);
+            c.g.text(&left, r.x + 60.0, cy + 12.0, TextOpts::body(fs, if sealed { alpha(BRASS, 0.7) } else { BRASS }).style(Style::Bold).left());
+        }
+        widgets::pressable_end(c);
+        if ready > 0 {
+            widgets::dot(&mut c.g, r.x + 50.0, r.y + 8.0, ready);
+        }
+        if resp.clicked {
+            c.push(Overlay::event());
+        }
+    }
+
+    /// What the week's event lets drift over the felt: snow, petals, leaves, confetti or the
+    /// sparks of a bonfire, a few at a time and never over the cards.
+    fn drift(&self, c: &mut Ctx, felt: Rect) {
+        use crate::event::Drift;
+        let theme = c.save.event.theme();
+        if theme.drift == Drift::Dust || c.fx.still() {
+            return;
+        }
+        let n = if c.fx.detail <= 1 { 16 } else { 30 };
+        let t = self.t;
+        c.g.push_clip(felt.x + 12.0, felt.y + 6.0, felt.w - 24.0, felt.h - 12.0);
+        for i in 0..n {
+            let k = i as f32;
+            let seed = |n: f32| ((k * 12.9898 + n * 78.233).sin() * 43758.547).fract().abs();
+            let life = 11.0 + seed(1.0) * 9.0;
+            let age = (t + seed(2.0) * life) % life / life;
+            let sway = (t * (0.5 + seed(4.0) * 0.6) + k * 1.7).sin();
+            let x = felt.x + seed(3.0) * felt.w + sway * 26.0;
+            let y = felt.y + if theme.drift == Drift::Embers { 1.0 - age } else { age } * felt.h;
+            let fade = (age * std::f32::consts::PI).sin().min(0.6) / 0.6;
+            let col = alpha(hex(theme.palette[i % 3]), 0.75 * fade);
+            let s = 0.7 + seed(5.0) * 0.7;
+            let spin = t * (0.6 + seed(6.0)) + k;
+            match theme.drift {
+                Drift::Snow => c.g.circle(x, y, 2.6 * s, alpha(col, 0.6 * fade)),
+                // (a turning sheet shows its edge now and then)
+                Drift::Confetti => c.g.rrect_rot(x, y, 9.0 * s, (5.0 * s * (spin * 1.7).cos().abs()).max(1.0), 1.0, spin, col),
+                Drift::Petals => c.g.rrect_rot(x, y, 10.0 * s, 6.0 * s, 3.0 * s, spin * 0.5 + sway, col),
+                Drift::Leaves => c.g.rrect_rot(x, y, 13.0 * s, 6.5 * s, 3.2 * s, spin * 0.4 + sway, col),
+                Drift::Embers => {
+                    c.g.glow(x, y, 11.0 * s, alpha(col, 0.35 * fade));
+                    c.g.circle(x, y, 1.7 * s, col);
+                }
+                Drift::Dust => {}
+            }
+        }
+        c.g.pop_clip();
     }
 
     /// The five menu cards held in a fan. Returns the page to open.
@@ -308,7 +405,9 @@ impl TablePage {
             })
             .collect();
         // the card under the pointer: the nearest to the pointer among those it is inside
-        let hit = if c.ui.input_here() {
+        let hit = if c.ui.nav.on {
+            (0..CARDS.len()).find(|&i| c.ui.nav.focus == hid(&("fan", i)))
+        } else if c.ui.input_here() {
             (0..CARDS.len()).filter(|&i| rest[i].contains(mouse, cw, ch)).min_by(|&a, &b| (rest[a].cx - mouse.x).abs().total_cmp(&(rest[b].cx - mouse.x).abs()))
         } else {
             None
@@ -328,7 +427,9 @@ impl TablePage {
             let card = CARDS[i];
             let id = hid(&("fan", i));
             let r = Rect::new(rest[i].cx - cw * 0.5, rest[i].cy - ch * 0.5, cw, ch);
-            let resp = c.ui.interact(id, if hit == Some(i) { r } else { Rect::new(-9999.0, -9999.0, 0.0, 0.0) }, true);
+            self.spots.cards[i] = r;
+            // (the cards overlap: the pointer reaches only the one `hit` chose, the keys all)
+            let resp = c.ui.interact_if(id, r, hit == Some(i));
             let lift = c.ui.smooth(id ^ 9, if hit == Some(i) { 1.0 } else { 0.0 }, 12.0);
             let f0 = rest[i];
             let up_dir = vec2(f0.sin, -f0.cos);

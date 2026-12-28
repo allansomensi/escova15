@@ -12,6 +12,7 @@ use crate::app::{spinner, Ctx};
 use crate::assets::Art;
 use crate::backup::{Backup, Why};
 use crate::cloud::{Auth, Phase};
+use crate::desk::Reply;
 use crate::gfx::*;
 use crate::i18n::{tr, trf, up};
 use crate::online::Status;
@@ -41,6 +42,7 @@ const HEAD_H: f32 = 150.0;
 const TAB_H: f32 = 50.0;
 const FORM_H: f32 = 400.0;
 const GAP: f32 = 18.0;
+const DELETE_H: f32 = 44.0;
 
 impl CloudView {
     pub fn new() -> CloudView {
@@ -84,8 +86,17 @@ impl CloudView {
             None if short => ((c.g.w - 80.0).clamp(1000.0, 1180.0), head + TAB_H + 16.0 + FORM_H + foot),
             None => (W, head + HEAD_H + GAP + TAB_H + 16.0 + FORM_H + foot),
         };
+        // the server has an account of this device: it can be deleted, from a line below all
+        // the rest
+        let del = if c.save.online.token.is_some() { DELETE_H } else { 0.0 };
+        let h = h + del;
         let (r, close) = widgets::modal(c, "cloud", w, h, tr("account"), self.t);
         widgets::modal_begin(c, self.t);
+        let line = Rect::new(r.x, r.y + r.h - del + 10.0, r.w, del);
+        let r = Rect::new(r.x, r.y, r.w, r.h - del);
+        if del > 0.0 {
+            delete_line(c, line);
+        }
         match login {
             Some(user) => self.signed_in(c, r, &user),
             None => self.guest(c, r),
@@ -336,15 +347,8 @@ fn emblem(c: &mut Ctx, cx: f32, cy: f32, icon: Icon) {
 /// device. Only offered once the account holds everything this device has.
 pub fn sign_out(c: &mut Ctx) {
     crate::backup::keep(&c.save, Why::SignedOut);
-    let old = std::mem::take(&mut c.save);
-    let mut fresh = Save { settings: old.settings, updates: old.updates, tutorial_done: old.tutorial_done, ..Save::default() };
-    fresh.profile.country = old.profile.country;
-    c.save = fresh;
-    c.drop_suspended();
-    c.online.sign_out();
-    c.save_now();
+    start_over(c);
     c.toast(tr("signed_out"), ToastKind::Info);
-    c.go(Go::Onboard);
 }
 
 /// Brings back from a backup of this account what the progress is missing (see
@@ -372,6 +376,63 @@ pub fn restore(c: &mut Ctx, path: &std::path::Path) {
     c.go(Go::Home);
 }
 
+/// The line that deletes the account: a link, what it is doing, or why it could not.
+fn delete_line(c: &mut Ctx, r: Rect) {
+    let (cx, cy) = (r.x + r.w * 0.5, r.y + r.h * 0.5);
+    let reply = c.online.deletion.reply;
+    if matches!(reply, Reply::Waiting | Reply::Done) {
+        let text = tr("deleting_account");
+        let tw = c.g.measure(text, 17.0, Style::Bold);
+        spinner(&mut c.g, cx - tw * 0.5 - 22.0, cy, 8.0, BRASS);
+        c.g.text(text, cx, cy, TextOpts::body(17.0, TEXT).style(Style::Bold).center());
+        return;
+    }
+    let mut x = r.x;
+    let label = tr("delete_account");
+    let tw = c.g.measure(label, 17.0, Style::Bold);
+    let why = match reply {
+        Reply::Busy => Some(tr("delete_busy")),
+        Reply::Failed | Reply::Limited => Some(tr("delete_failed")),
+        _ => None,
+    };
+    if let Some(why) = why {
+        let fs = c.g.fit(why, 16.0, Style::Bold, r.w - tw - 60.0);
+        c.g.text(why, r.x + r.w, cy, TextOpts::body(fs, BAD).style(Style::Bold).right());
+    } else {
+        x = cx - tw * 0.5;
+    }
+    let lr = Rect::new(x - 14.0, cy - 22.0, tw + 28.0, 44.0);
+    let resp = widgets::pressable_begin(c, crate::ui::hid(&"account-delete"), lr, true);
+    let col = mix(TEXT_DIM, BAD, resp.hover_t);
+    c.g.text(label, x + tw * 0.5, cy, TextOpts::body(17.0, col).style(Style::Bold).center());
+    c.g.rrect(x, cy + 12.0, tw, 1.0, 0.0, alpha(col, 0.6));
+    widgets::pressable_end(c);
+    if resp.clicked {
+        c.online.deletion.reply = Reply::None;
+        c.push(Overlay::confirm(tr("delete_account"), tr("delete_account_q"), Action::DeleteAccount));
+    }
+}
+
+/// The account is gone from the server: the device starts over as a new player, and the
+/// backups of that account's progress go too. Only the settings stay.
+fn account_deleted(c: &mut Ctx, token: Option<String>) {
+    crate::backup::forget(token.as_deref());
+    start_over(c);
+    c.toast(tr("account_deleted"), ToastKind::Good);
+}
+
+/// Resets the game to a new player's, keeping the settings.
+fn start_over(c: &mut Ctx) {
+    let old = std::mem::take(&mut c.save);
+    let mut fresh = Save { settings: old.settings, updates: old.updates, tutorial_done: old.tutorial_done, ..Save::default() };
+    fresh.profile.country = old.profile.country;
+    c.save = fresh;
+    c.drop_suspended();
+    c.online.sign_out();
+    c.save_now();
+    c.go(Go::Onboard);
+}
+
 /// The button that opens the backups.
 fn backups_button(c: &mut Ctx, r: Rect) {
     if widgets::button(c, "account-backups", r, Btn::new(tr("backups")).icon(Icon::Shield).size(17.0)) {
@@ -382,6 +443,12 @@ fn backups_button(c: &mut Ctx, r: Rect) {
 /// What the account's answers say when its dialog is no longer open, and, on a calm menu
 /// (`calm`), the reminder to give an account without a password a user name and a password.
 pub fn account_events(c: &mut Ctx, calm: bool) {
+    if let Some(token) = c.online.deleted.take() {
+        c.online.deletion.reply = Reply::None;
+        c.overlays.clear();
+        account_deleted(c, token);
+        return;
+    }
     let open = c.overlays.iter().any(|o| matches!(o, Overlay::Cloud(_)));
     if !open {
         match c.online.cloud.set_login {

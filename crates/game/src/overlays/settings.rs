@@ -69,6 +69,8 @@ impl SettingsView {
             let br = Rect::new(ix + i as f32 * (bw + 8.0), left.y + ly, bw, lh);
             let sel = *l == cur;
             let resp = widgets::pressable_begin(c, hid(&("lang", i)), br, true);
+            crate::a11y::name(l.native_name());
+            crate::a11y::role(crate::a11y::Role::Choice(sel));
             let s = c.ui.smooth(hid(&("lang-sel", i)), if sel { 1.0 } else { 0.0 }, 14.0);
             c.g.rrect(br.x, br.y, br.w, br.h, 8.0, hexa(0x000000, 0.18 + 0.12 * s + resp.hover_t * 0.06));
             c.g.stroke(br.x, br.y, br.w, br.h, 8.0, if sel { 1.5 } else { 1.0 }, mix(alpha(BRASS, 0.2 + resp.hover_t * 0.3), BRASS, s));
@@ -109,6 +111,10 @@ impl SettingsView {
             let on = v > 0.01;
             let ir = Rect::new(ix - 2.0, y - 20.0, 40.0, 40.0);
             let resp = widgets::pressable_begin(c, hid(&("vol-mute", i)), ir, true);
+            if crate::a11y::on() {
+                crate::a11y::name(&trf("a11y_sound_on", &[&tr(key)]));
+                crate::a11y::role(crate::a11y::Role::Switch(on));
+            }
             let icon = if on { *icon_on } else { *icon_off };
             c.g.rrect(ir.x, ir.y, ir.w, ir.h, 8.0, hexa(0x000000, resp.hover_t * 0.18));
             c.art.draw_fit(&mut c.g, Art::Icon(icon), ix + 18.0, y, 30.0, alpha(BRASS, if on { 1.0 } else { 0.4 }));
@@ -124,6 +130,7 @@ impl SettingsView {
             c.g.text(&value, ix + iw, y - 16.0, TextOpts::body(17.0, TEXT_DIM).right());
             let mut val = v;
             let mut changed = widgets::slider(c, ("vol", i), Rect::new(ix + 48.0, y + 10.0, iw - 52.0, 10.0), &mut val);
+            crate::a11y::name(tr(key));
             if resp.clicked {
                 c.ui.sound(crate::ui::UiSound::Tap);
                 if on {
@@ -190,13 +197,14 @@ impl SettingsView {
         // two rather than shrinking, the space between the rows gives way first, and the
         // rows scroll when they no longer fit the column (the larger text sizes)
         let name_h = crate::gfx::text::scaled(&c.g, 19.0) * (lead - 0.05);
-        let toggles: [(&str, &str); 6] = [
+        let toggles: [(&str, &str); 7] = [
             ("fullscreen", "fullscreen_hint"),
             ("antialias", "antialias_hint"),
             ("value_badges", "value_badges_hint"),
             ("high_contrast", "high_contrast_hint"),
             ("reduce_motion", "reduce_motion_hint"),
             ("offline_timer", "offline_timer_hint"),
+            ("confirm_exit", "confirm_exit_hint"),
         ];
         let view = Rect::new(jx - 8.0, top, jw + 16.0, right.y + right.h - 8.0 - top);
         let mut rows: Vec<(usize, f32, f32, Vec<String>)> = toggles
@@ -210,7 +218,7 @@ impl SettingsView {
             })
             .collect();
         let text_h: f32 = rows.iter().map(|r| r.1).sum();
-        let (lo, hi) = if short { (4.0, 8.0) } else { (6.0, 12.0) };
+        let (lo, hi) = if short { (4.0, 8.0) } else { (3.0, 12.0) };
         let pad = ((view.h - text_h) / (2.0 * rows.len().max(1) as f32)).clamp(lo, hi);
         for r in &mut rows {
             r.1 += pad * 2.0;
@@ -234,7 +242,8 @@ impl SettingsView {
                 2 => c.save.settings.value_badges || c.save.settings.high_contrast,
                 3 => c.save.settings.high_contrast,
                 4 => c.save.settings.reduce_motion,
-                _ => c.save.settings.offline_timer,
+                5 => c.save.settings.offline_timer,
+                _ => c.save.settings.confirm_exit,
             };
             let key = toggles[i].0;
             let fs = c.g.fit(tr(key), 19.0, Style::Bold, jw - 90.0);
@@ -244,7 +253,11 @@ impl SettingsView {
                 c.g.text(l, jx, row_y + pad + name_h + (k as f32 + 0.5) * step, TextOpts::body(*hs, TEXT_DIM).style(Style::Regular).left());
             }
             let pressable = (view.y..view.y + view.h).contains(&mid);
-            if pressable && widgets::toggle(c, ("toggle", i), jx + jw - 32.0, mid, &mut v) {
+            let flipped = pressable && widgets::toggle(c, ("toggle", i), jx + jw - 32.0, mid, &mut v);
+            if pressable {
+                crate::a11y::name(tr(key));
+            }
+            if flipped {
                 match i {
                     0 => {
                         c.save.settings.fullscreen = v;
@@ -268,7 +281,8 @@ impl SettingsView {
                         c.save.settings.reduce_motion = v;
                         c.fx.reduce_motion = v;
                     }
-                    _ => c.save.settings.offline_timer = v,
+                    5 => c.save.settings.offline_timer = v,
+                    _ => c.save.settings.confirm_exit = v,
                 }
                 c.mark();
             }
@@ -281,7 +295,7 @@ impl SettingsView {
 
         // ── bottom row
         let by = r.y + r.h - bh - 4.0;
-        let n = if self.home { 4 } else { 3 };
+        let n = if self.home { 5 } else { 4 };
         let gap = 16.0;
         let bw = ((r.w - (n - 1) as f32 * gap) / n as f32).min(250.0);
         let x0 = r.x + r.w * 0.5 - (n as f32 * bw + (n - 1) as f32 * gap) * 0.5;
@@ -292,12 +306,16 @@ impl SettingsView {
         if widgets::button(c, "set-cloud", at(1), Btn::new(tr("account")).icon(Icon::User).size(17.0)) {
             c.push(Overlay::cloud());
         }
-        if widgets::button(c, "set-credits", at(2), Btn::new(tr("credits")).icon(Icon::Info).size(17.0)) {
+        if widgets::button(c, "set-feedback", at(2), Btn::new(tr("feedback_btn")).icon(Icon::Chat).size(17.0)) {
+            c.push(Overlay::feedback());
+        }
+        if widgets::button(c, "set-credits", at(3), Btn::new(tr("credits")).icon(Icon::Info).size(17.0)) {
             let text = format!("{}\n\n{} {}", tr("credits_text"), tr("version"), version());
             c.push(Overlay::info(tr("credits"), &text));
         }
         let mut leave = false;
-        if self.home && widgets::button(c, "set-tut", at(3), Btn::new(tr("replay_tutorial")).icon(Icon::Hand).size(17.0)) {
+        if self.home && widgets::button(c, "set-tut", at(4), Btn::new(tr("replay_tutorial")).icon(Icon::Hand).size(17.0)) {
+            c.guide = true;
             c.go(Go::Tutorial);
             leave = true;
         }

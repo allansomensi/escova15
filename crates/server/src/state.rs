@@ -152,6 +152,8 @@ pub struct State {
     pub unseen_results: HashMap<String, (Instant, MatchResult)>,
     /// Connections whose outbound buffer overflowed; disconnected by [`State::reap`].
     dead: Vec<ConnId>,
+    /// Accounts deleted here and still to be deleted from the store (see `Shared::flush`).
+    pub(crate) doomed: HashSet<String>,
     online_sent: u32,
     online_at: Instant,
     housekeeping_at: Instant,
@@ -220,6 +222,8 @@ pub(crate) enum Budget {
     Invite,
     /// Players put on or taken off the list of friends.
     Friends,
+    /// Messages to the developers.
+    Feedback,
 }
 
 impl Budget {
@@ -231,6 +235,7 @@ impl Budget {
             Budget::Password => (12, Duration::from_secs(600)),
             Budget::Invite => (20, Duration::from_secs(600)),
             Budget::Friends => (60, Duration::from_secs(600)),
+            Budget::Feedback => (5, Duration::from_secs(3600)),
         }
     }
 }
@@ -282,6 +287,7 @@ impl State {
             board: Board::default(),
             unseen_results: HashMap::new(),
             dead: Vec::new(),
+            doomed: HashSet::new(),
             online_sent: 0,
             online_at: now,
             housekeeping_at: now,
@@ -572,7 +578,12 @@ impl State {
             ClientMsg::Redeem { code } => self.redeem(cid, token, &code),
             // need the store or a password hash; answered by the connection task (see
             // `crate::ws`)
-            ClientMsg::CloudGet | ClientMsg::CloudPut { .. } | ClientMsg::SetLogin { .. } | ClientMsg::Login { .. } => {}
+            ClientMsg::CloudGet
+            | ClientMsg::CloudPut { .. }
+            | ClientMsg::SetLogin { .. }
+            | ClientMsg::Login { .. }
+            | ClientMsg::Feedback { .. }
+            | ClientMsg::DeleteAccount => {}
             ClientMsg::Hello { .. } | ClientMsg::Ping { .. } => {}
         }
     }
@@ -683,6 +694,62 @@ impl State {
         for n in [self.login_fails.get_mut(&ip), self.login_name_fails.get_mut(user)].into_iter().flatten() {
             n.1 = n.1.saturating_sub(1);
         }
+    }
+
+    /// Deletes the account of this connection, on the player's request: everything kept about
+    /// it here goes now, and what the store holds goes with the next flush. The connection
+    /// stays, no longer signed in. Returns false (and says so) during a match.
+    pub fn delete_account(&mut self, cid: ConnId) -> bool {
+        let Some(token) = self.conns.get(&cid).and_then(|c| c.token.clone()) else {
+            self.send(cid, &error(ErrorCode::NotLogged));
+            return false;
+        };
+        match self.activity.get(&token).cloned() {
+            Some(Activity::Match(_)) => {
+                self.send(cid, &error(ErrorCode::Busy));
+                return false;
+            }
+            Some(Activity::Room(code)) => self.room_leave(&token, &code, false),
+            Some(Activity::Queue(_)) => self.queue_remove(&token),
+            None => {}
+        }
+        self.activity.remove(&token);
+        self.leave_rematch(&token);
+        self.invite_cancel(&token);
+        if self.in_invite(&token) {
+            self.invite_answer(&token, false);
+        }
+        self.sessions.remove(&token);
+        if let Some(c) = self.conns.get_mut(&cid) {
+            c.token = None;
+        }
+        if let Some(acc) = self.accounts.remove(&token) {
+            self.names.remove(&name_key(&acc.profile.name));
+            if let Some(user) = acc.login {
+                self.logins.remove(&user);
+                self.login_name_fails.remove(&user);
+            }
+        }
+        for (other, acc) in &mut self.accounts {
+            let before = acc.friends.len() + acc.recent.len();
+            acc.friends.retain(|t| *t != token);
+            acc.recent.retain(|r| r.token != token);
+            if acc.friends.len() + acc.recent.len() != before {
+                self.dirty.insert(other.clone());
+            }
+        }
+        self.link_codes.retain(|_, (t, _)| *t != token);
+        self.unseen_results.remove(&token);
+        self.budgets.retain(|(_, t), _| *t != token);
+        self.invite_snubs.retain(|(a, b), _| *a != token && *b != token);
+        self.invite_pairs.retain(|(a, b), _| *a != token && *b != token);
+        self.arena_cache.replace(None);
+        self.players_cache = None;
+        self.board.dirty = true;
+        self.dirty.remove(&token);
+        self.doomed.insert(token);
+        tracing::info!("an account was deleted by its player");
+        true
     }
 
     /// The player is now in a queue, a room or a match: a rematch offer they were in is off.

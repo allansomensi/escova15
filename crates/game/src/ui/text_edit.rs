@@ -66,6 +66,8 @@ pub enum Accept {
     Code,
     /// A network address: "192.168.0.12" or "192.168.0.12:7515".
     Address,
+    /// A message: anything typed, over as many lines as it takes (see `widgets::text_area`).
+    Text,
 }
 
 impl Accept {
@@ -76,7 +78,7 @@ impl Accept {
         match self {
             Accept::Name => ch.is_alphanumeric() || " _-.".contains(ch),
             Accept::Login => ch.is_ascii_alphanumeric() || "._-".contains(ch),
-            Accept::Password => true,
+            Accept::Password | Accept::Text => true,
             Accept::Code => ch.is_ascii_alphanumeric(),
             Accept::Address => ch.is_ascii_digit() || ".:".contains(ch),
         }

@@ -5,6 +5,7 @@
 mod air;
 mod alive;
 mod collection;
+mod guide;
 mod journey;
 mod ranking;
 mod route;
@@ -46,6 +47,8 @@ pub struct Home {
     journey: journey::JourneyPage,
     coll: collection::CollectionPage,
     rank: ranking::RankingPage,
+    /// The guided tour of the menu, while it goes.
+    guide: Option<guide::Guide>,
     /// The paused offline match: opponent and score [me, them].
     paused: Option<(String, [u32; 2])>,
 }
@@ -68,6 +71,7 @@ impl Home {
             journey: journey::JourneyPage::new(),
             coll: collection::CollectionPage::new(),
             rank: ranking::RankingPage::new(),
+            guide: None,
             paused: crate::suspend::load().map(|s| (s.out.opponent.clone(), s.score())),
         };
         if let Some((who, sc)) = &h.paused
@@ -165,6 +169,14 @@ impl Home {
         }
         if self.page == Page::Table && self.switching.is_none() {
             self.paused_pill(c, alpha_k);
+            if self.guide.is_none() && self.t > 0.9 && c.overlays.is_empty() && c.next.is_none() {
+                self.guide = guide::Guide::due(c);
+            }
+            if let Some(g) = &mut self.guide
+                && !g.update(c, &self.table.spots)
+            {
+                self.guide = None;
+            }
         }
         // arrivals bump the coin counter
         for a in std::mem::take(&mut c.fx.arrivals) {
@@ -286,6 +298,9 @@ pub fn coin_pill(c: &mut Ctx, right: f32, cy: f32) -> bool {
     let w = (tw + 72.0).max(132.0);
     let r = Rect::new(right - w, cy - 22.0, w, 44.0);
     let resp = c.ui.interact(hid("coin-pill"), r, true);
+    if crate::a11y::on() {
+        crate::a11y::name(&trf("a11y_coins_have", &[&widgets::fmt_num(c.save.coins)]));
+    }
     c.g.rrect(r.x, r.y, r.w, r.h, 22.0, hexa(0x000000, 0.35 + resp.hover_t * 0.1));
     c.g.stroke(r.x, r.y, r.w, r.h, 22.0, 1.0, alpha(BRASS, 0.35 + resp.hover_t * 0.35));
     widgets::coins(c, "top", r.x + 10.0, cy, c.save.coins, 22.0);
@@ -328,9 +343,12 @@ pub fn top_right(c: &mut Ctx) -> bool {
     coin_pill(c, w - 206.0, TOP * 0.5)
 }
 
-/// Asks before closing the game (the save is written on the way out).
+/// Closes the game (the save is written on the way out), asking first unless the player
+/// turned the question off in the settings.
 pub fn ask_quit(c: &mut Ctx) {
-    if !c.overlays.iter().any(|o| matches!(o, Overlay::Confirm(_))) {
+    if !c.save.settings.confirm_exit {
+        c.quit = true;
+    } else if !c.overlays.iter().any(|o| matches!(o, Overlay::Confirm(_))) {
         c.push(Overlay::confirm(tr("quit_game"), tr("quit_q"), crate::overlays::Action::Quit));
     }
 }

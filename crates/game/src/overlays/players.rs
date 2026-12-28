@@ -379,6 +379,8 @@ fn star_toggle(c: &mut Ctx, id: impl std::hash::Hash, cx: f32, cy: f32, on: bool
     let size = 46.0;
     let id = hid(&("friend-star", hid(&id)));
     let resp = c.ui.interact(id, Rect::new(cx - size * 0.5, cy - size * 0.5, size, size), true);
+    crate::a11y::name(tr("a11y_friend"));
+    crate::a11y::role(crate::a11y::Role::Switch(on));
     // a little pop when it changes
     let k = c.ui.spring(id ^ 7, if on { 1.0 } else { 0.0 }, 260.0, 14.0);
     c.g.circle(cx, cy, size * 0.5, hexa(0xf3dfa2, resp.hover_t * 0.08));

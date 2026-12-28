@@ -39,3 +39,16 @@ pub extern "system" fn Java_io_github_allansomensi_escova15_MainActivity_nativeF
 ) {
     escova15::android::foreground(foreground != 0);
 }
+
+/// `MainActivity.nativeReader(boolean)`: a screen reader was turned on or off.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_allansomensi_escova15_MainActivity_nativeReader(_env: *mut c_void, _class: *mut c_void, on: u8) {
+    escova15::android::reader(on != 0);
+}
+
+/// `MainActivity.nativeReaderAsks(int, int)`: the reader's user pressed (0) the thing `id`, or
+/// moved it on (1) or back (2).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_allansomensi_escova15_MainActivity_nativeReaderAsks(_env: *mut c_void, _class: *mut c_void, id: i32, what: i32) {
+    escova15::android::reader_asks(id, what);
+}

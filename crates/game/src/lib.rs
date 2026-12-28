@@ -7,6 +7,7 @@
 
 #[cfg(target_os = "android")]
 pub mod android;
+mod a11y;
 mod app;
 mod assets;
 mod attention;
@@ -17,7 +18,9 @@ mod clock;
 mod cloud;
 mod data;
 mod debug;
+mod desk;
 mod emoji;
+mod event;
 mod fx;
 mod gfx;
 mod i18n;
@@ -148,6 +151,7 @@ fn cloud_events(c: &mut Ctx, on_menu: bool, settled: bool) {
         c.save_now();
     }
     overlays::account_events(c, on_menu && settled);
+    overlays::feedback_events(c);
 }
 
 /// Starts the game: opens the window (or takes the phone's screen) and runs until the player
@@ -220,9 +224,13 @@ async fn game() {
             c.online.asleep = false;
         }
         c.now = progress::now();
+        dbg.start();
         c.cards.poll(2);
+        dbg.lap("cards");
         c.art.poll(6);
+        dbg.lap("art");
         c.audio.pump().await;
+        dbg.lap("audio");
         c.g.shake = c.fx.shake_offset(c.g.t);
         // the on-screen keyboard: up while a field has the focus, and the interface slid up to
         // keep that field above it
@@ -265,6 +273,7 @@ async fn game() {
         let (sfx, music, amb) = if hidden { (0.0, 0.0, 0.0) } else { (st.sfx, st.music, st.ambience) };
         c.audio.update(dt, sfx, music, amb);
 
+        dbg.lap("online");
         clear_background(Color::new(0.07, 0.055, 0.045, 1.0));
         // the transition blocks input underneath it
         if fade.t.is_some() {
@@ -277,6 +286,7 @@ async fn game() {
         }
         let open_before = c.overlays.len();
         scene.update(&mut c);
+        dbg.lap("scene");
         // the key that opened a dialog is not also its first input (Esc on the menu asks to
         // quit: the same Esc must not answer "cancel" before the dialog is even seen)
         if c.overlays.len() > open_before {
@@ -306,6 +316,7 @@ async fn game() {
         }
         keep.append(&mut c.overlays);
         c.overlays = keep;
+        dbg.lap("overlays");
         // back from a match at a private table (online or on the local network): the
         // players still seated are in the room again
         if c.online.room.is_some()
@@ -371,18 +382,37 @@ async fn game() {
 
         if fade.update(dt, c.next.is_some())
             && let Some(go) = c.next.take() {
+                dbg.lap("effects");
                 c.overlays.clear();
                 c.fx.clear();
                 scene = scenes::build(&mut c, go);
+                dbg.lap("new scene");
                 dbg.entered(&mut c, &mut scene);
             }
         fade.draw(&mut c);
 
         c.flush_ui_sounds();
+        let (nodes, said) = a11y::end(dt, c.ui.reading_layer());
+        if let Some(n) = nodes {
+            let list = a11y::encode(&n, c.g.dpi);
+            #[cfg(target_os = "android")]
+            android::a11y_nodes(&list);
+            #[cfg(not(target_os = "android"))]
+            println!("a11y nodes:\n{list}");
+        }
+        for t in said {
+            #[cfg(target_os = "android")]
+            android::a11y_say(&t);
+            #[cfg(not(target_os = "android"))]
+            println!("a11y says: {t}");
+        }
         c.ui.end();
+        dbg.lap("end");
         c.g.end_frame();
+        dbg.lap("drawing");
         dbg.capture();
         c.flush_save(dt);
+        dbg.lap("save");
 
         if is_key_pressed(KeyCode::F11) && !cfg!(target_os = "android") {
             c.save.settings.fullscreen = !c.save.settings.fullscreen;

@@ -38,12 +38,27 @@ pub struct Settings {
     pub graphics: Option<u8>,
     /// Smoothed edges (multisampling): taken when the game starts.
     pub antialias: bool,
+    /// Back (or Esc) and the exit button on the main menu ask before closing the game.
+    pub confirm_exit: bool,
 }
 
 /// The graphics level in use: the chosen one, or medium on a phone (cooler, and the battery
 /// lasts) and ultra on a computer.
 pub fn graphics(st: &Settings) -> u8 {
     st.graphics.unwrap_or(if crate::touch::on() { 1 } else { 3 }).min(3)
+}
+
+impl Settings {
+    /// What a new game starts with: larger text and fewer animations for who asked the system
+    /// for them (the Android app says so, see `MainActivity.java`).
+    fn from_system() -> Self {
+        Settings::asked(std::env::var("ESCOVA_FONT_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0), std::env::var_os("ESCOVA_REDUCE_MOTION").is_some())
+    }
+
+    fn asked(font_scale: f32, reduce_motion: bool) -> Self {
+        let text_size = if font_scale >= 1.5 { 2 } else { (font_scale >= 1.15) as u8 };
+        Settings { text_size, reduce_motion, ..Settings::default() }
+    }
 }
 
 /// The text size factor of a [`Settings::text_size`] choice.
@@ -53,7 +68,7 @@ pub fn text_scale(size: u8) -> f32 {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { lang: None, music: 0.55, sfx: 0.85, ambience: 0.85, fullscreen: false, value_badges: true, reduce_motion: false, offline_timer: false, high_contrast: false, text_size: 0, server: String::new(), graphics: None, antialias: true }
+        Settings { lang: None, music: 0.55, sfx: 0.85, ambience: 0.85, fullscreen: false, value_badges: true, reduce_motion: false, offline_timer: false, high_contrast: false, text_size: 0, server: String::new(), graphics: None, antialias: true, confirm_exit: true }
     }
 }
 
@@ -330,6 +345,8 @@ pub struct Save {
     /// Items not looked at yet in the collection.
     pub fresh: BTreeSet<Item>,
     pub daily: Daily,
+    /// The event of the week, and the seals of the past ones.
+    pub event: crate::event::EventSave,
     /// Claimed tiers per achievement index.
     pub ach: BTreeMap<u16, u8>,
     pub stats: Stats,
@@ -386,7 +403,7 @@ impl Default for Save {
     fn default() -> Self {
         let mut s = Save {
             version: SAVE_VERSION,
-            settings: Settings::default(),
+            settings: Settings::from_system(),
             profile: Profile::default(),
             onboarded: false,
             tutorial_done: false,
@@ -398,6 +415,7 @@ impl Default for Save {
             owned: BTreeSet::new(),
             fresh: BTreeSet::new(),
             daily: Daily::default(),
+            event: Default::default(),
             ach: BTreeMap::new(),
             stats: Stats::default(),
             journey: Journey::default(),

@@ -8,12 +8,14 @@
 //!   after loading (`online`: a made-up ranked match, with `ESCOVA_OVERLAY=chat|rematch`; any
 //!   match with `ESCOVA_OVERLAY=result` ends at once, won, on its results).
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
-//! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|visitor|ghost|stranger|lady|practice|online|search|room|venue|item|rules|rewards|leagues|quit|cloud|backups|sign_out|nudge|players|friends|recent`
+//! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|visitor|ghost|stranger|lady|practice|online|search|room|venue|item|rules|rewards|leagues|quit|cloud|backups|sign_out|nudge|players|friends|recent|event|guide|feedback|delete`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
+//! * `ESCOVA_STEP=n` — the step `ESCOVA_GO=onboard` and `ESCOVA_OVERLAY=guide` start at.
 //! * `ESCOVA_KEYS=40:Down,60:Enter` — keys pressed at those frames (Left, Right, Up, Down,
 //!   Enter, Space, Tab, Escape, 1, 2, 3).
 //! * `ESCOVA_TYPE=40:vera;70:a password` — text typed at those frames into the focused field.
 //! * `ESCOVA_TEXT=0|1|2`, `ESCOVA_CONTRAST=1` — text size and high contrast.
+//! * `ESCOVA_DECK=n`, `ESCOVA_TABLE=n` — play with that deck, on that table.
 //! * `ESCOVA_SPANISH=1` — the decks number their courts 10, 11 and 12.
 //! * `ESCOVA_UPDATE=0.2.0` — pretend a newer version was released.
 //! * `ESCOVA_DEMO=1` — a progressed profile (levels, coins, items, stars) for screenshots.
@@ -30,6 +32,9 @@
 //! * `ESCOVA_SEED=n` — the deal, the opponents and the dealer of local matches (the same
 //!   match every run).
 //! * `ESCOVA_PERF=1` — print frame times (average, worst, frames over 20 ms) every 120 frames.
+//!   A frame whose own work took over 8 ms is printed too, part by part ("hitch").
+//! * `ESCOVA_A11Y=1` — print what a screen reader would find and say (see [`crate::a11y`]);
+//!   `ESCOVA_A11Y_PRESS=60:Label` presses the first thing whose name has `Label` at that frame.
 //! * `ESCOVA_FIT_LOG=1` — print texts that had to shrink a lot to fit their box.
 //!
 //! The official builds (see [`crate::seal`]) keep only the hooks that change how the game is
@@ -59,6 +64,8 @@ pub struct Debug {
     /// Keys to press at given frames of the target screen (`ESCOVA_KEYS`).
     keys: Vec<(u32, macroquad::prelude::KeyCode)>,
     /// Text to type at given frames (`ESCOVA_TYPE`).
+    /// Names a screen reader presses, and when.
+    press: Vec<(u32, String)>,
     typed: Vec<(u32, String)>,
     pub done: bool,
 }
@@ -70,9 +77,36 @@ struct Perf {
     sum: f32,
     worst: f32,
     slow: u32,
+    /// The game's own work in this frame (the drawing it asks for is counted at the end),
+    /// part by part, and since when the current one runs.
+    laps: Vec<(&'static str, f32)>,
+    lap: std::time::Instant,
 }
 
 impl Perf {
+    fn new() -> Perf {
+        let now = std::time::Instant::now();
+        Perf { last: now, frames: 0, sum: 0.0, worst: 0.0, slow: 0, laps: Vec::with_capacity(8), lap: now }
+    }
+
+    /// The part `name` of the frame is done.
+    fn lap(&mut self, name: &'static str) {
+        let now = std::time::Instant::now();
+        self.laps.push((name, (now - self.lap).as_secs_f32() * 1000.0));
+        self.lap = now;
+    }
+
+    /// Reports a frame whose own work took more than half of one at 60 a second: on a phone
+    /// it takes several times longer, and is seen as a hitch.
+    fn hitch(&mut self) {
+        let total: f32 = self.laps.iter().map(|l| l.1).sum();
+        if total > 8.0 {
+            let parts: Vec<String> = self.laps.iter().filter(|l| l.1 > 0.5).map(|(n, ms)| format!("{n} {ms:.1}")).collect();
+            eprintln!("hitch {total:.1} ms: {}", parts.join(", "));
+        }
+        self.laps.clear();
+    }
+
     fn tick(&mut self) {
         let now = std::time::Instant::now();
         let ms = (now - self.last).as_secs_f32() * 1000.0;
@@ -89,7 +123,7 @@ impl Perf {
             let screen = (w * h * macroquad::prelude::screen_dpi_scale().powi(2)).max(1.0) as f64 * 120.0;
             let parts: Vec<String> = px.iter().enumerate().filter(|(_, v)| **v / screen > 0.005).map(|(i, v)| format!("{} {:.2}", crate::gfx::fill::NAMES[i], v / screen)).collect();
             eprintln!("fill {:.2} screens/frame: {}", px.iter().sum::<f64>() / screen, parts.join(", "));
-            *self = Perf { last: now, frames: 0, sum: 0.0, worst: 0.0, slow: 0 };
+            (self.frames, self.sum, self.worst, self.slow) = (0, 0.0, 0.0, 0);
         }
     }
 }
@@ -120,6 +154,11 @@ pub fn frame_time() -> f32 {
 /// The seed `ESCOVA_SEED` fixes for local matches, if any.
 pub fn seed() -> Option<u64> {
     var("ESCOVA_SEED").and_then(|v| v.trim().parse().ok())
+}
+
+/// The step `ESCOVA_STEP` opens the first steps or the menu's guided tour at (0 if unset).
+pub fn step() -> usize {
+    var("ESCOVA_STEP").and_then(|v| v.trim().parse().ok()).unwrap_or(0)
 }
 
 /// Route position `ESCOVA_MAP_AT` puts the Journey map's camera on (e.g. 3.5: the middle of
@@ -222,6 +261,9 @@ pub fn var(k: &str) -> Option<String> {
 
 impl Debug {
     pub fn from_env(c: &mut Ctx) -> Debug {
+        if var("ESCOVA_A11Y").is_some() {
+            crate::a11y::set_on(true);
+        }
         let go = var("ESCOVA_GO").map(|v| {
             let mut it = v.split(':');
             match it.next().unwrap_or("") {
@@ -236,11 +278,6 @@ impl Debug {
                     Go::Hidden(crate::data::Hidden::ALL.into_iter().find(|h| h.key() == k).unwrap_or(crate::data::Hidden::Ghost))
                 }
                 "practice" => {
-                    // ESCOVA_DECK=n plays with that deck
-                    if let Some(d) = var("ESCOVA_DECK").and_then(|v| v.parse::<u16>().ok()) {
-                        c.save.profile.deck = d.min(crate::data::DECKS.len() as u16 - 1);
-                        c.cards.set_deck(c.save.profile.deck);
-                    }
                     // ESCOVA_TARGET=n: a match to n points (a short one, to see its end)
                     let target = var("ESCOVA_TARGET").and_then(|v| v.parse().ok()).unwrap_or(MatchConfig::default().target);
                     Go::Practice(Level::Medium, MatchConfig { target, ..MatchConfig::default() })
@@ -272,6 +309,14 @@ impl Debug {
         });
         if var("ESCOVA_DEMO").is_some() {
             demo(c);
+        }
+        // ESCOVA_DECK=n and ESCOVA_TABLE=n play with that deck, on that table
+        if let Some(d) = var("ESCOVA_DECK").and_then(|v| v.parse::<u16>().ok()) {
+            c.save.profile.deck = d.min(crate::data::DECKS.len() as u16 - 1);
+            c.cards.set_deck(c.save.profile.deck);
+        }
+        if let Some(t) = var("ESCOVA_TABLE").and_then(|v| v.parse::<u16>().ok()) {
+            c.save.profile.table = Some(t.min(crate::data::TABLES.len() as u16 - 1));
         }
         let go = go.map(|g| match g {
             Go::Visitor(usize::MAX) => Go::Visitor(c.save.visitor(c.now).map_or(0, |v| v.stage)),
@@ -321,9 +366,27 @@ impl Debug {
                 .unwrap_or_default(),
             perf: var("ESCOVA_PERF").map(|_| {
                 crate::gfx::fill::enable();
-                Perf { last: std::time::Instant::now(), frames: 0, sum: 0.0, worst: 0.0, slow: 0 }
+                Perf::new()
             }),
+            press: var("ESCOVA_A11Y_PRESS")
+                .map(|v| v.split(';').filter_map(|p| p.split_once(':')).filter_map(|(f, t)| Some((f.trim().parse().ok()?, t.to_string()))).collect())
+                .unwrap_or_default(),
             done: false,
+        }
+    }
+
+    /// `ESCOVA_PERF`: the part `name` of this frame is done.
+    pub fn lap(&mut self, name: &'static str) {
+        if let Some(p) = &mut self.perf {
+            p.lap(name);
+        }
+    }
+
+    /// `ESCOVA_PERF`: the frame's work starts.
+    pub fn start(&mut self) {
+        if let Some(p) = &mut self.perf {
+            p.hitch();
+            p.lap = std::time::Instant::now();
         }
     }
 
@@ -340,6 +403,9 @@ impl Debug {
             self.count += 1;
             for (_, k) in self.keys.iter().filter(|(f, _)| *f == self.count) {
                 c.ui.inject.push(*k);
+            }
+            for (_, name) in self.press.iter().filter(|(f, _)| *f == self.count) {
+                crate::a11y::press_named(name);
             }
             for (_, t) in self.typed.iter().filter(|(f, _)| *f == self.count) {
                 c.ui.inject_text.extend(t.chars());
@@ -422,12 +488,23 @@ impl Debug {
                 }
                 "rewards" => Overlay::rewards(crate::i18n::tr("daily_challenges"), vec![Reward::Coins(250), Reward::Xp(40), Reward::Item { item: Item::new(Kind::Frame, 4), dup: 0 }]),
                 "leagues" => Overlay::leagues(),
+                "event" => Overlay::event(),
+                "feedback" => Overlay::feedback(),
+                "delete" => Overlay::confirm(crate::i18n::tr("delete_account"), crate::i18n::tr("delete_account_q"), Action::DeleteAccount),
+                "guide" => {
+                    c.guide = true;
+                    return;
+                }
                 "players" => Overlay::players(),
                 "friends" => Overlay::friends(),
                 "recent" => Overlay::Players(Box::new(PlayersView::at(PlayersTab::Recent))),
                 "cloud" => {
                     // a sync a few hours ago (`ESCOVA_LOGIN=name`: signed in to that account)
                     c.save.cloud.login = var("ESCOVA_LOGIN");
+                    if c.save.cloud.login.is_some() {
+                        // (an account the server would not know: made anew if it is asked)
+                        c.save.online.token.get_or_insert_with(|| "0".repeat(32));
+                    }
                     c.save.cloud.at = c.now.saturating_sub(3 * 3600 + 840);
                     Overlay::cloud()
                 }
@@ -582,6 +659,12 @@ fn demo(c: &mut Ctx) {
     if let Some(q) = s.daily.quests.get_mut(1) {
         q.progress = q.target / 2;
     }
+    if let [a, b, c] = s.event.goals.as_mut_slice() {
+        (a.progress, a.claimed) = (a.target, true);
+        b.progress = b.target;
+        c.progress = c.target * 2 / 3;
+    }
+    s.event.seals.extend(["befana", "carnival", "spring", "june", "brooms", "sevens"].map(String::from));
     let _ = s.check_leagues();
     // the pieces this profile has earned are already owned: no "unlocked" toasts on top of
     // the screenshots

@@ -264,6 +264,7 @@ impl Table {
             if e > 0 {
                 c.art.draw_fit(&mut c.g, Art::Icon(Icon::Broom), r.x + 170.0, y, 18.0, BRASS);
                 c.g.text(&e.to_string(), r.x + 182.0, y, TextOpts::body(15.0, BRASS_HI).style(Style::Black).no_shadow());
+                crate::a11y::reword(|n| trf("a11y_escovas", &[&n]));
             }
             let target = self.scores[team] as f32;
             let shown = c.ui.counter(hid(&("score", team)), target);
@@ -271,6 +272,7 @@ impl Table {
             let warm = c.ui.smooth(hid(&("scorewarm", team)), if ticking { 1.0 } else { 0.0 }, 5.0);
             let col = mix(TEXT, BRASS_HI, warm);
             c.g.text(&format!("{}", shown.round() as u32), r.x + r.w - 18.0, y + 1.0, TextOpts::label(26.0).right().color(col));
+            crate::a11y::reword(|n| trf("a11y_score", &[&n]));
         }
         let fy = r.y + r.h - 17.0;
         widgets::separator(&mut c.g, r.x + 12.0, fy - 15.0, r.w - 24.0);

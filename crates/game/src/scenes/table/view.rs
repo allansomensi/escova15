@@ -5,6 +5,7 @@ use macroquad::prelude::*;
 
 use super::*;
 use crate::data::TABLES;
+use crate::i18n::trf;
 use crate::ui::{hid, UiSound};
 
 const PI: f32 = std::f32::consts::PI;
@@ -385,6 +386,7 @@ impl Table {
             if n > 0 {
                 let p = self.deck_pos(w);
                 Self::counter_chip(c, p.x + dw * 0.42, p.y + dw * 0.66, &n.to_string(), None);
+                crate::a11y::reword(|n| trf("a11y_deck", &[&n]));
             }
         }
         for team in 0..self.sides() {
@@ -395,6 +397,7 @@ impl Table {
             let p = self.pile_pos(w, team);
             let col = team_color(team == self.my_team());
             Self::counter_chip(c, p.x + pw * 0.42, p.y + pw * 0.69, &n.to_string(), Some(col));
+            crate::a11y::reword(|n| trf("a11y_pile", &[&self.team_name(team), &n]));
         }
     }
 
@@ -589,6 +592,35 @@ impl Table {
         }
         let press = c.ui.key(KeyCode::Enter) || c.ui.key(KeyCode::KpEnter) || c.ui.key(KeyCode::Space);
         let Some(i) = self.kcur.filter(|_| press && c.ui.nav.on) else { return false };
+        self.press_card(c, i);
+        true
+    }
+
+    /// The cards for a screen reader, each a thing it can stop at and press as the keyboard's
+    /// cursor does. Returns true when one was pressed.
+    fn spoken_cards(&mut self, c: &mut Ctx) -> bool {
+        if !crate::a11y::on() {
+            return false;
+        }
+        let mut press = None;
+        for i in self.table.iter().chain(&self.hands[self.me]).copied().collect::<Vec<_>>() {
+            let Some(card) = self.spr[i].card else { continue };
+            let mine = self.spr[i].zone == Zone::Hand(self.me);
+            let label = trf(if mine { "a11y_in_hand" } else { "a11y_on_table" }, &[&crate::a11y::card(card)]);
+            let (p, w, h, _) = rect_of(self.spr[i].cur);
+            let chosen = self.sel_hand == Some(i) || self.sel_table.contains(&i);
+            if c.ui.spoken(hid(&("card", card.id())), Rect::new(p.x - w * 0.5, p.y - h * 0.5, w, h), &label, chosen) {
+                press = Some(i);
+            }
+        }
+        if let Some(i) = press {
+            self.press_card(c, i);
+        }
+        press.is_some()
+    }
+
+    /// Picks the card `i` by key; again on a picked card of the hand, plays it.
+    fn press_card(&mut self, c: &mut Ctx, i: usize) {
         if self.table.contains(&i) && self.sel_table.contains(&i) && self.sopro_attempt() {
             // a second press on picked table cards that add up to 15 tries the sopro (whether a
             // 15 was really left is for the player to have noticed)
@@ -603,7 +635,6 @@ impl Table {
             self.sel_hand = Some(i);
             c.sfx(Sfx::CardSelect);
         }
-        true
     }
 
     /// Whether the tutorial's lesson keeps this card of the hand from being picked (it is
@@ -654,6 +685,9 @@ impl Table {
             return;
         }
         let m = c.ui.inp.mouse;
+        if self.spoken_cards(c) {
+            return;
+        }
         if self.key_cursor(c) {
             return;
         }

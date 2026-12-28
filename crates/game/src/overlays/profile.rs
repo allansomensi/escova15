@@ -462,6 +462,7 @@ impl ProfileView {
             let cell = Rect::new(x + 5.0, y + 5.0, cw - 10.0, ch - 10.0);
             let sel = c.save.profile.country == *code;
             let resp = widgets::pressable_begin(c, hid(&("cty", i)), cell, true);
+            crate::a11y::role(crate::a11y::Role::Choice(sel));
             c.g.rrect(cell.x, cell.y, cell.w, cell.h, 8.0, hexa(0x000000, if sel { 0.4 } else { 0.18 + resp.hover_t * 0.1 }));
             c.g.stroke(cell.x, cell.y, cell.w, cell.h, 8.0, 1.0, if sel { BRASS } else { alpha(BRASS, 0.12 + resp.hover_t * 0.3) });
             widgets::flag(c, code, cell.x + cell.w * 0.5, cell.y + 32.0, 28.0);

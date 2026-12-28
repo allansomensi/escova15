@@ -732,6 +732,7 @@ impl JourneyPage {
             let (hw, hh) = ((s * 0.9).max(20.0), (s * 0.8).max(18.0));
             let hit = Rect::new(sx - hw, sy - s * 0.4 - hh, hw * 2.0, hh * 2.0);
             let resp = c.ui.interact(id, hit, !found);
+            crate::a11y::name(tr("a11y_secret"));
             let hover = resp.hover_t;
             // a soft shadow on the ground
             c.g.soft_rect(sx - s * 0.6, sy - s * 0.12, s * 1.2, s * 0.28, s * 0.14, 6.0 * k, lit(hexa(0x000000, 0.35)));
@@ -860,6 +861,10 @@ impl JourneyPage {
             let bottom = if current { plate + 58.0 } else { plate + 12.0 };
             let resp = c.ui.interact(id, Rect::new(sx - r.max(56.0), sy - r, r.max(56.0) * 2.0, bottom - (sy - r)), true);
             c.ui.smooth(id ^ 1, resp.hover_t, 10.0);
+            if crate::a11y::on() {
+                let state = if cleared { trf("a11y_stars", &[&c.save.journey.stars[i]]) } else if unlocked { tr("play").to_string() } else { tr("locked").to_string() };
+                crate::a11y::name(&format!("{}. {}, {state}", i + 1, data::stage_name(i)));
+            }
             let perfect = cleared && c.save.journey.stars[i] >= 3;
             // light and shadow on the landing; the medallion lifts a little under the pointer
             c.g.soft_rect(sx - r * 1.1, sy + r * 0.55, r * 2.2, r * 0.7, r * 0.35, 10.0, hexa(0x000000, 0.45));
@@ -1353,6 +1358,7 @@ impl JourneyPage {
         let id = hid("journey-jump");
         let r = Rect::new(bx - 40.0, by - 40.0, 80.0, 80.0);
         let resp = widgets::pressable_begin(c, id, r, true);
+        crate::a11y::name(tr("a11y_jump"));
         c.g.soft_rect(bx - 40.0, by - 34.0, 80.0, 80.0, 40.0, 14.0, hexa(0x000000, 0.5));
         c.g.circle(bx, by, 38.0, Fill::v(BRASS_HI, darken(BRASS, 0.3)));
         let look = c.save.look();

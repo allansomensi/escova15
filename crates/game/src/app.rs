@@ -42,6 +42,8 @@ pub struct Ctx {
     pub suspend: Option<crate::suspend::Suspended>,
     /// The paused match was already offered when the game started.
     pub resume_offered: bool,
+    /// The menu gives its guided tour when it next opens (after the tutorial's replay).
+    pub guide: bool,
     /// The check for a new version.
     pub update: crate::update::Checker,
     /// A session at a table on the local network (the online session waits inside it).
@@ -70,6 +72,7 @@ impl Ctx {
             goto_page: None,
             suspend: None,
             resume_offered: false,
+            guide: false,
             update,
             lan: None,
         }

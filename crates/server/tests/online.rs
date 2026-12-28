@@ -2387,3 +2387,109 @@ async fn a_duo_partner_and_a_player_who_left_are_remembered() {
     server.shutdown().await.unwrap();
     let _ = std::fs::remove_file(file);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn messages_to_the_developers() {
+    use escova_core::protocol::FeedbackKind;
+    let dir = temp_file("feedback-dir");
+    let mut cfg = test_config(dir.join("data.json"));
+    let write = |text: &str| ClientMsg::Feedback {
+        kind: FeedbackKind::Idea,
+        text: text.into(),
+        app: "0.4.0".into(),
+        platform: "Android".into(),
+        lang: "pt".into(),
+    };
+    let done = |m: &ServerMsg| matches!(m, ServerMsg::FeedbackDone { .. } | ServerMsg::Error { .. });
+
+    // without a password there is no page to read them on, but they are kept
+    let server = start(cfg.clone()).await.unwrap();
+    assert_eq!(http_get(server.addr(), "/feedback").await.0, 404);
+    let mut a = Client::login(server.addr(), None, "Vera", "BR").await;
+    a.send(&write("Mais <b>mesas</b>,\n por favor!")).await;
+    assert_eq!(a.recv_until(done).await, ServerMsg::FeedbackDone { ok: true });
+    a.send(&write(" \n ")).await;
+    assert_eq!(a.recv_until(done).await, ServerMsg::FeedbackDone { ok: false });
+    // a flood of them stops, for the account and not the connection
+    for _ in 0..4 {
+        a.send(&write("again")).await;
+        assert_eq!(a.recv_until(done).await, ServerMsg::FeedbackDone { ok: true });
+    }
+    let mut a = Client::login(server.addr(), Some(&a.token.clone()), "Vera", "BR").await;
+    a.send(&write("again")).await;
+    a.expect_error(ErrorCode::RateLimited).await;
+    server.shutdown().await.unwrap();
+
+    // the page asks for the password, and shows the messages as plain text
+    cfg.feedback_password = Some("correct horse".into());
+    let server = start(cfg).await.unwrap();
+    let (status, head, body) = http_get(server.addr(), "/feedback").await;
+    assert_eq!(status, 401);
+    assert!(head.to_lowercase().contains("www-authenticate: basic") && !body.contains("mesas"));
+    let wrong = "Authorization: Basic ZGV2Ondyb25n\r\n";
+    assert_eq!(http_get_with(server.addr(), "/feedback", wrong).await.0, 401);
+    let right = "Authorization: Basic ZGV2OmNvcnJlY3QgaG9yc2U=\r\n";
+    let (status, head, body) = http_get_with(server.addr(), "/feedback", right).await;
+    assert_eq!(status, 200);
+    assert!(head.to_lowercase().contains("no-store"));
+    assert!(body.contains("Mais &lt;b&gt;mesas&lt;/b&gt;, por favor!") && body.contains("Vera") && body.contains("Android"));
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_deleted_by_its_player() {
+    let dir = temp_file("delete-dir");
+    let cfg = test_config(dir.join("data.json"));
+    let server = start(cfg.clone()).await.unwrap();
+    let addr = server.addr();
+    let mut a = Client::login(addr, None, "Vera", "BR").await;
+    let mut b = Client::login(addr, None, "Rui", "PT").await;
+    a.send(&ClientMsg::SetLogin { user: "vera.lima".into(), pass: "correct horse".into() }).await;
+    a.recv_until(|m| matches!(m, ServerMsg::LoginSet { .. })).await;
+    a.send(&ClientMsg::CloudPut { base: 0, data: "s1.AAAA".into() }).await;
+    a.recv_until(|m| matches!(m, ServerMsg::CloudSaved { .. })).await;
+    b.send(&ClientMsg::AddFriend { name: "Vera".into() }).await;
+    assert_eq!(friends_answer(&mut b).await.0.len(), 1);
+    let save = dir.join("cloud").join(format!("{}.json", a.token));
+    assert!(save.exists());
+
+    // not in the middle of a match
+    let cfg_room = escova_core::engine::MatchConfig { players: 2, target: 3, sevens: false, hand_size: 3 };
+    a.send(&ClientMsg::CreateRoom { cfg: cfg_room }).await;
+    a.room().await;
+    a.send(&ClientMsg::RoomAddBot).await;
+    a.send(&ClientMsg::RoomStart).await;
+    a.match_start().await;
+    a.send(&ClientMsg::DeleteAccount).await;
+    a.expect_error(ErrorCode::Busy).await;
+    a.send(&ClientMsg::Forfeit).await;
+    match_over(&mut a).await;
+    a.send(&ClientMsg::LeaveRoom).await;
+
+    // then all of it goes: the account, its name and login, the save, and from friends' lists
+    a.send(&ClientMsg::DeleteAccount).await;
+    a.recv_until(|m| matches!(m, ServerMsg::AccountDeleted)).await;
+    a.send(&ClientMsg::Friends).await;
+    a.expect_error(ErrorCode::NotLogged).await;
+    assert!(!save.exists());
+    b.send(&ClientMsg::Friends).await;
+    assert!(friends_answer(&mut b).await.0.is_empty());
+    let mut c = Client::login(addr, None, "Vera", "BR").await;
+    assert_eq!(c.me.name, "Vera", "the name is free again");
+    c.send(&ClientMsg::Login { user: "vera.lima".into(), pass: "correct horse".into() }).await;
+    c.expect_error(ErrorCode::BadLogin).await;
+    server.shutdown().await.unwrap();
+    let rows = stored(&cfg).await;
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|(t, _)| *t != a.token));
+
+    // the token opens a new account, not the old one
+    let server = start(cfg).await.unwrap();
+    let d = Client::login(server.addr(), Some(&a.token), "Vera2", "BR").await;
+    assert_ne!(d.token, a.token);
+    let (status, _, body) = http_get(server.addr(), "/delete-account").await;
+    assert!(status == 200 && body.contains("Escova 15") && body.contains("mailto:"));
+    server.shutdown().await.unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
