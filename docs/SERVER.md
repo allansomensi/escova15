@@ -9,7 +9,9 @@ online match.
 ## Architecture in one minute
 
 * One process: tokio (2 worker threads) and axum. Everything is served on `$PORT`:
-  `GET /healthz`, `GET /` (landing page), `GET /privacy`, `GET /api/leaderboard` and the
+  `GET /healthz`, `GET /` (landing page), `GET /privacy`, `GET /delete-account` (how to
+  delete an account, the address Google Play asks for), `GET /feedback` (the players'
+  messages, behind a password), `GET /api/leaderboard` and the
   WebSocket at `GET /ws`.
 * All game state is in memory, in one `State` behind a mutex: connections, accounts,
   queues, rooms and matches. Connection tasks parse client messages and call into it; a
@@ -55,6 +57,7 @@ DATABASE_URL="postgres://$USER@localhost/escova?sslmode=disable" cargo run -p es
 | `DATA_FILE` | `./escova-data.json` | JSON store path (only without `DATABASE_URL`). |
 | `STORE_URL` | – | Microsoft Store link shown on the landing page (`https://…` or `ms-windows-store://…`). |
 | `CONTACT_EMAIL` | `privacy@example.com` | Address in the privacy policy for deletion requests. **TODO: set a real address before publishing the game** (Microsoft Store requires a working privacy contact). |
+| `FEEDBACK_PASSWORD` | – | Password of `/feedback`, at least 12 characters (any user name). Without it the page answers 404; the messages are kept all the same. |
 | `TRUSTED_PROXIES` | – | Extra reverse-proxy addresses/ranges (`203.0.113.4, 2001:db8::/32`) whose `X-Forwarded-For` entries are skipped when looking for the client IP. Not needed on Render (see *Capacity* below). |
 | `RUST_LOG` | `info` | Log level, e.g. `info`, `debug`, `warn,escova_server=debug`. |
 
@@ -150,7 +153,11 @@ cron pings, uptime monitors): they break the free-tier rules and are not needed.
   and a restart free the user name.
 * **Logs**: Render's log tab. Logins, matches and errors are logged at `info`; account
   tokens and IP addresses are never logged.
-* **Deleting an account** (privacy requests):
+* **Feedback**: what players write in Settings > Feedback is kept in the table `feedback`
+  (`feedback.json` beside the JSON file without Postgres), the newest 5000, five an hour per
+  IP address. Read it at `/feedback` with `FEEDBACK_PASSWORD`.
+* **Deleting an account**: a player signed in does it in the game (Settings > Account). For
+  one who asks by e-mail:
   `DELETE FROM accounts WHERE name_key = lower('Nickname');` then restart the service
   (*Manual Deploy → Restart*): the running server keeps its in-memory copy until restart.
 * **Backup**: `pg_dump "$DATABASE_URL" -t accounts > backup.sql`.

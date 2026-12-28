@@ -9,7 +9,8 @@
 //!   the screen lets them on a phone ([`dialog_zoom`]).
 //! - A text field brings up the on-screen keyboard ([`Keyboard`]), and the interface slides
 //!   up to keep the field in sight above it.
-//! - Back is Esc; out of the game's screens it leaves to the phone's home screen.
+//! - Back is Esc; on the main menu it asks before leaving for the phone's home screen (a
+//!   setting turns the question off).
 //!
 //! A desktop build turns it on with `ESCOVA_TOUCH=1` (with `ESCOVA_WINDOW=2400x1080`, a
 //! phone's screen, and `ESCOVA_DPI=420`, its density) to see the phone's interface without

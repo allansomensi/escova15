@@ -45,8 +45,12 @@ ONLINE
 COLEÇÃO E PROGRESSO
 Uma única moeda, ganha jogando: partidas, desafios diários, estrelas da Jornada, conquistas e ligas. Com ela você monta a sua coleção de versos de cartas, mesas, avatares, molduras e efeitos de escova. Nada é sorteado e nada é vendido por dinheiro.
 
+UM EVENTO POR SEMANA
+Toda semana traz um evento com tema, três metas, moedas e um selo para a sua coleção.
+
 FEITO PARA APRENDER E PARA JOGAR SÉRIO
 Uma mão guiada ensina tudo na primeira vez, e as regras completas ficam sempre à mão: escovas, mais cartas, mais ouros, sete belo e a primeira.
+Texto maior, alto contraste, menos animações e suporte ao TalkBack no Android.
 
 Gratuito, sem anúncios e sem compras. Jogue offline quando quiser; a internet só é usada no modo online. Em português, inglês, espanhol, italiano e francês.
 ```
@@ -126,8 +130,12 @@ ONLINE
 COLLECTION AND PROGRESSION
 One currency, earned by playing: matches, daily challenges, Journey stars, achievements and leagues. Spend it on card backs, tables, avatars, frames and scopa effects. Nothing is random and nothing is sold for money.
 
+A NEW EVENT EVERY WEEK
+Each week brings a themed event with three goals, coins and a seal to collect.
+
 EASY TO LEARN, DEEP TO MASTER
 A guided hand teaches everything the first time, and the full rules are always one tap away: scopas, most cards, most coins, the settebello and the primiera.
+Larger text, high contrast, fewer animations and TalkBack support on Android.
 
 Free, no ads, no purchases. Play offline whenever you like; the internet is only used for online play. In English, Portuguese, Spanish, Italian and French.
 ```
@@ -207,8 +215,12 @@ EN LÍNEA
 COLECCIÓN Y PROGRESO
 Una sola moneda, ganada jugando: partidas, desafíos diarios, estrellas de la Travesía, logros y ligas. Con ella reúnes reversos de cartas, mesas, avatares, marcos y efectos de escoba. Nada es al azar y nada se vende por dinero.
 
+UN EVENTO CADA SEMANA
+Cada semana trae un evento temático con tres metas, monedas y un sello para tu colección.
+
 FÁCIL DE APRENDER, PROFUNDO PARA DOMINAR
 Una mano guiada lo enseña todo la primera vez, y las reglas completas están siempre a mano: escobas, más cartas, más oros, el siete de oros y la primera.
+Texto más grande, alto contraste, menos animaciones y compatibilidad con TalkBack en Android.
 
 Gratis, sin anuncios y sin compras. Juega sin conexión cuando quieras; internet solo se usa en el modo en línea. En español, portugués, inglés, italiano y francés.
 ```
@@ -288,8 +300,12 @@ ONLINE
 COLLEZIONE E PROGRESSI
 Un'unica moneta, che guadagni giocando: partite, sfide del giorno, stelle del Viaggio, obiettivi e leghe. Spendila in dorsi, tavoli, avatar, cornici ed effetti scopa. Niente è lasciato al caso e niente si compra con soldi veri.
 
+UN EVENTO OGNI SETTIMANA
+Ogni settimana porta un evento a tema con tre obiettivi, monete e un sigillo da collezionare.
+
 FACILE DA IMPARARE, TUTTO DA SCOPRIRE
 Una mano guidata ti insegna tutto la prima volta, e le regole complete sono sempre a portata di mano: scope, più carte, più denari, settebello e primiera.
+Testo più grande, alto contrasto, meno animazioni e supporto a TalkBack su Android.
 
 Gratis, senza pubblicità e senza acquisti. Gioca offline quando vuoi; internet serve solo per giocare online. In italiano, inglese, portoghese, spagnolo e francese.
 ```
@@ -369,8 +385,12 @@ EN LIGNE
 COLLECTION ET PROGRESSION
 Une seule monnaie, gagnée en jouant : parties, défis du jour, étoiles du Voyage, succès et ligues. Dépensez-la en dos de cartes, tables, avatars, cadres et effets de scopa. Rien n'est laissé au hasard et rien ne s'achète avec de l'argent réel.
 
+UN ÉVÉNEMENT CHAQUE SEMAINE
+Chaque semaine apporte un événement à thème, avec trois objectifs, des pièces et un sceau à collectionner.
+
 FACILE À APPRENDRE, RICHE À MAÎTRISER
 Une main guidée vous apprend tout la première fois, et les règles complètes sont toujours à portée de main : scopas, le plus de cartes, le plus de deniers, le settebello et la primiera.
+Texte agrandi, contraste élevé, animations réduites et prise en charge de TalkBack sur Android.
 
 Gratuit, sans publicité et sans achats. Jouez hors ligne quand vous voulez ; Internet ne sert qu'au jeu en ligne. En français, anglais, portugais, espagnol et italien.
 ```
@@ -423,41 +443,61 @@ jeu de cartes en ligne
 
 ## What's new in this version
 
-For version 0.3.1. The full notes are in `docs/releases/0.3.1.md`. Each block is under 500 characters, so it fits Google Play's release notes too.
+For version 0.4.0. The full notes are in `docs/releases/0.4.0.md`. Each block is under 500 characters, so it fits Google Play's release notes too.
 
 ### Português (Brasil)
 
 ```
-• Tablets: o menu principal se ajusta à tela. O leque de cartas fica no meio da mesa, com cartas um pouco maiores, e não invade mais os desafios diários.
-• Em telas 4:3, as cartas do menu não cobrem mais os títulos umas das outras.
+• Um evento novo toda semana, com metas, moedas e um selo.
+• Primeiros passos melhores: escolha o tamanho do texto e o contraste, e faça um passeio pelo menu.
+• TalkBack lê o jogo inteiro, das cartas às jogadas.
+• Envie sua opinião e exclua a conta sem sair do jogo.
+• Voltar no menu pergunta antes de sair (dá para desligar).
+• Jornada mais fluida, álbum ajustado ao celular e baralhos alinhados.
 ```
 
 ### English (United States)
 
 ```
-• Tablets: the main menu fits the screen. The fan of cards sits in the middle of the table, with slightly larger cards, and no longer runs into the daily challenges.
-• On 4:3 screens, the menu cards no longer cover each other's titles.
+• A new event every week, with goals, coins and a seal.
+• Better first steps: choose the text size and contrast, then take a tour of the menu.
+• TalkBack reads the whole game, from the cards to each play.
+• Send feedback and delete your account from inside the game.
+• Back on the menu asks before leaving (you can turn it off).
+• A smoother Journey, an album that fits phones, and aligned decks.
 ```
 
 ### Español (España)
 
 ```
-• Tabletas: el menú principal se ajusta a la pantalla. El abanico de cartas queda en el centro de la mesa, con cartas algo más grandes, y ya no tapa los desafíos diarios.
-• En pantallas 4:3, las cartas del menú ya no se tapan los títulos.
+• Un evento nuevo cada semana, con metas, monedas y un sello.
+• Mejores primeros pasos: elige el tamaño del texto y el contraste, y recorre el menú.
+• TalkBack lee todo el juego, de las cartas a las jugadas.
+• Envía tu opinión y elimina la cuenta sin salir del juego.
+• Volver en el menú pregunta antes de salir (se puede desactivar).
+• Travesía más fluida, álbum adaptado al móvil y barajas alineadas.
 ```
 
 ### Italiano (Italia)
 
 ```
-• Tablet: il menu principale si adatta allo schermo. Il ventaglio di carte sta al centro del tavolo, con carte un po' più grandi, e non copre più le sfide del giorno.
-• Sugli schermi 4:3, le carte del menu non si coprono più i titoli.
+• Un evento nuovo ogni settimana, con obiettivi, monete e un sigillo.
+• Primi passi migliori: scegli la dimensione del testo e il contrasto, poi fai un giro del menu.
+• TalkBack legge tutto il gioco, dalle carte alle giocate.
+• Invia la tua opinione ed elimina l'account senza uscire dal gioco.
+• Indietro nel menu chiede prima di uscire (si può disattivare).
+• Viaggio più fluido, album adatto al telefono e mazzi allineati.
 ```
 
 ### Français (France)
 
 ```
-• Tablettes : le menu principal s'adapte à l'écran. L'éventail de cartes se place au milieu de la table, avec des cartes un peu plus grandes, et ne déborde plus sur les défis du jour.
-• Sur les écrans 4:3, les cartes du menu ne se cachent plus leurs titres.
+• Un nouvel événement chaque semaine, avec des objectifs, des pièces et un sceau.
+• De meilleurs débuts : choisissez la taille du texte et le contraste, puis visitez le menu.
+• TalkBack lit tout le jeu, des cartes aux coups joués.
+• Donnez votre avis et supprimez votre compte depuis le jeu.
+• Retour dans le menu demande avant de quitter (désactivable).
+• Voyage plus fluide, album adapté au téléphone et jeux alignés.
 ```
 
 ## Images

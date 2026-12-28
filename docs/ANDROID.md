@@ -202,6 +202,9 @@ workflow **Android** à mão (Actions → Android → Run workflow, na tag da ve
 
 - **Política de privacidade**: `https://escova15.onrender.com/privacy` (a do servidor; antes,
   defina `CONTACT_EMAIL` nele, veja `docs/SERVER.md`).
+- **Exclusão da conta** (dentro de Segurança dos dados): a conta pode ser excluída no jogo, em
+  Configurações → Conta, e o endereço que a Play pede é
+  `https://escova15.onrender.com/delete-account`.
 - **Anúncios**: não tem.
 - **Acesso ao app**: tudo funciona sem conta (a Jornada, contra o computador); o online e a
   conta são criados no próprio jogo, sem e-mail.
@@ -212,8 +215,9 @@ workflow **Android** à mão (Actions → Android → Run workflow, na tag da ve
 - **Público-alvo**: 13 anos ou mais é o mais simples.
 - **Segurança dos dados**: preencha conforme a política de privacidade. Em resumo, o que o
   servidor guarda: o nome no jogo, o país, o nome de usuário da conta (sem e-mail), as
-  partidas, a classificação, o progresso salvo na conta e o endereço IP (segurança e limites
-  de uso); tudo **criptografado em trânsito** (wss), nada vendido nem compartilhado. O app não
+  partidas, a classificação, o progresso salvo na conta, as opiniões que o jogador escreve em
+  Configurações → Opinião (opcional) e o endereço IP (segurança e limites de
+  uso); tudo **criptografado em trânsito** (wss), nada vendido nem compartilhado. O app não
   coleta localização, contatos, fotos nem identificadores de publicidade.
 
 ### 5. O teste fechado (conta pessoal)
@@ -254,7 +258,12 @@ desofuscação"** pode ser ignorado: ele é para código Java ofuscado, e a acti
 
 - **Ícone**: `packaging/android/play-icon-512.png` (512×512, a Play arredonda os cantos).
 - **Arte de destaque** (1024×500): `packaging/android/feature-graphic.png`.
-- **Capturas de tela**: as da Microsoft Store servem (`docs/store/<língua>/`, 16:9).
+- **Capturas de tela**: `docs/store/play/<língua>/`, oito de celular (`phone-…`, 1920×1080) e
+  oito de tablet (`tablet-…`, 2560×1440, para 7 e 10 polegadas), na ordem dos números. São
+  telas do próprio jogo; `tools/play_shots.py` refaz todas depois de uma mudança visual.
+- **Leitor de tela**: o jogo inteiro responde ao TalkBack (`GameReader.java` e
+  `crates/game/src/a11y.rs`). No computador, `ESCOVA_A11Y=1` mostra no terminal o que ele
+  encontraria e diria.
 - **Textos**: o título é "Escova 15"; a **descrição completa** é a mesma da Microsoft Store
   (`docs/STORE_LISTING.md`, bloco "Descrição" de cada língua, abaixo dos 4000 caracteres da
   Play). A **descrição curta** (até 80 caracteres) não pode falar de preço:

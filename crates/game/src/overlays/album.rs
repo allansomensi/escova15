@@ -77,6 +77,8 @@ impl Album {
         let sh = grid.h - ch * rows as f32;
         // friends met and not looked at yet
         let unseen = |c: &Ctx, i: usize| c.save.journey.cleared[i] && !c.save.journey.album_seen.contains(&(i as u16));
+        // (a venue's name, over its four faces)
+        let title = if short { 13.0 } else { 17.0 };
         for vrow in 0..rows {
             let y = grid.y + vrow as f32 * ch;
             // a faint plaque behind each venue's four
@@ -92,10 +94,10 @@ impl Album {
                 let ink = if fresh { BRASS_HI } else { alpha(TEXT_DIM, 0.8) };
                 let (label, o) = (up(&label), TextOpts::caps(11.0, ink).track(0.1));
                 let fs = c.g.fit_o(&label, &o, grid.w * 0.5 - 44.0);
-                c.g.text(&label, px + grid.w * 0.25, y + 17.0, TextOpts { size: fs, ..o });
+                c.g.text(&label, px + grid.w * 0.25, y + title, TextOpts { size: fs, ..o });
                 if fresh {
                     let lw = c.g.measure_o(&label, &TextOpts { size: fs, ..o });
-                    widgets::soft_dot(&mut c.g, px + grid.w * 0.25 - lw * 0.5 - 12.0, y + 17.0);
+                    widgets::soft_dot(&mut c.g, px + grid.w * 0.25 - lw * 0.5 - 12.0, y + title);
                 }
             }
         }
@@ -112,7 +114,7 @@ impl Album {
             let known = c.save.journey.cleared[i];
             let selected = i == self.sel;
             let pop = out_cubic((self.t - 0.05 - i as f32 * 0.008) / 0.3).clamp(0.0, 1.0);
-            let d = if short { 48.0 } else { 54.0 } * (0.85 + 0.15 * pop) + resp.hover_t * 4.0;
+            let d = if short { 38.0 } else { 54.0 } * (0.85 + 0.15 * pop) + resp.hover_t * 4.0;
             // a long name takes two lines under a portrait raised a little, rather than
             // shrinking past reading
             let name = if known { data::stage_name(i) } else { "???" };
@@ -122,13 +124,13 @@ impl Album {
             let (fs, fy, d, ny) = match (two, short) {
                 (true, false) => (12.5, cy - 8.0, d * 0.88, 33.0),
                 (false, false) => (fs, cy - 2.0, d, 39.0),
-                (true, true) => (12.5, cy - 4.0, d * 0.88, 30.0),
-                (false, true) => (fs, cy + 1.0, d, 35.0),
+                (true, true) => (12.0, cy - 6.0, d * 0.88, 23.0),
+                (false, true) => (fs, cy - 1.0, d, 28.0),
             };
             c.g.push_alpha(pop);
             if selected {
                 c.g.glow(cx, fy, d * 1.3, hexa(0xffd890, 0.16));
-                c.g.ring(cx, fy, d * 0.5 + 5.0, 2.0, BRASS_HI);
+                c.g.ring(cx, fy, d * 0.5 + if short { 3.0 } else { 5.0 }, 2.0, BRASS_HI);
             }
             if known {
                 widgets::avatar(c, cx, fy, d, &Self::look(i), false);
@@ -184,14 +186,14 @@ impl Album {
         let label = up(&format!("{}  ·  {}", tr("hidden_title"), trf("hidden_count", &[&met, &Hidden::ALL.len()])));
         let o = TextOpts::caps(11.0, if met > 0 { BRASS_HI } else { alpha(TEXT_DIM, 0.8) }).track(0.1);
         let o = o.size(c.g.fit_o(&label, &o, row.w - 40.0));
-        c.g.text(&label, row.x + row.w * 0.5, row.y + 17.0, o);
+        c.g.text(&label, row.x + row.w * 0.5, row.y + if short { 13.0 } else { 17.0 }, o);
         let mut pick = None;
         let step = row.w / 4.0;
         for (n, h) in Hidden::ALL.into_iter().enumerate() {
             let i = JOURNEY.len() + n;
             let cx = row.x + step * (n as f32 + 0.5) + step * 0.5;
-            let d = if short { 40.0 } else { 46.0 };
-            let fy = row.y + 21.0 + d * 0.5 + 6.0;
+            let d = if short { 28.0 } else { 46.0 };
+            let fy = row.y + if short { 36.0 } else { 27.0 + d * 0.5 };
             let cell = Rect::new(cx - step * 0.45, row.y + 20.0, step * 0.9, row.h - 26.0);
             let resp = c.ui.interact(hid(&("album-hidden", n)), cell, true);
             if resp.clicked {
@@ -203,7 +205,7 @@ impl Album {
             let d = d + resp.hover_t * 3.0;
             if selected {
                 c.g.glow(cx, fy, d * 1.3, hexa(0xffd890, 0.16));
-                c.g.ring(cx, fy, d * 0.5 + 5.0, 2.0, BRASS_HI);
+                c.g.ring(cx, fy, d * 0.5 + if short { 3.0 } else { 5.0 }, 2.0, BRASS_HI);
             }
             if known {
                 widgets::avatar(c, cx, fy, d, &hidden_look(h), false);
@@ -220,7 +222,7 @@ impl Album {
             let name = if known { h.name() } else { tr("hidden_unknown") };
             let ink = if selected { BRASS_HI } else if known { TEXT } else { TEXT_FAINT };
             let fs = c.g.fit(name, 13.0, Style::Bold, step - 8.0);
-            c.g.text(name, cx, fy + d * 0.5 + 12.0, TextOpts::body(fs, ink).style(Style::Bold).center());
+            c.g.text(name, cx, fy + d * 0.5 + if short { 9.0 } else { 12.0 }, TextOpts::body(fs, ink).style(Style::Bold).center());
         }
         pick
     }
@@ -236,7 +238,7 @@ impl Album {
         c.g.push_offset(0.0, (1.0 - k) * 6.0);
         let short = c.g.compact();
         let (ay, asz, ny, ns, py_, sy, sty, ss, sstep, smax) =
-            if short { (112.0, 120.0, 200.0, 30.0, 232.0, 262.0, 300.0, 17.0, 23.0, 6) } else { (140.0, 150.0, 246.0, 34.0, 282.0, 316.0, 360.0, 18.0, 25.0, 8) };
+            if short { (92.0, 92.0, 160.0, 28.0, 187.0, 213.0, 246.0, 17.0, 22.0, 7) } else { (140.0, 150.0, 246.0, 34.0, 282.0, 316.0, 360.0, 18.0, 25.0, 8) };
         c.art.draw(&mut c.g, Art::Venue(h.venue()), cx, p.y + ay + 10.0, p.w * 0.8, alpha(WHITE, 0.07));
         c.g.text(&up(&format!("{}  ·  {}", tr("hidden_badge"), data::venue_name(h.venue()))), cx, p.y + 30.0, TextOpts::caps(13.0, TEXT_MUTED).track(0.12));
         let py = p.y + ay;
@@ -273,10 +275,10 @@ impl Album {
             y += 20.0;
         }
         // story
-        let lines = c.g.wrap(h.story(), ss, Style::Regular, p.w - 70.0);
+        let (fs, lines) = c.g.fit_lines(h.story(), ss, Style::Regular, p.w - 70.0, smax);
         let mut y = p.y + sty;
-        for l in lines.iter().take(smax) {
-            c.g.text(l, p.x + 35.0, y, TextOpts::body(ss, TEXT_DARK).style(Style::Regular).left());
+        for l in &lines {
+            c.g.text(l, p.x + 35.0, y, TextOpts::body(fs, TEXT_DARK).style(Style::Regular).left());
             y += sstep;
         }
         let quote = format!("“{}”", h.quote());
@@ -303,7 +305,7 @@ impl Album {
         // a phone's short screen: the same page, tighter
         let short = c.g.compact();
         let (ay, asz, ny, ns, py_, sy, sty, ss, sstep, smax) =
-            if short { (112.0, 120.0, 200.0, 30.0, 232.0, 260.0, 296.0, 17.0, 23.0, 6) } else { (140.0, 150.0, 246.0, 34.0, 282.0, 314.0, 356.0, 18.0, 25.0, 8) };
+            if short { (92.0, 92.0, 160.0, 28.0, 187.0, 211.0, 241.0, 17.0, 22.0, 7) } else { (140.0, 150.0, 246.0, 34.0, 282.0, 314.0, 356.0, 18.0, 25.0, 8) };
         c.art.draw(&mut c.g, Art::Venue(venue), cx, p.y + ay + 10.0, p.w * 0.8, alpha(WHITE, 0.07));
         let stage = trf("stage_n", &[&(i % STAGES_PER_VENUE + 1), &STAGES_PER_VENUE]);
         c.g.text(&up(&format!("{}  ·  {}", data::venue_name(venue), stage)), cx, p.y + 30.0, TextOpts::caps(13.0, TEXT_MUTED).track(0.12));
@@ -335,10 +337,10 @@ impl Album {
         }
         // story
         let story = data::character_story(i);
-        let lines = c.g.wrap(story, ss, Style::Regular, p.w - 70.0);
+        let (fs, lines) = c.g.fit_lines(story, ss, Style::Regular, p.w - 70.0, smax);
         let mut y = p.y + sty;
-        for l in lines.iter().take(smax) {
-            c.g.text(l, p.x + 35.0, y, TextOpts::body(ss, TEXT_DARK).style(Style::Regular).left());
+        for l in &lines {
+            c.g.text(l, p.x + 35.0, y, TextOpts::body(fs, TEXT_DARK).style(Style::Regular).left());
             y += sstep;
         }
         // catchphrase

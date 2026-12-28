@@ -172,10 +172,10 @@ fn last_widget(f: impl FnOnce(&mut Widget)) {
 /// A text drawn at `r` (screen points).
 pub fn text(t: &str, r: Rect) {
     with(|s| {
-        if t.chars().any(char::is_alphanumeric) || t.chars().any(|c| c as u32 > 0x2600) {
-            if let Some(r) = visible(s.clip, r) {
-                s.items.push(Item::Text(Text { r, layer: s.layer, s: t.to_string() }));
-            }
+        if t.chars().any(|c| c.is_alphanumeric() || c as u32 > 0x2600)
+            && let Some(r) = visible(s.clip, r)
+        {
+            s.items.push(Item::Text(Text { r, layer: s.layer, s: t.to_string() }));
         }
     });
 }

@@ -15,6 +15,7 @@
 //!   Enter, Space, Tab, Escape, 1, 2, 3).
 //! * `ESCOVA_TYPE=40:vera;70:a password` — text typed at those frames into the focused field.
 //! * `ESCOVA_TEXT=0|1|2`, `ESCOVA_CONTRAST=1` — text size and high contrast.
+//! * `ESCOVA_DECK=n`, `ESCOVA_TABLE=n` — play with that deck, on that table.
 //! * `ESCOVA_SPANISH=1` — the decks number their courts 10, 11 and 12.
 //! * `ESCOVA_UPDATE=0.2.0` — pretend a newer version was released.
 //! * `ESCOVA_DEMO=1` — a progressed profile (levels, coins, items, stars) for screenshots.
@@ -277,11 +278,6 @@ impl Debug {
                     Go::Hidden(crate::data::Hidden::ALL.into_iter().find(|h| h.key() == k).unwrap_or(crate::data::Hidden::Ghost))
                 }
                 "practice" => {
-                    // ESCOVA_DECK=n plays with that deck
-                    if let Some(d) = var("ESCOVA_DECK").and_then(|v| v.parse::<u16>().ok()) {
-                        c.save.profile.deck = d.min(crate::data::DECKS.len() as u16 - 1);
-                        c.cards.set_deck(c.save.profile.deck);
-                    }
                     // ESCOVA_TARGET=n: a match to n points (a short one, to see its end)
                     let target = var("ESCOVA_TARGET").and_then(|v| v.parse().ok()).unwrap_or(MatchConfig::default().target);
                     Go::Practice(Level::Medium, MatchConfig { target, ..MatchConfig::default() })
@@ -313,6 +309,14 @@ impl Debug {
         });
         if var("ESCOVA_DEMO").is_some() {
             demo(c);
+        }
+        // ESCOVA_DECK=n and ESCOVA_TABLE=n play with that deck, on that table
+        if let Some(d) = var("ESCOVA_DECK").and_then(|v| v.parse::<u16>().ok()) {
+            c.save.profile.deck = d.min(crate::data::DECKS.len() as u16 - 1);
+            c.cards.set_deck(c.save.profile.deck);
+        }
+        if let Some(t) = var("ESCOVA_TABLE").and_then(|v| v.parse::<u16>().ok()) {
+            c.save.profile.table = Some(t.min(crate::data::TABLES.len() as u16 - 1));
         }
         let go = go.map(|g| match g {
             Go::Visitor(usize::MAX) => Go::Visitor(c.save.visitor(c.now).map_or(0, |v| v.stage)),
