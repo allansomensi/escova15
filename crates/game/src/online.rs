@@ -6,6 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use escova_core::engine::MatchConfig;
 use escova_core::protocol::*;
 
+use crate::desk::{Errand, Reply};
 use crate::net::{server_url, Net, NetEvent};
 use crate::save::Save;
 
@@ -126,6 +127,11 @@ pub struct Online {
     pub version_mismatch: bool,
     /// The account's cloud save.
     pub cloud: crate::cloud::Sync,
+    /// A message to the developers, and the deletion of the account, on their way.
+    pub feedback: Errand,
+    pub deletion: Errand,
+    /// The account was deleted (its token): the game is still to start over.
+    pub deleted: Option<Option<String>>,
     /// The online Arena as last reported, and when it came (seconds of this session).
     pub arena: Option<(ArenaInfo, f64)>,
     /// Podiums the server announced, waiting to be celebrated: (place, points).
@@ -232,6 +238,9 @@ impl Online {
             rematch_yes: vec![],
             forfeit_later: false,
             cloud: crate::cloud::Sync::new(),
+            feedback: Errand::default(),
+            deletion: Errand::default(),
+            deleted: None,
             arena: None,
             podiums: VecDeque::new(),
             players: None,
@@ -536,7 +545,7 @@ impl Online {
             self.queued_for += dt;
         }
         self.rename_wait();
-        let needed = busy || self.queued.is_some() || self.room.is_some() || self.in_match || self.pending.is_some() || self.inviting();
+        let needed = busy || self.queued.is_some() || self.room.is_some() || self.in_match || self.pending.is_some() || self.inviting() || self.feedback.waiting() || self.deletion.waiting();
         // an invitation the server said nothing more about (an older server, a lost message)
         if self.invite_out.as_ref().is_some_and(|i| self.time >= i.until)
             && let Some(i) = self.invite_out.take()
@@ -563,7 +572,7 @@ impl Online {
         }
         // retry after failures while something needs the connection (a screen showing
         // something online included: it says it is retrying)
-        if self.net.is_none() && self.status == Status::Failed && (self.pending.is_some() || self.in_match || busy) {
+        if self.net.is_none() && self.status == Status::Failed && (self.pending.is_some() || self.in_match || busy || self.feedback.waiting() || self.deletion.waiting()) {
             self.retry_in -= dt;
             if self.retry_in <= 0.0 {
                 self.open(save);
@@ -629,6 +638,8 @@ impl Online {
                     self.net = None;
                     self.pending_auth = None;
                     self.cloud.on_closed();
+                    self.feedback.closed();
+                    self.deletion.closed();
                     let was_online = self.status == Status::Online;
                     self.status = if self.replaced || self.version_mismatch { Status::Offline } else { Status::Failed };
                     self.error = Some(reason);
@@ -655,6 +666,8 @@ impl Online {
         if self.lan.is_none() {
             self.cloud.tick(dt, save, self.is_online(), busy, &mut out);
         }
+        out.extend(self.feedback.tick(self.time, self.is_online()));
+        out.extend(self.deletion.tick(self.time, self.is_online()));
         for m in out {
             self.send(m);
         }
@@ -744,6 +757,14 @@ impl Online {
                     ErrorCode::LoginTaken if self.cloud.on_auth_error(crate::cloud::Auth::Taken) => return,
                     ErrorCode::RateLimited if self.cloud.on_auth_error(crate::cloud::Auth::Limited) => return,
                     ErrorCode::RateLimited if self.cloud.on_rate_limited() => return,
+                    ErrorCode::RateLimited if self.feedback.sent() => {
+                        self.feedback.answer(Reply::Limited);
+                        return;
+                    }
+                    ErrorCode::Busy if self.deletion.sent() => {
+                        self.deletion.answer(Reply::Busy);
+                        return;
+                    }
                     _ => {}
                 }
                 if matches!(code, ErrorCode::NameTaken | ErrorCode::BadName) {
@@ -784,6 +805,13 @@ impl Online {
             ServerMsg::Friends { friends, recent } => {
                 self.friend_wish.clear();
                 self.friends = Some(Friends { friends, recent, at: self.time });
+            }
+            ServerMsg::FeedbackDone { ok } => self.feedback.answer(if ok { Reply::Done } else { Reply::Failed }),
+            ServerMsg::AccountDeleted => {
+                // nothing of it goes back up: the connection closes, and the game starts over
+                // (see `overlays::account_events`)
+                self.sign_out();
+                self.deleted = Some(save.online.token.take());
             }
             ServerMsg::FriendRefused { name, why } => {
                 self.friend_wish.remove(&name.to_lowercase());
@@ -991,7 +1019,7 @@ impl Online {
             ServerMsg::Cloud { .. } | ServerMsg::CloudSaved { .. } | ServerMsg::LoginSet { .. } | ServerMsg::Linked { .. } | ServerMsg::LinkCode { .. } => false,
             ServerMsg::Leaderboard { .. } | ServerMsg::Arena { .. } | ServerMsg::ArenaPodium { .. } | ServerMsg::Profile { .. } | ServerMsg::Players { .. } => false,
             ServerMsg::Invited { .. } | ServerMsg::Inviting { .. } | ServerMsg::InviteOff { .. } => false,
-            ServerMsg::Friends { .. } | ServerMsg::FriendRefused { .. } => false,
+            ServerMsg::Friends { .. } | ServerMsg::FriendRefused { .. } | ServerMsg::FeedbackDone { .. } | ServerMsg::AccountDeleted => false,
             ServerMsg::Error { code: ErrorCode::CloudUnavailable } => false,
             _ => true,
         }
@@ -1188,6 +1216,18 @@ impl Online {
         self.send_auth(save, ClientMsg::Login { user, pass });
     }
 
+    /// Sends a message to the developers (as soon as the connection is up).
+    pub fn ask_feedback(&mut self, save: &Save, m: ClientMsg) {
+        self.ensure(save);
+        self.feedback.ask(m, self.time);
+    }
+
+    /// Deletes the account, and everything the server keeps with it.
+    pub fn delete_account(&mut self, save: &Save) {
+        self.ensure(save);
+        self.deletion.ask(ClientMsg::DeleteAccount, self.time);
+    }
+
     fn send_auth(&mut self, save: &Save, m: ClientMsg) {
         // the account's business, never a table on the local network's
         if self.lan.is_some() {
@@ -1225,6 +1265,8 @@ impl Online {
         self.pending_auth = None;
         self.replaced = false;
         self.cloud = crate::cloud::Sync::new();
+        self.feedback = Errand::default();
+        self.deletion = Errand::default();
         self.arena = None;
         self.podiums.clear();
         self.players = None;
@@ -1340,6 +1382,31 @@ mod tests {
         let cfg = MatchConfig { players: 7, ..Default::default() };
         o.handle(ServerMsg::MatchStart { kind: MatchKind::Friendly, cfg, seat: 0, seats: vec![SeatInfo::default(); 7] }, &mut save);
         assert!(!o.in_match);
+    }
+
+    #[test]
+    fn what_was_asked_of_the_developers_server_is_answered() {
+        let (mut o, mut save) = (Online::new(), Save::default());
+        o.status = Status::Online;
+        save.online.token = Some("a".repeat(32));
+        // too many messages: the dialog says it, not the error queue
+        o.ask_feedback(&save, ClientMsg::Friends);
+        assert!(o.feedback.tick(0.0, true).is_some());
+        o.handle(ServerMsg::Error { code: ErrorCode::RateLimited }, &mut save);
+        assert_eq!((o.feedback.reply, o.errors.len()), (Reply::Limited, 0));
+        o.ask_feedback(&save, ClientMsg::Friends);
+        o.handle(ServerMsg::FeedbackDone { ok: true }, &mut save);
+        assert_eq!(o.feedback.reply, Reply::Done);
+        // during a match the account stays
+        o.delete_account(&save);
+        assert_eq!(o.deletion.tick(0.0, true), Some(ClientMsg::DeleteAccount));
+        o.handle(ServerMsg::Error { code: ErrorCode::Busy }, &mut save);
+        assert_eq!(o.deletion.reply, Reply::Busy);
+        assert!(save.online.token.is_some() && o.deleted.is_none());
+        // once deleted, its token is forgotten with it
+        o.handle(ServerMsg::AccountDeleted, &mut save);
+        assert_eq!(o.deleted, Some(Some("a".repeat(32))));
+        assert!(save.online.token.is_none() && o.status == Status::Offline);
     }
 
     #[test]

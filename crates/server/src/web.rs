@@ -4,13 +4,14 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::{Query, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use escova_core::protocol::{RankRow, clean_country};
+use escova_core::protocol::{FeedbackKind, RankRow, clean_country};
 
 use crate::Shared;
 
@@ -19,6 +20,8 @@ pub fn router(app: Arc<Shared>) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/", get(landing))
         .route("/privacy", get(privacy))
+        .route("/delete-account", get(delete_account))
+        .route("/feedback", get(feedback))
         .route("/api/leaderboard", get(api_leaderboard))
         .route("/ws", get(crate::ws::ws_route))
         .fallback(|| async { (StatusCode::NOT_FOUND, "not found") })
@@ -171,9 +174,145 @@ async fn landing(State(app): State<Arc<Shared>>) -> Response {
 </ul></section>
 <section class="panel"><h2>Top 10</h2>{table}</section>
 </main></div>
-<footer><div class="wrap"><a href="/privacy">Privacy policy</a>·<a href="/api/leaderboard">Leaderboard (JSON)</a></div></footer>"#
+<footer><div class="wrap"><a href="/privacy">Privacy policy</a>·<a href="/delete-account">Delete your account</a>·<a href="/api/leaderboard">Leaderboard (JSON)</a></div></footer>"#
     );
     html_page(layout("Escova 15 — play online", &body), 30)
+}
+
+/// How to delete an account, with and without the game at hand (the store listing links
+/// here, as Google Play asks).
+async fn delete_account(State(app): State<Arc<Shared>>) -> Response {
+    let email = esc(&app.cfg.contact_email);
+    let mail = format!("<a href=\"mailto:{email}?subject=Escova%2015%20-%20delete%20account\">{email}</a>");
+    let body = format!(
+        r##"<div class="wrap doc">
+<h1>Delete your account</h1>
+<p class="lang"><a href="#en">English</a><a href="#pt">Português (Brasil)</a><a href="#es">Español</a></p>
+
+<section class="panel" id="en" lang="en">
+<h2>Delete your Escova 15 account</h2>
+<h3>In the game (at once)</h3>
+<ol><li>Open <strong>Settings</strong>, then <strong>Account</strong>.</li><li>Choose <strong>Delete account</strong> and confirm.</li></ol>
+<h3>Without the game</h3>
+<p>Write to {mail} with your nickname and, if you have one, the user name you sign in with. Never send your password. We may ask something only the owner of the account would know, and we delete it within 30 days.</p>
+<h3>What is deleted</h3>
+<p>Everything the server keeps about you: nickname, country, statistics, trophies, user name and password, friends, cloud save and the messages you sent us. Nothing is kept, and it cannot be undone. To delete only your messages to us, write to the same address.</p>
+</section>
+
+<section class="panel" id="pt" lang="pt-BR">
+<h2>Excluir a sua conta do Escova 15</h2>
+<h3>No jogo (na hora)</h3>
+<ol><li>Abra <strong>Configurações</strong> e depois <strong>Conta</strong>.</li><li>Escolha <strong>Excluir conta</strong> e confirme.</li></ol>
+<h3>Sem o jogo</h3>
+<p>Escreva para {mail} com o seu apelido e, se tiver, o usuário com que você entra. Nunca envie a sua senha. Podemos perguntar algo que só o dono da conta saberia, e a exclusão é feita em até 30 dias.</p>
+<h3>O que é excluído</h3>
+<p>Tudo o que o servidor guarda sobre você: apelido, país, estatísticas, troféus, usuário e senha, amigos, salvamento na nuvem e as mensagens que você nos enviou. Nada é mantido, e não há como desfazer. Para excluir apenas as mensagens, escreva para o mesmo endereço.</p>
+</section>
+
+<section class="panel" id="es" lang="es">
+<h2>Eliminar tu cuenta de Escova 15</h2>
+<h3>En el juego (al momento)</h3>
+<ol><li>Abre <strong>Ajustes</strong> y luego <strong>Cuenta</strong>.</li><li>Elige <strong>Eliminar cuenta</strong> y confirma.</li></ol>
+<h3>Sin el juego</h3>
+<p>Escribe a {mail} con tu apodo y, si lo tienes, el usuario con el que entras. No envíes nunca tu contraseña. Podemos preguntarte algo que solo sabría el dueño de la cuenta, y la eliminamos en un plazo de 30 días.</p>
+<h3>Qué se elimina</h3>
+<p>Todo lo que el servidor guarda sobre ti: apodo, país, estadísticas, trofeos, usuario y contraseña, amigos, guardado en la nube y los mensajes que nos enviaste. No se conserva nada y no se puede deshacer. Para eliminar solo los mensajes, escribe a la misma dirección.</p>
+</section>
+</div>
+<footer><div class="wrap"><a href="/">Escova 15</a>·<a href="/privacy">Privacy policy</a></div></footer>"##
+    );
+    html_page(layout("Escova 15 — Delete your account", &body), 3600)
+}
+
+/// Messages shown on the developers' page.
+const FEEDBACK_SHOWN: usize = 500;
+
+/// The players' messages, for the developers: behind a password (`FEEDBACK_PASSWORD`), and
+/// not there at all without one.
+async fn feedback(State(app): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    let Some(pass) = &app.cfg.feedback_password else {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    };
+    let given = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(basic_password);
+    if !given.as_deref().is_some_and(|g| same(g.as_bytes(), pass.as_bytes())) {
+        if given.is_some() {
+            // slows down whoever guesses
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        let ask = [(header::WWW_AUTHENTICATE, "Basic realm=\"Escova 15\", charset=\"UTF-8\"")];
+        return (StatusCode::UNAUTHORIZED, ask, "password needed").into_response();
+    }
+    let list = match app.store.feedback_list(FEEDBACK_SHOWN).await {
+        Ok(l) => l,
+        Err(e) => {
+            tracing::warn!("reading the messages failed: {e}");
+            return (StatusCode::SERVICE_UNAVAILABLE, "the messages cannot be read right now").into_response();
+        }
+    };
+    let now = escova_core::protocol::now_secs();
+    let mut rows = String::new();
+    for f in &list {
+        let kind = match f.kind {
+            FeedbackKind::Idea => "💡 Sugestão",
+            FeedbackKind::Problem => "🐞 Problema",
+            FeedbackKind::Praise => "❤ Elogio",
+        };
+        let mins = now.saturating_sub(f.at) / 60;
+        let ago = match mins {
+            0..60 => format!("{mins} min"),
+            60..2880 => format!("{} h", mins / 60),
+            _ => format!("{} dias", mins / 1440),
+        };
+        let _ = write!(
+            rows,
+            "<section class=\"panel\"><h3>{kind} · {}</h3><p>{}</p><p class=\"empty\">há {ago} · {} · {} · {}</p></section>",
+            esc(&f.name),
+            esc(&f.text),
+            esc(&f.app),
+            esc(&f.platform),
+            esc(&f.lang)
+        );
+    }
+    if list.is_empty() {
+        rows.push_str("<p class=\"empty\">Nenhuma mensagem ainda.</p>");
+    }
+    let body = format!("<div class=\"wrap doc\" lang=\"pt-BR\"><h1>Mensagens dos jogadores</h1>{rows}</div>");
+    let mut r = html_page(layout("Escova 15 — Mensagens", &body), 0);
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+/// The password of an HTTP Basic `Authorization` header (`Basic base64(user:password)`).
+fn basic_password(value: &str) -> Option<String> {
+    let (scheme, data) = value.split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("basic") {
+        return None;
+    }
+    let mut out = Vec::new();
+    let (mut acc, mut bits) = (0u32, 0);
+    for b in data.trim().trim_end_matches('=').bytes() {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        acc = (acc << 6 | u32::from(v)) & 0xffff;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    let text = String::from_utf8(out).ok()?;
+    text.split_once(':').map(|(_, p)| p.to_string())
+}
+
+/// Compares two passwords in a time that does not tell how much of them agrees.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0, |d, (x, y)| d | (x ^ y)) == 0
 }
 
 async fn privacy(State(app): State<Arc<Shared>>) -> Response {
@@ -183,7 +322,7 @@ async fn privacy(State(app): State<Arc<Shared>>) -> Response {
         r##"<div class="wrap doc">
 <h1>Privacy policy</h1>
 <p class="lang"><a href="#en">English</a><a href="#pt">Português (Brasil)</a><a href="#es">Español</a></p>
-<p><em>Effective date: December 9, 2026.</em></p>
+<p><em>Effective date: December 28, 2026.</em></p>
 
 <section class="panel" id="en" lang="en">
 <h2>English</h2>
@@ -194,16 +333,18 @@ async fn privacy(State(app): State<Arc<Shared>>) -> Response {
 <li>Your cosmetic choices (avatar, frame, card back) and account level.</li>
 <li>Match statistics: trophies, best trophies, wins, losses, escovas and win streaks, plus when the account was created and last used.</li>
 <li>A random account token generated by the server and kept on your device to recognise you. It is not linked to your identity.</li>
-<li>If you create a login (Settings, Cloud save): the user name you choose and a salted hash of your password (Argon2id), which lets the server check the password without knowing it. The password itself is never stored.</li>
-<li>Your cloud save, while automatic sync is on (Settings, Cloud save): your game progress (coins, collection, Journey, challenges, statistics and recent matches), so it can be restored on another computer. Your settings stay on your device.</li>
+<li>If you create a login (Settings, Account): the user name you choose and a salted hash of your password (Argon2id), which lets the server check the password without knowing it. The password itself is never stored.</li>
+<li>Your cloud save, while automatic sync is on (Settings, Account): your game progress (coins, collection, Journey, challenges, statistics and recent matches), so it can be restored on another device. Your settings stay on your device.</li>
+<li>The players you add as friends, and the players you met in online matches lately.</li>
+<li>The messages you choose to send us (Settings, Send feedback), with your nickname, the version of the game, the system it runs on and its language. Please do not write personal details in them.</li>
 </ul>
 <p>Typed chat messages are passed on to the other players of the match and are <strong>not</strong> stored. Link codes for another device last ten minutes and are kept only in memory.</p>
 <p>We do <strong>not</strong> collect your e-mail address, real name, contacts or location. There are no ads, no analytics or tracking tools, and we do not sell or share your data with third parties. Your IP address is used only in memory to protect the server from abuse and is not stored.</p>
 <h3>How we use it</h3>
-<p>Only to run online play: matchmaking, matches, private rooms, player profiles, the leaderboards and the cloud save. Your nickname, country, cosmetics and statistics are visible to other players; your cloud save is not.</p>
-<p>Copies of the game downloaded outside the Microsoft Store ask GitHub, where the game is published, whether a new version exists, at most every six hours. That request goes to GitHub, not to us, and carries no game data.</p>
+<p>Only to run online play: matchmaking, matches, private rooms, player profiles, the leaderboards and the cloud save, and your messages to improve the game. Your nickname, country, cosmetics and statistics are visible to other players; your cloud save is not.</p>
+<p>Copies of the game downloaded outside the Microsoft Store and Google Play ask GitHub, where the game is published, whether a new version exists, at most every six hours. That request goes to GitHub, not to us, and carries no game data.</p>
 <h3>Storage and deletion</h3>
-<p>Data is kept on our server provider while your account exists. To have your account and its cloud save deleted, write to {mail} with your nickname; we will delete them within 30 days.</p>
+<p>Data is kept on our server provider while your account exists. You can delete it, with everything kept about you, in the game (Settings, Account, Delete account), at once and for good; or write to {mail} with your nickname and we will delete it within 30 days. See <a href="/delete-account">how to delete your account</a>.</p>
 <h3>Children</h3>
 <p>The game is suitable for all ages and collects no personal information beyond what is listed above. Players should choose a nickname that does not reveal their real name. Parents may ask for deletion at the address above.</p>
 <h3>Changes</h3>
@@ -219,16 +360,18 @@ async fn privacy(State(app): State<Arc<Shared>>) -> Response {
 <li>Suas escolhas de visual (avatar, moldura, verso das cartas) e o nível da conta.</li>
 <li>Estatísticas das partidas: troféus, recorde de troféus, vitórias, derrotas, escovas e sequências de vitórias, além de quando a conta foi criada e usada pela última vez.</li>
 <li>Um código aleatório da conta, gerado pelo servidor e guardado no seu dispositivo para reconhecer você. Ele não está ligado à sua identidade.</li>
-<li>Se você criar um login (Configurações, Salvar na nuvem): o usuário que você escolher e um hash com sal da sua senha (Argon2id), que permite ao servidor conferir a senha sem conhecê-la. A senha em si nunca é guardada.</li>
-<li>Seu salvamento na nuvem, enquanto a sincronização automática estiver ligada (Configurações, Salvar na nuvem): o progresso do jogo (moedas, coleção, Jornada, desafios, estatísticas e partidas recentes), para ser restaurado em outro computador. Suas configurações ficam no seu dispositivo.</li>
+<li>Se você criar um login (Configurações, Conta): o usuário que você escolher e um hash com sal da sua senha (Argon2id), que permite ao servidor conferir a senha sem conhecê-la. A senha em si nunca é guardada.</li>
+<li>Seu salvamento na nuvem, enquanto a sincronização automática estiver ligada (Configurações, Conta): o progresso do jogo (moedas, coleção, Jornada, desafios, estatísticas e partidas recentes), para ser restaurado em outro aparelho. Suas configurações ficam no seu dispositivo.</li>
+<li>Os jogadores que você adicionar como amigos e os que encontrou há pouco em partidas online.</li>
+<li>As mensagens que você decidir nos enviar (Configurações, Enviar opinião), com o seu apelido, a versão do jogo, o sistema em que ele roda e o idioma. Por favor, não escreva dados pessoais nelas.</li>
 </ul>
 <p>As mensagens digitadas no chat são repassadas aos outros jogadores da partida e <strong>não</strong> são armazenadas. Os códigos para vincular outro aparelho valem dez minutos e ficam apenas na memória.</p>
 <p><strong>Não</strong> coletamos e-mail, nome real, contatos ou localização. Não há anúncios nem ferramentas de análise ou rastreamento, e não vendemos nem compartilhamos seus dados com terceiros. Seu endereço IP é usado apenas na memória para proteger o servidor contra abusos e não é armazenado.</p>
 <h3>Como usamos</h3>
-<p>Somente para o jogo online: busca de partidas, partidas, salas privadas, perfis, rankings e o salvamento na nuvem. Seu apelido, país, visual e estatísticas ficam visíveis para outros jogadores; seu salvamento na nuvem, não.</p>
-<p>As cópias do jogo baixadas fora da Microsoft Store perguntam ao GitHub, onde o jogo é publicado, se há uma versão nova, no máximo a cada seis horas. Esse pedido vai para o GitHub, não para nós, e não leva dados do jogo.</p>
+<p>Somente para o jogo online: busca de partidas, partidas, salas privadas, perfis, rankings e o salvamento na nuvem, e as suas mensagens para melhorar o jogo. Seu apelido, país, visual e estatísticas ficam visíveis para outros jogadores; seu salvamento na nuvem, não.</p>
+<p>As cópias do jogo baixadas fora da Microsoft Store e do Google Play perguntam ao GitHub, onde o jogo é publicado, se há uma versão nova, no máximo a cada seis horas. Esse pedido vai para o GitHub, não para nós, e não leva dados do jogo.</p>
 <h3>Armazenamento e exclusão</h3>
-<p>Os dados ficam no nosso provedor de servidor enquanto a conta existir. Para excluir sua conta e o salvamento na nuvem, escreva para {mail} informando o seu apelido; a exclusão será feita em até 30 dias.</p>
+<p>Os dados ficam no nosso provedor de servidor enquanto a conta existir. Você pode excluí-la, com tudo o que guardamos sobre você, no próprio jogo (Configurações, Conta, Excluir conta), na hora e para sempre; ou escreva para {mail} informando o seu apelido, e a exclusão será feita em até 30 dias. Veja <a href="/delete-account#pt">como excluir a sua conta</a>.</p>
 <h3>Crianças</h3>
 <p>O jogo é adequado para todas as idades e não coleta dados pessoais além dos listados acima. Recomendamos escolher um apelido que não revele o nome real. Pais ou responsáveis podem pedir a exclusão pelo endereço acima.</p>
 <h3>Alterações</h3>
@@ -244,16 +387,18 @@ async fn privacy(State(app): State<Arc<Shared>>) -> Response {
 <li>Tus elecciones estéticas (avatar, marco, reverso de las cartas) y el nivel de la cuenta.</li>
 <li>Estadísticas de las partidas: trofeos, récord de trofeos, victorias, derrotas, escobas y rachas de victorias, además de cuándo se creó y se usó por última vez la cuenta.</li>
 <li>Un código aleatorio de cuenta, generado por el servidor y guardado en tu dispositivo para reconocerte. No está vinculado a tu identidad.</li>
-<li>Si creas un acceso (Ajustes, Guardado en la nube): el usuario que elijas y un hash con sal de tu contraseña (Argon2id), que permite al servidor comprobar la contraseña sin conocerla. La contraseña en sí nunca se guarda.</li>
-<li>Tu guardado en la nube, mientras la sincronización automática esté activada (Ajustes, Guardado en la nube): el progreso del juego (monedas, colección, Travesía, desafíos, estadísticas y partidas recientes), para restaurarlo en otro ordenador. Tus ajustes se quedan en tu dispositivo.</li>
+<li>Si creas un acceso (Ajustes, Cuenta): el usuario que elijas y un hash con sal de tu contraseña (Argon2id), que permite al servidor comprobar la contraseña sin conocerla. La contraseña en sí nunca se guarda.</li>
+<li>Tu guardado en la nube, mientras la sincronización automática esté activada (Ajustes, Cuenta): el progreso del juego (monedas, colección, Travesía, desafíos, estadísticas y partidas recientes), para restaurarlo en otro dispositivo. Tus ajustes se quedan en tu dispositivo.</li>
+<li>Los jugadores que añadas como amigos y los que encontraste hace poco en partidas en línea.</li>
+<li>Los mensajes que decidas enviarnos (Ajustes, Enviar opinión), con tu apodo, la versión del juego, el sistema en el que funciona y el idioma. Por favor, no escribas datos personales en ellos.</li>
 </ul>
 <p>Los mensajes escritos en el chat se envían a los demás jugadores de la partida y <strong>no</strong> se almacenan. Los códigos para vincular otro dispositivo duran diez minutos y solo se guardan en memoria.</p>
 <p><strong>No</strong> recopilamos correo electrónico, nombre real, contactos ni ubicación. No hay anuncios ni herramientas de análisis o seguimiento, y no vendemos ni compartimos tus datos con terceros. Tu dirección IP solo se usa en memoria para proteger el servidor contra abusos y no se almacena.</p>
 <h3>Cómo los usamos</h3>
-<p>Solo para el juego en línea: emparejamiento, partidas, salas privadas, perfiles, clasificaciones y el guardado en la nube. Tu apodo, país, aspecto y estadísticas son visibles para otros jugadores; tu guardado en la nube, no.</p>
-<p>Las copias del juego descargadas fuera de Microsoft Store preguntan a GitHub, donde se publica el juego, si hay una versión nueva, como máximo cada seis horas. Esa consulta va a GitHub, no a nosotros, y no lleva datos del juego.</p>
+<p>Solo para el juego en línea: emparejamiento, partidas, salas privadas, perfiles, clasificaciones y el guardado en la nube, y tus mensajes para mejorar el juego. Tu apodo, país, aspecto y estadísticas son visibles para otros jugadores; tu guardado en la nube, no.</p>
+<p>Las copias del juego descargadas fuera de Microsoft Store y Google Play preguntan a GitHub, donde se publica el juego, si hay una versión nueva, como máximo cada seis horas. Esa consulta va a GitHub, no a nosotros, y no lleva datos del juego.</p>
 <h3>Almacenamiento y eliminación</h3>
-<p>Los datos se guardan en nuestro proveedor de servidores mientras exista la cuenta. Para eliminar tu cuenta y su guardado en la nube, escribe a {mail} indicando tu apodo; las eliminaremos en un plazo de 30 días.</p>
+<p>Los datos se guardan en nuestro proveedor de servidores mientras exista la cuenta. Puedes eliminarla, con todo lo que guardamos sobre ti, en el propio juego (Ajustes, Cuenta, Eliminar cuenta), al momento y para siempre; o escribe a {mail} indicando tu apodo y la eliminaremos en un plazo de 30 días. Mira <a href="/delete-account#es">cómo eliminar tu cuenta</a>.</p>
 <h3>Menores</h3>
 <p>El juego es apto para todas las edades y no recopila datos personales más allá de los indicados. Recomendamos elegir un apodo que no revele el nombre real. Los padres o tutores pueden solicitar la eliminación en la dirección indicada.</p>
 <h3>Cambios</h3>
@@ -306,6 +451,16 @@ async fn api_leaderboard(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passwords_of_the_messages_page() {
+        // "dev:correct horse" and "ã:é:ç"
+        assert_eq!(basic_password("Basic ZGV2OmNvcnJlY3QgaG9yc2U=").as_deref(), Some("correct horse"));
+        assert_eq!(basic_password("basic w6M6w6k6w6c=").as_deref(), Some("é:ç"));
+        assert_eq!(basic_password("Bearer ZGV2OmNvcnJlY3QgaG9yc2U="), None);
+        assert_eq!(basic_password("Basic ***"), None);
+        assert!(same(b"abc", b"abc") && !same(b"abc", b"abd") && !same(b"abc", b"ab"));
+    }
 
     #[test]
     fn escaping_and_flags() {

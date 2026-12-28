@@ -8,7 +8,7 @@
 //!   after loading (`online`: a made-up ranked match, with `ESCOVA_OVERLAY=chat|rematch`; any
 //!   match with `ESCOVA_OVERLAY=result` ends at once, won, on its results).
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
-//! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|visitor|ghost|stranger|lady|practice|online|search|room|venue|item|rules|rewards|leagues|quit|cloud|backups|sign_out|nudge|players|friends|recent|event|guide`
+//! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|visitor|ghost|stranger|lady|practice|online|search|room|venue|item|rules|rewards|leagues|quit|cloud|backups|sign_out|nudge|players|friends|recent|event|guide|feedback|delete`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
 //! * `ESCOVA_STEP=n` — the step `ESCOVA_GO=onboard` and `ESCOVA_OVERLAY=guide` start at.
 //! * `ESCOVA_KEYS=40:Down,60:Enter` — keys pressed at those frames (Left, Right, Up, Down,
@@ -429,6 +429,8 @@ impl Debug {
                 "rewards" => Overlay::rewards(crate::i18n::tr("daily_challenges"), vec![Reward::Coins(250), Reward::Xp(40), Reward::Item { item: Item::new(Kind::Frame, 4), dup: 0 }]),
                 "leagues" => Overlay::leagues(),
                 "event" => Overlay::event(),
+                "feedback" => Overlay::feedback(),
+                "delete" => Overlay::confirm(crate::i18n::tr("delete_account"), crate::i18n::tr("delete_account_q"), Action::DeleteAccount),
                 "guide" => {
                     c.guide = true;
                     return;
@@ -439,6 +441,10 @@ impl Debug {
                 "cloud" => {
                     // a sync a few hours ago (`ESCOVA_LOGIN=name`: signed in to that account)
                     c.save.cloud.login = var("ESCOVA_LOGIN");
+                    if c.save.cloud.login.is_some() {
+                        // (an account the server would not know: made anew if it is asked)
+                        c.save.online.token.get_or_insert_with(|| "0".repeat(32));
+                    }
                     c.save.cloud.at = c.now.saturating_sub(3 * 3600 + 840);
                     Overlay::cloud()
                 }

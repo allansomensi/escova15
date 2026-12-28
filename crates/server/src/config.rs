@@ -15,6 +15,9 @@ pub const DEFAULT_DATA_FILE: &str = "escova-data.json";
 /// Placeholder shown in the privacy policy until `CONTACT_EMAIL` is configured.
 pub const DEFAULT_CONTACT_EMAIL: &str = "privacy@example.com";
 
+/// Shortest password accepted for the `/feedback` page.
+pub const FEEDBACK_PASSWORD_MIN: usize = 12;
+
 #[derive(Clone, Debug)]
 pub struct Config {
     /// Address to bind (0.0.0.0 in production, 127.0.0.1 in tests).
@@ -28,6 +31,9 @@ pub struct Config {
     pub store_url: Option<String>,
     /// Shown in the privacy policy.
     pub contact_email: String,
+    /// Password of the page where the developers read the players' messages (`/feedback`,
+    /// any user name). `None`: there is no such page.
+    pub feedback_password: Option<String>,
 
     /// Matchmaking only ever seats humans: a player waits in the queue as long as it takes.
     /// `Some(t)` lets bots fill a match after `t` alone; it exists for the tests, which
@@ -89,8 +95,8 @@ pub struct Config {
     pub trusted_proxies: Vec<IpNet>,
     /// New accounts one IP address may create per hour.
     pub new_accounts_per_ip_hour: u32,
-    /// New accounts every address together may create per hour (accounts are never deleted:
-    /// many addresses must not fill the memory and the store with them).
+    /// New accounts every address together may create per hour (accounts are only deleted
+    /// by their players: many addresses must not fill the memory and the store with them).
     pub new_accounts_per_hour: u32,
     /// Outbound queue length per connection; a client that lets it fill up is dropped.
     pub out_buffer: usize,
@@ -127,6 +133,7 @@ impl Default for Config {
             data_file: PathBuf::from(DEFAULT_DATA_FILE),
             store_url: None,
             contact_email: DEFAULT_CONTACT_EMAIL.to_string(),
+            feedback_password: None,
             queue_bots: None,
             turn_time: Duration::from_secs(TURN_SECONDS as u64),
             round_ready_timeout: Duration::from_secs(12),
@@ -185,8 +192,8 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Reads `PORT`, `DATABASE_URL`, `DATA_FILE`, `STORE_URL`, `CONTACT_EMAIL` and
-    /// `TRUSTED_PROXIES`.
+    /// Reads `PORT`, `DATABASE_URL`, `DATA_FILE`, `STORE_URL`, `CONTACT_EMAIL`,
+    /// `FEEDBACK_PASSWORD` and `TRUSTED_PROXIES`.
     pub fn from_env() -> Config {
         let var = |k: &str| {
             std::env::var(k)
@@ -219,6 +226,13 @@ impl Config {
         if let Some(e) = var("CONTACT_EMAIL") {
             cfg.contact_email = e;
         }
+        cfg.feedback_password = var("FEEDBACK_PASSWORD").filter(|p| {
+            let ok = p.chars().count() >= FEEDBACK_PASSWORD_MIN;
+            if !ok {
+                tracing::warn!("ignoring FEEDBACK_PASSWORD: it needs at least {FEEDBACK_PASSWORD_MIN} characters");
+            }
+            ok
+        });
         if let Some(list) = var("TRUSTED_PROXIES") {
             for item in list.split([',', ' ']).filter(|s| !s.trim().is_empty()) {
                 match IpNet::parse(item) {

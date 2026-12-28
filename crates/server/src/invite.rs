@@ -39,7 +39,7 @@ impl State {
     }
 
     /// Whether the player takes part in an invitation, either way.
-    fn in_invite(&self, token: &str) -> bool {
+    pub(crate) fn in_invite(&self, token: &str) -> bool {
         self.invites.iter().any(|i| i.from == token || i.to == token)
     }
 

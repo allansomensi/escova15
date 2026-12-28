@@ -4,6 +4,7 @@ mod album;
 mod arena;
 mod cloud;
 mod event;
+mod feedback;
 mod invite;
 mod leagues;
 mod online;
@@ -30,6 +31,7 @@ pub use album::Album;
 pub use arena::ArenaView;
 pub use cloud::{account_events, BackupsView, CloudView};
 pub use event::{seal, EventView};
+pub use feedback::{feedback_events, FeedbackView};
 pub use invite::InviteView;
 pub use leagues::LeagueRoad;
 pub use online::{connection_status, OnlineMenu, RoomView, Search};
@@ -61,6 +63,7 @@ pub enum Overlay {
     Players(Box<PlayersView>),
     Invite(Box<InviteView>),
     Event(Box<EventView>),
+    Feedback(Box<FeedbackView>),
 }
 
 impl Overlay {
@@ -82,6 +85,10 @@ impl Overlay {
     /// The account dialog on "sign in".
     pub fn sign_in() -> Overlay {
         Overlay::Cloud(Box::new(CloudView::sign_in()))
+    }
+    /// A message to the developers.
+    pub fn feedback() -> Overlay {
+        Overlay::Feedback(Box::new(FeedbackView::new()))
     }
     /// The backups of the progress (from the account dialog).
     pub fn backups() -> Overlay {
@@ -129,6 +136,7 @@ impl Overlay {
             Overlay::Players(o) => o.update(c),
             Overlay::Invite(o) => o.update(c),
             Overlay::Event(o) => o.update(c),
+            Overlay::Feedback(o) => o.update(c),
         }
     }
 
@@ -361,6 +369,8 @@ pub enum Action {
     Replace(Box<crate::scenes::Go>),
     /// Leave the account on this device.
     SignOut,
+    /// Delete the account, for good.
+    DeleteAccount,
     /// Sign in to another account (user name, password), from a device whose own progress
     /// goes into it.
     SignIn(String, String),
@@ -379,6 +389,7 @@ impl Action {
             Action::Update(_) => tr("download"),
             Action::Replace(_) => tr("play"),
             Action::SignOut => tr("sign_out"),
+            Action::DeleteAccount => tr("delete"),
             Action::SignIn(..) => tr("login_in_btn"),
             Action::Restore(_) => tr("backup_restore"),
             Action::Account => tr("account_create"),
@@ -391,6 +402,7 @@ impl Action {
         match self {
             Action::Update(_) | Action::Account => tr("later"),
             Action::SignOut => tr("stay_signed_in"),
+            Action::DeleteAccount => tr("keep_account"),
             _ => tr("cancel"),
         }
     }
@@ -400,7 +412,7 @@ impl Action {
     /// moment before it can be pressed.
     fn danger(&self) -> bool {
         // (bringing back a backup only adds what the progress is missing: nothing is given up)
-        matches!(self, Action::SignOut | Action::Replace(_))
+        matches!(self, Action::SignOut | Action::DeleteAccount | Action::Replace(_))
     }
 }
 
@@ -474,6 +486,7 @@ pub fn perform(c: &mut Ctx, a: Action) {
             }
         }
         Action::SignOut => cloud::sign_out(c),
+        Action::DeleteAccount => c.online.delete_account(&c.save),
         Action::SignIn(user, pass) => c.online.sign_in(&c.save, user, pass),
         Action::Restore(path) => cloud::restore(c, &path),
         Action::Account => c.push(Overlay::cloud()),

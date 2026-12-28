@@ -211,7 +211,7 @@ impl SettingsView {
             })
             .collect();
         let text_h: f32 = rows.iter().map(|r| r.1).sum();
-        let (lo, hi) = if short { (4.0, 8.0) } else { (6.0, 12.0) };
+        let (lo, hi) = if short { (4.0, 8.0) } else { (3.0, 12.0) };
         let pad = ((view.h - text_h) / (2.0 * rows.len().max(1) as f32)).clamp(lo, hi);
         for r in &mut rows {
             r.1 += pad * 2.0;
@@ -284,7 +284,7 @@ impl SettingsView {
 
         // ── bottom row
         let by = r.y + r.h - bh - 4.0;
-        let n = if self.home { 4 } else { 3 };
+        let n = if self.home { 5 } else { 4 };
         let gap = 16.0;
         let bw = ((r.w - (n - 1) as f32 * gap) / n as f32).min(250.0);
         let x0 = r.x + r.w * 0.5 - (n as f32 * bw + (n - 1) as f32 * gap) * 0.5;
@@ -295,12 +295,15 @@ impl SettingsView {
         if widgets::button(c, "set-cloud", at(1), Btn::new(tr("account")).icon(Icon::User).size(17.0)) {
             c.push(Overlay::cloud());
         }
-        if widgets::button(c, "set-credits", at(2), Btn::new(tr("credits")).icon(Icon::Info).size(17.0)) {
+        if widgets::button(c, "set-feedback", at(2), Btn::new(tr("feedback_btn")).icon(Icon::Chat).size(17.0)) {
+            c.push(Overlay::feedback());
+        }
+        if widgets::button(c, "set-credits", at(3), Btn::new(tr("credits")).icon(Icon::Info).size(17.0)) {
             let text = format!("{}\n\n{} {}", tr("credits_text"), tr("version"), version());
             c.push(Overlay::info(tr("credits"), &text));
         }
         let mut leave = false;
-        if self.home && widgets::button(c, "set-tut", at(3), Btn::new(tr("replay_tutorial")).icon(Icon::Hand).size(17.0)) {
+        if self.home && widgets::button(c, "set-tut", at(4), Btn::new(tr("replay_tutorial")).icon(Icon::Hand).size(17.0)) {
             c.guide = true;
             c.go(Go::Tutorial);
             leave = true;

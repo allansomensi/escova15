@@ -54,10 +54,20 @@ impl Shared {
     /// Writes the accounts changed since the last flush. Returns how many were written.
     pub async fn flush(&self) -> Result<usize, String> {
         let _one_at_a_time = self.flush_lock.lock().await;
+        // the accounts deleted go first: a name they had may have been taken since
+        let doomed: Vec<String> = self.lock().doomed.iter().cloned().collect();
+        let deleted = doomed.len();
+        if deleted > 0 {
+            self.store.delete(doomed.clone()).await?;
+            if !self.store.wants_full_snapshot() {
+                self.lock().doomed.retain(|t| !doomed.contains(t));
+            }
+        }
         let (rows, tokens) = {
             let mut st = self.lock();
-            if st.dirty.is_empty() {
-                return Ok(0);
+            // (a full snapshot is what takes a deleted account out of the file)
+            if st.dirty.is_empty() && st.doomed.is_empty() {
+                return Ok(deleted);
             }
             let tokens: Vec<String> = st.dirty.drain().collect();
             let rows: Vec<store::Row> = if self.store.wants_full_snapshot() {
@@ -77,7 +87,10 @@ impl Shared {
         // this future is dropped half-way (a cancelled task), they go back to `dirty`.
         let mut owed = Owed { shared: self, tokens };
         match self.store.save(rows).await {
-            Ok(()) => Ok(std::mem::take(&mut owed.tokens).len()),
+            Ok(()) => {
+                self.lock().doomed.retain(|t| !doomed.contains(t));
+                Ok(std::mem::take(&mut owed.tokens).len() + deleted)
+            }
             Err(e) => Err(e),
         }
     }

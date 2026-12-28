@@ -17,6 +17,7 @@ mod clock;
 mod cloud;
 mod data;
 mod debug;
+mod desk;
 mod emoji;
 mod event;
 mod fx;
@@ -149,6 +150,7 @@ fn cloud_events(c: &mut Ctx, on_menu: bool, settled: bool) {
         c.save_now();
     }
     overlays::account_events(c, on_menu && settled);
+    overlays::feedback_events(c);
 }
 
 /// Starts the game: opens the window (or takes the phone's screen) and runs until the player
