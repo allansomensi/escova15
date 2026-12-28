@@ -11,6 +11,7 @@ pub use super::text_edit::Accept;
 use super::{hid, Resp, TextKey, ToastKind, UiSound};
 use crate::app::Ctx;
 use crate::assets::Art;
+use crate::i18n::tr;
 use crate::gfx::*;
 // explicit: macroquad's prelude also exports a (bright yellow) GOLD
 use crate::gfx::color::GOLD;
@@ -238,6 +239,9 @@ pub fn icon_button(c: &mut Ctx, id: impl std::hash::Hash, cx: f32, cy: f32, size
     let r = Rect::new(cx - size * 0.5, cy - size * 0.5, size, size);
     let id = hid(&("ibtn", hid(&id)));
     let resp = c.ui.interact(id, r, true);
+    if crate::a11y::on() {
+        crate::a11y::name(icon_name(icon));
+    }
     let (top, bottom, border) = style.colors();
     let rad = size * 0.5;
     let dy = resp.press_t * 1.5;
@@ -255,6 +259,24 @@ pub fn icon_button(c: &mut Ctx, id: impl std::hash::Hash, cx: f32, cy: f32, size
         c.ui.sound(if icon == Icon::Close || icon == Icon::ArrowLeft { UiSound::Back } else { UiSound::Tap });
     }
     resp.clicked
+}
+
+/// What an icon that stands for a word says to a screen reader.
+fn icon_name(icon: Icon) -> &'static str {
+    tr(match icon {
+        Icon::Close => "a11y_close",
+        Icon::ArrowLeft => "a11y_back",
+        Icon::Exit => "quit",
+        Icon::Gear => "settings",
+        Icon::Medal => "achievements",
+        Icon::Album => "album",
+        Icon::Pencil => "a11y_edit",
+        Icon::Globe => "country",
+        Icon::Copy => "a11y_copy",
+        Icon::Refresh => "a11y_refresh",
+        Icon::Chat => "a11y_chat",
+        _ => "a11y_button",
+    })
 }
 
 /// Flat hit area with a gentle hover lift applied to whatever the caller draws between
@@ -395,6 +417,7 @@ pub fn modal(c: &mut Ctx, id: &str, w: f32, h: f32, title: &str, t: f32) -> (Rec
     let short = c.g.compact();
     let (ty, ts, top) = if short { (36.0, 30.0, 72.0) } else { (46.0, 34.0, 96.0) };
     if !title.is_empty() {
+        crate::a11y::title(title);
         heading(c, cx, r.y + ty, title, ts, w - 160.0);
     }
     let inset = if short { 34.0 } else { 38.0 };
@@ -573,6 +596,7 @@ pub fn toggle(c: &mut Ctx, id: impl std::hash::Hash, cx: f32, cy: f32, on: &mut 
     let r = Rect::new(cx - w * 0.5, cy - h * 0.5, w, h);
     let id = hid(&("toggle", hid(&id)));
     let resp = c.ui.interact(id, Rect::new(r.x - 8.0, r.y - 8.0, w + 16.0, h + 16.0), true);
+    crate::a11y::role(crate::a11y::Role::Switch(*on));
     if resp.clicked {
         *on = !*on;
         c.ui.sound(UiSound::Toggle);
@@ -592,7 +616,13 @@ pub fn slider(c: &mut Ctx, id: impl std::hash::Hash, r: Rect, v: &mut f32) -> bo
     let id = hid(&("slider", hid(&id)));
     let hit = Rect::new(r.x - 14.0, r.y - 16.0, r.w + 28.0, r.h + 32.0);
     let resp = c.ui.interact(id, hit, true);
+    crate::a11y::role(crate::a11y::Role::Slider(*v));
     let mut changed = false;
+    let by = crate::a11y::moved(id);
+    if by != 0.0 {
+        *v = (*v + by * 0.1).clamp(0.0, 1.0);
+        changed = true;
+    }
     if resp.held {
         let nv = ((c.ui.inp.mouse.x - r.x) / r.w).clamp(0.0, 1.0);
         if (nv - *v).abs() > 0.0001 {
@@ -635,6 +665,7 @@ pub fn segmented(c: &mut Ctx, id: &str, r: Rect, labels: &[&str], sel: usize) ->
     for (i, l) in labels.iter().enumerate() {
         let cell = Rect::new(r.x + i as f32 * w, r.y, w, r.h);
         let resp = c.ui.interact(hid(&(id, i)), cell, true);
+        crate::a11y::role(crate::a11y::Role::Choice(i == sel));
         if resp.clicked && i != sel {
             out = Some(i);
             c.ui.sound(UiSound::Toggle);
@@ -760,6 +791,10 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
 
     let hid_ = hid(&("field", id));
     let resp = c.ui.interact(hid_, r, true);
+    if crate::a11y::on() {
+        crate::a11y::name(placeholder);
+        crate::a11y::role(crate::a11y::Role::Field((accept != Accept::Password).then(|| value.clone())));
+    }
     let frame = c.ui.frame();
     let mut e = c.ui.edits.remove(&hid_).unwrap_or_default();
     if e.seen + 1 < frame {
@@ -787,6 +822,7 @@ fn field(c: &mut Ctx, id: &str, r: Rect, value: &mut String, max_chars: usize, p
     let eye_r = Rect::new(r.x + r.w - eye_w - 4.0, r.y, eye_w, r.h);
     let eye = if secret {
         let er = c.ui.interact(hid(&("field-eye", id)), eye_r, true);
+        crate::a11y::name(tr("a11y_show_password"));
         if er.clicked {
             e.reveal = !e.reveal;
             c.ui.sound(UiSound::Toggle);
@@ -1084,6 +1120,7 @@ pub fn icon_tab(c: &mut Ctx, id: impl std::hash::Hash, r: Rect, label: &str, ico
 /// chosen) so a row of them plainly offers to switch.
 fn tab(c: &mut Ctx, hid_: u64, r: Rect, label: &str, icon: Option<Icon>, selected: bool, badge: u32) -> bool {
     let resp = c.ui.interact(hid_, r, true);
+    crate::a11y::role(crate::a11y::Role::Choice(selected));
     let s = c.ui.smooth(hid_ ^ 3, if selected { 1.0 } else { 0.0 }, 14.0);
     let p = Rect::new(r.x + 5.0, r.y + 3.0, r.w - 10.0, r.h - 6.0);
     let rad = p.h * 0.5;
@@ -1141,6 +1178,7 @@ pub fn level_badge(c: &mut Ctx, cx: f32, cy: f32, d: f32, level: u32) {
     let s = level.max(1).to_string();
     let fs = if s.len() > 1 { d * 0.44 } else { d * 0.52 };
     c.g.text(&s, cx, cy, TextOpts::label(fs).color(BRASS_HI).no_shadow());
+    crate::a11y::reword(|n| crate::i18n::trf("level_n", &[&n]));
 }
 
 /// Country flag with rounded corners and a thin border.

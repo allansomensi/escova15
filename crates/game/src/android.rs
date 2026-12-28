@@ -93,9 +93,51 @@ pub(crate) fn keep_screen_on(on: bool) {
     call_with_strings("keepScreenOn", &[if on { "1" } else { "0" }]);
 }
 
+/// What a screen reader finds on the screen (see `crate::a11y::encode`).
+pub(crate) fn a11y_nodes(list: &str) {
+    call_with_strings("a11yNodes", &[list, crate::i18n::lang().tag()]);
+}
+
+/// Speaks `text` through the screen reader.
+pub(crate) fn a11y_say(text: &str) {
+    call_with_strings("a11ySay", &[text, crate::i18n::lang().tag()]);
+}
+
+/// The system: a screen reader was turned on or off.
+pub fn reader(on: bool) {
+    crate::a11y::set_on(on);
+}
+
+/// The system: the reader's user pressed (0) the node `id`, or moved it on (1) or back (2).
+pub fn reader_asks(id: i32, what: i32) {
+    use crate::a11y::Ask;
+    crate::a11y::request(id, match what {
+        0 => Ask::Press,
+        1 => Ask::More,
+        _ => Ask::Less,
+    });
+}
+
+/// `s` as Java's `NewStringUTF` reads it: "modified UTF-8", where a character beyond the
+/// first 65 536 (an emoji) is its two halves, three bytes each.
+fn java_utf8(s: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(s.len());
+    let mut buf = [0u16; 2];
+    for c in s.chars() {
+        if (c as u32) < 0x1_0000 {
+            out.extend(c.encode_utf8(&mut [0; 4]).bytes());
+            continue;
+        }
+        for &half in c.encode_utf16(&mut buf).iter() {
+            out.extend([0xe0 | (half >> 12) as u8, 0x80 | (half >> 6 & 0x3f) as u8, 0x80 | (half & 0x3f) as u8]);
+        }
+    }
+    out
+}
+
 /// Calls `void method(String…)` on the activity with up to two strings.
 fn call_with_strings(method: &str, args: &[&str]) {
-    let Ok(strings) = args.iter().map(|s| CString::new(*s)).collect::<Result<Vec<_>, _>>() else {
+    let Ok(strings) = args.iter().map(|s| CString::new(java_utf8(s))).collect::<Result<Vec<_>, _>>() else {
         return;
     };
     // SAFETY: `ACTIVITY` is the global reference miniquad made to the

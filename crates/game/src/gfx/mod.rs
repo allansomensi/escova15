@@ -969,6 +969,7 @@ impl Gfx {
     }
 
     fn apply_clip(&mut self) {
+        crate::a11y::clip(self.clips.last().copied());
         let d = self.dpi;
         let gl = unsafe { get_internal_gl() }.quad_gl;
         match self.clips.last() {

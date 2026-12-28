@@ -63,6 +63,7 @@ impl CollectionPage {
             let row = Rect::new(r.x + 12.0, r.y + 78.0 + i as f32 * 53.0, r.w - 24.0, 48.0);
             let sel = self.kind == i;
             let resp = c.ui.interact(hid(&("kind", i)), row, true);
+            crate::a11y::role(crate::a11y::Role::Choice(sel));
             let hl = c.ui.smooth(hid(&("kind-hl", i)), if sel { 1.0 } else { 0.0 }, 14.0);
             c.g.rrect(row.x, row.y, row.w, row.h, 8.0, hexa(0xf3dfa2, 0.03 + hl * 0.07 + resp.hover_t * 0.04));
             if hl > 0.01 {

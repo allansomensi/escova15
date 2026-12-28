@@ -283,6 +283,8 @@ impl Onboard {
             let sel = c.save.profile.avatar == *id;
             let rr = Rect::new(cx - size * 0.5, cy - size * 0.5, size, size);
             let resp = widgets::pressable_begin(c, hid(&("ob-av", i)), rr, true);
+            crate::a11y::name(&Item::new(Kind::Avatar, *id).name());
+            crate::a11y::role(crate::a11y::Role::Choice(sel));
             let s = c.ui.smooth(hid(&("ob-av-l", i)), if sel { 1.0 } else { 0.0 }, 12.0);
             c.g.ring(cx, cy, size * 0.56, 1.5, alpha(BRASS_HI, s));
             let look = Look { avatar: *id, frame: 0, card_back: 0, level: 1 };

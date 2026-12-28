@@ -298,6 +298,9 @@ pub fn coin_pill(c: &mut Ctx, right: f32, cy: f32) -> bool {
     let w = (tw + 72.0).max(132.0);
     let r = Rect::new(right - w, cy - 22.0, w, 44.0);
     let resp = c.ui.interact(hid("coin-pill"), r, true);
+    if crate::a11y::on() {
+        crate::a11y::name(&trf("a11y_coins_have", &[&widgets::fmt_num(c.save.coins)]));
+    }
     c.g.rrect(r.x, r.y, r.w, r.h, 22.0, hexa(0x000000, 0.35 + resp.hover_t * 0.1));
     c.g.stroke(r.x, r.y, r.w, r.h, 22.0, 1.0, alpha(BRASS, 0.35 + resp.hover_t * 0.35));
     widgets::coins(c, "top", r.x + 10.0, cy, c.save.coins, 22.0);

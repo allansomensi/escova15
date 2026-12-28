@@ -23,7 +23,7 @@ use crate::data::CHAT;
 use crate::gfx::*;
 // explicit: macroquad's prelude also exports a (bright yellow) GOLD
 use crate::gfx::color::GOLD;
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use crate::progress::{MatchRewards, Mode, Outcome};
 use crate::ui::anim::*;
 use crate::ui::ToastKind;
@@ -796,6 +796,7 @@ impl Table {
     fn start_event(&mut self, c: &mut Ctx, e: Event) {
         self.tl_t = 0.0;
         self.tl.clear();
+        self.read_out(&e);
         let dur;
         match e {
             Event::RoundStart { round, dealer, scores } => {
@@ -987,6 +988,39 @@ impl Table {
             }
         }
         self.tl_end = dur;
+    }
+
+    /// Tells a screen reader what happens at the table, as the others see it.
+    fn read_out(&self, e: &Event) {
+        use crate::a11y::{card, cards, say};
+        if !crate::a11y::on() {
+            return;
+        }
+        match e {
+            Event::Deal { hands, table, .. } => {
+                let mine: Vec<Card> = hands.get(self.me).into_iter().flatten().flatten().copied().collect();
+                say(trf("a11y_dealt", &[&cards(&mine)]));
+                if !table.is_empty() {
+                    say(trf("a11y_table", &[&cards(table)]));
+                }
+            }
+            Event::Turn { player } if *player == self.me => say(tr("your_turn")),
+            Event::Play { player, card: played, taken, escova, .. } => {
+                let who = self.name_of(*player);
+                say(if taken.is_empty() { trf("a11y_lays", &[&who, &card(*played)]) } else { trf("a11y_takes", &[&who, &card(*played), &cards(taken)]) });
+                if *escova {
+                    say(tr("escova_shout"));
+                }
+            }
+            Event::Collect { player, card: played, taken, escova } => {
+                say(trf("a11y_collects", &[&self.name_of(*player), &card(*played), &cards(taken)]));
+                if *escova {
+                    say(tr("escova_shout"));
+                }
+            }
+            Event::Leftovers { player, cards: left } => say(trf("a11y_leftovers", &[&self.name_of(*player), &cards(left)])),
+            _ => {}
+        }
     }
 
     /// A long hand (nine or ten cards) is kept in order, lowest first, as a player sorts it

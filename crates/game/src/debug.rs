@@ -31,6 +31,8 @@
 //! * `ESCOVA_SEED=n` — the deal, the opponents and the dealer of local matches (the same
 //!   match every run).
 //! * `ESCOVA_PERF=1` — print frame times (average, worst, frames over 20 ms) every 120 frames.
+//! * `ESCOVA_A11Y=1` — print what a screen reader would find and say (see [`crate::a11y`]);
+//!   `ESCOVA_A11Y_PRESS=60:Label` presses the first thing whose name has `Label` at that frame.
 //! * `ESCOVA_FIT_LOG=1` — print texts that had to shrink a lot to fit their box.
 //!
 //! The official builds (see [`crate::seal`]) keep only the hooks that change how the game is
@@ -60,6 +62,8 @@ pub struct Debug {
     /// Keys to press at given frames of the target screen (`ESCOVA_KEYS`).
     keys: Vec<(u32, macroquad::prelude::KeyCode)>,
     /// Text to type at given frames (`ESCOVA_TYPE`).
+    /// Names a screen reader presses, and when.
+    press: Vec<(u32, String)>,
     typed: Vec<(u32, String)>,
     pub done: bool,
 }
@@ -228,6 +232,9 @@ pub fn var(k: &str) -> Option<String> {
 
 impl Debug {
     pub fn from_env(c: &mut Ctx) -> Debug {
+        if var("ESCOVA_A11Y").is_some() {
+            crate::a11y::set_on(true);
+        }
         let go = var("ESCOVA_GO").map(|v| {
             let mut it = v.split(':');
             match it.next().unwrap_or("") {
@@ -329,6 +336,9 @@ impl Debug {
                 crate::gfx::fill::enable();
                 Perf { last: std::time::Instant::now(), frames: 0, sum: 0.0, worst: 0.0, slow: 0 }
             }),
+            press: var("ESCOVA_A11Y_PRESS")
+                .map(|v| v.split(';').filter_map(|p| p.split_once(':')).filter_map(|(f, t)| Some((f.trim().parse().ok()?, t.to_string()))).collect())
+                .unwrap_or_default(),
             done: false,
         }
     }
@@ -346,6 +356,9 @@ impl Debug {
             self.count += 1;
             for (_, k) in self.keys.iter().filter(|(f, _)| *f == self.count) {
                 c.ui.inject.push(*k);
+            }
+            for (_, name) in self.press.iter().filter(|(f, _)| *f == self.count) {
+                crate::a11y::press_named(name);
             }
             for (_, t) in self.typed.iter().filter(|(f, _)| *f == self.count) {
                 c.ui.inject_text.extend(t.chars());

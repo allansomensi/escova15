@@ -109,6 +109,8 @@ pub enum UiSound {
 
 pub struct Ui {
     pub inp: Input,
+    /// Design units → screen points this frame.
+    scale: f32,
     frame: u64,
     hot: u64,
     next_hot: u64,
@@ -209,6 +211,7 @@ impl Ui {
     pub fn new() -> Ui {
         Ui {
             inp: Input::default(),
+            scale: 1.0,
             frame: 0,
             hot: 0,
             next_hot: 0,
@@ -248,6 +251,8 @@ impl Ui {
     /// Reads input for this frame. `s` = design units → points.
     pub fn begin(&mut self, s: f32, dt: f32) {
         self.frame += 1;
+        self.scale = s;
+        crate::a11y::begin();
         self.dt = dt;
         self.time += dt;
         self.caret += dt;
@@ -392,6 +397,10 @@ impl Ui {
         let pointer = i.pressed || i.right_pressed || i.wheel != 0.0 || (i.mouse - i.prev_mouse).length_squared() > 9.0;
         let used = self.nav.step(&i.keys, i.shift, i.mouse, pointer, self.focus != 0);
         self.inp.keys.retain(|k| !used.contains(k));
+        // a screen reader presses a widget as Enter does the focused one
+        if let Some(id) = crate::a11y::pressed() {
+            self.nav.activate = id;
+        }
     }
 
     /// The focused widget `id` takes Left / Right itself next frame (sliders); true while it
@@ -436,15 +445,40 @@ impl Ui {
     pub fn push_layer(&mut self) {
         self.layer += 1;
         self.top_layer_next = self.top_layer_next.max(self.layer);
+        crate::a11y::layer(self.layer);
     }
 
     pub fn pop_layer(&mut self) {
         self.layer = self.layer.saturating_sub(1);
+        crate::a11y::layer(self.layer);
     }
 
     /// Whether widgets in the current layer can receive input.
     pub fn input_here(&self) -> bool {
         self.layer >= self.top_layer
+    }
+
+    /// The layer a screen reader reads from: the topmost one drawn this frame.
+    pub fn reading_layer(&self) -> u32 {
+        self.top_layer_next
+    }
+
+    /// `r` (in the current zoom's space) in screen points.
+    fn points(&self, r: Rect) -> Rect {
+        let o = self.outer(r);
+        Rect::new(o.x * self.scale, (o.y - self.lift) * self.scale, o.w * self.scale, o.h * self.scale)
+    }
+
+    /// A thing the game draws and handles by itself (a card on the table), for the screen
+    /// reader: it is named `label`, and returns whether the reader pressed it.
+    pub fn spoken(&mut self, id: u64, r: Rect, label: &str, chosen: bool) -> bool {
+        if !crate::a11y::on() {
+            return false;
+        }
+        crate::a11y::widget(id, self.points(r), true);
+        crate::a11y::name(label);
+        crate::a11y::role(crate::a11y::Role::Choice(chosen));
+        self.input_here() && self.nav.activate == id
     }
 
     /// Whether any modal layer is open.
@@ -535,6 +569,9 @@ impl Ui {
 
     fn hit(&mut self, id: u64, r: Rect, enabled: bool, reach: bool) -> Resp {
         let can = enabled && self.input_here();
+        if crate::a11y::on() {
+            crate::a11y::widget(id, self.points(r), enabled);
+        }
         let m = self.inp.mouse;
         let over = can && reach && if self.finger > 0.0 { self.finger_rect(r).contains(m) } else { r.contains(m) };
         if over {
@@ -682,6 +719,7 @@ impl Ui {
         if self.toasts.iter().any(|t| t.text == text && t.t < 0.5) {
             return;
         }
+        crate::a11y::say(text.as_str());
         self.toasts.push(Toast { text, kind, t: 0.0, dur: 2.8 });
         if self.toasts.len() > 3 {
             self.toasts.remove(0);
@@ -779,6 +817,15 @@ impl Scroll {
         self.max = (content - len).max(0.0);
         let pos = if vertical { ui.inp.mouse.y } else { ui.inp.mouse.x };
         let inside = ui.over(view);
+        if crate::a11y::on() && self.max > 1.0 {
+            let id = hid(&("a11y-list", ui.layer, view.x as i32, view.y as i32, view.w as i32));
+            crate::a11y::list(id, ui.points(view), self.off > 1.0, self.off < self.max - 1.0);
+            let d = crate::a11y::moved(id);
+            if d != 0.0 {
+                self.wheel_to = Some((self.off + d * len * 0.8).clamp(0.0, self.max));
+                self.vel = 0.0;
+            }
+        }
         self.follow_focus(ui, view, len, vertical);
         if inside && ui.inp.wheel != 0.0 {
             // each notch moves the target; the content glides there (notches add up)

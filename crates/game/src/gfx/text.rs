@@ -531,6 +531,9 @@ pub fn draw(g: &mut Gfx, s: &str, x: f32, y: f32, o: &TextOpts) -> f32 {
         Align::Center => -w * 0.5,
         Align::Right => -w,
     };
+    if crate::a11y::on() && g.opacity() > 0.2 && o.color.a > 0.2 {
+        crate::a11y::text(s, Rect::new(anchor.x + dx, anchor.y - pts * 0.5, w, pts));
+    }
     let cap = pts * cap_ratio(o.style);
     let (sn, cs) = o.rot.sin_cos();
     // baseline origin, rotated around the anchor

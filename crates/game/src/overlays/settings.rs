@@ -69,6 +69,8 @@ impl SettingsView {
             let br = Rect::new(ix + i as f32 * (bw + 8.0), left.y + ly, bw, lh);
             let sel = *l == cur;
             let resp = widgets::pressable_begin(c, hid(&("lang", i)), br, true);
+            crate::a11y::name(l.native_name());
+            crate::a11y::role(crate::a11y::Role::Choice(sel));
             let s = c.ui.smooth(hid(&("lang-sel", i)), if sel { 1.0 } else { 0.0 }, 14.0);
             c.g.rrect(br.x, br.y, br.w, br.h, 8.0, hexa(0x000000, 0.18 + 0.12 * s + resp.hover_t * 0.06));
             c.g.stroke(br.x, br.y, br.w, br.h, 8.0, if sel { 1.5 } else { 1.0 }, mix(alpha(BRASS, 0.2 + resp.hover_t * 0.3), BRASS, s));
@@ -109,6 +111,10 @@ impl SettingsView {
             let on = v > 0.01;
             let ir = Rect::new(ix - 2.0, y - 20.0, 40.0, 40.0);
             let resp = widgets::pressable_begin(c, hid(&("vol-mute", i)), ir, true);
+            if crate::a11y::on() {
+                crate::a11y::name(&trf("a11y_sound_on", &[&tr(key)]));
+                crate::a11y::role(crate::a11y::Role::Switch(on));
+            }
             let icon = if on { *icon_on } else { *icon_off };
             c.g.rrect(ir.x, ir.y, ir.w, ir.h, 8.0, hexa(0x000000, resp.hover_t * 0.18));
             c.art.draw_fit(&mut c.g, Art::Icon(icon), ix + 18.0, y, 30.0, alpha(BRASS, if on { 1.0 } else { 0.4 }));
@@ -124,6 +130,7 @@ impl SettingsView {
             c.g.text(&value, ix + iw, y - 16.0, TextOpts::body(17.0, TEXT_DIM).right());
             let mut val = v;
             let mut changed = widgets::slider(c, ("vol", i), Rect::new(ix + 48.0, y + 10.0, iw - 52.0, 10.0), &mut val);
+            crate::a11y::name(tr(key));
             if resp.clicked {
                 c.ui.sound(crate::ui::UiSound::Tap);
                 if on {
@@ -246,7 +253,11 @@ impl SettingsView {
                 c.g.text(l, jx, row_y + pad + name_h + (k as f32 + 0.5) * step, TextOpts::body(*hs, TEXT_DIM).style(Style::Regular).left());
             }
             let pressable = (view.y..view.y + view.h).contains(&mid);
-            if pressable && widgets::toggle(c, ("toggle", i), jx + jw - 32.0, mid, &mut v) {
+            let flipped = pressable && widgets::toggle(c, ("toggle", i), jx + jw - 32.0, mid, &mut v);
+            if pressable {
+                crate::a11y::name(tr(key));
+            }
+            if flipped {
                 match i {
                     0 => {
                         c.save.settings.fullscreen = v;

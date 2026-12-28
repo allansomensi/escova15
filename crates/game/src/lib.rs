@@ -7,6 +7,7 @@
 
 #[cfg(target_os = "android")]
 pub mod android;
+mod a11y;
 mod app;
 mod assets;
 mod attention;
@@ -382,6 +383,20 @@ async fn game() {
         fade.draw(&mut c);
 
         c.flush_ui_sounds();
+        let (nodes, said) = a11y::end(dt, c.ui.reading_layer());
+        if let Some(n) = nodes {
+            let list = a11y::encode(&n, c.g.dpi);
+            #[cfg(target_os = "android")]
+            android::a11y_nodes(&list);
+            #[cfg(not(target_os = "android"))]
+            println!("a11y nodes:\n{list}");
+        }
+        for t in said {
+            #[cfg(target_os = "android")]
+            android::a11y_say(&t);
+            #[cfg(not(target_os = "android"))]
+            println!("a11y says: {t}");
+        }
         c.ui.end();
         c.g.end_frame();
         dbg.capture();

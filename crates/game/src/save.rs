@@ -48,6 +48,19 @@ pub fn graphics(st: &Settings) -> u8 {
     st.graphics.unwrap_or(if crate::touch::on() { 1 } else { 3 }).min(3)
 }
 
+impl Settings {
+    /// What a new game starts with: larger text and fewer animations for who asked the system
+    /// for them (the Android app says so, see `MainActivity.java`).
+    fn from_system() -> Self {
+        Settings::asked(std::env::var("ESCOVA_FONT_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0), std::env::var_os("ESCOVA_REDUCE_MOTION").is_some())
+    }
+
+    fn asked(font_scale: f32, reduce_motion: bool) -> Self {
+        let text_size = if font_scale >= 1.5 { 2 } else { (font_scale >= 1.15) as u8 };
+        Settings { text_size, reduce_motion, ..Settings::default() }
+    }
+}
+
 /// The text size factor of a [`Settings::text_size`] choice.
 pub fn text_scale(size: u8) -> f32 {
     [1.0, 1.15, 1.3][size.min(2) as usize]
@@ -390,7 +403,7 @@ impl Default for Save {
     fn default() -> Self {
         let mut s = Save {
             version: SAVE_VERSION,
-            settings: Settings::default(),
+            settings: Settings::from_system(),
             profile: Profile::default(),
             onboarded: false,
             tutorial_done: false,

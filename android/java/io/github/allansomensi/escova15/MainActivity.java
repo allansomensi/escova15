@@ -18,6 +18,7 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.LocaleList;
+import android.provider.Settings;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
@@ -54,6 +55,14 @@ public final class MainActivity extends Activity {
     /** The game is on the screen, or went to the background (crates/android). */
     static native void nativeForeground(boolean foreground);
 
+    /** A screen reader (or another accessibility service) was turned on or off
+     *  (crates/android). */
+    static native void nativeReader(boolean on);
+
+    /** The reader's user pressed (0) the thing `id`, or moved it on (1) or
+     *  back (2) (crates/android). */
+    static native void nativeReaderAsks(int id, int what);
+
     private static final String NOTIFICATION_CHANNEL = "game";
     private static final int NOTIFICATION_ID = 1;
     private static final String PREFS = "app";
@@ -79,6 +88,12 @@ public final class MainActivity extends Activity {
         // follows the player's "display size" setting too): the game makes
         // its text and buttons as large in millimetres as theirs.
         setEnv("ESCOVA_DPI", Integer.toString(getResources().getDisplayMetrics().densityDpi));
+        // How large the player likes text, and whether they turned animations
+        // off: what a new game starts with.
+        setEnv("ESCOVA_FONT_SCALE", Float.toString(getResources().getConfiguration().fontScale));
+        if (Settings.Global.getFloat(getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f) {
+            setEnv("ESCOVA_REDUCE_MOTION", "1");
+        }
         // A match runs for a while without a touch (the rivals' turns).
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // Drawn under a camera cutout too; SafeAreaLayout keeps the game
@@ -390,6 +405,28 @@ public final class MainActivity extends Activity {
                     : HapticFeedbackConstants.VIRTUAL_KEY);
             } catch (Exception e) {
                 Log.w(TAG, "haptic: " + e);
+            }
+        });
+    }
+
+    /** What a screen reader finds in the picture, in the language `lang`. */
+    public void a11yNodes(final String list, final String lang) {
+        runOnUiThread(() -> {
+            try {
+                surface.reader.show(list, lang);
+            } catch (Exception e) {
+                Log.w(TAG, "a11yNodes: " + e);
+            }
+        });
+    }
+
+    /** Speaks `text`, in the language `lang`, through the screen reader. */
+    public void a11ySay(final String text, final String lang) {
+        runOnUiThread(() -> {
+            try {
+                surface.reader.say(text, lang);
+            } catch (Exception e) {
+                Log.w(TAG, "a11ySay: " + e);
             }
         });
     }
