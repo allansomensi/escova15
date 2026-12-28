@@ -26,7 +26,8 @@
 //!   changed it, and when both did, the side that changed its choices (or played) last;
 //! * the server's own numbers (trophies, ranked wins and losses): the later ones;
 //! * the day's challenges, when both sides are on the same day: each one's progress from
-//!   both, claimed if claimed on either; otherwise the later day's;
+//!   both, claimed if claimed on either; otherwise the later day's. The week's event goes the
+//!   same way, and its seals are a set;
 //! * the same Cup or Arena played on both sides apart from each other (two devices offline):
 //!   the run that did worse, the one that can end with fewer wins, and what the other one
 //!   paid is taken back, so a match lost on one device is never a second chance on the
@@ -35,7 +36,7 @@
 //!   that played last.
 //!
 //! A reward paid once ever (or once a day) and claimed on both sides was paid twice, once on
-//! each: a daily challenge, an achievement tier, a star milestone, a secret, a league, the
+//! each: a daily challenge, a goal of the week's event, an achievement tier, a star milestone, a secret, a league, the
 //! day's first win, the visitor's challenge, the tutorial, a Journey stage's first clear, a
 //! secret master's first defeat, a level, the same Cup round or Arena. The merge takes the
 //! second payment back, so nothing is paid twice.
@@ -52,6 +53,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde::Serialize;
 
 use crate::data::{self, JOURNEY};
+use crate::event::{EventSave, GOAL_REWARD, SEAL_REWARD};
 use crate::save::{Daily, Journey, MatchRecord, OnlineSave, PracticeCfg, Profile, Quest, Record, Records, Rival, Save, Stats};
 use crate::tour::{Arena, Cup, Run, Tournaments};
 
@@ -127,6 +129,7 @@ pub fn merge(base: Option<&Save>, local: Side, remote: Side) -> Save {
     }
     s.fresh = set3(b.map(|b| &b.fresh), &l.fresh, &r.fresh).intersection(&s.owned).copied().collect();
     s.daily = daily(&mut m);
+    s.event = event(&mut m);
     s.ach = achievements(&mut m);
     s.stats = stats(&m);
     s.journey = journey(&mut m);
@@ -182,6 +185,7 @@ pub fn recover(current: &Save, backup: &Save) -> Save {
     s.profile = c.profile.clone();
     s.stats = c.stats.clone();
     s.daily = c.daily.clone();
+    s.event = EventSave { seals: std::mem::take(&mut s.event.seals), ..c.event.clone() };
     s.tour = c.tour.clone();
     s.online = c.online.clone();
     s.rivals = c.rivals.clone();
@@ -547,6 +551,49 @@ fn quest(m: &mut M, b: Option<&Quest>, based: bool, l: Option<&Quest>, r: Option
         _ => done(r) > done(l),
     };
     Some(if take_r { r.clone() } else { l.clone() })
+}
+
+// ───────────────────────── the week's event ─────────────────────────
+
+fn event(m: &mut M) -> EventSave {
+    let (bs, ls, rs) = (m.b, m.l, m.r);
+    let (l, r) = (&ls.event, &rs.event);
+    let mut e = if r.week > l.week { r.clone() } else { l.clone() };
+    if l.week == r.week && !l.goals.is_empty() && !r.goals.is_empty() {
+        // the same week: what the base had of it (nothing, if the base is from an earlier one)
+        let empty = EventSave::default();
+        let b = bs.map(|b| if b.event.week == l.week { &b.event } else { &empty });
+        for (i, (q, o)) in e.goals.iter_mut().zip(&r.goals).enumerate() {
+            let was = b.map(|b| b.goals.get(i).cloned().unwrap_or_default());
+            q.progress = count(was.as_ref().map(|w| w.progress), q.progress, o.progress).min(q.target);
+            if was.is_some_and(|w| !w.claimed) && q.claimed && o.claimed {
+                m.twice.coins += GOAL_REWARD.0;
+                m.twice.xp += u64::from(GOAL_REWARD.1);
+            }
+            q.claimed |= o.claimed;
+            if q.claimed {
+                q.progress = q.target;
+            }
+        }
+        if b.is_some_and(|b| !b.sealed) && l.sealed && r.sealed {
+            m.twice.coins += SEAL_REWARD.0;
+            m.twice.xp += u64::from(SEAL_REWARD.1);
+        }
+        e.sealed = l.sealed || r.sealed;
+    }
+    e.seals = union(&l.seals, &r.seals);
+    if !e.sealed && !e.goals.is_empty() && e.goals.iter().all(|q| q.claimed) {
+        // the goals were claimed some here and some there: together they make the seal, and
+        // neither side paid its coins
+        e.sealed = true;
+        e.seals.insert(e.theme().key.to_string());
+        m.twice.coins -= SEAL_REWARD.0;
+    }
+    // (a week dealt on either side is dealt)
+    for &w in l.dealt.iter().chain(&r.dealt) {
+        e.note_dealt(w);
+    }
+    e
 }
 
 // ───────────────────────── tournaments ─────────────────────────

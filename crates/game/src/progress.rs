@@ -63,6 +63,8 @@ pub struct MatchRewards {
     pub unlocked: Vec<Item>,
     pub venue_unlocked: Option<u8>,
     pub quests_done: Vec<usize>,
+    /// Goals of the week's event this match reached.
+    pub goals_done: Vec<usize>,
     /// Personal records this match set.
     pub records: Vec<RecordKind>,
     /// What the run of wins added to the coins (included in `coins`).
@@ -447,8 +449,9 @@ impl Save {
 
     // ───────────── daily challenges ─────────────
 
-    /// Rolls new daily challenges when the day changes.
+    /// Rolls new daily challenges when the day changes (and the event of the week with them).
     pub fn refresh_daily(&mut self, t: u64) {
+        self.refresh_event(t);
         let d = day_of(t);
         if self.daily.day == d && self.daily.quests.len() == 3 {
             return;
@@ -529,7 +532,10 @@ impl Save {
         true
     }
 
+    /// Counts `n` towards the day's challenges and the week's event; returns the challenges it
+    /// completes.
     pub fn quest_add(&mut self, kind: QuestKind, n: u32) -> Vec<usize> {
+        self.event.add(kind, n);
         let mut done = vec![];
         for (i, q) in self.daily.quests.iter_mut().enumerate() {
             if q.kind == Some(kind) && !q.claimed && q.progress < q.target && n > 0 {
@@ -783,7 +789,9 @@ impl Save {
         if o.won && (mode == Mode::Duo || matches!(mode, Mode::Team(_))) {
             self.stats.duo_wins += 1;
         }
-        // daily challenges
+        // daily challenges and the week's event
+        let reached = |s: &Save| -> Vec<bool> { s.event.goals.iter().map(|q| q.progress >= q.target).collect() };
+        let goals_before = reached(self);
         let mut q = vec![];
         if mode != Mode::Tutorial {
             q.extend(self.quest_add(QuestKind::Play, 1));
@@ -952,6 +960,7 @@ impl Save {
         q.sort();
         q.dedup();
         r.quests_done = q;
+        r.goals_done = reached(self).iter().zip(&goals_before).enumerate().filter(|(_, (now, before))| **now && !**before).map(|(i, _)| i).collect();
         r.records = self.update_records(mode, o, t);
         // history
         self.history.push_front(MatchRecord {

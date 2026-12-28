@@ -164,6 +164,13 @@ fn changes() -> Vec<Change> {
         based("daily.deal", |s| s.daily.deal = Some(Item::new(Kind::Back, 9))),
         based("daily.visitor", |s| s.daily.visitor = Some(Visitor { stage: 1, task: Task::Clean })),
         c("daily.visitor_done", |s| s.daily.visitor_done = true),
+        c("event.week", |s| s.refresh_event(T + 7 * 86_400)),
+        c("event.goals", |s| s.event.goals[1].progress += 1),
+        c("event.sealed", |s| s.event.sealed = true),
+        c("event.seals", |s| {
+            s.event.seals.insert("carnival".into());
+        }),
+        c("event.dealt", |s| s.event.note_dealt(2800)),
         c("ach", |s| {
             s.ach.insert(30, 1);
         }),
@@ -1004,3 +1011,36 @@ fn random_play_on_two_devices_loses_nothing() {
     }
 }
 
+/// The event's goals played for on both sides add up, pay once, and make one seal, also when
+/// neither side claimed them all.
+#[test]
+fn the_week_s_event_is_shared() {
+    let base = veteran();
+    let done = |s: &mut Save, goals: &[usize]| {
+        for &i in goals {
+            s.event.goals[i].progress = s.event.goals[i].target;
+            assert!(!s.claim_goal(i).is_empty());
+        }
+    };
+    let seal = crate::event::SEAL_REWARD.0;
+    let goal = crate::event::GOAL_REWARD.0;
+    // the same goals on both sides
+    let (mut l, mut r) = (base.clone(), base.clone());
+    done(&mut l, &[0, 1, 2]);
+    done(&mut r, &[0, 1, 2]);
+    let s = merged(Some(&base), &l, &r);
+    assert!(s.event.sealed && s.event.seals.len() == 1);
+    assert_eq!(s.coins, base.coins + 3 * goal + seal);
+    // some here and some there
+    let (mut l, mut r) = (base.clone(), base.clone());
+    done(&mut l, &[0, 1]);
+    done(&mut r, &[2]);
+    let s = merged(Some(&base), &l, &r);
+    assert!(s.event.sealed && s.event.seals.len() == 1);
+    assert_eq!(s.coins, base.coins + 3 * goal + seal);
+    // progress adds up
+    let (mut l, mut r) = (base.clone(), base.clone());
+    l.event.goals[0].progress += 2;
+    r.event.goals[0].progress += 3;
+    assert_eq!(merged(Some(&base), &l, &r).event.goals[0].progress, (base.event.goals[0].progress + 5).min(base.event.goals[0].target));
+}

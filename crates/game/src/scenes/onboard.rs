@@ -1,4 +1,5 @@
-//! First launch, at the table: language, name and country, avatar; then the tutorial.
+//! First launch, at the table: language, how the game is easiest to see, name and country,
+//! avatar; then the tutorial.
 
 use escova_art::Icon;
 use escova_core::protocol::{sanitize_name, Look, NAME_MAX};
@@ -19,6 +20,11 @@ use crate::ui::{hid, ToastKind};
 
 const NAME_FIELD: &str = "ob-name";
 
+/// The steps after the language (0); the avatar is the last.
+const COMFORT: usize = 1;
+const PROFILE: usize = 2;
+const STEPS: usize = 4;
+
 pub struct Onboard {
     step: usize,
     st: f32,
@@ -38,14 +44,14 @@ impl Onboard {
             c.save.profile.country = Lang::system_country();
         }
         let name = c.save.profile.name.clone();
-        Onboard { step: 0, st: 0.0, t: 0.0, name, advance: None }
+        Onboard { step: crate::debug::step().min(STEPS - 1), st: 0.0, t: 0.0, name, advance: None }
     }
 
     fn next(&mut self, c: &mut Ctx) {
         self.step += 1;
         self.st = 0.0;
         c.sfx(Sfx::Whoosh);
-        if self.step == 1 {
+        if self.step == PROFILE {
             // ready to type the name
             c.ui.focus(hid(&("field", NAME_FIELD)));
         }
@@ -87,7 +93,8 @@ impl Onboard {
         // the step's question
         let (title, sub) = match self.step {
             0 => (tr("onboard_hi"), tr("onboard_hi_sub")),
-            1 => (tr("onboard_name"), tr("onboard_name_sub")),
+            COMFORT => (tr("onboard_comfort"), tr("onboard_comfort_sub")),
+            PROFILE => (tr("onboard_name"), tr("onboard_name_sub")),
             _ => (tr("onboard_avatar"), tr("onboard_avatar_sub")),
         };
         let enter = out_cubic(self.st / 0.35);
@@ -101,14 +108,15 @@ impl Onboard {
         let panel = Rect::new(w * 0.5 - pw * 0.5, tr_.y + py, pw, tr_.h - pb);
         match self.step {
             0 => self.language(c, panel),
-            1 => self.profile(c, panel),
+            COMFORT => self.comfort(c, panel),
+            PROFILE => self.profile(c, panel),
             _ => self.avatar(c, panel),
         }
         c.g.pop();
         c.g.pop();
         // step marks
-        for i in 0..3 {
-            let x = w * 0.5 + (i as f32 - 1.0) * 26.0;
+        for i in 0..STEPS {
+            let x = w * 0.5 + (i as f32 - (STEPS - 1) as f32 * 0.5) * 26.0;
             let y = tr_.y + tr_.h - if short { 28.0 } else { 46.0 };
             if i == self.step {
                 c.g.rrect_rot(x, y, 10.0, 10.0, 1.0, std::f32::consts::FRAC_PI_4, BRASS_HI);
@@ -154,6 +162,59 @@ impl Onboard {
                 c.mark();
                 self.advance = Some(0.25);
             }
+        }
+    }
+
+    /// Text size, high contrast and calmer movement, tried on the spot: whoever needs them
+    /// needs them for everything that comes next.
+    fn comfort(&mut self, c: &mut Ctx, r: Rect) {
+        let short = c.g.compact();
+        let (rh, bh) = if short { (66.0, 62.0) } else { (82.0, 70.0) };
+        let w = r.w.min(820.0);
+        let x = r.x + r.w * 0.5 - w * 0.5;
+        let well = Rect::new(x, r.y - 4.0, w, rh * 3.0 + 8.0);
+        c.g.rrect(well.x, well.y, well.w, well.h, 14.0, hexa(0x0a1c14, 0.42));
+        c.g.stroke(well.x, well.y, well.w, well.h, 14.0, 1.0, alpha(BRASS, 0.35));
+        let ix = x + 26.0;
+        let iw = w - 52.0;
+        // text size: the whole screen follows the choice at once
+        let y = r.y + rh * 0.5;
+        let seg = 400.0;
+        let label = tr("text_size");
+        let fs = c.g.fit(label, 21.0, Style::Bold, iw - seg - 20.0);
+        c.g.text(label, ix, y, TextOpts::body(fs, TEXT).style(Style::Bold).left());
+        let labels = [tr("text_normal"), tr("text_large"), tr("text_larger")];
+        let cur = c.save.settings.text_size.min(2) as usize;
+        if let Some(i) = widgets::segmented(c, "ob-text-size", Rect::new(ix + iw - seg, y - 23.0, seg, 46.0), &labels, cur) {
+            c.save.settings.text_size = i as u8;
+            c.g.text_scale = crate::save::text_scale(i as u8);
+            c.mark();
+        }
+        for (k, (name, hint)) in [("high_contrast", "high_contrast_hint"), ("reduce_motion", "reduce_motion_hint")].into_iter().enumerate() {
+            let y = y + rh * (k + 1) as f32;
+            widgets::separator(&mut c.g, ix, y - rh * 0.5, iw);
+            let st = &c.save.settings;
+            let mut on = if k == 0 { st.high_contrast } else { st.reduce_motion };
+            let tw = iw - 100.0;
+            let fs = c.g.fit(tr(name), 21.0, Style::Bold, tw);
+            c.g.text(tr(name), ix, y - 12.0, TextOpts::body(fs, TEXT).style(Style::Bold).left());
+            let fs = c.g.fit(tr(hint), 17.0, Style::Regular, tw);
+            c.g.text(tr(hint), ix, y + 14.0, TextOpts::body(fs, TEXT_DIM).style(Style::Regular).left());
+            if widgets::toggle(c, ("ob-comfort", k), ix + iw - 34.0, y, &mut on) {
+                if k == 0 {
+                    c.save.settings.high_contrast = on;
+                    c.g.contrast = on;
+                    c.cards.set_print(crate::assets::Print::from_settings(c.save.settings.value_badges, on));
+                } else {
+                    c.save.settings.reduce_motion = on;
+                    c.fx.reduce_motion = on;
+                }
+                c.mark();
+            }
+        }
+        let by = well.y + well.h + if short { 16.0 } else { 32.0 };
+        if widgets::button(c, "ob-next-comfort", Rect::new(r.x + r.w * 0.5 - 140.0, by, 280.0, bh), Btn::new(tr("onboard_next")).brass().icon(Icon::ArrowRight).size(22.0)) {
+            self.next(c);
         }
     }
 

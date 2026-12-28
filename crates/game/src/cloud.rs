@@ -125,14 +125,15 @@ fn progress(save: &Save) -> Option<Value> {
     Some(v)
 }
 
-/// The fingerprint of a progress. The day's challenges are left out: they roll over at the
-/// first start of each day, before the cloud is asked, and that alone must not count as a
+/// The fingerprint of a progress. The day's challenges and the week's event are left out: they
+/// roll over at the first start of each day, before the cloud is asked, and that alone must not count as a
 /// change. Real progress on them always comes with something else that changed (a match
 /// played, coins claimed), and the challenges travel with the progress all the same.
 fn hash_of(v: &Value) -> u64 {
     let mut v = v.clone();
     if let Some(o) = v.as_object_mut() {
         o.remove("daily");
+        o.remove("event");
         o.remove(LINEAGE);
     }
     serde_json::to_string(&v).map_or(0, |j| fnv(j.as_bytes()))

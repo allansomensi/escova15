@@ -1271,6 +1271,12 @@ impl Table {
             if self.mode == Mode::Tutorial {
                 c.save.tutorial_done = true;
             }
+            // a goal of the week's event reached: it is claimed on the menu
+            for q in r.goals_done.iter().filter_map(|&i| c.save.event.goals.get(i)).cloned().collect::<Vec<_>>() {
+                if let Some(k) = q.kind {
+                    c.toast(crate::i18n::trf("event_goal_done", &[&k.text(q.target)]), ToastKind::Reward);
+                }
+            }
             self.remember_rivals(c, won);
             if self.mode.account() {
                 c.save.online.trophies = rating;

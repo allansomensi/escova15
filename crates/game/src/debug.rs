@@ -8,8 +8,9 @@
 //!   after loading (`online`: a made-up ranked match, with `ESCOVA_OVERLAY=chat|rematch`; any
 //!   match with `ESCOVA_OVERLAY=result` ends at once, won, on its results).
 //! * `ESCOVA_PAGE=journey|collection|ranking` — home page.
-//! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|visitor|ghost|stranger|lady|practice|online|search|room|venue|item|rules|rewards|leagues|quit|cloud|backups|sign_out|nudge|players|friends|recent`
+//! * `ESCOVA_OVERLAY=settings|profile|records|achievements|stage|visitor|ghost|stranger|lady|practice|online|search|room|venue|item|rules|rewards|leagues|quit|cloud|backups|sign_out|nudge|players|friends|recent|event|guide`
 //!   — dialog to open (`ESCOVA_ITEM=avatar:11` picks the piece shown by `item`).
+//! * `ESCOVA_STEP=n` — the step `ESCOVA_GO=onboard` and `ESCOVA_OVERLAY=guide` start at.
 //! * `ESCOVA_KEYS=40:Down,60:Enter` — keys pressed at those frames (Left, Right, Up, Down,
 //!   Enter, Space, Tab, Escape, 1, 2, 3).
 //! * `ESCOVA_TYPE=40:vera;70:a password` — text typed at those frames into the focused field.
@@ -120,6 +121,11 @@ pub fn frame_time() -> f32 {
 /// The seed `ESCOVA_SEED` fixes for local matches, if any.
 pub fn seed() -> Option<u64> {
     var("ESCOVA_SEED").and_then(|v| v.trim().parse().ok())
+}
+
+/// The step `ESCOVA_STEP` opens the first steps or the menu's guided tour at (0 if unset).
+pub fn step() -> usize {
+    var("ESCOVA_STEP").and_then(|v| v.trim().parse().ok()).unwrap_or(0)
 }
 
 /// Route position `ESCOVA_MAP_AT` puts the Journey map's camera on (e.g. 3.5: the middle of
@@ -422,6 +428,11 @@ impl Debug {
                 }
                 "rewards" => Overlay::rewards(crate::i18n::tr("daily_challenges"), vec![Reward::Coins(250), Reward::Xp(40), Reward::Item { item: Item::new(Kind::Frame, 4), dup: 0 }]),
                 "leagues" => Overlay::leagues(),
+                "event" => Overlay::event(),
+                "guide" => {
+                    c.guide = true;
+                    return;
+                }
                 "players" => Overlay::players(),
                 "friends" => Overlay::friends(),
                 "recent" => Overlay::Players(Box::new(PlayersView::at(PlayersTab::Recent))),
@@ -582,6 +593,12 @@ fn demo(c: &mut Ctx) {
     if let Some(q) = s.daily.quests.get_mut(1) {
         q.progress = q.target / 2;
     }
+    if let [a, b, c] = s.event.goals.as_mut_slice() {
+        (a.progress, a.claimed) = (a.target, true);
+        b.progress = b.target;
+        c.progress = c.target * 2 / 3;
+    }
+    s.event.seals.extend(["befana", "carnival", "spring", "june", "brooms", "sevens"].map(String::from));
     let _ = s.check_leagues();
     // the pieces this profile has earned are already owned: no "unlocked" toasts on top of
     // the screenshots

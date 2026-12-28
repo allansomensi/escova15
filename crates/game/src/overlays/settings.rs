@@ -190,13 +190,14 @@ impl SettingsView {
         // two rather than shrinking, the space between the rows gives way first, and the
         // rows scroll when they no longer fit the column (the larger text sizes)
         let name_h = crate::gfx::text::scaled(&c.g, 19.0) * (lead - 0.05);
-        let toggles: [(&str, &str); 6] = [
+        let toggles: [(&str, &str); 7] = [
             ("fullscreen", "fullscreen_hint"),
             ("antialias", "antialias_hint"),
             ("value_badges", "value_badges_hint"),
             ("high_contrast", "high_contrast_hint"),
             ("reduce_motion", "reduce_motion_hint"),
             ("offline_timer", "offline_timer_hint"),
+            ("confirm_exit", "confirm_exit_hint"),
         ];
         let view = Rect::new(jx - 8.0, top, jw + 16.0, right.y + right.h - 8.0 - top);
         let mut rows: Vec<(usize, f32, f32, Vec<String>)> = toggles
@@ -234,7 +235,8 @@ impl SettingsView {
                 2 => c.save.settings.value_badges || c.save.settings.high_contrast,
                 3 => c.save.settings.high_contrast,
                 4 => c.save.settings.reduce_motion,
-                _ => c.save.settings.offline_timer,
+                5 => c.save.settings.offline_timer,
+                _ => c.save.settings.confirm_exit,
             };
             let key = toggles[i].0;
             let fs = c.g.fit(tr(key), 19.0, Style::Bold, jw - 90.0);
@@ -268,7 +270,8 @@ impl SettingsView {
                         c.save.settings.reduce_motion = v;
                         c.fx.reduce_motion = v;
                     }
-                    _ => c.save.settings.offline_timer = v,
+                    5 => c.save.settings.offline_timer = v,
+                    _ => c.save.settings.confirm_exit = v,
                 }
                 c.mark();
             }
@@ -298,6 +301,7 @@ impl SettingsView {
         }
         let mut leave = false;
         if self.home && widgets::button(c, "set-tut", at(3), Btn::new(tr("replay_tutorial")).icon(Icon::Hand).size(17.0)) {
+            c.guide = true;
             c.go(Go::Tutorial);
             leave = true;
         }

@@ -18,6 +18,7 @@ mod cloud;
 mod data;
 mod debug;
 mod emoji;
+mod event;
 mod fx;
 mod gfx;
 mod i18n;

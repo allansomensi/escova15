@@ -523,9 +523,20 @@ impl Ui {
 
     /// Hit-tests `r` and updates hover/press state for widget `id`.
     pub fn interact(&mut self, id: u64, r: Rect, enabled: bool) -> Resp {
+        self.hit(id, r, enabled, true)
+    }
+
+    /// [`Ui::interact`] for a widget whose shape is not its rect (turned or overlapped by
+    /// others): the caller says whether the pointer may reach it. Keys and the screen reader
+    /// always can.
+    pub fn interact_if(&mut self, id: u64, r: Rect, reach: bool) -> Resp {
+        self.hit(id, r, true, reach)
+    }
+
+    fn hit(&mut self, id: u64, r: Rect, enabled: bool, reach: bool) -> Resp {
         let can = enabled && self.input_here();
         let m = self.inp.mouse;
-        let over = can && if self.finger > 0.0 { self.finger_rect(r).contains(m) } else { r.contains(m) };
+        let over = can && reach && if self.finger > 0.0 { self.finger_rect(r).contains(m) } else { r.contains(m) };
         if over {
             // the nearest widget wins; at the same distance (inside both), the last drawn
             let d = vec2((r.x - m.x).max(m.x - r.x - r.w).max(0.0), (r.y - m.y).max(m.y - r.y - r.h).max(0.0)).length();

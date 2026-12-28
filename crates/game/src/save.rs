@@ -38,6 +38,8 @@ pub struct Settings {
     pub graphics: Option<u8>,
     /// Smoothed edges (multisampling): taken when the game starts.
     pub antialias: bool,
+    /// Back (or Esc) and the exit button on the main menu ask before closing the game.
+    pub confirm_exit: bool,
 }
 
 /// The graphics level in use: the chosen one, or medium on a phone (cooler, and the battery
@@ -53,7 +55,7 @@ pub fn text_scale(size: u8) -> f32 {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { lang: None, music: 0.55, sfx: 0.85, ambience: 0.85, fullscreen: false, value_badges: true, reduce_motion: false, offline_timer: false, high_contrast: false, text_size: 0, server: String::new(), graphics: None, antialias: true }
+        Settings { lang: None, music: 0.55, sfx: 0.85, ambience: 0.85, fullscreen: false, value_badges: true, reduce_motion: false, offline_timer: false, high_contrast: false, text_size: 0, server: String::new(), graphics: None, antialias: true, confirm_exit: true }
     }
 }
 
@@ -330,6 +332,8 @@ pub struct Save {
     /// Items not looked at yet in the collection.
     pub fresh: BTreeSet<Item>,
     pub daily: Daily,
+    /// The event of the week, and the seals of the past ones.
+    pub event: crate::event::EventSave,
     /// Claimed tiers per achievement index.
     pub ach: BTreeMap<u16, u8>,
     pub stats: Stats,
@@ -398,6 +402,7 @@ impl Default for Save {
             owned: BTreeSet::new(),
             fresh: BTreeSet::new(),
             daily: Daily::default(),
+            event: Default::default(),
             ach: BTreeMap::new(),
             stats: Stats::default(),
             journey: Journey::default(),

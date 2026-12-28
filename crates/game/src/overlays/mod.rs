@@ -3,6 +3,7 @@
 mod album;
 mod arena;
 mod cloud;
+mod event;
 mod invite;
 mod leagues;
 mod online;
@@ -28,6 +29,7 @@ use crate::ui::widgets::{self, Btn};
 pub use album::Album;
 pub use arena::ArenaView;
 pub use cloud::{account_events, BackupsView, CloudView};
+pub use event::{seal, EventView};
 pub use invite::InviteView;
 pub use leagues::LeagueRoad;
 pub use online::{connection_status, OnlineMenu, RoomView, Search};
@@ -58,6 +60,7 @@ pub enum Overlay {
     Backups(Box<BackupsView>),
     Players(Box<PlayersView>),
     Invite(Box<InviteView>),
+    Event(Box<EventView>),
 }
 
 impl Overlay {
@@ -83,6 +86,10 @@ impl Overlay {
     /// The backups of the progress (from the account dialog).
     pub fn backups() -> Overlay {
         Overlay::Backups(Box::new(BackupsView::new()))
+    }
+    /// The event of the week.
+    pub fn event() -> Overlay {
+        Overlay::Event(Box::new(EventView::new()))
     }
     pub fn players() -> Overlay {
         Overlay::Players(Box::new(PlayersView::new()))
@@ -121,6 +128,7 @@ impl Overlay {
             Overlay::Backups(o) => o.update(c),
             Overlay::Players(o) => o.update(c),
             Overlay::Invite(o) => o.update(c),
+            Overlay::Event(o) => o.update(c),
         }
     }
 
